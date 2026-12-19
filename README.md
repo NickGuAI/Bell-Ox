@@ -46,8 +46,8 @@ As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which k
 What that means today:
 
 - **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install -g bellox`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
-- **In `main`:** the plan and the design documents; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; code that no command reaches yet, for Google (e), memory (h), the CPU and memory guard (j) and HTML artifacts (m), listed by task point in [What CI proves](docs/CI.md#what-ci-proves); the Hub template; the role guides and their skills.
-- **Next:** most commands arrive with the runtime import (b). The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
+- **In `main`:** the plan and the design documents; CI and the release pipeline; the Hub template, the role guides and their skills; a `bellox` package skeleton that prints only its help and its version; and code that no command reaches yet: the first slice of the runtime import (b), HappyHerd's wire package, and code for Google (e), memory (h), the CPU and memory guard (j) and HTML artifacts (m). [What CI proves](docs/CI.md#what-ci-proves) lists that code by task point.
+- **Next:** the runtime import (b) continues slice by slice, and most commands arrive with its command line tool and daemon; [docs/PROVENANCE.md](docs/PROVENANCE.md) says what is imported so far. The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 ## Documents
 
@@ -57,6 +57,7 @@ What that means today:
 | [ROADMAP.md](ROADMAP.md) | The plan of record: requirements, task points and their state |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | Every command: what it does, its usage, its state in BellOx |
 | [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx reuses from HappyHerd and what it adds |
+| [docs/PROVENANCE.md](docs/PROVENANCE.md) | Where the imported runtime slices come from, and how to verify them |
 | [docs/GOOGLE.md](docs/GOOGLE.md) | Google through Google's Workspace CLI: sign-in, the BellOx folder, calls, limits |
 | [docs/MEMORY.md](docs/MEMORY.md) | The memory of OldBlue and the managers: its layers, files and jobs |
 | [docs/ARTIFACTS.md](docs/ARTIFACTS.md) | HTML artifacts as previews in your Vercel account, with comments |
