@@ -47,7 +47,7 @@ test('packs both roles and records byte-for-byte, with time, machine, sizes and 
 
 test('allowlist excludes credential stores, keys, caches, logs, source artifacts and unknown memory', async (t) => {
   const { home, contents } = await fixture(t);
-  const excluded = ['credentials/token.json', 'credential-pools/provider.json', 'keys/private.pem', '.env',
+  const excluded = ['credentials.key', 'credentials/token.json', 'credential-pools/provider.json', 'keys/private.pem', '.env',
     'settings.json', 'logs/run.log', 'cache/data', 'backups/pending.gz', 'sessions/session.json',
     'google/tokens.json', 'artifacts/source.html', 'commanders/oldblue/agentcontext/memory/extra.md',
     'commanders/oldblue/agentcontext/memory/.env', 'commanders/oldblue/credentials/key'];
@@ -57,6 +57,17 @@ test('allowlist excludes credential stores, keys, caches, logs, source artifacts
   assert.equal(gunzipSync(archive).includes(Buffer.from('SENSITIVE-EXCLUDED-CONTENT').toString('base64')), false);
   assert.deepEqual((await verifySnapshot(archive)).files.map((file) => file.path), [...contents.keys()].sort());
   for (const path of excluded) assert.equal(isBackupPath(path), false);
+});
+
+test('the home credentials.key is never packed, read as text or changed', async (t) => {
+  const { home } = await fixture(t);
+  const key = Buffer.alloc(32, 0xab); // Synthetic binary key, invalid as snapshot text.
+  await writeFile(join(home, 'credentials.key'), key);
+  const { archive } = await packSnapshot(home, metadata);
+  const verified = await verifySnapshot(archive);
+  assert.equal(verified.files.some((file) => file.path === 'credentials.key'), false);
+  assert.equal(gunzipSync(archive).includes(key.toString('base64')), false);
+  assert.deepEqual(await readFile(join(home, 'credentials.key')), key);
 });
 
 test('detectable secrets in allowed files refuse the whole snapshot without printing or changing them', async (t) => {
