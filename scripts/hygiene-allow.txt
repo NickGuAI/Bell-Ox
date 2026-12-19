@@ -1,0 +1,23 @@
+# Literals the hygiene check (scripts/hygiene.mjs) accepts although they match
+# a private pattern. One literal per line; lines starting with # are comments.
+# Matching ignores case and treats \ as /. Add only a public or generic value,
+# and name the reason in the pull request description.
+
+# Home folders of GitHub-hosted runners
+/home/runner
+/Users/runner
+C:/Users/runneradmin
+
+# Placeholder and shared home folders
+/home/user
+/home/you
+/Users/you
+/Users/Shared
+C:/Users/you
+C:/Users/Public
+
+# Generic host names
+host.docker.internal
+
+# Example UUID from RFC 4122
+123e4567-e89b-12d3-a456-426614174000

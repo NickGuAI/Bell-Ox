@@ -2,6 +2,7 @@
 
 ```text
 Pull request / main push → install lockfile → lint → types → tests → build → install tarball
+Pull request / main push → hygiene scan of the change (Guard workflow, under a minute)
 Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
 Version tag / manual    → same preparation → GitHub release (created, or kept if it exists)
                                            → npm gets the release's own tarball (when token is set)
@@ -89,6 +90,7 @@ must be tested after import, including a corrected macOS available-memory readin
 | --- | --- |
 | `CI required` | All 12 OS/Node combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
+| `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 
 Select these names after their first completed run. CI does not use path filters,
 so documentation-only pull requests also report the required checks.
@@ -98,6 +100,34 @@ Publishing uses a GitHub-hosted runner, a job-scoped OIDC permission, and
 must continue to match this public repository. See npm's
 [provenance guide](https://docs.npmjs.com/generating-provenance-statements/) and
 [public package publishing guide](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/).
+
+## Hygiene
+
+The `Hygiene` job of the Guard workflow scans what a pull request adds: the added
+lines and new file names of its diff, every commit message, the author and
+committer of every commit, and the pull request's title and description. It
+runs again when the description is edited. On a push to `main` it scans the
+pushed range. It fails on any of these private literals:
+
+| Kind | Examples of what fails | What passes |
+| --- | --- | --- |
+| Home path | `/home/<name>`, `/Users/<name>`, `C:\Users\<name>` | `~/`, `$HOME`, URLs, relative paths |
+| E-mail address | a personal or work address | GitHub noreply, `noreply@…`, `example.com`, `.test` |
+| Commit identity | an author or committer e-mail that is not a GitHub noreply address | `<id>+<login>@users.noreply.github.com` |
+| Session or document identifier | UUIDs, session and message IDs, Google Docs, Notion, Slack and chat links | synthetic values such as all zeros |
+| Private network address | `10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `fd…` addresses; `.local`, `.internal`, `.lan`, `.ts.net` host names | `127.0.0.1`, `192.0.2.x`, `203.0.113.x`, range boundaries |
+| Secret | private keys and GitHub, AWS, Slack, npm, Google and API tokens | obvious fakes such as `ghp_xxxx…` |
+
+CI logs of this public repository show only the first and last characters of a
+finding; the job summary lists where each one is. Run
+`node scripts/hygiene.mjs origin/main HEAD` before pushing to see the full text.
+To fix a finding, replace the literal with a placeholder or a synthetic
+fixture, or rewrite the commit (`git commit --amend --reset-author` after
+setting `user.email` to your GitHub noreply address). A value that is public or
+generic, such as a runner's home folder, goes on one line of
+`scripts/hygiene-allow.txt`, with the reason in the pull request description.
+Tests that need a private-looking value assemble it at run time, as
+`scripts/hygiene.test.mjs` does.
 
 ## Cut a release
 
