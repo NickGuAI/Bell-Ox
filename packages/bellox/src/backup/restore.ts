@@ -155,6 +155,13 @@ async function publish(destination: string, files: SnapshotFile[], overwrite: bo
   }
   try {
     for (const [index, item] of plan.entries()) await writeFile(join(stage, `new-${index}`), item.file.data, { flag: 'wx', mode: 0o600 });
+    // Refuse unsupported filesystems before moving any existing file into recovery.
+    if (plan.length) {
+      const probe = join(stage, 'link-check');
+      try { await link(join(stage, 'new-0'), probe); }
+      catch { throw new RestoreError('hard-link-unavailable', 'Restore needs same-filesystem hard links; the destination was not changed.'); }
+      await unlink(probe);
+    }
     if (!overwrite && directories.has(destination) && (await readdir(destination)).length) throw new RestoreError('changed', 'Restore destination is no longer empty.');
     await directory(destination);
     for (const [index, item] of plan.entries()) {
@@ -206,6 +213,7 @@ async function publish(destination: string, files: SnapshotFile[], overwrite: bo
  * parent must exist. Stop the local runtime first; overwrite affects only snapshot files.
  * Verification finishes before any destination write. Ordinary publication failures roll
  * back; if another writer prevents rollback, its files and the recovery copies are kept.
+ * Filesystems without hard-link support are refused before destination changes.
  */
 export async function restoreSnapshot(snapshotId: string, options: RestoreOptions): Promise<RestoreReceipt> {
   if (!ID.test(snapshotId)) throw new RestoreError('invalid-id', 'Choose a snapshot ID from the backup list.');

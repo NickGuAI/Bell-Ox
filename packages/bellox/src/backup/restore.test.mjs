@@ -43,6 +43,17 @@ async function fixture(t) {
 async function assertFiles(destination, expected) {
   for (const [path, bytes] of expected) assert.deepEqual(await fs.readFile(join(destination, path)), bytes, path);
 }
+async function aliasedFixture(t) {
+  const value = await fixture(t);
+  const root = join(value.root, 'actual-parent'), alias = join(value.root, 'parent-alias');
+  await fs.mkdir(root);
+  await fs.symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  const destination = join(alias, 'restored');
+  // Match the path handed to fs.link after restore resolves the destination parent.
+  const canonicalDestination = join(await fs.realpath(root), 'restored');
+  assert.notEqual(resolve(destination), canonicalDestination, 'the test must exercise a parent path alias');
+  return { ...value, root, destination, canonicalDestination, options: { ...value.options, destination } };
+}
 const hasMutation = (calls) => calls.some((call) => ['create_file', 'copy_file', 'trash_file'].includes(call.tool));
 
 test('backup, wipe and restore preserves both role memories and records byte for byte', async (t) => {
@@ -175,11 +186,11 @@ test('all destination conflicts are checked before any snapshot file is installe
 });
 
 test('a publication failure rolls back installed files and preserves unrelated state', async (t) => {
-  const { root, destination, expected, id, options } = await fixture(t);
+  const { root, destination, canonicalDestination, expected, id, options } = await aliasedFixture(t);
   for (const path of expected.keys()) await put(destination, path, Buffer.from(`old ${path}`));
   await put(destination, 'notes.txt', 'keep');
   const before = (await fs.readdir(root)).sort();
-  const originalLink = fs.link, failAt = resolve(destination, 'google', 'drive-folder.json');
+  const originalLink = fs.link, failAt = join(canonicalDestination, 'google', 'drive-folder.json');
   let injected = false;
   const mock = t.mock.method(fs, 'link', async (source, target) => {
     if (!injected && resolve(target) === failAt) {
@@ -198,9 +209,9 @@ test('a publication failure rolls back installed files and preserves unrelated s
 });
 
 test('a concurrent leaf is preserved and prior data stays in a private recovery folder', async (t) => {
-  const { root, destination, expected, id, options } = await fixture(t);
+  const { root, destination, canonicalDestination, expected, id, options } = await aliasedFixture(t);
   for (const path of expected.keys()) await put(destination, path, `old ${path}`);
-  const originalLink = fs.link, conflict = resolve(destination, 'google', 'drive-folder.json');
+  const originalLink = fs.link, conflict = join(canonicalDestination, 'google', 'drive-folder.json');
   let injected = false;
   const mock = t.mock.method(fs, 'link', async (source, target) => {
     if (!injected && resolve(target) === conflict) {
@@ -212,6 +223,7 @@ test('a concurrent leaf is preserved and prior data stays in a private recovery 
   syncBuiltinESMExports();
   try { await assert.rejects(restoreSnapshot(id, { ...options, overwrite: true }), { code: 'rollback-incomplete' }); }
   finally { mock.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(injected, true);
   assert.equal(await fs.readFile(conflict, 'utf8'), 'concurrent data');
   const recovery = (await fs.readdir(root)).find((name) => name.startsWith('.bellox-restore-'));
   assert.ok(recovery);
@@ -220,11 +232,11 @@ test('a concurrent leaf is preserved and prior data stays in a private recovery 
 });
 
 test('rollback never follows a parent directory replaced by a link', async (t) => {
-  const { root, destination, expected, id, options } = await fixture(t);
+  const { root, destination, canonicalDestination, expected, id, options } = await aliasedFixture(t);
   for (const path of expected.keys()) await put(destination, path, `old ${path}`);
   const outside = join(root, 'outside'), moved = join(root, 'moved-artifacts');
   await fs.mkdir(outside);
-  const originalLink = fs.link, failAt = resolve(destination, 'google', 'drive-folder.json');
+  const originalLink = fs.link, failAt = join(canonicalDestination, 'google', 'drive-folder.json');
   let injected = false;
   const mock = t.mock.method(fs, 'link', async (source, target) => {
     if (!injected && resolve(target) === failAt) {
@@ -245,3 +257,35 @@ test('rollback never follows a parent directory replaced by a link', async (t) =
   assert.equal(failure?.code, 'rollback-incomplete');
   assert.deepEqual(await fs.readFile(join(moved, 'artifacts.json')), expected.get('artifacts/artifacts.json'));
 });
+
+for (const code of ['ENOTSUP', 'EXDEV']) {
+  for (const overwrite of [false, true]) {
+    test(`unavailable hard links (${code}) leave ${overwrite ? 'existing' : 'missing'} state untouched`, async (t) => {
+      const { root, destination, expected, id, options } = await fixture(t);
+      if (overwrite) {
+        for (const path of expected.keys()) await put(destination, path, `old ${path}`);
+        await put(destination, 'notes.txt', 'keep');
+      }
+      const before = (await fs.readdir(root)).sort();
+      let injected = false;
+      const mock = t.mock.method(fs, 'link', async () => {
+        injected = true;
+        throw Object.assign(new Error('Simulated unavailable hard links.'), { code });
+      });
+      syncBuiltinESMExports();
+      let failure;
+      try { await restoreSnapshot(id, { ...options, overwrite }); }
+      catch (error) { failure = error; }
+      finally { mock.mock.restore(); syncBuiltinESMExports(); }
+      assert.equal(injected, true);
+      if (overwrite) {
+        for (const path of expected.keys()) assert.equal(await fs.readFile(join(destination, path), 'utf8'), `old ${path}`);
+        assert.equal(await fs.readFile(join(destination, 'notes.txt'), 'utf8'), 'keep');
+      } else {
+        await assert.rejects(fs.lstat(destination), { code: 'ENOENT' });
+      }
+      assert.deepEqual((await fs.readdir(root)).sort(), before, 'no abandoned staging directory');
+      assert.equal(failure?.code, 'hard-link-unavailable');
+    });
+  }
+}
