@@ -10,7 +10,8 @@
   },
   "scripts": {
     "build": "npm run build --workspaces",
-    "test": "node --test --test-concurrency=1 scripts/release.test.mjs scripts/pack-check.test.mjs scripts/hygiene.test.mjs scripts/sync-guard.test.mjs && npm run test --workspaces",
+    "test": "npm run test:scripts && npm run test --workspaces",
+    "test:scripts": "cd scripts && node --test --test-concurrency=1",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint scripts eslint.config.mjs && npm run lint --workspaces",
     "pack:check": "npm run pack:check --workspaces"
