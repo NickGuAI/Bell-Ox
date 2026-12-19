@@ -227,6 +227,8 @@ cannot dispatch, and routing, roster lookup and delivery invoke `bellox`.
 They also cover the OldBlue label and the separate default state folder,
 README author checks and accepted person mentions, denied thread context,
 pending suggestions, and retry identity after an author is removed.
+The exact-message test checks that delivery points to the `bellox-project-manager`
+skill, whose receiving session is responsible for posting the thread reply.
 
 The suite covers routing by anchor, remembering moved or removed anchors,
 once-only delivery, start boundaries, shared state, deterministic retry IDs,
