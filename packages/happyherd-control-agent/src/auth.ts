@@ -1,9 +1,10 @@
-import axios, { AxiosError } from 'axios';
+import axios from 'axios';
 import tweetnacl from 'tweetnacl';
-import qrcode from 'qrcode-terminal';
-import { encodeBase64, encodeBase64Url, decodeBase64, decryptBoxBundle, getRandomBytes } from './encryption';
+import { encodeBase64, decodeBase64, decryptBoxBundle, getRandomBytes } from './encryption';
 import { writeCredentials, clearCredentials, readCredentials } from './credentials';
 import type { Config } from './config';
+
+export { authApprove } from './terminalAuth/approve';
 
 const POLL_INTERVAL_MS = 1000;
 const AUTH_TIMEOUT_MS = 120_000; // 2 minutes
@@ -16,9 +17,10 @@ export type AuthRequestResponse = {
 
 export type AuthPresentationOptions = {
     loginCommand?: string;
+    approveCommand?: string;
 };
 
-export async function authLogin(config: Config): Promise<void> {
+export async function authLogin(config: Config, options: AuthPresentationOptions = {}): Promise<void> {
     // 1. Generate ephemeral box keypair
     const seed = getRandomBytes(32);
     const keypair = tweetnacl.box.keyPair.fromSecretKey(seed);
@@ -30,25 +32,20 @@ export async function authLogin(config: Config): Promise<void> {
             publicKey: publicKeyBase64,
         }, {
             headers: { 'X-Happy-Client': 'cli-control-plane/0.1.0' },
+            timeout: 15_000,
         });
-    } catch (err) {
-        if (err instanceof AxiosError) {
-            throw new Error(`Failed to initiate auth: ${err.message}`);
-        }
-        throw err;
+    } catch {
+        throw new Error('Failed to initiate authentication. Check the server and try again.');
     }
 
-    // 3. Generate and display QR code
-    const qrData = `happyherd:///account?${encodeBase64Url(keypair.publicKey)}`;
+    // 3. Show a public request key for approval on an account-owning terminal.
+    const approveCommand = options.approveCommand ?? 'bellox machine auth approve';
     console.log('');
-    qrcode.generate(qrData, { small: true }, (code: string) => {
-        console.log(code);
-    });
     console.log('## Authentication');
-    console.log('- Action: Scan this QR code with the HappyHerd app');
-    console.log('- Path: Settings -> Account -> Link New Device');
-    console.log(`- Public Key: \`${publicKeyBase64}\``);
-    console.log(`- URL: \`${qrData}\``);
+    console.log(`- Server: ${config.serverUrl}`);
+    console.log('- Action: On a terminal already linked to this account and server, run:');
+    console.log(`  ${approveCommand} '${publicKeyBase64}'`);
+    console.log('- This grants account-wide control. Verify the requesting terminal before approval.');
     console.log('');
 
     // 4. Poll until authorized or timeout
@@ -62,20 +59,18 @@ export async function authLogin(config: Config): Promise<void> {
                 publicKey: publicKeyBase64,
             }, {
                 headers: { 'X-Happy-Client': 'cli-control-plane/0.1.0' },
+                timeout: Math.max(1, Math.min(15_000, AUTH_TIMEOUT_MS - (Date.now() - startTime))),
             });
             result = resp.data as AuthRequestResponse;
-        } catch (err) {
-            if (err instanceof AxiosError) {
-                throw new Error(`Auth polling failed: ${err.message}`);
-            }
-            throw err;
+        } catch {
+            throw new Error('Authentication polling failed. Check the server and try again.');
         }
 
         if (result.state === 'authorized' && result.token && result.response) {
             // 5. Decrypt the response to get account secret
             const encryptedResponse = decodeBase64(result.response);
             const secret = decryptBoxBundle(encryptedResponse, keypair.secretKey);
-            if (!secret) {
+            if (!secret || secret.length !== 32) {
                 throw new Error('Failed to decrypt auth response');
             }
 

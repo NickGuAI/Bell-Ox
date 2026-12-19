@@ -114,7 +114,7 @@ describe('auth', () => {
             expect(mockedAxiosPost).toHaveBeenCalledWith(
                 'https://test-server.example.com/v1/auth/account/request',
                 expect.objectContaining({ publicKey: expect.any(String) }),
-                { headers: { 'X-Happy-Client': 'cli-control-plane/0.1.0' } },
+                { headers: { 'X-Happy-Client': 'cli-control-plane/0.1.0' }, timeout: 15_000 },
             );
         });
 
@@ -162,7 +162,7 @@ describe('auth', () => {
             const { AxiosError } = await import('axios');
             mockedAxiosPost.mockRejectedValueOnce(new AxiosError('Network Error'));
 
-            await expect(authLogin(config)).rejects.toThrow('Failed to initiate auth: Network Error');
+            await expect(authLogin(config)).rejects.toThrow('Failed to initiate authentication. Check the server and try again.');
         });
 
         it('throws when polling fails', async () => {
@@ -177,7 +177,7 @@ describe('auth', () => {
                 throw new AxiosError('Connection refused');
             });
 
-            await expect(authLogin(config)).rejects.toThrow('Auth polling failed: Connection refused');
+            await expect(authLogin(config)).rejects.toThrow('Authentication polling failed. Check the server and try again.');
         });
 
         it('throws when decryption fails (wrong key)', async () => {
@@ -253,6 +253,51 @@ describe('auth', () => {
             });
 
             await authLogin(config);
+        });
+    });
+
+    describe('terminal login presentation and validation', () => {
+        it.each([undefined, 'custom-cli machine auth approve'])('prints a terminal approval command with override %s', async (approveCommand) => {
+            mockedAxiosPost.mockImplementation(async (_url, body) => ({ data: {
+                state: 'authorized', token: 'synthetic-token',
+                response: encodeBase64(libsodiumEncryptForPublicKey(
+                    new Uint8Array(32).fill(7), new Uint8Array(Buffer.from((body as { publicKey: string }).publicKey, 'base64')),
+                )),
+            } }));
+            await authLogin(config, { approveCommand });
+            const output = consoleSpy.mock.calls.flat().join('\n');
+            expect(output).toContain(approveCommand ?? 'bellox machine auth approve');
+            expect(output).toContain(config.serverUrl);
+            expect(output).toContain('account-wide control');
+            expect(output).not.toContain('HappyHerd app');
+            expect(output).not.toContain('QR');
+        });
+
+        it.each([31, 33])('rejects a decrypted secret of %i bytes', async (length) => {
+            mockedAxiosPost.mockImplementation(async (_url, body) => ({ data: {
+                state: 'authorized', token: 'synthetic-token',
+                response: encodeBase64(libsodiumEncryptForPublicKey(
+                    new Uint8Array(length), new Uint8Array(Buffer.from((body as { publicKey: string }).publicKey, 'base64')),
+                )),
+            } }));
+            await expect(authLogin(config)).rejects.toThrow('Failed to decrypt auth response');
+            expect(readCredentials(config)).toBeNull();
+        });
+
+        it('expires local waiting after two minutes without writing credentials', async () => {
+            vi.useFakeTimers();
+            try {
+                mockedAxiosPost.mockResolvedValue({ data: { state: 'requested' } });
+                const rejected = expect(authLogin(config)).rejects.toThrow('Authentication timed out');
+                await vi.advanceTimersByTimeAsync(121_000);
+                await rejected;
+                expect(readCredentials(config)).toBeNull();
+                expect(mockedAxiosPost.mock.calls.every(([, , options]) =>
+                    options?.timeout && options.timeout <= 15_000,
+                )).toBe(true);
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 
