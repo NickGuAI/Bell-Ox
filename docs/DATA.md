@@ -2,7 +2,7 @@
 
 This page describes the imported server's monitoring, storage and optional
 service destinations, together with the CLI policy section below.
-CLI endpoint, usage-report, push and remaining upload policy changes are still pending.
+CLI endpoint, push and remaining upload policy changes are still pending.
 This is not yet a local-only installation guarantee.
 
 | Destination | What is sent or collected | When | Enable or disable |
@@ -32,3 +32,42 @@ This slice restricts attachment transfers. The broader default-local policy, inc
 Attachment negotiation still contacts the configured server: upload requests include the attachment name and encrypted size; download requests include its reference. The resulting encrypted blob upload or download is allowed only at that server’s exact origin unless `BELLOX_ATTACHMENT_ORIGINS` explicitly lists additional comma-separated HTTP(S) origins, for example `https://storage.example,http://127.0.0.1:9000`. The default list is empty. Scheme and port must match; paths, queries, fragments and URL user information are not allowed in the list.
 
 An unselected destination fails before its blob transfer with `External attachment storage is disabled. Explicitly select its origin with BELLOX_ATTACHMENT_ORIGINS.` The message omits signed URLs. Only the configured server’s exact origin receives its bearer token. Upload/download negotiation and blob transfers do not follow redirects. Offline injected-response tests cover both upload methods, downloads, lookalikes and selected origins; live storage interoperability remains unverified.
+
+## Usage reports
+
+This slice disables dedicated provider usage reporting by default in the BellOx
+CLI and server. Only the exact value `BELLOX_USAGE_REPORTING=1` enables it;
+unset, empty, `0`, `false` and other values leave it disabled. Set it in both
+the CLI/daemon and server environments to retain reports.
+
+| Destination | Data | When sent | Control |
+| --- | --- | --- | --- |
+| Configured session server, Socket.IO `usage-report` | Session and event identifiers, provider/model, occurrence time, token counts, cost and availability/limitation fields | Only after CLI opt-in; pending local reports may replay when reporting is enabled again | `BELLOX_USAGE_REPORTING=1` in the CLI/daemon |
+| Server usage storage and connected-client relay | Validated usage report and update | Only after server opt-in | `BELLOX_USAGE_REPORTING=1` in the server |
+
+The CLI captures the choice when a session client is constructed; the server
+captures it when its socket handler is registered. Restart the relevant
+processes and reconnect sessions after changing their environment.
+
+With reporting disabled, the CLI does not construct or restore its usage
+outbox, enqueue new reports, update usage cursors, replay reports on reconnect,
+or run usage synchronization during flush. Existing backlog files and agent
+state are preserved. Normal session messages and generic encrypted state
+updates continue; native provider usage fields in messages and historical
+usage fields in stored state are not scrubbed from those updates.
+
+The legacy `onDurable` callback still runs when a report is intentionally
+discarded, so provider adapters can advance local counters and deduplication
+state. In disabled mode it acknowledges discard, not a disk write;
+`mutateAgentState` is not invoked. With reporting enabled, the callback follows
+the local outbox write.
+
+A disabled server acknowledges `{ success: true, discarded: true }` without
+inspecting, validating, locking, logging, storing or relaying the report. An
+older opted-in client may remove its outbox record after that acknowledgment;
+the server has not retained the report. Both ends must opt in for retention.
+
+The usage tests use fake transports and storage. CLI endpoint defaults, push,
+token-upload policy, remote-log policy and the complete outbound inventory
+remain separate work. The full fresh-home first-run/session/message network
+recording is pending.

@@ -322,10 +322,13 @@ export class ApiSessionClient extends EventEmitter {
     private pendingUsageReports = new Map<string, ProviderUsageReport & { sessionId: string }>();
     private localUsageOutboxRecords = new Map<string, DurableUsageOutboxRecord>();
     private outstandingUsageEnqueues = new Set<Promise<void>>();
-    private readonly durableUsageOutbox: DurableUsageOutbox;
+    // Capture the explicit choice for this session; changing the environment
+    // later must not silently enable reporting or replay an existing backlog.
+    private readonly usageReportingEnabled = process.env.BELLOX_USAGE_REPORTING === '1';
+    private readonly durableUsageOutbox: DurableUsageOutbox | null;
     private readonly usageEnqueueLock = new AsyncLock();
     private readonly sendSync: InvalidateSync;
-    private readonly usageSync: InvalidateSync;
+    private readonly usageSync: InvalidateSync | null;
     private readonly receiveSync: InvalidateSync;
     private reconnectCapabilityHeld = false;
 
@@ -335,11 +338,17 @@ export class ApiSessionClient extends EventEmitter {
         this.sessionId = session.id;
         this.metadata = session.metadata;
         this.metadataVersion = session.metadataVersion;
+        // Keep historical state intact. Disabling reports prevents usage work;
+        // unrelated encrypted state updates may retain already-stored fields.
         this.agentState = session.agentState;
         this.agentStateVersion = session.agentStateVersion;
-        this.durableUsageOutbox = new DurableUsageOutbox(configuration.happyHomeDir, this.sessionId);
-        this.restorePendingUsageReportsFromAgentState();
-        this.restorePendingUsageReportsFromDisk();
+        this.durableUsageOutbox = this.usageReportingEnabled
+            ? new DurableUsageOutbox(configuration.happyHomeDir, this.sessionId)
+            : null;
+        if (this.usageReportingEnabled) {
+            this.restorePendingUsageReportsFromAgentState();
+            this.restorePendingUsageReportsFromDisk();
+        }
         this.encryptionKey = session.encryptionKey;
         this.encryptionVariant = session.encryptionVariant;
         if (initialOptions.skipExistingMessages) {
@@ -347,7 +356,9 @@ export class ApiSessionClient extends EventEmitter {
             this.skipExistingMessages(queueMessageIds, throughSeq, prioritizedQueueMessageId);
         }
         this.sendSync = new InvalidateSync(() => this.flushOutbox());
-        this.usageSync = new InvalidateSync(() => this.flushProviderUsageReports());
+        this.usageSync = this.usageReportingEnabled
+            ? new InvalidateSync(() => this.flushProviderUsageReports())
+            : null;
         this.receiveSync = new InvalidateSync(async () => {
             const generation = this.transportGeneration;
             try { await this.fetchMessages(); }
@@ -412,7 +423,7 @@ export class ApiSessionClient extends EventEmitter {
             this.rpcHandlerManager.onSocketConnect(this.socket);
             this.receiveSync.invalidate();
             this.sendSync.invalidate();
-            this.usageSync.invalidate();
+            this.usageSync?.invalidate();
         })
 
         // Set up global RPC request handler
@@ -1006,7 +1017,7 @@ export class ApiSessionClient extends EventEmitter {
 
     private applyClaudeSessionMessageSideEffects(body: RawJSONLines, reportUsage: boolean) {
         // Track usage from assistant messages
-        if (reportUsage && body.type === 'assistant' && body.message?.usage) {
+        if (this.usageReportingEnabled && reportUsage && body.type === 'assistant' && body.message?.usage) {
             try {
                 const providerMessageId = typeof body.message.id === 'string' ? body.message.id : null;
                 const eventId = providerMessageId ?? (typeof body.uuid === 'string' ? body.uuid : null);
@@ -1243,6 +1254,13 @@ export class ApiSessionClient extends EventEmitter {
             onDurable?: () => void;
         },
     ): Promise<void> {
+        if (!this.usageReportingEnabled) {
+            // Reporting is deliberately discarded. Acknowledge it so provider
+            // adapters can advance their in-memory counters and deduplication
+            // sets. Despite the legacy name, onDurable does not mean a disk
+            // write in this mode; mutateAgentState is never invoked.
+            return Promise.resolve().then(() => options?.onDurable?.());
+        }
         const enqueue = this.enqueueProviderUsageReport(report, options);
         this.outstandingUsageEnqueues.add(enqueue);
         void enqueue.finally(() => this.outstandingUsageEnqueues.delete(enqueue)).catch(() => {});
@@ -1256,6 +1274,8 @@ export class ApiSessionClient extends EventEmitter {
             onDurable?: () => void;
         },
     ): Promise<void> {
+        const { durableUsageOutbox, usageSync } = this;
+        if (!durableUsageOutbox || !usageSync) return;
         const usageReport = { ...report, sessionId: this.sessionId };
         logger.debugLargeJson('[SOCKET] Sending provider usage data:', usageReport);
         const cursorState = options?.mutateAgentState
@@ -1266,17 +1286,18 @@ export class ApiSessionClient extends EventEmitter {
             ...(cursorState ? { usageCursors: cursorState } : {}),
         };
         await this.usageEnqueueLock.inLock(async () => {
-            await this.durableUsageOutbox.write(record);
+            await durableUsageOutbox.write(record);
             this.localUsageOutboxRecords.set(report.key, record);
             this.pendingUsageReports.set(report.key, usageReport);
             options?.onDurable?.();
         });
-        await this.usageSync.invalidateAndAwait();
+        await usageSync.invalidateAndAwait();
     }
 
     sendProviderUsageLimitation(
         report: Omit<ProviderUsageReport, 'tokens' | 'cost' | 'costBasis'>,
     ): Promise<void> {
+        if (!this.usageReportingEnabled) return Promise.resolve();
         return this.sendProviderUsageReport({
             ...report,
             tokens: emptyUsageTokens(),
@@ -1286,6 +1307,7 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     private async flushProviderUsageReports(): Promise<void> {
+        if (!this.durableUsageOutbox || !this.usageSync) return;
         if (!this.socket.connected) {
             throw new Error('Socket is not connected');
         }
@@ -1352,6 +1374,7 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     private restorePendingUsageReportsFromDisk(): void {
+        if (!this.durableUsageOutbox) return;
         for (const record of this.durableUsageOutbox.load()) {
             const { report } = record;
             this.localUsageOutboxRecords.set(report.key, record);
@@ -1593,13 +1616,15 @@ export class ApiSessionClient extends EventEmitter {
      * Wait for socket buffer to flush
      */
     async flush(): Promise<void> {
-        await Promise.race([
-            Promise.allSettled(Array.from(this.outstandingUsageEnqueues)),
-            delay(10000),
-        ]);
+        if (this.usageSync) {
+            await Promise.race([
+                Promise.allSettled(Array.from(this.outstandingUsageEnqueues)),
+                delay(10000),
+            ]);
+        }
         await Promise.all([
             Promise.race([this.sendSync.invalidateAndAwait(), delay(10000)]),
-            Promise.race([this.usageSync.invalidateAndAwait(), delay(10000)]),
+            ...(this.usageSync ? [Promise.race([this.usageSync.invalidateAndAwait(), delay(10000)])] : []),
         ]);
         if (!this.socket.connected) {
             return;
@@ -1622,7 +1647,7 @@ export class ApiSessionClient extends EventEmitter {
         this.receiveAbort.abort();
         logger.debug('[API] socket.close() called');
         this.sendSync.stop();
-        this.usageSync.stop();
+        this.usageSync?.stop();
         this.receiveSync.stop();
         this.clearReconnectTimers();
         this.socket.close();

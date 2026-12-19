@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { preserveUsageOccurrenceTime, usageSessionMatchesSocketScope, validateUsagePayload } from './usageHandler';
+
+// Pure payload validation must never initialize a real database or event relay.
+vi.mock('@/storage/db', () => ({ db: {} }));
+vi.mock('@/app/events/eventRouter', () => ({ buildUsageEphemeral: vi.fn(), eventRouter: {} }));
+vi.mock('@/utils/log', () => ({ log: vi.fn() }));
 
 describe('validateUsagePayload', () => {
     const valid = {

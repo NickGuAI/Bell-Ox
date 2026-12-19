@@ -451,6 +451,18 @@
         "reason": "Creates RPC collectors through the disabled-by-default metrics factories."
       },
       {
+        "path": "packages/happyherd-server/sources/app/api/socket/usageHandler.integration.spec.ts",
+        "reason": "Proves default discard and preserves explicitly enabled validation and idempotent persistence using fakes."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket/usageHandler.spec.ts",
+        "reason": "Mocks storage, relay and logging so pure validation tests cannot initialize external services."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket/usageHandler.ts",
+        "reason": "Discards usage reports unless explicitly enabled, acknowledging discard without validation, locking, storage or relay."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/api/utils/enableMonitoring.spec.ts",
         "reason": "Proves disabled monitoring leaves health routes available without request recording or summary timers."
       },
@@ -717,11 +729,11 @@
       },
       {
         "path": "packages/bellox/src/api/apiSession.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Offline attachment tests cover blocked external transfers, selected destinations and auth isolation."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Offline attachment tests cover blocked external transfers, selected destinations and auth isolation. Proves default usage inactivity, opt-in reporting, preserved backlog, reconnect behavior and local accounting callbacks with fake transports."
       },
       {
         "path": "packages/bellox/src/api/apiSession.ts",
-        "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers."
+        "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers. Requires exact BELLOX_USAGE_REPORTING=1 before restoring, enqueuing or sending usage; preserves normal session messages and historical state."
       },
       {
         "path": "packages/bellox/src/archive/credentials.test.mjs",
