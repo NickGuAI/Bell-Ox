@@ -18,6 +18,30 @@
     {
       "source": "server/packages/happyherd-wire/vitest.config.ts",
       "target": "packages/happyherd-wire/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/src",
+      "target": "packages/happyherd-control-agent/src"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/bin",
+      "target": "packages/happyherd-control-agent/bin"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/package.json",
+      "target": "packages/happyherd-control-agent/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/tsconfig.json",
+      "target": "packages/happyherd-control-agent/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/vitest.config.ts",
+      "target": "packages/happyherd-control-agent/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/vitest.integration.config.ts",
+      "target": "packages/happyherd-control-agent/vitest.integration.config.ts"
     }
   ],
   "excluded": [
@@ -28,13 +52,22 @@
     {
       "path": "server/packages/happyherd-wire/src/commanderContext.test.ts",
       "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-control-agent/src/control.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-control-agent/src/session.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
     }
   ],
   "runtimeImport": {
     "repository": "https://github.com/NickGuAI/BellOx.git",
     "commit": "d2822ad635337eda58955b80029b90aa6045ac80",
     "packages": [
-      "packages/happyherd-wire"
+      "packages/happyherd-wire",
+      "packages/happyherd-control-agent"
     ],
     "supportPaths": [
       "packages/bellox/scripts/check-internal-package.cjs"

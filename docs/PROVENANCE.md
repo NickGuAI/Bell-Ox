@@ -44,3 +44,19 @@ Later slices extend the manifest's mappings, exclusions, `runtimeImport.packages
 and `runtimeImport.supportPaths`. Keep the pinned import commit and verify
 again. The control agent must land after wire; server and CLI/daemon packages
 remain for subsequent slices.
+
+## Control-agent slice
+
+All 30 files in `packages/happyherd-control-agent` are copied unchanged from
+the same pushed import snapshot. Their original upstream directory is
+`server/packages/happyherd-control-agent/`. The scoped manifest adds its six
+mappings and two original fixture exclusions; `control.test.ts` and
+`session.test.ts` are present with the synthetic fixtures restored by the
+import branch. The copied package also includes that branch's BellOx home
+changes, npm scripts and existing ESLint baseline.
+
+Workspace order is wire, control-agent, BellOx. Typechecking builds wire first.
+Root ESLint adds only Node's two timer globals used by this package. Its
+private-artifact check reuses the helper landed with wire. No server or CLI/daemon
+source is imported here. The verifier now compares 72 package/support files
+to the pinned import snapshot. All existing main tests remain enabled.
