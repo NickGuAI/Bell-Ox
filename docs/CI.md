@@ -143,6 +143,7 @@ reflector stops its agents through POSIX process groups.
 | --- | --- |
 | Observer tests (6) | The evidence window, the agent's instructions and its single `codex exec` call. |
 | Reflector and skill tests (75) | Roster discovery, staging, validation, atomic publish with rollback, the audit, process-group cleanup, and the skill text's contract. |
+| `src/memory/jobs.test.mjs` in the Node checks | `bellox memory observe` and `reflect` run the shipped scripts with the BellOx home and, for the reflector, `bellox` as the roster command; their exit code comes back; the harness is one setting (first supported: Codex); a missing or old Python, a missing harness, an unsupported harness and Windows are refused with the reason. |
 | `test/memory-package.test.mjs` in the Node checks | The npm package contains the two scripts, the skill text and the secret patterns, and none of the tests. |
 | `src/memory/roles.test.mjs` in the Node checks | A role folder has the shape the memory jobs and the session loader read, and its role file names no Commander; existing memory is kept byte for byte; linked folders are refused; the data behind `bellox memory list` and `show`. On Linux and macOS it also runs the unchanged reflector's roster discovery on BellOx role folders. |
 
