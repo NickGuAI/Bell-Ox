@@ -49,7 +49,7 @@ path named must exist.
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
-| f. Roles, skills, Hub | – | Nothing yet. | – |
+| f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
 | g. Who may trigger | – | Nothing yet. | – |
 | h. Memory | `packages/bellox/src/memory/` | HappyHerd's memory observer and reflector, shipped unchanged in `packages/bellox/memory/`, pass their own tests with the oldest and the newest Python on Linux and macOS, and the package ships them without tests or Python caches; see [Memory jobs](#memory-jobs). A role folder has the shape the scripts and the session loader read and holds no persona; existing memory is kept and links are refused; the unchanged reflector accepts BellOx role folders as its roster. | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs` |
 | i. Drive backup | – | Nothing yet. | – |
@@ -193,6 +193,26 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
+## Hub jobs
+
+The comment watcher ships in `packages/bellox/hub/scripts/watch_comments.py`.
+Its existing tests run unchanged apart from replacing private literals with
+synthetic names and IDs. The separate `hub-jobs` job uses the memory job's
+Python matrix: 3.10/latest on Linux and 3.9/latest on macOS. Windows is left
+out because the watcher uses POSIX locks, alarms and process groups.
+
+The suite covers routing by anchor, remembering moved or removed anchors,
+once-only delivery, start boundaries, shared state, deterministic retry IDs,
+agent-label filtering, time limits, locks, dry runs and private error output.
+The commands use injected fakes; two tests run local fixture children only.
+`test/hub-package.test.mjs` checks that npm ships the script without tests or
+Python caches on every OS/Node matrix entry. Run the Python suite locally:
+
+```sh
+cd packages/bellox/hub
+python3 -m unittest discover -s tests -p 'test_*.py' -v
+```
+
 ## Maintainer setup
 
 1. Require pull requests for `main` and require the CI checks listed below in a
@@ -209,7 +229,7 @@ cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations, the 4 memory-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |
