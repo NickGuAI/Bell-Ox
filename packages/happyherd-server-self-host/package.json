@@ -35,7 +35,7 @@
     "generate": "prisma generate --schema=prisma/schema.prisma",
     "postinstall": "node scripts/postinstall.cjs",
     "pack:check": "node ../bellox/scripts/check-internal-package.cjs",
-    "test": "node --test --test-concurrency=1 index.test.cjs",
+    "test": "node --test --test-concurrency=1",
     "typecheck": "node --check index.cjs && node --check scripts/build-runtime.cjs && node --check scripts/postinstall.cjs",
     "lint": "eslint index.cjs index.test.cjs bin scripts"
   },

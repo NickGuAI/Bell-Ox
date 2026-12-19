@@ -143,6 +143,10 @@
       {
         "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
         "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server-self-host/package.json",
+        "reason": "Its test script lets Node find index.test.cjs instead of naming it, as the repository's test discovery rule requires."
       }
     ]
   }
