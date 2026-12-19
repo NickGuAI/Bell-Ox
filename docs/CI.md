@@ -60,6 +60,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
 | c. Terminal first run | `packages/happyherd-control-agent/src/terminalAuth/` | On every OS/Node matrix entry: account-control approval validates canonical request keys and matching account ownership, reuses the encrypted response contract, bounds login polling, refuses invalid responses, and hides transport details in errors. CLI routing awaits the CLI import; see [Terminal account-control approval](#terminal-account-control-approval). | `packages/happyherd-control-agent/src/auth.test.ts`, `packages/happyherd-control-agent/src/terminalAuth/approve.test.ts` |
+| c. Terminal pairing | `packages/bellox/src/terminalPairing/` | On every OS/Node matrix entry, two synthetic account machines exercise the real daemon pairing state through a fake authenticated catalog and RPC transport. The Vitest unit tests prove exact target identity, account isolation, expiry, cancellation, replay and collision refusal, bounded RPC waiting, malformed-input rejection, and original-request receipt recovery after a lost response. Existing wire schemas and daemon expiry/receipt owners remain unchanged. Check/confirm clients and the command handler are covered; CLI routing is a later slice, and two physical machines or installed commands are not proven. | `packages/bellox/src/terminalPairing/index.test.ts` |
 
 ### d. Data policy
 

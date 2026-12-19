@@ -1296,6 +1296,18 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/terminalPairing/command.ts",
+        "reason": "Adds terminal pairing check and confirm commands using explicit machine identity and request IDs while preserving existing receipt semantics."
+      },
+      {
+        "path": "packages/bellox/src/terminalPairing/index.test.ts",
+        "reason": "Tests two synthetic account machines through the real pairing service, including wrong-account, expired, cancelled, replayed and colliding codes, identity mismatches and lost-response recovery."
+      },
+      {
+        "path": "packages/bellox/src/terminalPairing/index.ts",
+        "reason": "Adds the terminal pairing client using the authenticated account catalog and existing wire schemas, daemon identity checks, expiry and retry receipts."
+      },
+      {
         "path": "packages/bellox/src/test-setup.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
