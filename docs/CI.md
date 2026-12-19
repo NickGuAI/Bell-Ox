@@ -49,7 +49,7 @@ path named must exist.
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. Trash uses the shared sign-in and checked account, accepts an empty success response, and preserves access, missing-file, rate-limit and approval errors. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
-| f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
+| f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
 | g. Who may trigger | – | Nothing yet. | – |
 | h. Memory | `packages/bellox/src/memory/` | HappyHerd's memory observer and reflector, shipped unchanged in `packages/bellox/memory/`, pass their own tests with the oldest and the newest Python on Linux and macOS, and the package ships them without tests or Python caches; see [Memory jobs](#memory-jobs). A role folder has the shape the scripts and the session loader read and holds no persona; existing memory is kept and links are refused; the unchanged reflector accepts BellOx role folders as its roster. | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs` |
 | i. Drive backup | `packages/bellox/src/backup/` | Snapshot packing preserves allowed UTF-8 state byte for byte, records sizes and SHA-256 hashes, and verifies the full archive. Credentials, keys, caches, logs, unknown files, links and recognized secret content cannot enter a snapshot. Corruption, missing content, unsafe paths, duplicate names, incomplete roles and size limits are checked on every OS/Node matrix entry. The home `credentials.key` is excluded. The durable background queue uploads through the managed Drive folder, retries without blocking local work, resumes after restart, reconciles lost replies by checking bytes, and refuses account changes, duplicate folders and corrupt jobs. Awaited shutdown drains accepted captures, uploads, receipts and failure writes before cleanup; status reads create no folders. | `packages/bellox/src/backup/snapshot.test.mjs`, `packages/bellox/src/backup/queue.test.mjs` |
@@ -57,7 +57,7 @@ path named must exist.
 | k. Clean-machine run | – | Nothing yet. | – |
 | l. HappyHerd side | – | Checked in the HappyHerd repository. | – |
 | m. HTML artifacts | `packages/bellox/src/artifacts/` | vercel is found and checked (missing, too old, signed out) before anything runs; on Windows its `.cmd` shim gets only arguments that `cmd.exe` cannot misread. Publish makes a preview, never production, and keeps a local record; a new version keeps the comment state that a poll wrote meanwhile. Comments are returned once across polls, replies and resolves reach vercel unchanged, and a thread ID can never become an option. The `bellox artifact` commands print text or one JSON document, report each failure with a code, and exit 2 on wrong usage. | `packages/bellox/src/artifacts/vercel.test.mjs`, `packages/bellox/src/artifacts/publish.test.mjs`, `packages/bellox/src/artifacts/comments.test.mjs`, `packages/bellox/src/artifacts/command.test.mjs` |
-| n. Credentials | `packages/bellox/src/credentials/` | Offline fake Google tests on every OS/Node matrix entry prove local authenticated encryption, private folder/Sheet checks, names-only listing, deletion, real-child environment injection, safe errors, and refusal of missing/wrong keys, damaged rows, duplicate Sheets and unsafe key files. The command handler reads stdin or a hidden prompt, restores terminal state, passes values only in the child environment, inherits child stdin/stdout/stderr, preserves exit status and reports safe text or JSON; the JSON status follows child output. Invalid arguments never echo input values. | `packages/bellox/src/credentials/store.test.mjs`, `packages/bellox/src/credentials/command.test.mjs`, `packages/bellox/src/credentials/input.test.mjs` |
+| n. Credentials | `packages/bellox/src/credentials/` | Offline fake Google tests on every OS/Node matrix entry prove local authenticated encryption, private folder/Sheet checks, names-only listing, deletion, real-child environment injection, safe errors, and refusal of missing/wrong keys, damaged rows, duplicate Sheets and unsafe key files. The command handler reads stdin or a hidden prompt, restores terminal state, passes values only in the child environment, inherits child stdin/stdout/stderr, preserves exit status and reports safe text or JSON; the JSON status follows child output. Invalid arguments never echo input values. [Credentials](CREDENTIALS.md) documents the commands, key location and protection limits. | `packages/bellox/src/credentials/store.test.mjs`, `packages/bellox/src/credentials/command.test.mjs`, `packages/bellox/src/credentials/input.test.mjs` |
 
 ## Local checks
 
@@ -206,6 +206,8 @@ Each pull request and push to `main` runs the checks on `ubuntu-latest`,
 major. The lockfile fixes package dependencies; action references use full commit
 SHAs. CI has read-only repository permissions.
 
+The 12 OS/Node matrix entries run in parallel within GitHub's concurrency limits.
+
 | Node | Reason |
 | --- | --- |
 | 20 | Existing runtime compatibility floor; tested for compatibility only. |
@@ -266,6 +268,12 @@ a permission failure; regressions also verify live group members are killed
 and real permission failures remain errors. The separate `hub-jobs` job uses the memory job's
 Python matrix: 3.10/latest on Linux and 3.9/latest on macOS. Windows is left
 out because the watcher uses POSIX locks, alarms and process groups.
+
+The watcher runs `gwscli people get_user_profile` to check the selected account,
+then `gwscli docs read_doc --documentId=… --commentsIncluded` and reads its
+`content` object. The 65 tests cover both command boundaries: Google failures
+cannot dispatch, and routing, roster lookup and delivery invoke `bellox`.
+They also cover the OldBlue label and the separate default state folder.
 
 The suite covers routing by anchor, remembering moved or removed anchors,
 once-only delivery, start boundaries, shared state, deterministic retry IDs,

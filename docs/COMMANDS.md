@@ -22,7 +22,7 @@ bellox
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
-├─ credentials list · run · add (new) · remove (new)                     saved secrets, used by agents only through run
+├─ credentials list · run · add (new) · remove (new)                     encrypted secrets; run injects them into a child environment
 ├─ automation  list · create · update · pause · resume · run-now · delete · history · stop-run · abandon-run
 ├─ server · daemon · doctor · sandbox · integration
 ```
@@ -102,14 +102,14 @@ Builds of HappyHerd made before this commit can lack some of these commands.
 
 ## Credentials
 
-Task point [(n)](../ROADMAP.md#n-credentials). The user adds and removes credentials in the terminal. The basic store is a Google Sheet named `credentials` in the BellOx Drive folder, for the user's own eyes only. Agents get a credential only through `bellox credentials run`. How the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly is an [open design point](../ROADMAP.md#n-credentials). `add` and `remove` are proposals.
+Task point [(n)](../ROADMAP.md#n-credentials). The store and handler are implemented; CLI router registration follows the runtime import. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd credentials list` | List the account's saved credentials, without their secrets. | `happyherd credentials list [--json]` | Adapted (n): lists what is in the `credentials` Sheet, not on the sync server; still without the secrets. |
-| `happyherd credentials run` | Run a command with chosen credentials in its environment. | `happyherd credentials run --env VAR=<name\|id> -- <command> [args...]` | Adapted (n): takes the secret from the `credentials` Sheet, not from the sync server. The only way an agent gets a credential. |
-| `bellox credentials add` | Save a credential under a name. The secret is typed at a hidden prompt, not given on the command line. | `bellox credentials add <name> [--json]` | New (n), proposal. |
-| `bellox credentials remove` | Delete a saved credential. | `bellox credentials remove <name> [--json]` | New (n), proposal. |
+| `bellox credentials list` | List names only. | `bellox credentials list [--json]` | Adapted (n): encrypted Google Sheet store. |
+| `bellox credentials run` | Put selected values in a child's environment, inherit its streams and return its exit status. | `bellox credentials run [--json] --env VAR=<name> -- <command> [args...]` | Adapted (n): repeated `--env` mappings; JSON status follows child output. |
+| `bellox credentials add` | Save a value from stdin or a hidden prompt under a name. | `bellox credentials add <name> [--json]` | New (n). No value argument. |
+| `bellox credentials remove` | Remove an active entry. | `bellox credentials remove <name> [--json]` | New (n). Does not revoke the credential at its provider. |
 
 ## Machines and pairing
 
@@ -265,4 +265,4 @@ These exist in the source but are not listed by `--help`.
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
 2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `drive`, `backup`, `restore` and `archive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md). Task point (m) settled `artifact`.
-3. **Saved credentials without the app.** They can only be added in the HappyHerd app today. Decided on 19 December 2026: in BellOx the user adds and removes them in the terminal, and the basic store is the `credentials` Sheet in the BellOx Drive folder ([task point n](../ROADMAP.md#n-credentials)). Still open: how the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly.
+3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

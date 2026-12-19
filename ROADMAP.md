@@ -82,11 +82,11 @@ Added on 19 December 2026. Runs after the runtime import (b) and the Google rout
 
 - The user adds and removes credentials with the BellOx command line tool.
 - The basic store is a Google Sheet named `credentials` in the BellOx Drive folder. The Sheet is for the user's own eyes only.
-- Agents have no direct way to read the Sheet. They must go through the BellOx command line tool, as `credentials run --env VAR=<name> -- <command>` does today: the secret goes into that command's environment.
+- `credentials run --env VAR=<name> -- <command>` puts the value in the child's environment. Child input and output pass through; BellOx's own output never prints values.
 - Optional: a minimal local page to view the credentials, or a 1Password CLI backend.
-- **Open design point:** the agent holds the same Google sign-in as the user, so the store must make a direct read of the Sheet useless or impossible. How is not decided.
+- **Protection design:** values use local AES-256-GCM encryption; the key stays in the BellOx home. A direct Sheet read exposes names and ciphertext. An agent running as the same OS user can still read the key or use a value through a command; this is not an isolation boundary against that agent.
 
-Proposed commands: [Credentials](docs/COMMANDS.md#credentials).
+Store and handler implemented; CLI router registration follows the runtime import. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### The twelve steps of the first roadmap
 
