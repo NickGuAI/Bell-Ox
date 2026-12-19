@@ -203,6 +203,67 @@ def read_hub(document):
     return pages, anchors
 
 
+
+def allowed_authors(document, owner):
+    """Read the README list each run. Names are display names, not identities."""
+    if not isinstance(owner, str) or not owner.strip():
+        raise WatchError("gwscli did not report the owner's display name")
+    owner = owner.strip()
+    readmes = [tab for tab in walk_tabs(document.get("tabs"))
+               if (tab.get("tabProperties", {}).get("title") or "").strip() == "README"]
+    if len(readmes) > 1:
+        raise WatchError("The hub has more than one README tab")
+    if not readmes:
+        return {owner}
+    body = (readmes[0].get("documentTab") or {}).get("body") or {}
+    found, names = False, set()
+    for block in body.get("content") or []:
+        paragraph = block.get("paragraph") or {}
+        elements = [element for element in paragraph.get("elements") or []
+                    if not element.get("suggestedInsertionIds")
+                    and not (element.get("textRun") or {}).get("suggestedInsertionIds")
+                    and not (element.get("person") or {}).get("suggestedInsertionIds")]
+        text = "".join((element.get("textRun") or {}).get("content") or ""
+                       for element in elements).strip()
+        heading = text.lstrip("#").strip()
+        if heading == "Who may trigger agents":
+            if found:
+                raise WatchError("The README has more than one author list")
+            found = True
+            continue
+        if not found:
+            continue
+        style = (paragraph.get("paragraphStyle") or {}).get("namedStyleType") or ""
+        if style.startswith("HEADING_") or re.match(r"^#{1,6}\s", text):
+            break
+        people = [(element.get("person") or {}).get("personProperties") or {}
+                  for element in elements if element.get("person")]
+        bullet = "bullet" in paragraph or bool(re.match(r"^[-*]\s", text))
+        if people and (bullet or not text.strip("-*,; \t\n")):
+            for person in people:
+                value = person.get("name")
+                if isinstance(value, str) and value.strip():
+                    names.add(value.strip())
+        elif bullet:
+            value = re.sub(r"^[-*]\s+", "", text).strip()
+            if value:
+                names.add(owner if value == "{{OWNER}}" else value)
+    return names if found else {owner}
+
+
+def author_name(post):
+    author = post.get("author") or {}
+    value = author.get("displayName")
+    return value.strip() if isinstance(value, str) and not author.get("anonymous") else ""
+
+
+def authorized_thread(thread, allowed):
+    """Unauthorized posts never become instructions or thread context."""
+    posts = [thread.get("headPost") or {}] + list(thread.get("replies") or [])
+    posts = [post for post in posts if author_name(post) in allowed]
+    return dict(thread, headPost=posts[0], replies=posts[1:]) if posts else None
+
+
 def entries(thread):
     """Posts in creation order, without deleted ones. Editing an old reply
     does not make it new; replies may come in any order."""
@@ -306,7 +367,7 @@ class Watcher:
         for number, entry in enumerate(shown):
             if number == 1 and len(shown) < len(ordered):
                 lines.append("  (%d earlier replies are left out; read them in the hub)" % (len(ordered) - len(shown)))
-            lines.append("  %s, %s: %s" % (agent_name(entry, self.names) or "User",
+            lines.append("  %s, %s: %s" % (agent_name(entry, self.names) or author_name(entry),
                                            entry["createTime"], entry.get("content") or ""))
         lines += ["", 'Do what the section "Comments on your page" of the happyherd-project-manager skill says.'
                   if self.args.tab else
@@ -372,9 +433,29 @@ class Watcher:
     def run_once(self, state):
         document = self.read_document()
         pages, anchors = read_hub(document)
+        allowed = allowed_authors(document, self.owner_name)
         threads = [thread for thread in document.get("comments") or [] if thread.get("commentId")]
         hub = self.update_hub(places={thread["commentId"]: anchors[thread["anchorId"]]
                                       for thread in threads if thread.get("anchorId") in anchors})
+        permitted = []
+        for thread in threads:
+            filtered = authorized_thread(thread, allowed)
+            pending = state.get("pending") or {"entries": {}}
+            last_id = pending["entries"].get(thread["commentId"])
+            if last_id:
+                last = next((post for post in entries(thread) if post["postId"] == last_id), None)
+                if last and author_name(last) not in allowed:
+                    # Keep the retry identity: the previous send may have queued.
+                    # Revocation removes text but cannot retract a queued message.
+                    retained = [post for post in entries(filtered or {})
+                                if parse_time(post["createTime"]) <= parse_time(last["createTime"])]
+                    if retained:
+                        pending["entries"][thread["commentId"]] = retained[-1]["postId"]
+                    else:
+                        pending["entries"].pop(thread["commentId"], None)
+            if filtered is not None:
+                permitted.append(filtered)
+        threads = permitted
         if self.args.tab:
             page = pages.get(self.args.tab)
             if not page:
