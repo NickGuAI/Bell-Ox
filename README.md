@@ -46,7 +46,7 @@ As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which k
 What that means today:
 
 - **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install -g bellox`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
-- **In `main`:** the plan and the design documents; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; code that no command reaches yet: the Google adapter, HTML artifacts on Vercel, the policy of the CPU and memory guard, and HappyHerd's memory jobs; the Hub template; the role guides and their skills.
+- **In `main`:** the plan and the design documents; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; code that no command reaches yet, for Google (e), memory (h), the CPU and memory guard (j) and HTML artifacts (m), listed by task point in [What CI proves](docs/CI.md#what-ci-proves); the Hub template; the role guides and their skills.
 - **Next:** most commands arrive with the runtime import (b). The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 ## Documents
