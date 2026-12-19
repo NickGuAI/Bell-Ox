@@ -111,11 +111,11 @@ pushed range. It fails on any of these private literals:
 
 | Kind | Examples of what fails | What passes |
 | --- | --- | --- |
-| Home path | `/home/<name>`, `/Users/<name>`, `C:\Users\<name>` | `~/`, `$HOME`, URLs, relative paths |
+| Home path | `/home/<name>`, `/Users/<name>`, `C:\Users\<name>` | `~/`, `$HOME`, URLs, relative paths, placeholder users such as `test`, `user`, `example-…` |
 | E-mail address | a personal or work address | GitHub noreply, `noreply@…`, `example.com`, `.test` |
 | Commit identity | an author or committer e-mail that is not a GitHub noreply address | `<id>+<login>@users.noreply.github.com` |
-| Session or document identifier | UUIDs, session and message IDs, Google Docs, Notion, Slack and chat links | synthetic values such as all zeros |
-| Private network address | `10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `fd…` addresses; `.local`, `.internal`, `.lan`, `.ts.net` host names | `127.0.0.1`, `192.0.2.x`, `203.0.113.x`, range boundaries |
+| Session or document identifier | UUIDs, session and message IDs, Google Docs, Notion, Slack and chat links | synthetic values: all zeros, counting characters, or words such as `fixture`, `example`, `test` |
+| Private network address | `10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `fd…` addresses; machine names (with a hyphen or a digit) under `.local`, `.internal` or `.lan`, and `.ts.net` names | `127.0.0.1`, `192.0.2.x`, `203.0.113.x`, range boundaries, code such as `flags.local` |
 | Secret | private keys and GitHub, AWS, Slack, npm, Google and API tokens | obvious fakes such as `ghp_xxxx…` |
 
 CI logs of this public repository show only the first and last characters of a
