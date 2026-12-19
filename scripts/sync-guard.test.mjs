@@ -133,6 +133,48 @@ test('a planted module folder without a row, or a stale path in the map, fails a
 
 const script = fileURLToPath(new URL('sync-guard.mjs', import.meta.url));
 
+test('the map is checked in the merge result, so a branch cut before the map passes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-merge-'));
+  const identity = '1+bot@users.noreply.github.com';
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
+  const git = (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: directory, encoding: 'utf8', env }).trim();
+  const write = (path, text) => {
+    mkdirSync(join(directory, dirname(path)), { recursive: true });
+    writeFileSync(join(directory, path), text);
+  };
+  const commit = (message) => {
+    git('add', '.');
+    git('commit', '--quiet', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const check = (...refs) => spawnSync(process.execPath, [script, ...refs], { cwd: directory, encoding: 'utf8', env: { ...env, PR_BODY: '' } });
+  try {
+    git('init', '--quiet');
+    write('packages/demo/src/old/run.ts', 'export const run = 1;\n');
+    write('packages/demo/src/old/run.test.mjs', 'test\n');
+    write('docs/CI.md', '# Checks\n');
+    commit('Start without a map');
+    git('checkout', '--quiet', '-b', 'feature');
+    write('README.md', 'Feature notes.\n');
+    const head = commit('Branch cut before the map');
+    git('checkout', '--quiet', 'main');
+    write('docs/CI.md', mapDoc('| a | `packages/demo/src/old/` | runs | `packages/demo/src/old/run.test.mjs` |'));
+    const main = commit('Add the map');
+    git('merge', '--quiet', '--no-ff', '--no-edit', 'feature');
+    const merged = git('rev-parse', 'HEAD');
+
+    const inMerge = check(main, head, merged);
+    assert.equal(inMerge.status, 0, inMerge.stdout);
+    assert.match(inMerge.stdout, /\| pass \| 1 task point row\(s\), 2 path\(s\) \|/);
+    const inBranch = check(main, head);
+    assert.equal(inBranch.status, 1);
+    assert.match(inBranch.stdout, /docs\/CI.md has no map/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('the command reads the change and the map from git; the escape waives only the two rules', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-'));
   const identity = '1+bot@users.noreply.github.com';

@@ -168,8 +168,11 @@ const isCommit = (ref) => {
   }
 };
 
-// Changes between the merge base and head, and the directories under packages/ at the merge base.
-export function readChanges(base, head) {
+// Changes between the merge base and head, the directories under packages/ at
+// the merge base, and the map with every path of tree: in CI the result of
+// merging the pull request, so a branch cut before a map change is judged by
+// what main will hold.
+export function readChanges(base, head, tree = head) {
   const from = isCommit(base) ? git(['merge-base', base, head]).trim() : `${head}^`;
   const fields = git(['diff', '--name-status', '-z', '--find-renames', from, head]).split('\0');
   const changes = [];
@@ -187,15 +190,16 @@ export function readChanges(base, head) {
     }
     return all;
   };
-  const headPaths = paths(head);
-  const map = headPaths.has(CI_DOC) ? readMap(git(['show', `${head}:${CI_DOC}`])) : null;
+  const headPaths = paths(tree);
+  const map = headPaths.has(CI_DOC) ? readMap(git(['show', `${tree}:${CI_DOC}`])) : null;
   return { changes, baseDirectories: paths(from, 'packages'), map, headPaths };
 }
 
 function main() {
   const base = process.env.GUARD_BASE || process.argv[2] || 'origin/main';
   const head = process.env.GUARD_HEAD || process.argv[3] || 'HEAD';
-  const result = evaluate({ ...readChanges(base, head), body: process.env.PR_BODY ?? '' });
+  const tree = process.env.GUARD_TREE || process.argv[4] || head;
+  const result = evaluate({ ...readChanges(base, head, tree), body: process.env.PR_BODY ?? '' });
   const summary = summarize(result);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   if (process.env.GITHUB_ACTIONS === 'true') {

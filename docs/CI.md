@@ -185,6 +185,10 @@ three rules. It runs again when the description is edited.
 | This file keeps up | A new module folder (`packages/<name>/src/<folder>/`), a new package or a new workflow arrives without a change to `docs/CI.md`. |
 | The map is current | A folder directly under `packages/*/src/` has no row in [What CI proves](#what-ci-proves), or the map names a path that does not exist. |
 
+The first two rules look at the pull request's own changes. The third looks at
+the result of merging it into `main`, so a branch made before a map change
+needs no update for it.
+
 Tests are `*.test.*` and `*.spec.*` files, files under `test/`, `tests/` or
 `__tests__/`, and Python `test_*.py` or `*_test.py`. Test helpers (`fake-*`,
 `testing/`, `fixtures/`) and Markdown files count as neither source nor test.
