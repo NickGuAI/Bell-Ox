@@ -4302,6 +4302,50 @@ describe('daemon session continuity', () => {
     }
   });
 
+  // BellOx: a worker or reviewer is a fresh side chat. It starts without its parent's role,
+  // so the session loader gives it no memory; a side chat that inherits keeps the role.
+  it.each(['claude', 'codex'] as const)('starts a fresh %s side chat of a role session without the role', async (provider) => {
+    mocks.authoritativeActive = true;
+    daemonRun = startDaemon();
+    await vi.waitFor(() => expect(mocks.controlHandlers).toBeDefined());
+    const control = mocks.controlHandlers as CapturedControlHandlers;
+    const settings = provider === 'codex'
+      ? codexAdvertisedDefaultSettings
+      : { provider, model: 'default', effort: 'max', permission: 'default' };
+    const parentMetadata: Metadata = {
+      path: process.cwd(), flavor: provider, host: 'test-host', hostPid: 9876,
+      machineId: 'machine-1', homeDir: '/home/test', happyHomeDir: '/home/test/.bellox',
+      happyLibDir: '/srv/bellox', happyToolsDir: '/srv/bellox/tools', commanderId: 'project-a',
+      ...(provider === 'claude' ? { claudeSessionId: '11111111-1111-4111-8111-111111111111' } : { codexThreadId: 'thread-parent' }),
+    };
+    mocks.resolveLocalReconnectableSession.mockResolvedValue({ id: 'pm-session', metadata: parentMetadata });
+    let pid = 5900;
+    for (const context of ['fresh', 'inherit'] as const) {
+      vi.mocked(prepareCommanderContext).mockClear();
+      mocks.postSideChatBrief.mockClear();
+      mocks.spawnHappyHerdCLI.mockClear().mockReturnValue({ pid: ++pid, kill: vi.fn(), on: vi.fn() });
+      const creation = control.sideChat({
+        action: 'create', parentSessionId: 'pm-session', brief: sideChatBrief, launch: { provider }, context,
+      });
+      await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
+      const childId = `${context}-child-${pid}`;
+      control.onHappyHerdSessionWebhook(childId, {
+        ...parentMetadata, ...(context === 'fresh' ? { commanderId: undefined } : {}), hostPid: pid,
+        parentSessionId: 'pm-session', isSideChat: true, spawnSettings: settings,
+      }, {
+        encryptionKey: new Uint8Array(32).fill(7), encryptionVariant: 'dataKey',
+        seq: 1, metadataVersion: 1, agentStateVersion: 1,
+      });
+      await expect(creation).resolves.toMatchObject({ success: true, context, sessionId: childId });
+      if (context === 'fresh') {
+        expect(prepareCommanderContext).toHaveBeenCalledWith(undefined, parentMetadata.path);
+        expect(prepareCommanderContext).not.toHaveBeenCalledWith('project-a', expect.anything());
+      } else {
+        expect(prepareCommanderContext).toHaveBeenCalledWith('project-a', parentMetadata.path);
+      }
+    }
+  });
+
   it.each([
     ['claude', 'default', 'max', 'default'],
     ['gemini', null, null, null],

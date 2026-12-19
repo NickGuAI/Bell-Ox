@@ -41,6 +41,7 @@ import { handleCodexCommand } from './commands/codexCommand'
 import { sanitizeSessionEnvironment } from './daemon/sessionEnvironment'
 import { handleAutomationCommand } from './commands/automation'
 import { handleCommanderCommand } from './commands/commander'
+import { handleMemoryCommand } from './commands/memory'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
 import { handleContextFolderCommand } from './commands/contextFolder'
@@ -176,6 +177,14 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'commander') {
     try {
       await handleCommanderCommand(args.slice(1));
+    } catch (error) {
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
+      process.exit(1)
+    }
+    return;
+  } else if (subcommand === 'memory') {
+    try {
+      process.exitCode = await handleMemoryCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       process.exit(1)
@@ -798,7 +807,7 @@ ${chalk.bold('Usage:')}
   bellox grok              Start GrokBuild through ACP
   bellox dsh               Start dsh through ACP
   bellox acp               Start a generic ACP-compatible agent
-  bellox commander         List/create Commanders and seed shared knowledge
+  bellox memory            Show and keep what OldBlue and project managers remember
   bellox automation        Manage machine-local schedules and runs
   bellox server            Run a local sync server and web app
   bellox connect           Connect provider tokens or named local accounts

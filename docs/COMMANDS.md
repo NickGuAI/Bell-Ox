@@ -257,7 +257,7 @@ Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML a
 | `happyherd daemon status` | Show its state. | `happyherd daemon status` | As is. |
 | `happyherd daemon list` | List the sessions it runs. | `happyherd daemon list` | As is. |
 | `happyherd automation list` | List this machine's schedules. | `happyherd automation list [--json]` | As is. |
-| `happyherd automation create` | Add a schedule: an agent run, a memory upkeep run, or a fixed program. | `happyherd automation create --name NAME --kind scheduled\|memory-maintenance --instruction TEXT --schedule CRON --timezone IANA --workspace PATH --rail claude\|codex` | Adapted (h): `--commander` becomes the role the run belongs to, OldBlue or a project manager. |
+| `happyherd automation create` | Add a schedule: an agent run, a memory upkeep run, or a fixed program. | `happyherd automation create --name NAME --kind scheduled\|memory-maintenance --instruction TEXT --schedule CRON --timezone IANA --workspace PATH --rail claude\|codex` | Adapted (h): `--role oldblue\|PROJECT_ID\|none` names the role the run belongs to, OldBlue or a project manager; `--commander` stays as a hidden alias. |
 | `happyherd automation update` | Change a schedule. | `happyherd automation update ID [the same optional flags]` | Adapted (h): as for `create`. |
 | `happyherd automation pause` | Pause a schedule. | `happyherd automation pause ID [--json]` | As is. |
 | `happyherd automation resume` | Resume it. | `happyherd automation resume ID [--json]` | As is. |
