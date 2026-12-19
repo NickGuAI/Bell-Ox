@@ -1,0 +1,284 @@
+// Installs the packed bellox tarball into a clean global prefix with an empty
+// home, then checks that the installed command keeps all of its state in
+// ~/.bellox: --version, --help, doctor, the bundled local sync server, and a
+// daemon start and stop against that server. A preloaded guard records every
+// file system call that touches a HappyHerd or older Happy home, including the
+// homes named by HAPPYHERD_HOME_DIR and HAPPY_HOME_DIR, in every Node process.
+//
+// Run through npm so the installed package can reuse npm's cache:
+//   npm run test:packed --workspace bellox
+// Set BELLOX_TARBALL to check an existing tarball instead of packing one.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+const npmCli = process.env.npm_execpath;
+const isWindows = process.platform === 'win32';
+
+const guardSource = `'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { fileURLToPath } = require('node:url');
+const forbidden = JSON.parse(process.env.BELLOX_GUARD_PATHS || '[]').map((entry) => path.resolve(entry).toLowerCase());
+const log = process.env.BELLOX_GUARD_LOG;
+const append = fs.appendFileSync;
+function check(value) {
+  let text;
+  if (typeof value === 'string') text = value;
+  else if (value instanceof URL && value.protocol === 'file:') text = fileURLToPath(value);
+  else if (Buffer.isBuffer(value)) text = value.toString();
+  else return;
+  const full = path.resolve(text).toLowerCase();
+  if (forbidden.some((entry) => full === entry || full.startsWith(entry + path.sep))) {
+    append(log, process.pid + ' ' + process.argv.slice(1, 3).join(' ') + ' -> ' + text + '\\n');
+  }
+}
+function guardFunction(original, positions) {
+  const guarded = function guarded(...args) {
+    for (const position of positions) check(args[position]);
+    return original.apply(this, args);
+  };
+  // Keep properties such as realpath.native and the promisify hooks.
+  for (const key of Reflect.ownKeys(original)) {
+    if (key === 'length' || key === 'name' || key === 'prototype') continue;
+    const descriptor = Object.getOwnPropertyDescriptor(original, key);
+    if (typeof descriptor.value === 'function' && key === 'native') descriptor.value = guardFunction(descriptor.value, positions);
+    Object.defineProperty(guarded, key, descriptor);
+  }
+  return guarded;
+}
+function wrap(target, names, positions) {
+  for (const name of names) {
+    const original = target[name];
+    if (typeof original === 'function') target[name] = guardFunction(original, positions);
+  }
+}
+const onePath = ['access', 'appendFile', 'chmod', 'chown', 'exists', 'lstat', 'mkdir', 'mkdtemp', 'open', 'opendir',
+  'readdir', 'readFile', 'readlink', 'realpath', 'rm', 'rmdir', 'stat', 'statfs', 'truncate', 'unlink', 'utimes',
+  'watch', 'watchFile', 'writeFile', 'createReadStream', 'createWriteStream'];
+const twoPaths = ['copyFile', 'cp', 'link', 'rename', 'symlink'];
+wrap(fs, onePath.flatMap((name) => [name, name + 'Sync']), [0]);
+wrap(fs, twoPaths.flatMap((name) => [name, name + 'Sync']), [0, 1]);
+wrap(fs.promises, onePath, [0]);
+wrap(fs.promises, twoPaths, [0, 1]);
+`;
+
+function freePort() {
+  return new Promise((done, fail) => {
+    const server = createServer();
+    server.on('error', fail);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  });
+}
+
+async function waitFor(what, check, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      const value = await check();
+      if (value) return value;
+    } catch (error) {
+      last = error;
+    }
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  throw new Error(`Timed out waiting for ${what}${last ? `: ${last.message}` : ''}`);
+}
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Stop a command and everything it started, as Ctrl-C does in a terminal.
+function stopTree(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (isWindows) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+  else {
+    try {
+      process.kill(-child.pid, 'SIGINT');
+    } catch {
+      // The process group has already exited.
+    }
+  }
+}
+
+test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHerd home', { timeout: 15 * 60_000 }, async (t) => {
+  assert.ok(npmCli, 'Run this test through npm, for example npm run test:packed --workspace bellox');
+  const root = mkdtempSync(join(tmpdir(), 'bellox-packed-home-'));
+  const home = join(root, 'home');
+  const prefix = join(root, 'prefix');
+  const decoys = [join(root, 'happyherd-home-from-env'), join(root, 'happy-home-from-env')];
+  const forbidden = [join(home, '.happyherd'), join(home, '.happy'), ...decoys];
+  const guard = join(root, 'guard.cjs');
+  const guardLog = join(root, 'guard.log');
+  const belloxHome = join(home, '.bellox');
+  mkdirSync(home);
+  writeFileSync(guard, guardSource);
+  writeFileSync(guardLog, '');
+  const children = [];
+  t.after(() => {
+    for (const child of children) stopTree(child);
+    const stateFile = join(belloxHome, 'daemon.state.json');
+    try {
+      const { pid } = JSON.parse(readFileSync(stateFile, 'utf8'));
+      if (pid && isAlive(pid)) process.kill(pid);
+    } catch {
+      // No daemon is left running.
+    }
+    if (!process.env.BELLOX_KEEP_TEST_DIR) rmSync(root, { recursive: true, force: true });
+  });
+
+  let tarball = process.env.BELLOX_TARBALL && resolve(process.env.BELLOX_TARBALL);
+  if (!tarball) {
+    const packed = spawnSync(process.execPath, [npmCli, 'pack', '--json', '--foreground-scripts=false', '--pack-destination', root], {
+      cwd: packageRoot, encoding: 'utf8', maxBuffer: 1 << 26,
+    });
+    assert.equal(packed.status, 0, packed.stderr);
+    tarball = join(root, JSON.parse(packed.stdout)[0].filename);
+  }
+
+  // A minimal environment: no inherited provider, HappyHerd or BellOx settings.
+  const inherited = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'PATHEXT', 'windir', 'TEMP', 'TMP', 'TMPDIR', 'LANG'];
+  const env = Object.fromEntries(inherited.filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
+  const binDirectory = isWindows ? prefix : join(prefix, 'bin');
+  // Put only this Node on PATH, not other commands installed next to it, such
+  // as coding-agent CLIs that the daemon would otherwise detect and start.
+  const nodeDirectory = isWindows ? dirname(process.execPath) : join(root, 'node-bin');
+  if (!isWindows) {
+    mkdirSync(nodeDirectory);
+    symlinkSync(process.execPath, join(nodeDirectory, 'node'));
+  }
+  const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'PATH';
+  env[pathKey] = [binDirectory, nodeDirectory, env[pathKey]].filter(Boolean).join(delimiter);
+  Object.assign(env, {
+    HOME: home,
+    USERPROFILE: home,
+    npm_config_cache: process.env.npm_config_cache || join(tmpdir(), 'bellox-packed-home-npm-cache'),
+    npm_config_update_notifier: 'false',
+    npm_config_fund: 'false',
+    npm_config_audit: 'false',
+    HAPPYHERD_HOME_DIR: decoys[0],
+    HAPPY_HOME_DIR: decoys[1],
+    HAPPYHERD_DISABLE_CAFFEINATE: '1',
+    NODE_OPTIONS: `--require "${guard}"`,
+    BELLOX_GUARD_PATHS: JSON.stringify(forbidden),
+    BELLOX_GUARD_LOG: guardLog,
+  });
+
+  const install = spawnSync(process.execPath, [npmCli, 'install', '--global', '--prefix', prefix, tarball], {
+    cwd: root, env, encoding: 'utf8', maxBuffer: 1 << 26,
+  });
+  assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
+
+  const bellox = (args, options = {}) => {
+    const command = isWindows ? (process.env.ComSpec ?? 'cmd.exe') : join(binDirectory, 'bellox');
+    const commandArgs = isWindows ? ['/d', '/s', '/c', `""${join(prefix, 'bellox.cmd')}" ${args.join(' ')}"`] : args;
+    return { command, args: commandArgs, options: { cwd: root, env, windowsVerbatimArguments: isWindows, ...options } };
+  };
+  const run = (...args) => {
+    const { command, args: commandArgs, options } = bellox(args);
+    const result = spawnSync(command, commandArgs, { ...options, encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26 });
+    assert.ifError(result.error);
+    return result;
+  };
+
+  // Installation seeds generic guidance only.
+  for (const file of ['AGENTS.md', join('agentcontext', 'README.md'), join('agentcontext', 'bellox-cli.md')]) {
+    assert.ok(existsSync(join(belloxHome, file)), `installation did not seed ${file}`);
+  }
+  assert.ok(!existsSync(join(belloxHome, 'commanders')), 'installation must not create agent definitions');
+  assert.ok(!existsSync(join(belloxHome, 'access.key')), 'installation must not sign in');
+
+  const { version } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
+  const versionResult = run('--version');
+  assert.equal(versionResult.status, 0, versionResult.stderr);
+  assert.equal(versionResult.stdout.trim(), `bellox version: ${version}`);
+
+  const help = run('--help');
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /bellox daemon/);
+
+  const doctor = run('doctor');
+  assert.equal(doctor.status, 0, doctor.stderr);
+  assert.match(doctor.stdout, /BellOx Home: .*\.bellox/);
+
+  // The bundled local sync server runs from the installed package.
+  const port = await freePort();
+  const serverUrl = `http://127.0.0.1:${port}`;
+  const serverCommand = bellox(['server', '--port', String(port), '--host', '127.0.0.1', '--no-persist']);
+  const server = spawn(serverCommand.command, serverCommand.args, {
+    ...serverCommand.options, detached: !isWindows, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  children.push(server);
+  let serverOutput = '';
+  server.stdout.on('data', (chunk) => { serverOutput += chunk; });
+  server.stderr.on('data', (chunk) => { serverOutput += chunk; });
+  await waitFor('the local server', async () => {
+    assert.equal(server.exitCode, null, `bellox server exited:\n${serverOutput}`);
+    return (await fetch(`${serverUrl}/`)).ok;
+  }, 180_000);
+  assert.ok(existsSync(join(belloxHome, 'server-data')), 'server data must live in ~/.bellox');
+
+  // Create an account on the local server and save it as this machine's sign-in.
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const challenge = randomBytes(32);
+  const auth = await fetch(`${serverUrl}/v1/auth`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      publicKey: Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64'),
+      challenge: challenge.toString('base64'),
+      signature: sign(null, challenge, privateKey).toString('base64'),
+    }),
+  });
+  assert.equal(auth.status, 200, await auth.clone().text());
+  const { token } = await auth.json();
+  writeFileSync(join(belloxHome, 'access.key'), JSON.stringify({ secret: randomBytes(32).toString('base64'), token }, null, 2));
+  const settingsFile = join(belloxHome, 'settings.json');
+  const settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {};
+  writeFileSync(settingsFile, JSON.stringify({
+    schemaVersion: 2, onboardingCompleted: true, machineId: randomUUID(), ...settings, serverUrl, webappUrl: serverUrl,
+  }, null, 2));
+
+  const started = run('daemon', 'start');
+  assert.equal(started.status, 0, `${started.stdout}\n${started.stderr}`);
+  const stateFile = join(belloxHome, 'daemon.state.json');
+  const state = await waitFor('the daemon state file', () => existsSync(stateFile) && JSON.parse(readFileSync(stateFile, 'utf8')), 60_000);
+  assert.ok(isAlive(state.pid), 'the daemon process is not running');
+  await waitFor('the machine registration', async () => {
+    const response = await fetch(`${serverUrl}/v1/machines`, { headers: { Authorization: `Bearer ${token}` } });
+    return response.ok && (await response.json()).length > 0;
+  }, 60_000);
+
+  const status = run('daemon', 'status');
+  assert.equal(status.status, 0, status.stderr);
+
+  const stopped = run('daemon', 'stop');
+  assert.equal(stopped.status, 0, `${stopped.stdout}\n${stopped.stderr}`);
+  await waitFor('the daemon to exit', () => !isAlive(state.pid), 60_000);
+
+  stopTree(server);
+  await waitFor('the local server to stop', () => server.exitCode !== null || server.signalCode !== null, 30_000);
+  server.stdout.destroy();
+  server.stderr.destroy();
+
+  assert.ok(readdirSync(join(belloxHome, 'logs')).length > 0, 'logs must be written to ~/.bellox/logs');
+  for (const path of forbidden) assert.ok(!existsSync(path), `${path} must not be created`);
+  assert.equal(readFileSync(guardLog, 'utf8'), '', 'a process touched a HappyHerd or Happy home');
+});

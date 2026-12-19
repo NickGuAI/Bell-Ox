@@ -1,12 +1,25 @@
 # BellOx
 
 ```text
-bellox --help     → pre-release status and usage
-bellox --version  → installed package version
+bellox             → start a Claude session; bellox codex, agy, grok, dsh or acp for other agents
+bellox session     → create, send to, inspect and resume sessions and side chats
+bellox daemon      → background service that starts and tracks sessions
+bellox server      → local sync server, API only, data in ~/.bellox/server-data
+bellox doctor      → configuration, sign-in and process diagnostics
+bellox --help      → every command
 ```
 
-This is a pre-release package skeleton. No commands are available yet.
-It requires Node.js 20 or later.
+The BellOx command line tool is HappyHerd's runtime, imported unchanged from
+one pinned commit and then given its own name, executable and home folder.
+[docs/PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
+says what was imported and how to verify it.
 
-Only install a published package when a release in the
-[BellOx repository](https://github.com/NickGuAI/BellOx) links to it.
+- **Home folder.** `~/.bellox`, or the folder in `BELLOX_HOME_DIR`. BellOx never
+  reads, adopts or migrates `~/.happyherd` or older homes.
+- **Service defaults.** Sign-in and sync still default to HappyHerd's hosted
+  services until the data policy task point changes them. `bellox server` runs
+  the sync server on this machine instead.
+- **Pre-release.** Only install a published package when a release in the
+  [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links to it.
+
+It requires Node.js 20 or later.

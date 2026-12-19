@@ -9,9 +9,9 @@ Version tag / manual    → same preparation → GitHub release (created, or kep
                                            → npm gets the release's own tarball (when token is set)
 ```
 
-The current `bellox` package is a pre-release skeleton. It implements only
-`--help` and `--version`; there are no application commands yet. The private root
-package manages workspaces under `packages/*` and is never published.
+The `bellox` pre-release package contains the imported command line tool and
+daemon, plus the BellOx modules listed below. The private root package manages
+workspaces under `packages/*` and is never published.
 
 ## What a pull request adds
 
@@ -41,8 +41,8 @@ path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs` |
-| b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes and unclassified files. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs` |
+| b. Runtime import: command line tool and daemon | `packages/bellox/src/agent/`, `packages/bellox/src/agentContext/`, `packages/bellox/src/agy/`, `packages/bellox/src/api/`, `packages/bellox/src/automations/`, `packages/bellox/src/capabilities/`, `packages/bellox/src/claude/`, `packages/bellox/src/codex/`, `packages/bellox/src/commands/`, `packages/bellox/src/contextWindow/`, `packages/bellox/src/credentialPool/`, `packages/bellox/src/daemon/`, `packages/bellox/src/gemini/`, `packages/bellox/src/modules/`, `packages/bellox/src/parsers/`, `packages/bellox/src/resume/`, `packages/bellox/src/sandbox/`, `packages/bellox/src/sessionProtocol/`, `packages/bellox/src/testing/`, `packages/bellox/src/ui/`, `packages/bellox/src/usage/`, `packages/bellox/src/userSafeguard/`, `packages/bellox/src/utils/`, `packages/bellox/src/voice/`, `packages/bellox/scripts/` | On every OS/Node matrix entry: lint and types of the imported runtime and of the BellOx modules beside it; the runtime's Vitest suites, including BellOx's home rules (only `$BELLOX_HOME_DIR` or `~/.bellox`, never a HappyHerd home, children and the daemon keep it); the modules' node:test suites; the build of runtime, modules and bundled server. From the packed tarball, in a clean prefix and an empty home: `--version`, `--help`, `doctor`, `bellox server`, a daemon start, registration and stop, all state in `~/.bellox`, and no HappyHerd home created or read. | `packages/bellox/src/legacyCompatibility.test.ts`, `packages/bellox/src/distribution.test.ts`, `packages/bellox/scripts/packed-home-check.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
 | b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its Vitest suites including local-file access restrictions, attachment downloads and project-avatar activation/downloads on Windows, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
@@ -98,8 +98,8 @@ provider metadata, queues, voice and workspace messages. `pack:check` verifies
 its private package metadata and built CJS, ESM and type entry points using the
 unchanged shared helper in `packages/bellox/scripts/check-internal-package.cjs`.
 Only BellOx is installed from a tarball by the existing packed-install check.
-The package is copied unchanged from the pushed runtime import; provenance and
-the blob/mode verification command are in [PROVENANCE.md](PROVENANCE.md).
+The manifest maps unchanged files directly to pinned HappyHerd and lists each
+BellOx adaptation; verification is in [PROVENANCE.md](PROVENANCE.md).
 
 ## Control-agent runtime slice
 
@@ -128,8 +128,8 @@ with an in-memory PGlite database where one is needed. The self-host `npm test` 
 esbuild instead of Bun, which CI and npm do not have; it applies the adapter
 patch first and keeps upstream's check that the production summary timer is in
 the output. `pack:check` checks the private metadata and the built file, schema
-and migrations. Both packages are copied unchanged from the pushed runtime
-import; see [PROVENANCE.md](PROVENANCE.md).
+and migrations. Both packages are verified directly against pinned HappyHerd, with BellOx
+adaptations listed in the manifest; see [PROVENANCE.md](PROVENANCE.md).
 
 All four local-file storage tests run on every system, including Windows:
 `publicLocalFilePath.spec.ts` checks access restrictions and native absolute
@@ -138,7 +138,57 @@ checks upload, explicit avatar activation, downloads and retained candidates.
 The filesystem mocks map native paths back to slash-separated object refs,
 and the expected public-file path uses native resolution. The routes themselves
 are unchanged. The manifest records why these three test files differ from
-the import snapshot.
+pinned HappyHerd through the manifest mappings.
+
+## Command line tool runtime slice
+
+`packages/bellox` holds the imported HappyHerd command line tool and daemon
+under the BellOx name, executable and home. `npm test --workspace bellox` runs
+the runtime's Vitest suites (`src/**/*.test.ts`, `scripts/**/*.test.ts`), then
+`scripts/run-module-tests.mjs`, which finds every `*.test.mjs` in the package
+(the BellOx modules and package checks) and runs them with Node's own runner, then the
+macOS capability check. The build bundles wire and the account-control code into
+`dist/`, compiles the modules listed in `tsconfig.modules.json` to
+`dist/<module>/`, and assembles the sync server in `vendor/server/`.
+
+The root `pack:check` also runs `npm run test:packed --workspace bellox`:
+it packs the package, installs the tarball into a clean global prefix with an
+empty home, runs `--version`, `--help` and `doctor`, starts `bellox server`,
+creates an account on it, starts the daemon, waits for its registration and
+stops it. A file-system guard in every Node process records any access to
+`~/.happyherd`, `~/.happy` or the homes named by `HAPPYHERD_HOME_DIR` and
+`HAPPY_HOME_DIR`; the check fails on any access and on any such folder.
+
+### Known gaps
+
+| File (under `packages/bellox/` unless stated) | Test | System / change | Reason | Classification |
+| --- | --- | --- | --- | --- |
+| `src/agentContext/commanderContext.test.ts` | `lists a bounded canonical avatar using its validated content type without embedding bytes` | macOS: skipped | The fixture expects the temp-folder spelling; the runtime returns its canonical `/private/var` spelling. | Test environment: path expectation. |
+| `src/agentContext/commanderContext.test.ts` | `creates a transient integrity-addressed prompt and a CLAUDE mirror` | macOS: skipped | Receipt and prompt assertions expect the temp-folder alias instead of the canonical path. | Test environment: path expectation. |
+| `src/agentContext/commanderContext.test.ts` | `records seeded global and empty memory files but never missing memory or directory paths` | macOS: skipped | Receipt assertions compare the temp-folder alias with its canonical path. | Test environment: path expectation. |
+| `src/agentContext/commanderContext.test.ts` | `omits unreadable optional files from the assembled receipt` | macOS: skipped | The access mock matches the temp-folder alias, so it does not reject the canonical path used by the runtime. | Test environment: mock path mismatch; macOS unreadable-file behavior remains unverified here. |
+| `src/api/apiMachine.localVoice.test.ts` | `local voice RPC over legacy machine encryption` → `registers the bounded local voice API on the existing machine RPC scope` | macOS: skipped | The test expects unsupported speech recognition; macOS reports its native speech capability. | Test environment: Linux-only expectation; native macOS voice behavior remains unverified here. |
+| `src/api/apiMachine.localVoice.test.ts` | `local voice RPC over dataKey machine encryption` → `registers the bounded local voice API on the existing machine RPC scope` | macOS: skipped | The same Linux-only speech-status expectation fails with macOS native speech support. | Test environment: platform expectation; native macOS voice behavior remains unverified here. |
+| `src/claude/sdk/claudeExecutable.test.ts` | `reuses the local launcher resolver explicit executable override` | macOS: skipped | The resolved executable uses the canonical temp-folder path, not the fixture's alias. | Test environment: path expectation. |
+| `src/daemon/run.resume.test.ts` | `reopens a cross-provider claude child with its own native identity and settings` | Failure observed on Linux / Node 26; all systems: spawn wait increased from 1 s to 10 s; test still runs | The probe did not observe the mocked spawn inside 1 s; every identity, setting, and resume assertion remains. | Possible product behavior: delayed reopen is not ruled out; busy-runner timing is the working explanation. |
+| `src/daemon/run.resume.test.ts` | `reopens a cross-provider codex child with its own native identity and settings` | Failure observed on Linux / Node 26; all systems: same 1 s → 10 s wait; test still runs | The same parameterized reopen case exceeded the original wait. | Possible product behavior: delayed reopen is not ruled out. |
+| `src/index.version.test.ts` | `exits successfully before auth, daemon startup, or provider launch` | Node 26 exposed a loader warning; all systems: direct-source invocation now uses `--no-deprecation`; test still runs | This matches the public launcher. The tsx loader emits DEP0205 on Node 26; successful output, empty stderr, and no state creation remain asserted. | Test environment: source loader warning; the separate public-launcher test still runs. |
+| `src/agentContext/defaultAssistant.test.ts` | `refuses the installer name %j before writing settings` (four quote/backslash/control-character cases) | All systems: skipped | These execute HappyHerd's native `install.sh` parser, which is outside the npm import. | Test environment / excluded upstream installer; not a BellOx npm-install check. |
+| `src/commands/contextFolder.test.ts` | `creates the default on a fresh install, preserves it on rerun, and honors a new name` | All systems: skipped | Requires HappyHerd's native installer and installer assets, neither imported. | Test environment / excluded upstream installer. |
+| `src/commands/contextFolder.test.ts` | `completes and prints the later command when gog is %s` (`missing`, `unsigned`, `multi`) | All systems: three cases skipped | Requires the same excluded native installer. | Test environment / excluded upstream installer. |
+| `src/daemon/processStatus.test.ts` | `finds no process for a thread ID, which kill(id, 0) accepts` | Inherited Linux-only case; omitted on macOS / Windows | Uses Linux `/proc/<pid>/task` and Linux thread-ID signaling semantics. | Test environment / Linux-specific behavior. |
+| `src/daemon/controlClient.busyDaemon.test.ts` | `is cleared and replaced when its PID now names a thread of another program` | Inherited Linux-only case; omitted on macOS / Windows | Requires Linux `/proc` thread IDs. | Test environment / Linux-specific behavior. |
+| `src/daemon/controlClient.busyDaemon.test.ts` | `by daemon stop when it names a thread of another program` | Inherited Linux-only case; omitted on macOS / Windows | Requires Linux `/proc` thread IDs. | Test environment / Linux-specific behavior. |
+| `src/daemon/controlClient.busyDaemon.test.ts` | `by an upgraded daemon start when the old PID names a thread of another program` | Inherited Linux-only case; omitted on macOS / Windows | Requires Linux `/proc` thread IDs. | Test environment / Linux-specific behavior. |
+| `src/modules/common/registerCommonHandlers.uploadFile.test.ts` | `reports permission failure without leaving a child artifact` | Inherited guard: non-root POSIX only; omitted for root and Windows | A chmod-based denied-write fixture needs POSIX permissions and a user who cannot override them. | Test environment: permission fixture. |
+| `src/commands/setup.test.ts` | `reports a skills folder it cannot write and goes on` | Inherited guard: skipped for root | Root can write through the chmod-based denial fixture. | Test environment: permission fixture. |
+| `src/agentContext/commanderContext.test.ts` | `preserves a custom CLAUDE symlink that points away from canonical AGENTS.md` | Inherited early return on Windows | The fixture requires creating a POSIX-style symlink. | Test environment; Windows custom-symlink behavior is not proved. |
+| `src/codex/utils/imageInput.test.ts` | `uses restrictive permissions for plaintext cache files on POSIX` | Inherited Windows early return after the image-count assertion | POSIX mode-bit assertions do not apply on Windows. | Test environment / platform permission model; Windows ACLs are not checked. |
+| `scripts/test-capability-parent-lifetime.cjs` | Capability helper exits when its owner exits | Inherited macOS-only check; not applicable on Linux / Windows | The native capability helper is a Darwin executable. | Test environment / platform-specific helper. |
+| `vitest.config.ts` | `integration-empty`, `integration-plan-mode`, `integration-authenticated` projects | All systems: excluded from ordinary `npm test` | Require provider executables/accounts or upstream development environments; CI is offline and uses fakes. | Test environment: real-provider behavior is not proved by this import. |
+| `packages/happyherd-control-agent/src/cli-smoke.test.ts` | `all authenticated commands fail with auth error message` | Windows startup motivated a 30-second budget; test runs on all systems | Starts seven CLI subprocesses; keeps all authentication failure assertions. | Test environment: process startup time. |
+
+The seven macOS skips above do not skip a Linux runtime case. The eight native-installer cases are preserved exclusions for code outside this npm import; the macOS-only native helper is not a Linux executable. BellOx's name, home, and packed-install checks run on every OS/Node matrix entry. No Node 26 test is skipped.
 
 `usageAggregation.spec.ts` checks that delayed retries are filtered and bucketed
 by their immutable event time. It explicitly requests UTC for its UTC-midnight

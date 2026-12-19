@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 
 // Run the shell entry point's exact Node program on every CI operating system.
@@ -27,36 +27,70 @@ function fixture(t, headFormat, upstreamFormat) {
   const inRepo = (directory) => (...args) => execFileSync('git', [
     '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args,
   ], { cwd: directory, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const write = (directory, path, bytes) => {
+    mkdirSync(dirname(join(directory, path)), { recursive: true });
+    writeFileSync(join(directory, path), bytes);
+  };
   for (const [directory, format] of [[upstream, upstreamFormat], [head, headFormat]]) {
-    mkdirSync(join(directory, 'packages/demo'), { recursive: true });
+    mkdirSync(directory);
     const git = inRepo(directory);
     git('init', '--quiet', `--object-format=${format}`);
     git('config', 'core.autocrlf', 'false');
-    writeFileSync(join(directory, 'packages/demo/binary.bin'), binary);
-    writeFileSync(join(directory, 'packages/demo/unicode.txt'), unicode);
-    writeFileSync(join(directory, 'packages/demo/changed.txt'), directory === upstream ? 'upstream\n' : 'distribution adaptation\n');
   }
+  for (const [path, bytes] of [
+    ['server/runtime/binary.bin', binary],
+    ['server/runtime/unicode.txt', unicode],
+    ['server/runtime/changed.txt', 'upstream\n'],
+    ['server/cli/kept.txt', 'CLI import\n'],
+    ['server/cli/changed.txt', 'upstream CLI\n'],
+    ['server/cli/omitted.txt', 'unshipped fixture\n'],
+    ['server/patch.txt', 'support file\n'],
+  ]) write(upstream, path, bytes);
   const upstreamGit = inRepo(upstream);
   upstreamGit('add', '.');
   upstreamGit('commit', '--quiet', '-m', 'Synthetic upstream');
   const commit = upstreamGit('rev-parse', 'HEAD');
   const git = inRepo(head);
+  for (const [path, bytes] of [
+    ['packages/demo/binary.bin', binary],
+    ['packages/demo/unicode.txt', unicode],
+    ['packages/demo/changed.txt', 'distribution adaptation\n'],
+    ['packages/demo/added.txt', 'distribution addition\n'],
+    ['packages/cli/kept.txt', 'CLI import\n'],
+    ['packages/cli/changed.txt', 'CLI adaptation\n'],
+    ['packages/cli/added.txt', 'CLI addition\n'],
+    ['patches/runtime.txt', 'support file\n'],
+  ]) write(head, path, bytes);
   mkdirSync(join(head, 'scripts'));
   copyFileSync(helper, join(head, 'scripts/git-blob.mjs'));
-  writeFileSync(join(head, 'packages/demo/added.txt'), 'distribution addition\n');
-  writeFileSync(join(head, 'scripts/upstream-import.json'), JSON.stringify({
+  const manifest = {
     repository: upstream, commit,
+    mappings: [
+      { source: 'server/runtime', target: 'packages/demo' },
+      { source: 'server/cli', target: 'packages/cli' },
+      { source: 'server/patch.txt', target: 'patches/runtime.txt' },
+    ],
     runtimeImport: {
-      repository: upstream, commit, packages: ['packages/demo'], supportPaths: [],
+      packages: ['packages/demo'], supportPaths: ['patches/runtime.txt'],
       changedPaths: [
         { path: 'packages/demo/changed.txt', reason: 'Distribution adaptation.' },
         { path: 'packages/demo/added.txt', reason: 'Distribution addition.' },
       ],
     },
-  }));
+    cliImport: {
+      target: 'packages/cli',
+      changedPaths: [
+        { path: 'packages/cli/changed.txt', reason: 'CLI adaptation.' },
+        { path: 'packages/cli/added.txt', reason: 'CLI addition.' },
+      ],
+      omittedPaths: [{ path: 'packages/cli/omitted.txt', reason: 'Unshipped upstream fixture.' }],
+    },
+  };
+  const writeManifest = () => write(head, 'scripts/upstream-import.json', JSON.stringify(manifest));
+  writeManifest();
   git('add', '.');
   git('commit', '--quiet', '-m', 'Import synthetic fixtures');
-  const upstreamBlob = upstreamGit('rev-parse', 'HEAD:packages/demo/binary.bin');
+  const upstreamBlob = upstreamGit('rev-parse', 'HEAD:server/runtime/binary.bin');
   const headBlob = git('rev-parse', 'HEAD:packages/demo/binary.bin');
   assert.equal(upstreamBlob.length, upstreamFormat === 'sha1' ? 40 : 64);
   assert.equal(headBlob.length, headFormat === 'sha1' ? 40 : 64);
@@ -65,17 +99,18 @@ function fixture(t, headFormat, upstreamFormat) {
     const result = spawnSync(process.execPath, ['--input-type=module'], { cwd: head, encoding: 'utf8', env, input: program });
     return { ...result, output: result.stdout + result.stderr };
   };
-  return { head, git, run, upstream, commit };
+  return { head, git, run, upstream, commit, manifest, writeManifest };
 }
 
 for (const [headFormat, upstreamFormat] of [
   ['sha1', 'sha1'], ['sha256', 'sha1'], ['sha1', 'sha256'], ['sha256', 'sha256'],
 ]) {
-  test(`import verifier accepts identical bytes from ${upstreamFormat} upstream in ${headFormat} head`, (t) => {
+  test(`import verifier accepts mapped ${upstreamFormat} upstream bytes in ${headFormat} head`, (t) => {
     const { run } = fixture(t, headFormat, upstreamFormat);
     const result = run();
     assert.equal(result.status, 0, result.output);
-    assert.match(result.stdout, /Verified 2 files unchanged/);
+    assert.match(result.stdout, /Verified 4 files unchanged/);
+    assert.match(result.stdout, /4 changed or added files and 1 omissions have manifest reasons/);
   });
 }
 
@@ -109,11 +144,46 @@ test('cross-format verification still rejects working/index drift, mode changes,
 
   write('packages/demo/unexpected.txt', 'unclassified\n');
   git('add', 'packages/demo/unexpected.txt');
-  rejected(/neither imported nor listed as changed|Unclassified file/);
+  rejected(/Unclassified file/);
   git('update-index', '--force-remove', 'packages/demo/unexpected.txt');
 
   git('update-index', '--force-remove', 'packages/demo/added.txt');
   rejected(/Listed changed file does not exist/);
+});
+
+test('mapped CLI omissions and changed files require an accurate classification with a reason', (t) => {
+  const { head, git, run, manifest, writeManifest } = fixture(t, 'sha256', 'sha1');
+  const rejected = (message) => {
+    const result = run();
+    assert.notEqual(result.status, 0, result.output);
+    assert.match(result.output, message);
+  };
+  writeFileSync(join(head, 'packages/cli/omitted.txt'), 'unshipped fixture\n');
+  git('add', 'packages/cli/omitted.txt');
+  rejected(/Omitted file is present/);
+  git('update-index', '--force-remove', 'packages/cli/omitted.txt');
+  rmSync(join(head, 'packages/cli/omitted.txt'));
+
+  const omission = manifest.cliImport.omittedPaths[0];
+  manifest.cliImport.omittedPaths = [];
+  writeManifest();
+  rejected(/Imported blob or mode differs: packages\/cli\/omitted.txt/);
+  manifest.cliImport.omittedPaths = [omission, { path: 'packages/cli/unknown.txt', reason: 'Synthetic missing path.' }];
+  writeManifest();
+  rejected(/Unknown omission/);
+  manifest.cliImport.omittedPaths = [{ ...omission, reason: '' }];
+  writeManifest();
+  rejected(/Missing classification reason/);
+  manifest.cliImport.omittedPaths = [omission];
+  writeManifest();
+
+  git('update-index', '--force-remove', 'packages/cli/changed.txt');
+  rejected(/Changed file is missing/);
+  git('add', 'packages/cli/changed.txt');
+  git('update-index', '--force-remove', 'packages/cli/added.txt');
+  rejected(/Listed changed file does not exist/);
+  git('add', 'packages/cli/added.txt');
+  assert.equal(run().status, 0);
 });
 
 test('verification remains offline when the upstream commit is already available locally', (t) => {
@@ -122,5 +192,5 @@ test('verification remains offline when the upstream commit is already available
   rmSync(upstream, { recursive: true, force: true });
   const result = run();
   assert.equal(result.status, 0, result.output);
-  assert.match(result.stdout, /Verified 2 files unchanged/);
+  assert.match(result.stdout, /Verified 4 files unchanged/);
 });

@@ -71,7 +71,9 @@ try {
     })
     : run(executable, ['--version'], { cwd: temp });
 
-  assert.equal(output.trim(), version);
+  // The command line tool prints "bellox version: X"; a bare version also passes.
+  const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(output.trim(), new RegExp(`^(?:bellox version: )?${escaped}$`));
   assert.equal(sha256(tarball), checksum, 'The tarball changed while it was being checked.');
   if (options.keep) {
     writeFileSync(join(dirname(tarball), 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);
