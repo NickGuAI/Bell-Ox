@@ -1,23 +1,68 @@
 # BellOx
 
-BellOx is the bot layer of HappyHerd as a standalone command line tool. One Superagent, OldBlue, coordinates one project manager per project. Work is dispatched from comments in Google Docs, memory is kept in local files, and a Hub template gives every user the same starting page. HappyHerd remains the app and web interface. BellOx is meant to work without it.
+BellOx is an agent layer that you run from a terminal and from comments in Google Docs. It is being built from the runtime of [HappyHerd](https://github.com/NickGuAI/HappyHerd) and is meant to work without the HappyHerd app.
+
+- **OldBlue, the super agent.** One per installation: it sets up your Hub, a Google Doc, creates a manager for each Project and routes work between them.
+- **A manager per Project.** It keeps the Project's context, takes your comments on the Project's page and answers in the same thread.
+- **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank and is closed once its result is accepted.
+- **A memory that carries over.** OldBlue and each manager remember from one session to the next, in local Markdown files backed up to your Google Drive.
+
+**Pre-release: none of this runs yet, and there is nothing to install.** See [Status](#status).
+
+## How the pieces fit
+
+```text
+ Where you work   Terminal                   Google Docs: your Hub
+                  bellox setup               a comment on a       the answer, in
+                       │                     Project's page       the same thread
+                       │                          │                     ▲
+                       ▼                          ▼                     │
+ Agents           OldBlue ──── creates ────► project manager ───────────┘
+                  super agent,               one per Project
+                  one per installation         │ brief    ▲ handoff
+                                               ▼          │
+                                             worker: one task, starts blank
+
+ Memory           OldBlue and each manager: local Markdown files, carried into
+                  the next session, backed up to your Google Drive
+
+ Underneath       HappyHerd's daemon, agent runners and sync server, under the
+                  BellOx name, running Codex, Claude Code and other coding agents
+```
+
+The full picture, with what BellOx reuses from HappyHerd and what it adds: [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md).
 
 ## Status
 
-Pre-release. There is nothing to install yet.
+As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which keeps the state of every task point.
 
-BellOx is being built from the TypeScript command line tool that already ships in [HappyHerd](https://github.com/NickGuAI/HappyHerd). That tool already manages sessions, projects and machine pairing, and starts sessions for several coding agents.
+| State | Task points |
+| --- | --- |
+| Done | 0 Roadmap and command list · a CI/CD |
+| In progress | b Runtime import, BellOx name and home · c Terminal first run · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · h Memory · j CPU and memory guard for workers · l HappyHerd side · m HTML artifacts with comments |
+| Not started | d Data policy · g Who may trigger · i Drive backup, checked restore · k Clean-machine run · n Credentials |
+| Later | GitHub as a second store |
 
-The plan and the state of each step are in [ROADMAP.md](ROADMAP.md).
+What that means today:
 
-## Target first run
+- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install -g bellox`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
+- **In `main`:** the plan; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; three modules that no command reaches yet: the Google adapter, HTML artifacts on Vercel, and the policy of the CPU and memory guard; the Hub template; the role guides and their skills.
+- **Next:** most commands arrive with the runtime import (b).
 
-```sh
-npm install -g bellox
-bellox setup
-```
+## Documents
 
-These commands do not work yet. Do not rely on any package named `bellox` until a release in this repository links it.
+| Document | What it covers |
+| --- | --- |
+| [ROADMAP.md](ROADMAP.md) | The plan of record: requirements, task points and their state |
+| [docs/COMMANDS.md](docs/COMMANDS.md) | Every command: what it does, its usage, its state in BellOx |
+| [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx reuses from HappyHerd and what it adds |
+| [docs/GOOGLE.md](docs/GOOGLE.md) | Google through Google's Workspace CLI: sign-in, calls, limits |
+| [docs/ARTIFACTS.md](docs/ARTIFACTS.md) | HTML artifacts as previews in your Vercel account, with comments |
+| [docs/RESOURCE-GUARD.md](docs/RESOURCE-GUARD.md) | The CPU and memory guard for worker starts |
+| [roles/README.md](roles/README.md) | OldBlue, project managers and workers |
+| [skills/README.md](skills/README.md) | The skills the roles work by |
+| [hub/README.md](hub/README.md) | The Hub template and how it is copied |
+| [docs/CI.md](docs/CI.md) | Checks, the hygiene scan and releases |
 
 ## License
 
