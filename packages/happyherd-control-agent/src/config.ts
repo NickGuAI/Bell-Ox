@@ -9,7 +9,7 @@ export type Config = {
 
 export function loadConfig(): Config {
     /* rename:preserve */
-    const serverUrl = (process.env.HAPPYHERD_SERVER_URL ?? process.env.HAPPY_SERVER_URL ?? 'https://api.cluster-fluster.com').replace(/\/+$/, '');
+    const serverUrl = (process.env.HAPPYHERD_SERVER_URL ?? process.env.HAPPY_SERVER_URL ?? 'http://127.0.0.1:3005').replace(/\/+$/, '');
     const homeOverride = process.env.BELLOX_HOME_DIR;
     const homeDir = homeOverride?.startsWith('~')
         ? join(homedir(), homeOverride.slice(1))

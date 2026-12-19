@@ -343,16 +343,20 @@
         "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
       },
       {
+        "path": "packages/happyherd-control-agent/src/config.dataPolicy.test.ts",
+        "reason": "Proves the local control endpoint default and explicit selected-server override."
+      },
+      {
         "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
         "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
       },
       {
         "path": "packages/happyherd-control-agent/src/config.test.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system. Updates the existing default endpoint assertion for the local server."
       },
       {
         "path": "packages/happyherd-control-agent/src/config.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system. Defaults the control client endpoint to the bundled loopback server; existing BellOx home isolation and explicit endpoint settings are retained."
       },
       {
         "path": "packages/happyherd-control-agent/src/control.test.ts",
@@ -764,6 +768,10 @@
         "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers. Requires exact BELLOX_USAGE_REPORTING=1 before restoring, enqueuing or sending usage; preserves normal session messages and historical state."
       },
       {
+        "path": "packages/bellox/src/api/pushNotifications.ts",
+        "reason": "Uses the selected configuration endpoint as the push client constructor fallback instead of a built-in hosted endpoint."
+      },
+      {
         "path": "packages/bellox/src/archive/command.test.mjs",
         "reason": "Offline UWA command tests over real archive clients and fake GraphQL/Google services, including input, setup, verification and credential separation."
       },
@@ -1124,8 +1132,12 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
+        "path": "packages/bellox/src/configuration.dataPolicy.test.ts",
+        "reason": "Proves fresh and malformed-settings homes use local endpoints, with saved and environment choices preserved in an isolated BellOx home."
+      },
+      {
         "path": "packages/bellox/src/configuration.ts",
-        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document."
+        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document. BellOx executable, home isolation, process identity or user-facing command guidance. Defaults the API to the bundled loopback server and the web endpoint to the selected API server while preserving explicit environment/settings choices."
       },
       {
         "path": "packages/bellox/src/credentialPool/activate.test.ts",

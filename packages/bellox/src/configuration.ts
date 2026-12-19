@@ -63,11 +63,11 @@ class Configuration {
     this.serverUrl =
       process.env.HAPPYHERD_SERVER_URL ||
       readSettingsStringSync(this.settingsFile, 'serverUrl') ||
-      'https://api.cluster-fluster.com'
+      'http://127.0.0.1:3005'
     this.webappUrl =
       process.env.HAPPYHERD_WEBAPP_URL ||
       readSettingsStringSync(this.settingsFile, 'webappUrl') ||
-      'https://app.happy.engineering'
+      this.serverUrl
 
     this.isExperimentalEnabled = ['true', '1', 'yes'].includes(process.env.HAPPYHERD_EXPERIMENTAL?.toLowerCase() || '');
     this.disableCaffeinate = ['true', '1', 'yes'].includes(process.env.HAPPYHERD_DISABLE_CAFFEINATE?.toLowerCase() || '');

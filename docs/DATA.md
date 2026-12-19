@@ -2,7 +2,7 @@
 
 This page describes the imported server's monitoring, storage and optional
 service destinations, together with the CLI policy section below.
-CLI endpoint, push and remaining upload policy changes are still pending.
+The following sections state each implemented policy and its limits.
 This is not yet a local-only installation guarantee.
 
 | Destination | What is sent or collected | When | Enable or disable |
@@ -25,9 +25,25 @@ Disabling an optional service prevents new requests; it does not erase
 historical records. The table describes these server owners, not the traffic
 of a separately selected agent harness or dependency installer.
 
+## Endpoint defaults
+
+These defaults select the API and web endpoints. Optional outbound services
+have their own controls; selecting loopback does not disable those services.
+
+| Destination | What is sent | When | How to select it |
+| --- | --- | --- | --- |
+| Bundled local server, `http://127.0.0.1:3005` | Authentication, session/machine metadata and state, encrypted messages and attachments, heartbeats and control requests | Default CLI and control-client endpoint; the push client uses the selected endpoint too | CLI precedence: `HAPPYHERD_SERVER_URL`, then `serverUrl` in BellOx `settings.json`, then loopback. Control client accepts `HAPPYHERD_SERVER_URL` or legacy `HAPPY_SERVER_URL`, then loopback. Selecting a remote server deliberately sends the same traffic there. |
+| Selected web authentication endpoint | Requested browser authentication | Without a separate choice, follows the selected API server | CLI precedence: `HAPPYHERD_WEBAPP_URL`, then `webappUrl` in BellOx `settings.json`, then the selected server. Legacy `HAPPY_*_URL` names remain readable when their current names are unset. |
+
+BellOx settings live under `BELLOX_HOME_DIR` or the user's `.bellox` folder;
+existing HappyHerd homes are not read. Endpoint defaults do not by themselves
+disable optional third-party destinations or change an agent harness's own
+provider requests. A full fresh-home local session recording test still awaits
+integration with terminal enrollment and all outbound policies.
+
 ## Attachment destinations
 
-This slice restricts attachment transfers. The broader default-local policy, including the default sync-server selection, is pending separate changes. It does not establish an offline guarantee for the CLI.
+This slice restricts attachment transfers. It does not establish an offline guarantee for the CLI.
 
 Attachment negotiation still contacts the configured server: upload requests include the attachment name and encrypted size; download requests include its reference. The resulting encrypted blob upload or download is allowed only at that server’s exact origin unless `BELLOX_ATTACHMENT_ORIGINS` explicitly lists additional comma-separated HTTP(S) origins, for example `https://storage.example,http://127.0.0.1:9000`. The default list is empty. Scheme and port must match; paths, queries, fragments and URL user information are not allowed in the list.
 
@@ -67,7 +83,7 @@ inspecting, validating, locking, logging, storing or relaying the report. An
 older opted-in client may remove its outbox record after that acknowledgment;
 the server has not retained the report. Both ends must opt in for retention.
 
-The usage tests use fake transports and storage. CLI endpoint defaults, push,
-token-upload policy, remote-log policy and the complete outbound inventory
+The usage tests use fake transports and storage. Agent-harness traffic,
+dependency installers and the complete outbound inventory
 remain separate work. The full fresh-home first-run/session/message network
 recording is pending.
