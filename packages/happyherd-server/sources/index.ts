@@ -1,17 +1,6 @@
 import "reflect-metadata";
 
-import { db, getPGlite } from "./storage/db";
-import { startPGliteCheckpoints } from "./storage/pgliteCheckpoints";
-import { initEncrypt } from "./modules/encrypt";
-import { initGithub } from "./modules/github";
-import { loadFiles } from "./storage/files";
-import { auth } from "./app/auth/auth";
-import { activityCache } from "./app/presence/sessionCache";
-import { startApi, StartApiOptions } from "./app/api/api";
-import { startDatabaseMetricsUpdater } from "./app/monitoring/metrics2";
-import { startMetricsServer } from "./app/monitoring/metrics";
-import { startTimeout } from "./app/presence/timeout";
-import { onShutdown } from "./utils/shutdown";
+import type { StartApiOptions } from "./app/api/api";
 
 export { runMigrations } from "./standalone";
 export type { StartApiOptions } from "./app/api/api";
@@ -25,6 +14,21 @@ export async function startServer(opts: StartServerOptions): Promise<{ port: num
     process.env.DB_PROVIDER = process.env.DB_PROVIDER || "pglite";
     process.env.PGLITE_DIR = opts.pgliteDir;
     process.env.HANDY_MASTER_SECRET = opts.masterSecret;
+
+    // Storage and its consumers initialize on import. Choose the local database
+    // before loading any of them, including when used as a library entry point.
+    const { db, getPGlite } = await import("./storage/db");
+    const { startPGliteCheckpoints } = await import("./storage/pgliteCheckpoints");
+    const { initEncrypt } = await import("./modules/encrypt");
+    const { initGithub } = await import("./modules/github");
+    const { loadFiles } = await import("./storage/files");
+    const { auth } = await import("./app/auth/auth");
+    const { activityCache } = await import("./app/presence/sessionCache");
+    const { startApi } = await import("./app/api/api");
+    const { startDatabaseMetricsUpdater } = await import("./app/monitoring/metrics2");
+    const { startMetricsServer } = await import("./app/monitoring/metrics");
+    const { startTimeout } = await import("./app/presence/timeout");
+    const { onShutdown } = await import("./utils/shutdown");
 
     await db.$connect();
     const stopCheckpoints = startPGliteCheckpoints(getPGlite());
