@@ -73,6 +73,7 @@ def run_command(argv, timeout, input=None):
         try:
             out, err = child.communicate(input=input, timeout=timeout)
         except BaseException:
+            child.poll()  # Reap an exited child before signalling its group (macOS).
             try:
                 os.killpg(child.pid, signal.SIGKILL)
             except ProcessLookupError:

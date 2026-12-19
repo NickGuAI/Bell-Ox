@@ -665,16 +665,53 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
         self.assertFalse(leftover.exists())
 
+    def test_timeout_reaps_an_exited_group_leader_and_still_kills_live_members(self):
+        for live_members in (False, True):
+            with self.subTest(live_members=live_members), patch.object(watch.subprocess, "Popen") as popen:
+                child = popen.return_value.__enter__.return_value
+                child.pid = 123
+                child.communicate.side_effect = subprocess.TimeoutExpired("fixture", 1)
+                reaped = []
+                child.poll.side_effect = lambda: reaped.append(True)
+
+                def kill_group(pid, sig):
+                    if not reaped:
+                        raise PermissionError("macOS zombie group leader")
+                    if not live_members:
+                        raise ProcessLookupError()
+
+                with patch.object(watch.os, "killpg", side_effect=kill_group) as killpg:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        watch.run_command(["fixture"], timeout=1)
+                    killpg.assert_called_once_with(123, signal.SIGKILL)
+
+    def test_a_real_group_permission_error_is_not_suppressed(self):
+        with patch.object(watch.subprocess, "Popen") as popen:
+            child = popen.return_value.__enter__.return_value
+            child.communicate.side_effect = subprocess.TimeoutExpired("fixture", 1)
+            with patch.object(watch.os, "killpg", side_effect=PermissionError("fixture denial")):
+                with self.assertRaises(PermissionError):
+                    watch.run_command(["fixture"], timeout=1)
+
     def test_a_child_whose_pipe_is_held_outside_its_group_does_not_hang_the_run(self):
+        pid_file = Path(self.temp.name) / "fixture-child.pid"
         child = ("import subprocess, sys; "
-                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True); "
+                 "from pathlib import Path; "
+                 "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True); "
+                 "Path(sys.argv[1]).write_text(str(p.pid)); "
                  "print('{}')")
         started = time.monotonic()
-        with patch.object(watch, "CLEANUP_SECONDS", 0.5):
-            with self.assertRaises(subprocess.TimeoutExpired):
-                watch.run_command([sys.executable, "-c", child], timeout=1)
-        self.assertLess(time.monotonic() - started, 5)
-        subprocess.run(["pkill", "-f", "import time; time.sleep(30)"], check=False)
+        try:
+            with patch.object(watch, "CLEANUP_SECONDS", 0.5):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    watch.run_command([sys.executable, "-c", child, str(pid_file)], timeout=1)
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            if pid_file.exists():
+                try:
+                    os.kill(int(pid_file.read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
 
     def test_dry_run_lists_what_this_watcher_takes_and_saves_only_the_tabs(self):
         self.fake.add(thread())

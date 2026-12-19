@@ -196,8 +196,10 @@ cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.
 ## Hub jobs
 
 The comment watcher ships in `packages/bellox/hub/scripts/watch_comments.py`.
-Its existing tests run unchanged apart from replacing private literals with
-synthetic names and IDs. The separate `hub-jobs` job uses the memory job's
+Its existing tests use synthetic names and IDs. Timeout cleanup reaps an exited
+child before signalling its group so macOS does not report a zombie group as
+a permission failure; regressions also verify live group members are killed
+and real permission failures remain errors. The separate `hub-jobs` job uses the memory job's
 Python matrix: 3.10/latest on Linux and 3.9/latest on macOS. Windows is left
 out because the watcher uses POSIX locks, alarms and process groups.
 
