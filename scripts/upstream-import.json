@@ -717,7 +717,7 @@
       },
       {
         "path": "packages/bellox/src/api/apiSession.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Offline attachment tests cover blocked external transfers, selected destinations and auth isolation."
       },
       {
         "path": "packages/bellox/src/archive/credentials.test.mjs",
@@ -1342,6 +1342,18 @@
       {
         "path": "packages/bellox/tsconfig.modules.json",
         "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
+      },
+      {
+        "path": "packages/bellox/src/api/apiSession.ts",
+        "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers."
+      },
+      {
+        "path": "packages/bellox/src/dataPolicy/attachmentDestination.ts",
+        "reason": "Separate external attachment-origin consent from the configured server."
+      },
+      {
+        "path": "packages/bellox/src/dataPolicy/attachmentDestination.test.ts",
+        "reason": "Cover exact origins, URL validation, lookalikes and signed-URL error privacy."
       }
     ],
     "omittedPaths": [

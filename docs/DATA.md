@@ -1,9 +1,9 @@
 # Data policy
 
 This page describes the imported server's monitoring, storage and optional
-service destinations at this commit. CLI endpoint, usage-report, push and
-upload policy changes are still pending; this is not yet a local-only
-installation guarantee.
+service destinations, together with the CLI policy section below.
+CLI endpoint, usage-report, push and remaining upload policy changes are still pending.
+This is not yet a local-only installation guarantee.
 
 | Destination | What is sent or collected | When | Enable or disable |
 | --- | --- | --- | --- |
@@ -24,3 +24,11 @@ metrics does not disable those separate paths.
 Disabling an optional service prevents new requests; it does not erase
 historical records. The table describes these server owners, not the traffic
 of a separately selected agent harness or dependency installer.
+
+## Attachment destinations
+
+This slice restricts attachment transfers. The broader default-local policy, including the default sync-server selection, is pending separate changes. It does not establish an offline guarantee for the CLI.
+
+Attachment negotiation still contacts the configured server: upload requests include the attachment name and encrypted size; download requests include its reference. The resulting encrypted blob upload or download is allowed only at that server’s exact origin unless `BELLOX_ATTACHMENT_ORIGINS` explicitly lists additional comma-separated HTTP(S) origins, for example `https://storage.example,http://127.0.0.1:9000`. The default list is empty. Scheme and port must match; paths, queries, fragments and URL user information are not allowed in the list.
+
+An unselected destination fails before its blob transfer with `External attachment storage is disabled. Explicitly select its origin with BELLOX_ATTACHMENT_ORIGINS.` The message omits signed URLs. Only the configured server’s exact origin receives its bearer token. Upload/download negotiation and blob transfers do not follow redirects. Offline injected-response tests cover both upload methods, downloads, lookalikes and selected origins; live storage interoperability remains unverified.

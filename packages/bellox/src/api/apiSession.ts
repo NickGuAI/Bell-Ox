@@ -11,6 +11,7 @@ import {
     encryptBlob,
 } from './encryption';
 import { MAX_ENCRYPTED_ATTACHMENT_BYTES } from './attachmentLimits';
+import { attachmentDestination } from '@/dataPolicy/attachmentDestination';
 import { backoff, delay } from '@/utils/time';
 import { configuration } from '@/configuration';
 import { RawJSONLines } from '@/claude/types';
@@ -612,6 +613,7 @@ export class ApiSessionClient extends EventEmitter {
             {
                 headers: this.authHeaders(),
                 timeout: 30000,
+                maxRedirects: 0,
             },
         );
 
@@ -632,13 +634,16 @@ export class ApiSessionClient extends EventEmitter {
     }
 
     private async uploadEncryptedAttachmentBlob(upload: AttachmentUploadResult, encrypted: Uint8Array): Promise<void> {
+        const destination = attachmentDestination(upload.uploadUrl, this.serverUrl);
         if (upload.method === 'POST') {
             const { body, boundary } = buildMultipartUploadBody(upload.formFields, encrypted);
-            await axios.post(upload.uploadUrl, body, {
+            await axios.post(destination.url, body, {
                 headers: {
                     'Content-Type': `multipart/form-data; boundary=${boundary}`,
+                    ...(destination.isServer ? { Authorization: `Bearer ${this.token}` } : {}),
                 },
                 timeout: 60000,
+                maxRedirects: 0,
                 maxBodyLength: MAX_ENCRYPTED_ATTACHMENT_BYTES + 64 * 1024,
             });
             return;
@@ -647,13 +652,14 @@ export class ApiSessionClient extends EventEmitter {
         const headers: Record<string, string> = {
             'Content-Type': 'application/octet-stream',
         };
-        if (upload.uploadUrl.startsWith(this.serverUrl)) {
+        if (destination.isServer) {
             headers.Authorization = `Bearer ${this.token}`;
         }
 
-        await axios.put(upload.uploadUrl, Buffer.from(encrypted), {
+        await axios.put(destination.url, Buffer.from(encrypted), {
             headers,
             timeout: 60000,
+            maxRedirects: 0,
             maxBodyLength: MAX_ENCRYPTED_ATTACHMENT_BYTES,
         });
     }
@@ -698,6 +704,7 @@ export class ApiSessionClient extends EventEmitter {
             {
                 headers: { 'Authorization': `Bearer ${this.token}`, 'Content-Type': 'application/json' },
                 timeout: 30000,
+                maxRedirects: 0,
             },
         );
         const downloadUrl = requestRes.data?.downloadUrl;
@@ -705,16 +712,16 @@ export class ApiSessionClient extends EventEmitter {
             throw new Error('request-download returned no downloadUrl');
         }
 
-        const isServerUrl = downloadUrl.startsWith(this.serverUrl);
+        const destination = attachmentDestination(downloadUrl, this.serverUrl);
         const headers: Record<string, string> = {};
-        if (isServerUrl) {
+        if (destination.isServer) {
             headers['Authorization'] = `Bearer ${this.token}`;
         }
-        const response = await axios.get(downloadUrl, {
+        const response = await axios.get(destination.url, {
             headers,
             responseType: 'arraybuffer',
             timeout: 60000,
-            maxRedirects: 5,
+            maxRedirects: 0,
             maxContentLength: 10 * 1024 * 1024,
         });
         return new Uint8Array(response.data);
