@@ -134,15 +134,15 @@
     "changedPaths": [
       {
         "path": "packages/happyherd-server/sources/app/api/publicLocalFilePath.spec.ts",
-        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+        "reason": "Uses path.resolve for the expected native absolute path and runs the public local-file access checks on every system, including Windows."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/routes/attachmentRoutes.spec.ts",
-        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+        "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so local attachment download tests run on Windows too."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
-        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+        "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so both local project-avatar tests run on Windows too."
       },
       {
         "path": "packages/happyherd-server-self-host/package.json",
