@@ -32,13 +32,20 @@ function main() {
   const options = {};
   const positional = [];
   for (let index = 0; index < args.length; index += 1) {
-    if (VALUE_OPTIONS.has(args[index])) {
-      options[args[index]] = args[index + 1];
+    const arg = args[index];
+    const equals = arg.startsWith('--') ? arg.indexOf('=') : -1;
+    if (arg === '--') {
+      positional.push(...args.slice(index + 1));
+      break;
+    } else if (equals > 0) {
+      options[arg.slice(0, equals)] = arg.slice(equals + 1);
+    } else if (VALUE_OPTIONS.has(arg)) {
+      options[arg] = args[index + 1];
       index += 1;
-    } else if (args[index].startsWith('-')) {
-      options[args[index]] = true;
+    } else if (arg.startsWith('-')) {
+      options[arg] = true;
     } else {
-      positional.push(args[index]);
+      positional.push(arg);
     }
   }
   const input = options['--file'] === '-' ? readFileSync(0, 'utf8') : '';
@@ -171,8 +178,8 @@ export function createFakeVercel({
     env,
     state: () => load(statePath),
     update,
-    /** A reviewer comments on the page: a new thread, or a reply in `thread`. Returns the thread ID. */
-    comment(projectName, text, { thread, author = 'reviewer', path = '/' } = {}) {
+    /** A reviewer comments on the page: a new thread (`newId` names it), or a reply in `thread`. Returns the thread ID. */
+    comment(projectName, text, { thread, author = 'reviewer', path = '/', newId } = {}) {
       let id = thread;
       update((state) => {
         const message = {
@@ -183,7 +190,7 @@ export function createFakeVercel({
           state.threads.find((item) => item.id === id).messages.push(message);
           return;
         }
-        id = `thr_${(state.counter += 1)}`;
+        id = newId ?? `thr_${(state.counter += 1)}`;
         const project = state.projects.find((item) => item.name === projectName);
         const host = state.deployments.filter((item) => item.projectId === project.id).at(-1).url;
         state.threads.push({

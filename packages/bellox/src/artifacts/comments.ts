@@ -27,8 +27,9 @@ export interface CommentsResult {
   threads: CommentThread[];
 }
 
-// IDs and cursors that BellOx passes back to vercel: never an option, never a shell metacharacter.
-const VERCEL_TOKEN = /^[A-Za-z0-9_][A-Za-z0-9_.:=/+-]*$/;
+// IDs and cursors that BellOx passes back to vercel: no shell metacharacter, no space. A thread
+// ID may start with "-", so thread IDs go after "--" and other values are written as --name=value.
+const VERCEL_TOKEN = /^[A-Za-z0-9_.:=/+-]+$/;
 const MAX_PAGES = 100;
 
 function token(value: unknown, what: string): string {
@@ -53,8 +54,15 @@ function asObject(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
-async function vercelJson(vercel: Vercel, args: string[], what: string, input?: string): Promise<Record<string, unknown>> {
-  const run = await runVercel(vercel, [...args, '--json'], { input });
+/** Runs `vercel comments <subcommand> --json`, with thread IDs after "--". */
+async function vercelJson(
+  vercel: Vercel,
+  args: { subcommand: string; options: string[]; threads?: string[] },
+  input?: string,
+): Promise<Record<string, unknown>> {
+  const what = `\`vercel comments ${args.subcommand}\``;
+  const threads = args.threads === undefined ? [] : ['--', ...args.threads];
+  const run = await runVercel(vercel, ['comments', args.subcommand, ...args.options, '--json', ...threads], { input });
   if (run.exitCode !== 0) throw runFailure(run, what);
   try {
     const parsed: unknown = JSON.parse(run.stdout);
@@ -70,9 +78,10 @@ async function openThreads(vercel: Vercel, project: string): Promise<Record<stri
   const threads: Record<string, unknown>[] = [];
   let next: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    const result = await vercelJson(vercel, [
-      'comments', 'list', '--project', project, '--all-branches', '--limit', '100', ...(next ? ['--next', next] : []),
-    ], '`vercel comments list`');
+    const result = await vercelJson(vercel, {
+      subcommand: 'list',
+      options: [`--project=${project}`, '--all-branches', '--limit=100', ...(next ? [`--next=${next}`] : [])],
+    });
     threads.push(...(Array.isArray(result.threads) ? result.threads.map(asObject) : []));
     const cursor = asObject(result.pagination).next;
     if (cursor === undefined || cursor === null) return threads;
@@ -86,7 +95,7 @@ async function withAllMessages(vercel: Vercel, project: string, thread: Record<s
   const id = token(thread.id, 'a thread ID');
   const { messages, messageCount } = thread;
   if (Array.isArray(messages) && typeof messageCount === 'number' && messageCount <= messages.length) return thread;
-  return vercelJson(vercel, ['comments', 'inspect', id, '--project', project], '`vercel comments inspect`');
+  return vercelJson(vercel, { subcommand: 'inspect', options: [`--project=${project}`], threads: [id] });
 }
 
 function toMessage(value: unknown, index: number, thread: string, seen: ReadonlySet<string>): CommentMessage {
@@ -133,8 +142,7 @@ async function open(reference: string, options: ArtifactOptions): Promise<Contex
 async function reply(context: Context, thread: string, text: string): Promise<Record<string, unknown>> {
   const message = await vercelJson(
     context.vercel,
-    ['comments', 'reply', thread, '--project', context.project, '--file', '-'],
-    '`vercel comments reply`',
+    { subcommand: 'reply', options: [`--project=${context.project}`, '--file=-'], threads: [thread] },
     text,
   );
   // The agent's own reply is not a new comment for the next poll.
@@ -198,6 +206,6 @@ export async function resolveThread(
   const text = options.message === undefined ? undefined : replyText(options.message);
   const context = await open(reference, options);
   const closing = text === undefined ? null : await reply(context, id, text);
-  await vercelJson(context.vercel, ['comments', 'resolve', id, '--project', context.project, '--yes'], '`vercel comments resolve`');
+  await vercelJson(context.vercel, { subcommand: 'resolve', options: [`--project=${context.project}`, '--yes'], threads: [id] });
   return { artifact: context.artifact.name, thread: id, resolved: true, reply: closing };
 }

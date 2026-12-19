@@ -59,8 +59,7 @@ test('polling with --new returns each comment once, across polls', async () => {
   const lists = vercel.calls().filter((args) => args[0] === 'comments' && args[1] === 'list');
   assert.equal(lists.length, 3);
   for (const args of lists) {
-    assert.equal(args[args.indexOf('--project') + 1], artifact.project.id);
-    assert.ok(args.includes('--all-branches') && args.includes('--json'));
+    assert.ok(args.includes(`--project=${artifact.project.id}`) && args.includes('--all-branches') && args.includes('--json'));
   }
 });
 
@@ -77,7 +76,7 @@ test('a thread longer than the window that list carries is read in full with ins
     [long, ['One', 'Two', 'Three']],
     [short, ['Alone']],
   ]);
-  assert.deepEqual(vercel.calls().filter((args) => args[1] === 'inspect').map((args) => args[2]), [long]);
+  assert.deepEqual(vercel.calls().filter((args) => args[1] === 'inspect').map((args) => args.at(-1)), [long]);
 });
 
 test('without --new every open thread is listed, and nothing is marked as returned', async () => {
@@ -99,7 +98,7 @@ test('a reply reaches vercel unchanged on standard input, and is not returned as
   assert.equal(stored.text, text);
   assert.equal(message.id, stored.id);
   const call = vercel.state().calls.at(-1);
-  assert.deepEqual(call.args, ['comments', 'reply', thread, '--project', vercel.state().projects[0].id, '--file', '-', '--json']);
+  assert.deepEqual(call.args, ['comments', 'reply', `--project=${vercel.state().projects[0].id}`, '--file=-', '--json', '--', thread]);
   assert.equal(call.input, text);
   assert.deepEqual((await listComments('review', { ...options, onlyNew: true })).threads, []);
 });
@@ -116,9 +115,28 @@ test('resolve closes a thread, after an optional closing reply', async () => {
   assert.equal(closed.reply.text, 'Fixed in the new preview.');
   assert.deepEqual(vercel.state().threads.map((thread) => [thread.id, thread.resolved, thread.messages.length]), [[one, true, 2], [two, true, 1]]);
   const comments = vercel.calls().filter((args) => args[0] === 'comments');
-  assert.deepEqual(comments.map((args) => args.slice(1, 3)), [['reply', one], ['resolve', one], ['resolve', two]]);
+  assert.deepEqual(comments.map((args) => [args[1], args.at(-1)]), [['reply', one], ['resolve', one], ['resolve', two]]);
   assert.ok(comments[1].includes('--yes'));
   assert.deepEqual((await listComments('review', options)).threads, []);
+});
+
+test('a thread ID that starts with "-" is passed after "--", never as an option', async () => {
+  const { vercel, options } = await published();
+  const thread = vercel.comment('bellox-review', 'One', { newId: '-x7Kq' });
+  vercel.comment('bellox-review', 'Two', { thread });
+  vercel.comment('bellox-review', 'Three', { thread });
+
+  const { threads } = await listComments('review', { ...options, onlyNew: true });
+  await replyToThread('review', thread, 'Answer', options);
+  await resolveThread('review', thread, options);
+
+  assert.deepEqual(newTexts(threads), [['-x7Kq', ['One', 'Two', 'Three']]]);
+  const calls = vercel.calls().filter((args) => args.includes('-x7Kq'));
+  assert.deepEqual(calls.map((args) => [args[1], args.slice(-2)]), [
+    ['inspect', ['--', '-x7Kq']], ['reply', ['--', '-x7Kq']], ['resolve', ['--', '-x7Kq']],
+  ]);
+  assert.deepEqual(vercel.state().threads[0].messages.at(-1).text, 'Answer');
+  assert.equal(vercel.state().threads[0].resolved, true);
 });
 
 test('every page of open threads is read', async () => {
@@ -129,13 +147,13 @@ test('every page of open threads is read', async () => {
 
   assert.deepEqual(threads.map((thread) => thread.id), ids);
   const pages = vercel.calls().filter((args) => args[1] === 'list');
-  assert.deepEqual(pages.map((args) => (args.includes('--next') ? args[args.indexOf('--next') + 1] : null)), [null, '2']);
+  assert.deepEqual(pages.map((args) => args.find((arg) => arg.startsWith('--next=')) ?? null), [null, '--next=2']);
 });
 
 test('a bad thread ID, an empty reply or an unknown artifact stops before vercel runs', async () => {
   const { vercel, options } = await published();
   const before = vercel.calls().length;
-  await assert.rejects(replyToThread('review', '--project', 'Hello', options), { name: 'ArtifactError', code: 'invalid' });
+  await assert.rejects(replyToThread('review', 'thr_1 & more', 'Hello', options), { name: 'ArtifactError', code: 'invalid' });
   await assert.rejects(resolveThread('review', 'thr_1', { ...options, message: ' ' }), { name: 'ArtifactError', code: 'invalid' });
   await assert.rejects(listComments('nothing', options), (error) => {
     assert.equal(error.code, 'not-found');
