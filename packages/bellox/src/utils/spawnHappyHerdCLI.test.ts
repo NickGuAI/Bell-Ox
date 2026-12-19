@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(() => ({ pid: 700001 })),
@@ -25,10 +25,10 @@ describe('BellOx child launch', () => {
     const sanitized = { PATH: '/fixture/bin', BELLOX_HOME_DIR: '/different/home' };
     spawnHappyHerdCLI(['daemon', 'start-sync'], { env: sanitized, detached: true });
     expect(mocks.spawn).toHaveBeenCalledWith('node', [
-      '--no-warnings', '--no-deprecation', '/runtime/bellox/dist/index.mjs', 'daemon', 'start-sync',
+      '--no-warnings', '--no-deprecation', join('/runtime/bellox', 'dist', 'index.mjs'), 'daemon', 'start-sync',
     ], expect.objectContaining({
       detached: true,
-      env: { PATH: '/fixture/bin', BELLOX_HOME_DIR: '/fixture/home/.bellox' },
+      env: { PATH: '/fixture/bin', BELLOX_HOME_DIR: resolve('/fixture/home/.bellox') },
     }));
     expect(sanitized.BELLOX_HOME_DIR).toBe('/different/home');
   });

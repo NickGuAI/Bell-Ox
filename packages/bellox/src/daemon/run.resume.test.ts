@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { renameSync } from 'node:fs';
+import { readFileSync, renameSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { ProviderAccountWaits } from './providerAccountWaits';
 import { configuration } from '@/configuration';
 import axios from 'axios';
 import { loadSessionRecords } from '@/api/sessionLookup';
@@ -631,6 +632,24 @@ describe('daemon session continuity', () => {
     return { sessionId, metadata, encryption, control: mocks.controlHandlers as CapturedControlHandlers };
   }
 
+  // Observe the completed mutation instead of holding an async read handle
+  // open while the writer atomically replaces its file (not portable to Windows).
+  function quotaCancellation(sessionId: string): Promise<void> {
+    const cancel = ProviderAccountWaits.prototype.cancel;
+    return new Promise<void>((resolveCancellation, reject) => {
+      vi.spyOn(ProviderAccountWaits.prototype, 'cancel').mockImplementation(function (this: ProviderAccountWaits, id) {
+        try {
+          const cancelled = cancel.call(this, id);
+          if (id === sessionId && cancelled) resolveCancellation();
+          return cancelled;
+        } catch (error) {
+          reject(error);
+          throw error;
+        }
+      });
+    });
+  }
+
   it('removes a wait for a session missing from this machine before account selection', async () => {
     const root = await mkdtemp(join(tmpdir(), 'daemon-missing-wait-'));
     temporaryDirectories.push(root);
@@ -642,8 +661,10 @@ describe('daemon session continuity', () => {
         sessionId: 'missing', provider: 'codex', account: 'one',
         incidentId: 'missing-incident', limitedUntil: Date.now() + 60_000,
       }]));
+      const cancelled = quotaCancellation('missing');
       daemonRun = startDaemon();
-      await vi.waitFor(async () => expect(JSON.parse(await readFile(file, 'utf8'))).toEqual([]));
+      await cancelled;
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([]);
       expect(mocks.inspectSessionAuthoritative).not.toHaveBeenCalled();
       expect(mocks.spawnHappyHerdCLI).not.toHaveBeenCalled();
     } finally {
@@ -748,11 +769,13 @@ describe('daemon session continuity', () => {
           sessionId: 'local-command-session', provider: 'codex', account: 'one', accountId: account.id,
           incidentId: 'wait-incident', limitedUntil: Date.now() + 800,
         }]));
+        const cancelled = quotaCancellation('local-command-session');
         const { sessionId, metadata, encryption, control } = await localMessagingFixture();
         await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce(), { timeout: 5_000 });
         expect(mocks.postSessionTask).not.toHaveBeenCalled();
         control.onHappyHerdSessionWebhook(sessionId, { ...metadata, hostPid: 4321, providerAccount: target, providerAccountId: other.id, spawnSettings: codexAdvertisedDefaultSettings }, encryption);
-        await vi.waitFor(async () => expect(JSON.parse(await readFile(join(root, 'provider-account-waits.json'), 'utf8'))).toEqual([]));
+        await cancelled;
+        expect(JSON.parse(readFileSync(join(root, 'provider-account-waits.json'), 'utf8'))).toEqual([]);
         expect(mocks.postSessionTask).toHaveBeenCalledWith(expect.objectContaining({ id: sessionId }), {
           localId: 'wait-incident-continue', text: 'continue',
         });
@@ -1059,7 +1082,14 @@ describe('daemon session continuity', () => {
       });
       const service = new HappyHerdAutomationService('machine-1', vi.fn());
       mocks.automationService = service;
-      const termination = vi.spyOn(service, 'confirmRunTermination');
+      let signalTerminalSaved!: () => void;
+      const terminalSaved = new Promise<void>((resolveSaved) => { signalTerminalSaved = resolveSaved; });
+      const confirmTermination = service.confirmRunTermination.bind(service);
+      const termination = vi.spyOn(service, 'confirmRunTermination').mockImplementation(async (request) => {
+        const result = await confirmTermination(request);
+        signalTerminalSaved();
+        return result;
+      });
       const pool = await vi.importActual<typeof import('@/credentialPool/store')>('@/credentialPool/store');
       const rotation = await vi.importActual<typeof import('@/credentialPool/rotation')>('@/credentialPool/rotation');
       const account = await pool.upsertCredentialAccount({
@@ -1328,6 +1358,8 @@ describe('daemon session continuity', () => {
           }
         }
       }
+      // Await the durable result before inspecting it, without a separate polling deadline.
+      if (continuationFails) await terminalSaved;
       const expected = completes ? 'completed' : 'failed';
       await vi.waitFor(async () => expect((await service.history(automation.id)).runs[0])
         .toMatchObject({ id: runId, automationId: automation.id, sessionId, status: expected, finishedAt: expect.any(String) }));
@@ -2235,7 +2267,7 @@ describe('daemon session continuity', () => {
       preferred: 'account-one',
       preferredId: providerAccountId,
     });
-    expect(spawnOptions.env.CODEX_HOME).toBe(codexHome);
+    expect(spawnOptions.env.CODEX_HOME).toBe(resolve(codexHome));
     expect(spawnOptions.env.HAPPYHERD_PROVIDER_ACCOUNT).toBe('account-two');
     expect(spawnOptions.env.HAPPYHERD_CODEX_ACCOUNT_AUTH_FILE).toBe(accountAuthFile);
     expect(spawnOptions.env.HAPPYHERD_RECONNECT_SESSION_ID).toBe(resolvedSessionId);
@@ -4543,7 +4575,7 @@ describe('daemon session continuity', () => {
       '--permission-mode', 'safe-yolo',
     ]));
     expect(spawnOptions.cwd).toBe(parentMetadata.path);
-    expect(spawnOptions.env.CODEX_HOME).toBe(codexHome);
+    expect(spawnOptions.env.CODEX_HOME).toBe(resolve(codexHome));
     expect(spawnOptions.env.HAPPYHERD_PROVIDER_ACCOUNT).toBe(providerAccount);
     expect(spawnOptions.env.HAPPYHERD_PROVIDER_ACCOUNT_TYPE).toBe('codex');
     expect(spawnOptions.env.HAPPYHERD_CODEX_ACCOUNT_AUTH_FILE).toBe(accountAuthFile);
@@ -4664,7 +4696,7 @@ describe('daemon session continuity', () => {
       '--resume', 'thread-unmanaged-child',
     ]));
     expect(spawnOptions.cwd).toBe(parentMetadata.path);
-    expect(spawnOptions.env.CODEX_HOME).toBe(codexHome);
+    expect(spawnOptions.env.CODEX_HOME).toBe(resolve(codexHome));
     expect(spawnOptions.env.HAPPYHERD_PROVIDER_ACCOUNT).toBeUndefined();
     expect(spawnOptions.env.HAPPYHERD_PROVIDER_ACCOUNT_TYPE).toBeUndefined();
     expect(spawnOptions.env.HAPPYHERD_CODEX_ACCOUNT_AUTH_FILE).toBeUndefined();

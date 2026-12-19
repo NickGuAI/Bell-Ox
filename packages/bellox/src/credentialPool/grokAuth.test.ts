@@ -93,7 +93,10 @@ describe('Grok native auth ownership', () => {
 
     await expect(activateGrokCredential(account, runtimeHome, paths)).resolves.toBe(runtimeAuthFile);
     expect(await readFile(runtimeAuthFile)).toEqual(bytes('native-refresh'));
-    expect((await stat(runtimeAuthFile)).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(runtimeAuthFile)).mode & 0o777).toBe(0o600);
+    }
     const privateDirectories = [
       dirname(runtimeAuthFile),
       dirname(dirname(runtimeAuthFile)),
@@ -101,11 +104,17 @@ describe('Grok native auth ownership', () => {
       dirname(account.credential.path),
     ];
     for (const directory of privateDirectories) {
-      expect((await stat(directory)).mode & 0o777).toBe(0o700);
+      // Windows ACLs are not represented by POSIX stat mode bits.
+      if (process.platform !== 'win32') {
+        expect((await stat(directory)).mode & 0o777).toBe(0o700);
+      }
     }
     await expect(persistActiveGrokCredential(environment(account, runtimeAuthFile), paths)).resolves.toBe(true);
     expect(await readFile(account.credential.path)).toEqual(bytes('native-refresh'));
-    expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    }
     expect(await readFile(historyFile, 'utf8')).toBe('same-grok-acp-session-history');
   });
 

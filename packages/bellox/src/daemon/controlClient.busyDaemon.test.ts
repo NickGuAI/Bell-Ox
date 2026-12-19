@@ -156,14 +156,16 @@ describe('a recorded daemon that is gone', () => {
     await expectClearedAndStarted();
   });
 
-  it('is cleared and replaced when another program now holds its PID', async () => {
+  // Windows: This case requires POSIX ps identity and signal-based daemon control.
+  it.skipIf(process.platform === 'win32')('is cleared and replaced when another program now holds its PID', async () => {
     const other = await startProcess([]);
     recordDaemon(other.pid, other.port);
 
     await expectClearedAndStarted();
   });
 
-  it('is cleared and replaced when a process started after its last state write holds its PID', async () => {
+  // Windows: This case requires POSIX ps identity and signal-based daemon control.
+  it.skipIf(process.platform === 'win32')('is cleared and replaced when a process started after its last state write holds its PID', async () => {
     const later = await startProcess(['daemon', 'start-sync']);
     recordDaemon(later.pid, later.port);
     const lastWrite = new Date(Date.now() - 60_000);
@@ -228,7 +230,8 @@ describe('a recorded PID that is not identified as the daemon is never signalled
     expect(existsSync(configuration.daemonStateFile)).toBe(false);
   });
 
-  it('while `daemon stop` still force-stops the identified daemon when it does not answer', { timeout: 15_000 }, async () => {
+  // Windows: This case requires POSIX ps identity and signal-based daemon control.
+  it.skipIf(process.platform === 'win32')('while `daemon stop` still force-stops the identified daemon when it does not answer', { timeout: 15_000 }, async () => {
     const daemon = await startProcess(['daemon', 'start-sync']);
     recordDaemon(daemon.pid, daemon.port);
 

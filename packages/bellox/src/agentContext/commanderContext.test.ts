@@ -1,9 +1,10 @@
-import { access, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_HAPPYHERD_COMMANDER_AVATAR_BYTES } from '@happyherd/wire';
 import { createSessionMetadata } from '@/utils/createSessionMetadata';
+import { defaultAssistantCommanderMarkdown } from './defaultAssistantTemplate';
 
 import {
   contextEnvironment,
@@ -16,10 +17,6 @@ import {
   readContextPromptFromEnvironment,
 } from './commanderContext';
 
-// Upstream wrote these for Linux temp folders; on macOS the temp folder is a
-// link (/var to /private/var) and the expected paths differ.
-const onMac = process.platform === 'darwin';
-
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return { ...actual, access: vi.fn(actual.access) };
@@ -30,7 +27,8 @@ const originalEnv = { ...process.env };
 const originalTmpDir = os.tmpdir();
 
 beforeEach(async () => {
-  root = await mkdtemp(path.join(originalTmpDir, 'happyherd-context-'));
+  // Canonicalize macOS temp aliases and Windows short-name temp paths alike.
+  root = await realpath(await mkdtemp(path.join(originalTmpDir, 'happyherd-context-')));
   process.env.TMPDIR = path.join(root, 'tmp');
   await mkdir(process.env.TMPDIR, { recursive: true });
   process.env.BELLOX_HOME_DIR = path.join(root, '.happyherd');
@@ -73,6 +71,26 @@ describe('Commander context', () => {
     });
   });
 
+  it('round-trips JSON-quoted Windows identity fields emitted by the Assistant template', () => {
+    const identity = {
+      id: 'fixture-commander', name: 'Fixture "Commander"',
+      workspace: String.raw`C:\Users\fixture-user\workspace`, role: 'Engineering commander',
+    };
+    expect(parseCommanderIdentity(defaultAssistantCommanderMarkdown(identity))).toEqual({
+      commanderId: identity.id, name: identity.name, workspace: identity.workspace, role: identity.role,
+    });
+  });
+
+  it('preserves literal single-quoted and non-JSON quoted identity values', () => {
+    const markdown = String.raw`---
+identity_and_scope:
+  name: 'Fixture Commander'
+  workspace: "C:\workspace"
+---
+`;
+    expect(parseCommanderIdentity(markdown)).toEqual({ name: 'Fixture Commander', workspace: String.raw`C:\workspace` });
+  });
+
   it('does not infer identity from unsupported header prose', () => {
     expect(parseCommanderIdentity([
       'You are Legacy, an unsupported commander.',
@@ -87,7 +105,7 @@ describe('Commander context', () => {
     expect(result.globalAgentsPath).toBe(path.join(root, '.happyherd', 'AGENTS.md'));
   });
 
-  it.skipIf(onMac)('lists a bounded canonical avatar using its validated content type without embedding bytes', async () => {
+  it('lists a bounded canonical avatar using its validated content type without embedding bytes', async () => {
     const avatarPath = path.join(root, '.happyherd', 'commanders', 'fixture-commander', 'avatar.png');
     // Existing Commander profiles may contain JPEG bytes behind the canonical
     // avatar.png filename, so MIME comes from the signature, not the suffix.
@@ -165,7 +183,7 @@ describe('Commander context', () => {
     await expect(prepareCommanderContext('escape')).rejects.toThrow('escapes the configured AgentContext root');
   });
 
-  it.skipIf(onMac)('creates a transient integrity-addressed prompt and a CLAUDE mirror', async () => {
+  it('creates a transient integrity-addressed prompt and a CLAUDE mirror', async () => {
     const projectDir = path.join(root, 'workspace');
     await mkdir(projectDir, { recursive: true });
     await writeFile(path.join(projectDir, 'AGENTS.md'), '# Project\nUse project tests.\n');
@@ -205,7 +223,7 @@ describe('Commander context', () => {
     await expect(access(path.join(root, '.happyherd', 'agent-context'))).rejects.toThrow();
   });
 
-  it.skipIf(onMac)('records seeded global and empty memory files but never missing memory or directory paths', async () => {
+  it('records seeded global and empty memory files but never missing memory or directory paths', async () => {
     const globalAgents = path.join(root, '.happyherd', 'AGENTS.md');
     const memoryDir = path.join(root, '.happyherd', 'commanders', 'fixture-commander', 'agentcontext', 'memory');
     await rm(globalAgents);
@@ -245,7 +263,7 @@ describe('Commander context', () => {
     expect(contextMetadataFromEnvironment()).not.toHaveProperty('commanderContextFiles');
   });
 
-  it.skipIf(onMac)('omits unreadable optional files from the assembled receipt', async () => {
+  it('omits unreadable optional files from the assembled receipt', async () => {
     const globalAgents = path.join(root, '.happyherd', 'AGENTS.md');
     const memoryPath = path.join(root, '.happyherd', 'commanders', 'fixture-commander', 'agentcontext', 'memory', '1-working-memory.md');
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
@@ -257,6 +275,36 @@ describe('Commander context', () => {
     });
     const bundle = await prepareCommanderContext('fixture-commander');
     expect(bundle.commanderContextFiles.map((file) => file.kind)).toEqual(['commander', 'long-term-memory']);
+  });
+
+  it('keeps canonical Commander paths and read checks through a linked home', async () => {
+    const home = path.join(root, '.happyherd');
+    const linkedHome = path.join(root, 'linked-home');
+    await symlink(home, linkedHome, process.platform === 'win32' ? 'junction' : 'dir');
+    process.env.BELLOX_HOME_DIR = linkedHome;
+    const commanderDir = path.join(home, 'commanders', 'fixture-commander');
+    const memoryDir = path.join(commanderDir, 'agentcontext', 'memory');
+    const memoryPath = path.join(memoryDir, '1-working-memory.md');
+    const avatarPath = path.join(commanderDir, 'avatar.png');
+    await writeFile(avatarPath, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x02, 0xff, 0xd9]));
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(access).mockImplementation(async (filePath, mode) => {
+      if (filePath === memoryPath) {
+        throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      }
+      return actual.access(filePath, mode);
+    });
+
+    expect((await listCommanders()).commanders[0].avatar?.path).toBe(avatarPath);
+    const bundle = await prepareCommanderContext('fixture-commander');
+    expect(bundle.commanderContextFiles).toEqual([
+      { kind: 'global-agents', path: path.join(linkedHome, 'AGENTS.md') },
+      { kind: 'commander', path: path.join(commanderDir, 'COMMANDER.md') },
+      { kind: 'long-term-memory', path: path.join(memoryDir, '2-long-term-memory.md') },
+    ]);
+    const content = await readFile(bundle.bundlePath, 'utf8');
+    expect(content).toContain(`Source: ${path.join(memoryDir, '2-long-term-memory.md')}`);
+    expect(content).not.toContain('Finish the runtime repair.');
   });
 
   it('does not expose a Commander file receipt without a selected Commander', async () => {

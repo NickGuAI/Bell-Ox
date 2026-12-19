@@ -9,7 +9,8 @@ describe('ripgrep low-level wrapper', () => {
     it('should get version', async () => {
         const result = await run(['--version'])
         expect(result.exitCode).toBe(0)
-        expect(result.stdout).toContain('ripgrep')
+        expect(result.stdout).toMatch(/^ripgrep \d/);
+        expect(result.stdout).not.toContain('(mock)')
     })
     
     it('should search for pattern', async () => {

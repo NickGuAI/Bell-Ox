@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -20,6 +20,11 @@ import {
   useCredentialAccount,
   type CredentialPoolPaths,
 } from './store';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
 
 const require = createRequire(import.meta.url);
 const tsxCli = require.resolve('tsx/cli');
@@ -65,6 +70,8 @@ describe('credential pool storage and selection', () => {
   });
 
   afterEach(async () => {
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(rename).mockReset().mockImplementation(actual.rename);
     await rm(root, { recursive: true, force: true });
   });
 
@@ -92,8 +99,11 @@ describe('credential pool storage and selection', () => {
     const reloaded = await readCredentialPoolState(paths);
     expect(reloaded.current.claude).toBe('personal');
     expect(reloaded.accounts.find((account) => account.name === 'work')?.limitedUntil).toBe(1_000);
-    expect((await stat(paths.stateFile)).mode & 0o777).toBe(0o600);
-    expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(paths.stateFile)).mode & 0o777).toBe(0o600);
+      expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
+    }
   });
 
   it('migrates legacy accounts once to durable ids and credential versions', async () => {
@@ -381,13 +391,14 @@ describe('credential pool storage and selection', () => {
       name: 'protected',
       credential: { type: 'auth-file', path: authFile },
     }, { paths, now: 1 });
-    const providerDir = dirname(home);
-    await chmod(providerDir, 0o500);
-    try {
-      await expect(removeCredentialAccount('grok', 'protected', paths)).rejects.toBeTruthy();
-    } finally {
-      await chmod(providerDir, 0o700);
-    }
+    // chmod cannot deny a rename on Windows or for root. Fail only the
+    // managed-home quarantine, retaining the real state and rollback work.
+    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(rename).mockImplementation(async (source, target) => {
+      if (source === home) throw Object.assign(new Error('fixture rename denied'), { code: 'EACCES' });
+      return actual.rename(source, target);
+    });
+    await expect(removeCredentialAccount('grok', 'protected', paths)).rejects.toMatchObject({ code: 'EACCES' });
     expect((await readCredentialPoolState(paths)).accounts).toHaveLength(1);
     expect(await readFile(authFile, 'utf8')).toContain('keep');
   });

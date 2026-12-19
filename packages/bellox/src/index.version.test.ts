@@ -1,7 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import packageJson from '../package.json';
 
-const require = createRequire(import.meta.url);
 let root: string;
 
 beforeEach(async () => {
@@ -31,17 +29,15 @@ describe('top-level bellox --version', () => {
             HAPPYHERD_SERVER_URL: 'http://127.0.0.1:9',
             HAPPYHERD_VARIANT: 'stable',
             HOME: path.join(root, 'home'),
+            USERPROFILE: path.join(root, 'home'),
             PATH: emptyBin,
         };
         return { happyherdHome, result: spawnSync(
             process.execPath,
             [
-                // As bin/bellox.mjs does. tsx's loader hooks print a deprecation
-                // warning on Node 26 that the installed command never shows.
-                '--no-deprecation',
-                '--import',
-                require.resolve('tsx'),
-                fileURLToPath(new URL('./index.ts', import.meta.url)),
+                // Global setup builds the shipped entry. Exercise it with the
+                // normal Node warning policy and without a source loader.
+                fileURLToPath(new URL('../dist/index.mjs', import.meta.url)),
                 '--version',
             ],
             {
@@ -53,7 +49,7 @@ describe('top-level bellox --version', () => {
         ) };
     }
 
-    it('exits successfully before auth, daemon startup, or provider launch', async () => {
+    it('runs the built entry without warnings before auth, daemon startup, or provider launch', async () => {
         await mkdir(path.join(root, 'empty-bin'));
         const { happyherdHome, result } = runVersion();
 

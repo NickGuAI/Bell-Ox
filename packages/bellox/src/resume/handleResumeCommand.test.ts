@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { SESSION_SCOPED_ENV_KEYS } from '@/daemon/sessionEnvironment';
 import { activateCredentialAccount } from '@/credentialPool/activate';
 import { markCredentialAccountLimited, renameCredentialAccount, upsertCredentialAccount, useCredentialAccount } from '@/credentialPool/store';
@@ -413,7 +413,7 @@ describe('handleResumeCommand', () => {
         expect(env).not.toHaveProperty('HAPPYHERD_PROVIDER_ACCOUNT');
         expect(env).not.toHaveProperty('HAPPYHERD_PROVIDER_ACCOUNT_ID');
         expect(env).not.toHaveProperty('HAPPYHERD_CODEX_ACCOUNT_AUTH_FILE');
-        expect(env.CODEX_HOME).toBe('/tmp/native-codex');
+        expect(env.CODEX_HOME).toBe(resolve('/tmp/native-codex'));
     });
 
     it('revalidates and preserves a local Grok launch policy on terminal resume', async () => {
@@ -639,7 +639,7 @@ describe('handleResumeCommand', () => {
             HAPPYHERD_RECONNECT_AGENT_STATE_VERSION: '9',
             HAPPYHERD_CONTEXT_BUNDLE_PATH: '/tmp/current-agentcontext.md',
             HAPPYHERD_CONTEXT_HASH: 'current-context-hash',
-            CODEX_HOME: '/tmp',
+            CODEX_HOME: resolve('/tmp'),
             HAPPYHERD_MACHINE_SESSION_SETTINGS_JSON: JSON.stringify({
                 provider: 'codex',
                 model: 'gpt-5.6-codex',

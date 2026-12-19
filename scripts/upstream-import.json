@@ -480,6 +480,10 @@
         "reason": "BellOx npm package, launcher, build, installation or test integration."
       },
       {
+        "path": "packages/bellox/scripts/claude_version_utils.test.ts",
+        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host."
+      },
+      {
         "path": "packages/bellox/scripts/install-local.cjs",
         "reason": "BellOx npm package, launcher, build, installation or test integration."
       },
@@ -490,6 +494,10 @@
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",
         "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/ripgrep_launcher.cjs",
+        "reason": "Selects packaged rg.exe on Windows, matching unpack-tools, and keeps fallback diagnostics on stderr so JSON output remains parseable."
       },
       {
         "path": "packages/bellox/scripts/run-module-tests.mjs",
@@ -529,19 +537,19 @@
       },
       {
         "path": "packages/bellox/src/agentContext/commanderContext.root.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates Windows USERPROFILE alongside HOME for real tilde expansion."
       },
       {
         "path": "packages/bellox/src/agentContext/commanderContext.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Canonicalizes temporary paths and access mocks; covers linked homes and JSON-quoted Windows identity fields while removing four macOS skips."
       },
       {
         "path": "packages/bellox/src/agentContext/commanderContext.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Windows CI: Decodes JSON-quoted template scalar escapes before identity comparison, including Windows workspace backslashes; retains literal fallback."
       },
       {
         "path": "packages/bellox/src/agentContext/defaultAssistant.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates HOME and USERPROFILE so native Windows default-Assistant template/parser checks use the fixture home."
       },
       {
         "path": "packages/bellox/src/agentContext/defaultAssistantTemplate.ts",
@@ -557,7 +565,7 @@
       },
       {
         "path": "packages/bellox/src/agentContext/sharedKnowledgeTemplates.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses a native absolute fixture root when checking seeded Markdown link destinations."
       },
       {
         "path": "packages/bellox/src/agentContext/sharedKnowledgeTemplates.ts",
@@ -581,7 +589,7 @@
       },
       {
         "path": "packages/bellox/src/api/apiMachine.localVoice.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Asserts actual host speech capability states while keeping both encrypted RPC round trips; removes macOS skips."
       },
       {
         "path": "packages/bellox/src/api/apiMachine.ts",
@@ -637,7 +645,7 @@
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses the POSIX wire-contract workspace for the injected exec fixture, preserving history and admission checks on every host."
       },
       {
         "path": "packages/bellox/src/automations/sessionBootstrap.test.ts",
@@ -681,7 +689,11 @@
       },
       {
         "path": "packages/bellox/src/claude/claudeLocal.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only two OS-sandbox cases on Windows because the upstream sandbox backend is POSIX-only; all other cases remain active."
+      },
+      {
+        "path": "packages/bellox/src/claude/hookSettingsLaunch.test.ts",
+        "reason": "Keeps hook content/relaunch/cleanup checks on Windows while omitting POSIX mode-bit assertions and two POSIX OS-sandbox cases there."
       },
       {
         "path": "packages/bellox/src/claude/sdk/claudeExecutable.test.ts",
@@ -712,8 +724,12 @@
         "reason": "Synthetic fixture preserves the upstream test records without private literals."
       },
       {
+        "path": "packages/bellox/src/claude/utils/generateHookSettings.test.ts",
+        "reason": "Checks temporary-directory ownership with native dirname/basename operations."
+      },
+      {
         "path": "packages/bellox/src/claude/utils/path.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Retains punctuation-normalization cases while accounting for the native drive prefix of slash-rooted fixtures."
       },
       {
         "path": "packages/bellox/src/claude/utils/sessionScanner.incremental.test.ts",
@@ -732,6 +748,10 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/codex/codexAppServerClient.test.ts",
+        "reason": "Skips only four POSIX OS-sandbox cases on Windows; transport and other policy cases remain active."
+      },
+      {
         "path": "packages/bellox/src/codex/codexAppServerClient.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
@@ -746,6 +766,10 @@
       {
         "path": "packages/bellox/src/codex/runCodex.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/codex/utils/imageInput.test.ts",
+        "reason": "Uses native resolved paths in cache-root and containment expectations."
       },
       {
         "path": "packages/bellox/src/commands/accounts.ts",
@@ -768,12 +792,20 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/commands/connect.accounts.test.ts",
+        "reason": "Uses native joins in staged account path expectations."
+      },
+      {
+        "path": "packages/bellox/src/commands/connect.credentialFiles.test.ts",
+        "reason": "Uses native auth-path separators and limits POSIX permission-bit assertions to systems that implement those bits."
+      },
+      {
         "path": "packages/bellox/src/commands/connect.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
         "path": "packages/bellox/src/commands/contextFolder.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Runs only the synthetic gog fixture through Node on every host with isolated HOME/USERPROFILE/PATH; retains real subprocess argv and ENOENT checks."
       },
       {
         "path": "packages/bellox/src/commands/contextFolder.ts",
@@ -781,7 +813,7 @@
       },
       {
         "path": "packages/bellox/src/commands/credentials.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only the real-child SIGHUP exit-code case on Windows, which force-terminates instead of preserving POSIX SIGHUP semantics."
       },
       {
         "path": "packages/bellox/src/commands/credentials.ts",
@@ -837,7 +869,7 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows."
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
@@ -854,6 +886,22 @@
       {
         "path": "packages/bellox/src/configuration.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/activate.test.ts",
+        "reason": "Uses native runtime-auth path separators while preserving account-selection assertions."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/grokAuth.test.ts",
+        "reason": "Limits POSIX mode-bit assertions to non-Windows systems while preserving auth-byte and session-history checks."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/loginManager.test.ts",
+        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/store.test.ts",
+        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems."
       },
       {
         "path": "packages/bellox/src/credentials/command.test.mjs",
@@ -880,6 +928,10 @@
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
       },
       {
+        "path": "packages/bellox/src/daemon/controlClient.busyDaemon.test.ts",
+        "reason": "Skips only three Windows cases requiring POSIX process identity and daemon signaling."
+      },
+      {
         "path": "packages/bellox/src/daemon/controlClient.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
@@ -893,7 +945,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/happyherdTerminalBoot.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved child-home paths while retaining Windows-hidden-launch checks."
       },
       {
         "path": "packages/bellox/src/daemon/happyherdTerminalBoot.ts",
@@ -908,16 +960,24 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/daemon/processStatus.test.ts",
+        "reason": "Skips two real POSIX ps identity cases on Windows; unavailable-identity and parser cases still run."
+      },
+      {
         "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes the completed scheduled-run history write before reading it instead of racing asynchronous persistence with polling."
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
+        "reason": "Skips the delayed real SIGTERM-handler case only on Windows, which does not deliver POSIX catchable SIGTERM."
       },
       {
         "path": "packages/bellox/src/distribution.test.ts",
@@ -977,11 +1037,11 @@
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Runs the built runtime under ordinary warnings without the tsx source loader, and isolates the Windows fixture home."
       },
       {
         "path": "packages/bellox/src/legacyCompatibility.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses native path joins for BellOx home and tilde-expansion expectations."
       },
       {
         "path": "packages/bellox/src/legacyCompatibility.ts",
@@ -1008,6 +1068,14 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/modules/ripgrep/index.test.ts",
+        "reason": "Requires a real ripgrep version rather than accepting the unavailable mock backend; retains native search and JSON cases."
+      },
+      {
+        "path": "packages/bellox/src/persistence.test.ts",
+        "reason": "Skips only the POSIX open-lock unlink/replacement case on Windows; other lock ownership checks remain."
+      },
+      {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
@@ -1017,7 +1085,7 @@
       },
       {
         "path": "packages/bellox/src/resume/handleResumeCommand.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved Codex homes while retaining resume identity and settings assertions."
       },
       {
         "path": "packages/bellox/src/resume/handleResumeCommand.ts",
@@ -1061,7 +1129,7 @@
       },
       {
         "path": "packages/bellox/src/utils/createSessionMetadata.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved provider homes in session metadata."
       },
       {
         "path": "packages/bellox/src/utils/serverConnectionErrors.test.ts",
@@ -1073,11 +1141,15 @@
       },
       {
         "path": "packages/bellox/src/utils/spawnHappyHerdCLI.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses native entry joins and resolved child-home expectations without weakening environment sanitization."
       },
       {
         "path": "packages/bellox/src/utils/spawnHappyHerdCLI.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/voice/localVoiceService.test.ts",
+        "reason": "Uses explicit target speech states and portable Python-executable mocks; skips only the delayed POSIX SIGTERM-worker case on Windows."
       },
       {
         "path": "packages/bellox/test/hub-package.test.mjs",

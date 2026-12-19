@@ -186,7 +186,8 @@ describe('daemon state and lock ownership', () => {
         expect(existsSync(mockConfiguration.daemonLockFile)).toBe(false);
     });
 
-    it('releases the lock file only while it is still the releasing process\'s lock', async () => {
+    // POSIX permits replacing an unlinked file while its original descriptor remains open; Windows does not.
+    it.skipIf(process.platform === 'win32')('releases the lock file only while it is still the releasing process\'s lock', async () => {
         const lockHandle = await acquireDaemonLock(1, 0);
         expect(lockHandle).not.toBeNull();
         // Another daemon took the lock after this one's lock file was deleted.

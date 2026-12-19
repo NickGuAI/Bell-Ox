@@ -1,4 +1,5 @@
 import { execSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SandboxConfig } from '@/persistence';
 import { createSessionMetadata, superSessionMetadataForReconnect } from './createSessionMetadata';
@@ -75,7 +76,7 @@ describe('createSessionMetadata', () => {
             machineId: 'machine-claude-home',
         });
 
-        expect(codex.metadata.codexHome).toBe('/tmp/original-codex-home');
+        expect(codex.metadata.codexHome).toBe(resolve('/tmp/original-codex-home'));
         expect(claude.metadata.codexHome).toBeUndefined();
     });
 
@@ -91,7 +92,7 @@ describe('createSessionMetadata', () => {
             machineId: 'machine-claude-grok-home',
         });
 
-        expect(grok.metadata.grokHome).toBe('/tmp/original-grok-home');
+        expect(grok.metadata.grokHome).toBe(resolve('/tmp/original-grok-home'));
         expect(claude.metadata.grokHome).toBeUndefined();
     });
 

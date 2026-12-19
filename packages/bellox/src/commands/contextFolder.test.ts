@@ -6,6 +6,30 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const fixture = vi.hoisted(() => ({ gog: '' }));
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const { promisify } = await import('node:util');
+  const { existsSync } = await import('node:fs');
+  const execute = promisify(actual.execFile);
+  return {
+    ...actual,
+    execFile: Object.assign(actual.execFile.bind(actual), {
+      [promisify.custom]: (command: string, args: string[], options?: object) => {
+        if (command === 'gog') {
+          // Route the synthetic gog through the same native Node executable on
+          // every OS; Windows cannot execute its Unix shebang. The argv and
+          // real subprocess stay intact, and deleted fixtures still give ENOENT.
+          return existsSync(fixture.gog)
+            ? execute(process.execPath, [fixture.gog, ...args], options)
+            : execute(fixture.gog, args, options);
+        }
+        return execute(command, args, options);
+      },
+    }),
+  };
+});
+
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../../../../', import.meta.url));
 const mimeType = 'application/vnd.google-apps.folder';
@@ -25,14 +49,16 @@ beforeEach(async () => {
   env = {
     ...process.env,
     HOME: home,
+    USERPROFILE: home,
     BELLOX_HOME_DIR: path.join(home, '.happyherd'),
     HAPPYHERD_VARIANT: 'stable',
-    PATH: `${bin}:/usr/bin:/bin`,
+    PATH: bin,
     GOG_TEST_CALLS: path.join(directory, 'calls.jsonl'),
     GOG_TEST_NAME: 'MyContext',
     GOG_TEST_SCENARIO: 'none',
   };
-  await writeFile(path.join(bin, 'gog'), `#!${process.execPath}
+  fixture.gog = path.join(bin, 'gog');
+  await writeFile(fixture.gog, `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.GOG_TEST_CALLS, JSON.stringify(args) + '\\n');
@@ -70,7 +96,7 @@ afterEach(async () => {
 });
 
 async function run(args: string[]) {
-  for (const key of ['BELLOX_HOME_DIR', 'PATH', 'GOG_TEST_CALLS', 'GOG_TEST_NAME', 'GOG_TEST_SCENARIO']) {
+  for (const key of ['HOME', 'USERPROFILE', 'BELLOX_HOME_DIR', 'PATH', 'GOG_TEST_CALLS', 'GOG_TEST_NAME', 'GOG_TEST_SCENARIO']) {
     vi.stubEnv(key, env[key]);
   }
   const output: string[] = [];

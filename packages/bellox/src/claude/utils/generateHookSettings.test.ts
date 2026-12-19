@@ -1,6 +1,6 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,7 +32,8 @@ describe('Claude hook settings', () => {
             hooks: { SessionStart: Array<{ hooks: Array<{ command: string }> }> };
         };
 
-        expect(dirname(settingsPath).startsWith(`${root}/happyherd-hooks-`)).toBe(true);
+        expect(dirname(dirname(settingsPath))).toBe(root);
+        expect(basename(dirname(settingsPath))).toMatch(/^happyherd-hooks-/);
         expect(settings.hooks.SessionStart[0].hooks[0].command).toContain('43210');
 
         const settingsDir = dirname(settingsPath);

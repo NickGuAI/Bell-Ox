@@ -8,6 +8,8 @@ let directory: string;
 beforeEach(async () => {
   directory = await mkdtemp(path.join(os.tmpdir(), 'happyherd-default-commander-'));
   vi.stubEnv('BELLOX_HOME_DIR', directory);
+  vi.stubEnv('HOME', directory);
+  vi.stubEnv('USERPROFILE', directory);
   vi.resetModules();
 });
 afterEach(async () => {

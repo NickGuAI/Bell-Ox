@@ -338,24 +338,27 @@ describe('credentials command', (): void => {
     await expectCommandError(childArguments(), `Could not start command "${process.execPath}".`);
   });
 
-  it.each(signals)('forwards %s to the real child, returns its signal exit code, and removes all listeners', async (signal: NodeJS.Signals): Promise<void> => {
-    const listenersBefore = signals.map((value) => process.listeners(value));
-    const existing = process.listeners(signal);
-    const completion = handleCredentialsCommand([
-      'run', '--env', `VALUE=${first.id}`, '--', process.execPath, '-e',
-      'setTimeout(() => process.exit(99), 3000); require("node:fs").writeFileSync(process.argv[1], "ready")', marker,
-    ], dependencies);
-    try {
-      await vi.waitFor((): void => { expect(existsSync(marker)).toBe(true); }, { timeout: 2000 });
-      const forwarding = process.listeners(signal).filter((listener) => !existing.includes(listener));
-      expect(forwarding).toHaveLength(1);
-      // Invoke only the installed process listener so Vitest's own signal handlers are untouched.
-      forwarding[0](signal);
-      expect(await completion).toBe(128 + constants.signals[signal]);
-      expect(signals.map((value) => process.listeners(value))).toEqual(listenersBefore);
-      expect(captured).toEqual([]);
-    } finally {
-      await completion;
-    }
-  });
+  // Windows forcibly terminates SIGHUP children as SIGKILL; POSIX signal exit semantics do not apply.
+  for (const signal of signals) {
+    it.skipIf(process.platform === 'win32' && signal === 'SIGHUP')(`forwards ${signal} to the real child, returns its signal exit code, and removes all listeners`, async (): Promise<void> => {
+      const listenersBefore = signals.map((value) => process.listeners(value));
+      const existing = process.listeners(signal);
+      const completion = handleCredentialsCommand([
+        'run', '--env', `VALUE=${first.id}`, '--', process.execPath, '-e',
+        'setTimeout(() => process.exit(99), 3000); require("node:fs").writeFileSync(process.argv[1], "ready")', marker,
+      ], dependencies);
+      try {
+        await vi.waitFor((): void => { expect(existsSync(marker)).toBe(true); }, { timeout: 2000 });
+        const forwarding = process.listeners(signal).filter((listener) => !existing.includes(listener));
+        expect(forwarding).toHaveLength(1);
+        // Invoke only the installed process listener so Vitest's own signal handlers are untouched.
+        forwarding[0](signal);
+        expect(await completion).toBe(128 + constants.signals[signal]);
+        expect(signals.map((value) => process.listeners(value))).toEqual(listenersBefore);
+        expect(captured).toEqual([]);
+      } finally {
+        await completion;
+      }
+    });
+  }
 });

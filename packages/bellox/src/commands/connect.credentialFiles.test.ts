@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -100,7 +100,10 @@ describe('named credential files from connect through provider launch', () => {
       expect(registered.id).not.toBe(existing.id);
       expect(await readFile(registered.credential.path)).toEqual(newAuth);
       expect(after.current.grok).toBe('new-B');
-      expect((await stat(registered.credential.path)).mode & 0o777).toBe(0o600);
+      // Windows ACLs are not represented by POSIX stat mode bits.
+      if (process.platform !== 'win32') {
+        expect((await stat(registered.credential.path)).mode & 0o777).toBe(0o600);
+      }
       expect(await readdir(join(paths.accountsDir, '.pending'))).toEqual([]);
       expect(process.env.GROK_HOME).toBe(inheritedHome);
       expect(process.env.GROK_AUTH_PATH).toBe(inheritedPath);
@@ -174,18 +177,21 @@ describe('named credential files from connect through provider launch', () => {
 
       expect(childEnvironment.GROK_HOME).toBe(stableRuntimeHome);
       expect(childEnvironment.GROK_AUTH_PATH).toBe(launchEnvironment.GROK_AUTH_PATH);
-      expect(launchEnvironment.GROK_AUTH_PATH).toContain('/.happyherd-runtime-auth/');
-      expect(launchEnvironment.GROK_AUTH_PATH).toMatch(/\/v1\/auth\.json$/);
+      expect(launchEnvironment.GROK_AUTH_PATH).toContain(`${sep}.happyherd-runtime-auth${sep}`);
+      expect(launchEnvironment.GROK_AUTH_PATH?.endsWith(`${sep}${join('v1', 'auth.json')}`)).toBe(true);
       expect(launchEnvironment.HAPPYHERD_GROK_ACCOUNT_AUTH_FILE).toBe(accountAuthPath);
       expect(JSON.parse(await readFile(accountAuthPath, 'utf8'))).toMatchObject({
         account: expectedAccount,
       });
       expect(JSON.parse(await readFile(sessionFile, 'utf8'))).toEqual({ session: 'same-provider-session' });
-      expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
-      expect((await stat(join(paths.accountsDir, 'grok'))).mode & 0o777).toBe(0o700);
-      expect((await stat(accountHomePath)).mode & 0o777).toBe(0o700);
-      expect((await stat(accountAuthPath)).mode & 0o777).toBe(0o600);
-      expect((await stat(launchEnvironment.GROK_AUTH_PATH!)).mode & 0o777).toBe(0o600);
+      // Windows ACLs are not represented by POSIX stat mode bits.
+      if (process.platform !== 'win32') {
+        expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
+        expect((await stat(join(paths.accountsDir, 'grok'))).mode & 0o777).toBe(0o700);
+        expect((await stat(accountHomePath)).mode & 0o777).toBe(0o700);
+        expect((await stat(accountAuthPath)).mode & 0o777).toBe(0o600);
+        expect((await stat(launchEnvironment.GROK_AUTH_PATH!)).mode & 0o777).toBe(0o600);
+      }
       await expect(readFile(join(stableRuntimeHome, 'auth.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
       return launchEnvironment;
     };
@@ -203,8 +209,11 @@ describe('named credential files from connect through provider launch', () => {
       account: 'work',
       accessToken: 'refreshed',
     });
-    expect((await stat(workRuntimeAuthPath)).mode & 0o777).toBe(0o600);
-    expect((await stat(accountPath('work'))).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(workRuntimeAuthPath)).mode & 0o777).toBe(0o600);
+      expect((await stat(accountPath('work'))).mode & 0o777).toBe(0o600);
+    }
 
     const personalEnvironment = await activate('personal', 'login-2');
     expect(personalEnvironment.GROK_AUTH_PATH).not.toBe(workRuntimeAuthPath);
@@ -241,10 +250,13 @@ describe('named credential files from connect through provider launch', () => {
     expect(JSON.parse(await readFile(authFile, 'utf8'))).toMatchObject({
       tokens: { account_id: 'account-id' },
     });
-    expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
-    expect((await stat(join(paths.accountsDir, 'codex'))).mode & 0o777).toBe(0o700);
-    expect((await stat(dirname(authFile))).mode & 0o777).toBe(0o700);
-    expect((await stat(authFile)).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(paths.accountsDir)).mode & 0o777).toBe(0o700);
+      expect((await stat(join(paths.accountsDir, 'codex'))).mode & 0o777).toBe(0o700);
+      expect((await stat(dirname(authFile))).mode & 0o777).toBe(0o700);
+      expect((await stat(authFile)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('bumps the credential version on terminal relogin so an old session cannot overwrite it', async () => {

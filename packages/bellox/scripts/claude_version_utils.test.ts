@@ -1,13 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import * as path from 'node:path';
+import path from 'node:path';
 import {
   resolveClaudeEntrypoint,
   findGlobalClaudeCliPath,
   findClaudeInPath,
-  detectSourceFromPath,
+  detectSourceFromPath as detectSourceFromHostPath,
   findNpmGlobalCliPath,
   findBunGlobalCliPath,
   findHomebrewCliPath,
@@ -17,7 +17,24 @@ import {
   shouldWarnAboutGoalHookJsonValidationRisk,
 } from '../scripts/claude_version_utils.cjs';
 
+// These classification fixtures describe other systems as well as the host.
+// Model the fixture's path syntax instead of normalizing a POSIX path as Windows.
+function detectSourceFromPath(fixturePath: string) {
+  const normalizeFixturePath = fixturePath.startsWith('/') ? path.posix.normalize : path.win32.normalize;
+  const normalize = vi.spyOn(path, 'normalize').mockImplementation(normalizeFixturePath);
+  try {
+    return detectSourceFromHostPath(fixturePath);
+  } finally {
+    normalize.mockRestore();
+  }
+}
+
 describe('Claude Version Utils - Cross-Platform Detection', () => {
+  const originalPlatform = process.platform;
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+  });
+
 
   describe('optional package manager probes', () => {
     let emptyPath: string;
@@ -288,10 +305,13 @@ describe('Claude Version Utils - Cross-Platform Detection', () => {
         '/home/user/.local/bin/claude'
       ];
 
-      unixPaths.forEach(path => {
-        const result = detectSourceFromPath(path);
-        expect(['Homebrew', 'native installer']).toContain(result);
-      });
+      for (const platform of ['darwin', 'linux']) {
+        Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+        unixPaths.forEach(path => {
+          const result = detectSourceFromPath(path);
+          expect(['Homebrew', 'native installer']).toContain(result);
+        });
+      }
     });
   });
 
@@ -313,15 +333,10 @@ describe('Claude Version Utils - Cross-Platform Detection', () => {
 
   describe('getVersion', () => {
     it('falls back to --version for native binaries without adjacent package.json', () => {
-      const testCliPath = `/tmp/test-claude-version-${process.pid}-${Date.now()}`;
-      fs.writeFileSync(testCliPath, '#!/bin/sh\necho "2.1.177 (Claude Code)"\n');
-      fs.chmodSync(testCliPath, 0o755);
-
-      try {
-        expect(getVersion(testCliPath)).toBe('2.1.177');
-      } finally {
-        fs.unlinkSync(testCliPath);
-      }
+      // Node is an available native executable on every supported system;
+      // a shell script would exercise a POSIX-only fixture instead.
+      expect(fs.existsSync(path.join(path.dirname(process.execPath), 'package.json'))).toBe(false);
+      expect(getVersion(process.execPath)).toBe(process.versions.node);
     });
   });
 
@@ -482,16 +497,17 @@ describe('Claude Version Utils - Cross-Platform Detection', () => {
 });
 
 describe('HAPPYHERD_CLAUDE_PATH env var', () => {
-  const testClaudePath = '/tmp/test-claude-path';
+  let fixtureRoot: string;
+  let testClaudePath: string;
 
   beforeEach(() => {
-    // Create mock executable
-    fs.writeFileSync(testClaudePath, '#!/bin/bash\necho "mock"');
-    fs.chmodSync(testClaudePath, 0o755);
+    fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-path-'));
+    testClaudePath = path.join(fixtureRoot, 'claude.cjs');
+    fs.writeFileSync(testClaudePath, 'process.stdout.write("mock");');
   });
 
   afterEach(() => {
-    if (fs.existsSync(testClaudePath)) fs.unlinkSync(testClaudePath);
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
     delete process.env.HAPPYHERD_CLAUDE_PATH;
   });
 

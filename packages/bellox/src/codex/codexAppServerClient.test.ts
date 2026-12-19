@@ -488,7 +488,8 @@ describe('CodexAppServerClient sandbox integration', () => {
         await client.disconnect();
     });
 
-    it('wraps transport when sandbox is enabled', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('wraps transport when sandbox is enabled', async () => {
         // Dynamic import to ensure mocks are applied
         const { CodexAppServerClient } = await import('./codexAppServerClient');
         const client = new CodexAppServerClient(sandboxConfig);
@@ -776,7 +777,8 @@ describe('CodexAppServerClient sandbox integration', () => {
         await client.disconnect();
     });
 
-    it('starts a governed agent app-server with fail-closed policy and manifest-only tools', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('starts a governed agent app-server with fail-closed policy and manifest-only tools', async () => {
         const requests: MockRpcMessage[] = [];
         mockSpawn.mockImplementation(() => createMockProcess({
             onRequest: (msg, stdout) => {
@@ -877,7 +879,8 @@ describe('CodexAppServerClient sandbox integration', () => {
         await client.disconnect();
     });
 
-    it('does not launch a governed agent app-server when its OS sandbox cannot start', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('does not launch a governed agent app-server when its OS sandbox cannot start', async () => {
         mockInitializeSandbox.mockRejectedValue(new Error('sandbox unavailable'));
         const { CodexAppServerClient } = await import('./codexAppServerClient');
         const client = new CodexAppServerClient(sandboxConfig, {
@@ -909,7 +912,8 @@ describe('CodexAppServerClient sandbox integration', () => {
         await client.disconnect();
     });
 
-    it('resets sandbox on disconnect', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('resets sandbox on disconnect', async () => {
         const { CodexAppServerClient } = await import('./codexAppServerClient');
         const client = new CodexAppServerClient(sandboxConfig);
 

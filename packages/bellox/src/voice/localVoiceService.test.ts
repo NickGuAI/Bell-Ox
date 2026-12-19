@@ -1,13 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { LocalVoiceService } from './localVoiceService';
+
+const mocks = vi.hoisted(() => ({ execFileAsync: vi.fn() }));
+vi.mock('node:child_process', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('node:child_process')>();
+    const { promisify } = await import('node:util');
+    return {
+        ...actual,
+        execFile: Object.assign(actual.execFile.bind(actual), { [promisify.custom]: mocks.execFileAsync }),
+    };
+});
 
 describe('LocalVoiceService', () => {
     let homeDir: string;
 
     beforeEach(async () => {
+        const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+        mocks.execFileAsync.mockReset().mockImplementation(promisify(actual.execFile));
         homeDir = await mkdtemp(join(tmpdir(), 'happyherd-local-voice-'));
     });
 
@@ -217,7 +230,8 @@ describe('LocalVoiceService', () => {
         }
     });
 
-    it('waits for a spawned worker to exit after cancellation before completing', async () => {
+    // Windows terminates SIGTERM children immediately; it cannot exercise a POSIX signal handler's delayed exit.
+    it.skipIf(process.platform === 'win32')('waits for a spawned worker to exit after cancellation before completing', async () => {
         const service = new LocalVoiceService({ homeDir });
         const execute = (service as unknown as {
             exec(command: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<{ stdout: string; stderr: string }>;
@@ -330,16 +344,19 @@ describe('LocalVoiceService', () => {
         await service.shutdown();
     });
 
-    it('advertises Kokoro TTS only on the verified macOS arm64 and Linux x64 targets', async () => {
+    it('advertises speech recognition and playback only on their supported targets', async () => {
         for (const target of [
-            { platform: 'darwin' as const, architecture: 'arm64', state: 'not-installed' },
-            { platform: 'linux' as const, architecture: 'x64', state: 'not-installed' },
-            { platform: 'darwin' as const, architecture: 'x64', state: 'unsupported' },
-            { platform: 'linux' as const, architecture: 'arm64', state: 'unsupported' },
-            { platform: 'win32' as const, architecture: 'x64', state: 'unsupported' },
+            { platform: 'darwin' as const, architecture: 'arm64', stt: 'not-installed', tts: 'not-installed' },
+            { platform: 'linux' as const, architecture: 'x64', stt: 'unsupported', tts: 'not-installed' },
+            { platform: 'darwin' as const, architecture: 'x64', stt: 'unsupported', tts: 'unsupported' },
+            { platform: 'linux' as const, architecture: 'arm64', stt: 'unsupported', tts: 'unsupported' },
+            { platform: 'win32' as const, architecture: 'x64', stt: 'unsupported', tts: 'unsupported' },
         ]) {
             const service = new LocalVoiceService({ homeDir, platform: target.platform, architecture: target.architecture });
-            expect((await service.status()).tts.state).toBe(target.state);
+            expect(await service.status()).toMatchObject({
+                stt: { state: target.stt },
+                tts: { state: target.tts },
+            });
             await service.shutdown();
         }
     });
@@ -570,24 +587,20 @@ describe('LocalVoiceService', () => {
 
     it('uses uv to find a supported Python when named interpreters are too old', async () => {
         const python = join(homeDir, 'uv-python');
-        const bin = join(homeDir, 'bin');
-        await mkdir(bin, { recursive: true });
-        const pythonScript = `#!/bin/sh\nprintf 'Python 3.13.13\\n'\n`;
-        const uvScript = `#!/bin/sh\nprintf '%s\\n' '${python}'\n`;
-        await writeFile(python, pythonScript, { mode: 0o700 });
-        await writeFile(join(bin, 'uv'), uvScript, { mode: 0o700 });
-        await chmod(python, 0o700);
-        await chmod(join(bin, 'uv'), 0o700);
-        const originalPath = process.env.PATH;
-        process.env.PATH = bin;
-        try {
-            const service = new LocalVoiceService({ homeDir });
-            const findPython = (service as unknown as { findPython: () => Promise<string> }).findPython.bind(service);
-            expect(await findPython()).toBe(python);
-            await service.shutdown();
-        } finally {
-            if (originalPath === undefined) delete process.env.PATH;
-            else process.env.PATH = originalPath;
-        }
+        mocks.execFileAsync.mockImplementation(async (command: string, args: string[]) => {
+            if (command === 'uv') {
+                expect(args).toEqual(['python', 'find', '--no-project', '>=3.10']);
+                return { stdout: `${python}\n`, stderr: '' };
+            }
+            expect(args).toEqual(['--version']);
+            return { stdout: command === python ? 'Python 3.13.13\n' : 'Python 3.9.0\n', stderr: '' };
+        });
+        const service = new LocalVoiceService({ homeDir });
+        const findPython = (service as unknown as { findPython: () => Promise<string> }).findPython.bind(service);
+        expect(await findPython()).toBe(python);
+        expect(mocks.execFileAsync.mock.calls.map(([command]) => command)).toEqual([
+            'python3.12', 'python3.11', 'python3.10', 'python3', 'uv', python,
+        ]);
+        await service.shutdown();
     });
 });

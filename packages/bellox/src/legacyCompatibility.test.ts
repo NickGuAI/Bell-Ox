@@ -15,8 +15,8 @@ describe('BellOx home and upstream transport compatibility', () => {
         const env = { HAPPY_HOME_DIR: '/original/context', HAPPY_SERVER_URL: 'https://original.example', HAPPYHERD_SERVER_URL: 'https://selected.example' };
         expect(canonicalEnvironment(env)).toMatchObject({ HAPPYHERD_SERVER_URL: 'https://selected.example' });
         expect(env).not.toHaveProperty('HAPPYHERD_HOME_DIR');
-        expect(resolveCliHome(env, '/fixture/home')).toBe('/fixture/home/.bellox');
-        expect(resolveCliHome({ BELLOX_HOME_DIR: '~/custom' }, '/fixture/home')).toBe('/fixture/home/custom');
+        expect(resolveCliHome(env, '/fixture/home')).toBe(join('/fixture/home', '.bellox'));
+        expect(resolveCliHome({ BELLOX_HOME_DIR: '~/custom' }, '/fixture/home')).toBe(join('/fixture/home', 'custom'));
     });
 
     it('leaves other homes untouched and reads settings only from its own selected home', async () => {

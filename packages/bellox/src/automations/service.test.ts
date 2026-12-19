@@ -66,7 +66,8 @@ function execInput() {
     kind: 'scheduled' as const,
     schedule: '0 */2 * * *',
     timezone: 'UTC',
-    workspace: path.join(root, 'workspace'),
+    // Injected executor: use the POSIX wire contract, not a host filesystem path.
+    workspace: '/fixture/workspace',
     rail: 'exec' as const,
     executable: '/opt/happyherd/bin/data-sink',
     arguments: [] as string[],
@@ -414,7 +415,7 @@ describe('HappyHerdAutomationService', () => {
     expect(execCommand).toHaveBeenCalledWith({
       executable: '/opt/happyherd/bin/data-sink',
       arguments: [],
-      workspace: path.join(root, 'workspace'),
+      workspace: execInput().workspace,
     });
     expect(spawnSession).not.toHaveBeenCalled();
     expect((await service.history(created.id)).runs).toEqual([failed, completed]);

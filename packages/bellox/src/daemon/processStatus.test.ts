@@ -46,7 +46,8 @@ describe('readProcessIdentity', () => {
     return child;
   }
 
-  it('reads a live process command line and a start time no later than its launch', async () => {
+  // Windows: Process identity is read through POSIX ps; Windows has no supported identity backend.
+  it.skipIf(process.platform === 'win32')('reads a live process command line and a start time no later than its launch', async () => {
     const launchedAtMs = Date.now();
     const { pid } = await startIdleProcess('daemon', 'start-sync');
     const spawnedAtMs = Date.now();
@@ -61,7 +62,8 @@ describe('readProcessIdentity', () => {
     expect(identity.earliestStartMs).toBeGreaterThan(launchedAtMs - 5000);
   });
 
-  it('finds no process for an exited PID or an invalid PID', async () => {
+  // Windows: Process identity is read through POSIX ps; Windows has no supported identity backend.
+  it.skipIf(process.platform === 'win32')('finds no process for an exited PID or an invalid PID', async () => {
     child = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
     const pid = child.pid!;
     await once(child, 'exit');

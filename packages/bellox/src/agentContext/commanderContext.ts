@@ -155,6 +155,14 @@ async function readCommanderMemory(
 
 function parseScalar(value: string): string {
   const trimmed = value.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    try {
+      // Our Commander templates emit these scalars with JSON.stringify.
+      return JSON.parse(trimmed) as string;
+    } catch {
+      // Keep the existing literal handling for non-JSON quoted scalars.
+    }
+  }
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"'))
     || (trimmed.startsWith("'") && trimmed.endsWith("'"))

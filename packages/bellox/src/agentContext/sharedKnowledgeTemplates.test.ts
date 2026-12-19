@@ -4,7 +4,7 @@ import { globalAgentsMarkdown, SHARED_CLI_MARKDOWN, SHARED_ENTRY_MARKDOWN } from
 
 describe('portable shared knowledge', () => {
   it('resolves every seeded Markdown link within the same configured home', () => {
-    const home = '/disposable/custom home';
+    const home = path.resolve('/disposable/custom home');
     const files = new Map([
       [path.join(home, 'AGENTS.md'), globalAgentsMarkdown()],
       [path.join(home, 'agentcontext/README.md'), SHARED_ENTRY_MARKDOWN],

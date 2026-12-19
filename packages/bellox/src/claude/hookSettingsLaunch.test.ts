@@ -26,8 +26,11 @@ function checkSettings(path: string) {
     expect(settings.hooks.SessionStart).toEqual([{
         matcher: '*', hooks: [{ type: 'command', command: expect.stringContaining(`session_hook_forwarder.cjs\" ${port}`) }],
     }]);
-    expect(statSync(path).mode & 0o777).toBe(0o600);
-    expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
+    // Windows ACLs are not represented by POSIX mode bits; content/launch checks still run.
+    if (process.platform !== 'win32') {
+        expect(statSync(path).mode & 0o777).toBe(0o600);
+        expect(statSync(dirname(path)).mode & 0o777).toBe(0o700);
+    }
 }
 
 beforeEach(() => {
@@ -97,7 +100,8 @@ const sandboxConfig = {
     networkMode: 'allowed' as const, allowedDomains: [], deniedDomains: [], allowLocalBinding: true,
 };
 
-describe('local settings after asynchronous sandbox preparation', () => {
+// Windows has no supported OS sandbox backend.
+describe.skipIf(process.platform === 'win32')('local settings after asynchronous sandbox preparation', () => {
     it('restores the directory deleted during sandbox wrapping before spawn', async () => {
         const cleanup = vi.fn(async () => {});
         mocks.initialize.mockResolvedValue(cleanup);

@@ -252,7 +252,8 @@ describe('claudeLocal --continue handling', () => {
         expect(spawnArgs).toContain('-r');
     });
 
-    it('should initialize sandbox, wrap command, and cleanup on exit', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('should initialize sandbox, wrap command, and cleanup on exit', async () => {
         await claudeLocal({
             abort: new AbortController().signal,
             sessionId: null,
@@ -287,7 +288,8 @@ describe('claudeLocal --continue handling', () => {
         expect(mockSandboxCleanup).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps an explicit native permission when wrapping local Claude in the OS sandbox', async () => {
+    // Windows: The OS sandbox backend is implemented only for Linux and macOS.
+  it.skipIf(process.platform === 'win32')('keeps an explicit native permission when wrapping local Claude in the OS sandbox', async () => {
         await claudeLocal({
             abort: new AbortController().signal,
             sessionId: null,

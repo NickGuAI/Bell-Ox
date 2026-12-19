@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { activateCredentialAccount } from './activate';
@@ -63,8 +63,8 @@ describe('managed credential activation', () => {
     }
     if (provider === 'grok') {
       expect(env.GROK_AUTH_PATH).toContain(join(paths.accountsDir, 'grok'));
-      expect(env.GROK_AUTH_PATH).toContain('/.happyherd-runtime-auth/');
-      expect(env.GROK_AUTH_PATH).toMatch(/\/v1\/auth\.json$/);
+      expect(env.GROK_AUTH_PATH).toContain(`${sep}.happyherd-runtime-auth${sep}`);
+      expect(env.GROK_AUTH_PATH?.endsWith(`${sep}${join('v1', 'auth.json')}`)).toBe(true);
       expect(await readFile(env.GROK_AUTH_PATH!, 'utf8')).toContain('managed');
       await expect(readFile(join(env.GROK_HOME!, 'auth.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
     }

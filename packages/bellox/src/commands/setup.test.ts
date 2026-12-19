@@ -7,7 +7,7 @@ import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:f
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn as spawnPty } from '@lydell/node-pty';
 import tweetnacl from 'tweetnacl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -163,6 +163,10 @@ async function signIn(...names: string[]) {
 function env(extra: Record<string, string> = {}): Record<string, string> {
   return {
     HOME: home,
+    USERPROFILE: home,
+    // ConPTY/Node need the Windows runtime location, not the parent's credentials or PATH.
+    ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+    ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
     PATH: bin,
     BELLOX_HOME_DIR: path.join(home, '.happyherd'),
     HAPPYHERD_VARIANT: 'stable',
@@ -552,26 +556,42 @@ describe('bellox setup', () => {
     expect(runJson(['integration', 'check', 'google-workspace']).status).toBe(0);
   }, 60_000);
 
-  it.skipIf(process.getuid?.() === 0)('reports a skills folder it cannot write and goes on', async () => {
+  it('reports a skills folder it cannot write and goes on', async () => {
     await install('gog', 'gh', 'ticktick');
     await signIn('gog', 'gh', 'ticktick');
     await startAccount();
     const folder = path.join(home, '.claude', 'skills');
     await mkdir(folder, { recursive: true });
-    await chmod(folder, 0o555);
-    try {
-      const { status, report } = runJson(['setup', '--tracker', 'github']);
-      expect(status).toBe(2);
-      expect((await account()).settings).toEqual({ taskTracker: 'github' });
-      for (const integration of report.integrations) {
-        expect(integration).toMatchObject({ state: 'ready', skillInstalled: false });
-        expect(integration.skillError).toMatch(/^EACCES: permission denied, mkdir '.+[\\/]bellox-/);
-      }
-      expect(report.nextSteps.map((step: string) => step.split(':')[0])).toEqual(['Copy the gog usage skill', 'Copy the gh usage skill', 'Copy the ticktick usage skill']);
-      expect(report.nextSteps[1]).toMatch(/\. Make that folder writable, then run `bellox setup github`\.$/);
-    } finally {
-      await chmod(folder, 0o755);
+    // Permission bits do not deny writes for root or on Windows. Inject the
+    // same mkdir failure in the CLI subprocess, only for this fixture folder.
+    const preload = path.join(directory, 'deny-skills-write.cjs');
+    await writeFile(preload, `
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const originalMkdir = fs.mkdir;
+const denied = path.resolve(${JSON.stringify(folder)});
+fs.mkdir = async (target, ...options) => {
+  if (typeof target === 'string' && path.dirname(path.resolve(target)) === denied) {
+    const error = new Error("EACCES: permission denied, mkdir '" + target + "'");
+    Object.assign(error, { code: 'EACCES', syscall: 'mkdir', path: target });
+    throw error;
+  }
+  return originalMkdir(target, ...options);
+};
+require('node:module').syncBuiltinESMExports();
+`);
+    const { status, report } = runJson(['setup', '--tracker', 'github'], {
+      NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
+      USERPROFILE: home,
+    });
+    expect(status).toBe(2);
+    expect((await account()).settings).toEqual({ taskTracker: 'github' });
+    for (const integration of report.integrations) {
+      expect(integration).toMatchObject({ state: 'ready', skillInstalled: false });
+      expect(integration.skillError).toMatch(/^EACCES: permission denied, mkdir '.+[\\/]bellox-/);
     }
+    expect(report.nextSteps.map((step: string) => step.split(':')[0])).toEqual(['Copy the gog usage skill', 'Copy the gh usage skill', 'Copy the ticktick usage skill']);
+    expect(report.nextSteps[1]).toMatch(/\. Make that folder writable, then run `bellox setup github`\.$/);
   }, 60_000);
 
   it('prints help without running any tool', async () => {

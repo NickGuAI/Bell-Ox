@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -140,9 +141,9 @@ describe('named provider account connection', () => {
     expect(mocks.spawn.sync).toHaveBeenCalledWith('grok', ['login'], expect.objectContaining({
       env: expect.objectContaining({ GROK_HOME: '/managed/accounts/.pending/terminal-test' }),
     }));
-    expect(mocks.mkdir).toHaveBeenCalledWith('/managed/accounts/.pending', { recursive: true, mode: 0o700 });
-    expect(mocks.chmod).toHaveBeenCalledWith('/managed/accounts/.pending', 0o700);
-    expect(mocks.readFile).toHaveBeenCalledWith('/managed/accounts/.pending/terminal-test/auth.json');
+    expect(mocks.mkdir).toHaveBeenCalledWith(join(mocks.credentialPoolPaths.accountsDir, '.pending'), { recursive: true, mode: 0o700 });
+    expect(mocks.chmod).toHaveBeenCalledWith(join(mocks.credentialPoolPaths.accountsDir, '.pending'), 0o700);
+    expect(mocks.readFile).toHaveBeenCalledWith(join('/managed/accounts/.pending/terminal-test', 'auth.json'));
     expect(mocks.commitCredentialLogin).toHaveBeenCalledWith({
       provider: 'grok',
       name: 'backup',

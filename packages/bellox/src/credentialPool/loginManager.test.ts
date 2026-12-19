@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@/ui/logger';
@@ -82,7 +82,10 @@ describe('credential provider login manager', () => {
     expect(account).toMatchObject({ provider: 'codex', name: 'personal' });
     expect(JSON.stringify(manager.status(started.id))).not.toContain('private');
     if (account.provider !== 'codex') throw new Error('expected Codex account');
-    expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    }
   });
 
   it('submits a Claude one-time code without exposing the resulting token', async () => {
@@ -149,10 +152,13 @@ describe('credential provider login manager', () => {
     await writeFile(fixture, [
       "if (!process.stdin.isTTY || !process.stdout.isTTY) process.exit(12);",
       "process.stdin.setEncoding('utf8');",
+      "process.stdin.setRawMode(true);",
+      "let input = '';",
       `process.stdout.write(${JSON.stringify(`\u001b[2KBrowser did not open. Use ${CLAUDE_AUTH_URL}\r\n`)});`,
       "process.stdout.write('Paste code here if prompted > ');",
       "process.stdin.on('data', (value) => {",
-      "  if (!String(value).includes('fixture-code')) return;",
+      "  input += String(value);",
+      "  if (!input.includes('fixture-code')) return;",
       "  process.stdout.write('\\r\\nLong-lived authentication token created\\r\\nsk-ant-neutral-fixture\\r\\n');",
       "  setTimeout(() => process.exit(0), 10);",
       "});",
@@ -172,7 +178,7 @@ describe('credential provider login manager', () => {
     await vi.waitFor(() => expect(manager.status(started.id).state).toBe('succeeded'));
 
     expect(spawnPty).toHaveBeenCalledWith('claude', ['setup-token'], expect.objectContaining({
-      env: expect.objectContaining({ CLAUDE_CONFIG_DIR: expect.stringContaining('/.pending/') }),
+      env: expect.objectContaining({ CLAUDE_CONFIG_DIR: expect.stringContaining(`${sep}.pending${sep}`) }),
     }));
     expect((await readCredentialPoolState(paths)).accounts).toEqual([
       expect.objectContaining({ provider: 'claude', name: 'terminal' }),
@@ -411,7 +417,7 @@ describe('credential provider login manager', () => {
       expect(options.env.GROK_DEPLOYMENT_KEY).toBeUndefined();
       expect(options.env.GROK_AUTH_PROVIDER_ACCESS_TOKEN).toBeUndefined();
       expect(options.env.HAPPYHERD_CODEX_ACCOUNT_AUTH_FILE).toBeUndefined();
-      expect(options.env.CODEX_HOME).toContain('/.pending/');
+      expect(options.env.CODEX_HOME).toContain(`${sep}.pending${sep}`);
       return child;
     });
     const manager = new CredentialLoginManager({ paths, spawn: spawn as any });
@@ -436,7 +442,7 @@ describe('credential provider login manager', () => {
       paths,
       spawnPty: vi.fn((_command, _args, options) => {
         stagingHome = options.env.CLAUDE_CONFIG_DIR;
-        expect(stagingHome).toContain('/.pending/');
+        expect(stagingHome).toContain(`${sep}.pending${sep}`);
         expect(options.env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN).toBeUndefined();
         return child;
       }) as any,
@@ -593,7 +599,10 @@ describe('credential provider login manager', () => {
     expect(account).toMatchObject({ provider: 'grok', name: 'work', credentialVersion: 1 });
     if (account.provider !== 'grok') throw new Error('expected Grok account');
     expect(await readFile(account.credential.path, 'utf8')).toBe(bytes);
-    expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    // Windows ACLs are not represented by POSIX stat mode bits.
+    if (process.platform !== 'win32') {
+      expect((await stat(account.credential.path)).mode & 0o777).toBe(0o600);
+    }
     const runtimeAuth = await activateGrokCredential(account, join(root, 'runtime'), paths);
     expect(await readFile(runtimeAuth, 'utf8')).toBe(bytes);
     expect(JSON.stringify(manager.status(started.id))).not.toContain('fake-grok-key');

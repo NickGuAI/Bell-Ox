@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import type { MachineMetadata, Metadata } from '@/api/types';
 import type { HappyHerdAutomationService } from '@/automations/service';
+import { HappyHerdAutomationStore } from '@/automations/store';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import type { resolveCredentialAccountEnvironment } from '@/credentialPool/store';
 
@@ -210,6 +211,13 @@ async function expectScheduledPreparationFailureThenRecovery({
     rail: 'codex', commanderId, status: 'active', maxRetries: 0,
   });
   const tick = mocks.schedule.mock.calls.at(-1)![1];
+  let signalStarted!: () => void;
+  const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+  const appendRun = HappyHerdAutomationStore.prototype.appendRun;
+  vi.spyOn(HappyHerdAutomationStore.prototype, 'appendRun').mockImplementation(async function (this: HappyHerdAutomationStore, run) {
+    await appendRun.call(this, run);
+    if (run.automationId === automation.id && run.status === 'started') signalStarted();
+  });
 
   rejectPreparation();
   tick();
@@ -231,7 +239,10 @@ async function expectScheduledPreparationFailureThenRecovery({
     path: root, host: 'test-host', hostPid: 4321,
     homeDir: root, happyHomeDir: process.env.BELLOX_HOME_DIR!, happyLibDir: root, happyToolsDir: root,
   });
-  await vi.waitFor(async () => {
+  // The scheduler callback is fire-and-forget. Observe its completed write
+  // before reading history, rather than racing it with a one-second poll.
+  await started;
+  {
     const { runs } = await service.history(automation.id);
     expect(runs).toHaveLength(2);
     expect(runs.filter((run) => run.status === 'failed')).toHaveLength(1);
@@ -239,7 +250,7 @@ async function expectScheduledPreparationFailureThenRecovery({
       source: 'schedule', sessionId: recoveredSessionId, finishedAt: null,
     });
     expect(runs.some((run) => run.status === 'skipped')).toBe(false);
-  });
+  }
 }
 
 describe('daemon pre-spawn rejection evidence', () => {

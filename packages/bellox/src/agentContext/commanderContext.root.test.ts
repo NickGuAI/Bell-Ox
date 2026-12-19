@@ -26,6 +26,7 @@ afterEach(async () => {
 describe('AgentContext root', () => {
   it('seeds a tilde-configured home using the same expansion as the CLI', async () => {
     vi.stubEnv('HOME', root);
+    vi.stubEnv('USERPROFILE', root);
     process.env.BELLOX_HOME_DIR = '~/custom home';
     const { agentContextRoot, prepareCommanderContext } = await import('./commanderContext');
     const expected = path.join(root, 'custom home');

@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getProjectPath } from './path';
-import { join } from 'node:path';
+import { join, parse, resolve } from 'node:path';
+
+// Windows resolves a slash-rooted fixture on the current drive. Keep each
+// literal punctuation expectation while accounting for that drive prefix.
+const projectDrivePrefix = process.platform === 'win32' ? parse(resolve('/')).root.slice(0, 1) + '-' : '';
 
 // Store original env
 const originalEnv = { ...process.env };
@@ -21,21 +25,21 @@ describe('getProjectPath', () => {
         process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
         const workingDir = '/Users/fixture-user/projects/my-app';
         const result = getProjectPath(workingDir);
-        expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-my-app'));
+        expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-my-app'));
     });
 
     it('should replace dots with hyphens in the project path', () => {
         process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
         const workingDir = '/Users/fixture-user/projects/app.test.js';
         const result = getProjectPath(workingDir);
-        expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-app-test-js'));
+        expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-app-test-js'));
     });
 
     it('should handle paths with both slashes and dots', () => {
         process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
         const workingDir = '/var/www/my.site.com/public';
         const result = getProjectPath(workingDir);
-        expect(result).toBe(join('/test/home/.claude', 'projects', '-var-www-my-site-com-public'));
+        expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-var-www-my-site-com-public'));
     });
 
     it('should handle relative paths by resolving them first', () => {
@@ -62,63 +66,63 @@ describe('getProjectPath', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-drive-user/Library/CloudStorage/GoogleDrive-user@example.com/projects';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-drive-user-Library-CloudStorage-GoogleDrive-user-example-com-projects'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-drive-user-Library-CloudStorage-GoogleDrive-user-example-com-projects'));
         });
 
         it('should replace parentheses with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/app (copy)';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-app--copy-'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-app--copy-'));
         });
 
         it('should replace square brackets with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/[2024] my-project';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects--2024--my-project'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects--2024--my-project'));
         });
 
         it('should replace tilde with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/~backup';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects--backup'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects--backup'));
         });
 
         it('should replace plus signs with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/c++';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-c--'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-c--'));
         });
 
         it('should replace hash symbols with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/c#-app';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-c--app'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-c--app'));
         });
 
         it('should replace equals and ampersand with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/key=value&foo';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-key-value-foo'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-key-value-foo'));
         });
 
         it('should replace commas and semicolons with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = '/Users/fixture-user/projects/a,b;c';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-a-b-c'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-a-b-c'));
         });
 
         it('should replace single quotes and exclamation marks with hyphens', () => {
             process.env.CLAUDE_CONFIG_DIR = '/test/home/.claude';
             const workingDir = "/Users/fixture-user/projects/it's-done!";
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/test/home/.claude', 'projects', '-Users-fixture-user-projects-it-s-done-'));
+            expect(result).toBe(join('/test/home/.claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-it-s-done-'));
         });
     });
 
@@ -135,14 +139,14 @@ describe('getProjectPath', () => {
             process.env.CLAUDE_CONFIG_DIR = '/custom/claude/config';
             const workingDir = '/Users/fixture-user/projects/my-app';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/custom/claude/config', 'projects', '-Users-fixture-user-projects-my-app'));
+            expect(result).toBe(join('/custom/claude/config', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-my-app'));
         });
 
         it('should handle relative CLAUDE_CONFIG_DIR path', () => {
             process.env.CLAUDE_CONFIG_DIR = './config/claude';
             const workingDir = '/Users/fixture-user/projects/my-app';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('./config/claude', 'projects', '-Users-fixture-user-projects-my-app'));
+            expect(result).toBe(join('./config/claude', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-my-app'));
         });
 
         it('should fallback to default when CLAUDE_CONFIG_DIR is empty string', () => {
@@ -158,7 +162,7 @@ describe('getProjectPath', () => {
             process.env.CLAUDE_CONFIG_DIR = '/custom/claude/config/';
             const workingDir = '/Users/fixture-user/projects/my-app';
             const result = getProjectPath(workingDir);
-            expect(result).toBe(join('/custom/claude/config/', 'projects', '-Users-fixture-user-projects-my-app'));
+            expect(result).toBe(join('/custom/claude/config/', 'projects', projectDrivePrefix + '-Users-fixture-user-projects-my-app'));
         });
     });
 });

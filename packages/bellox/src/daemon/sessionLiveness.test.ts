@@ -104,7 +104,8 @@ async function withOwner(run: (fixture: ReturnType<typeof startOwner>) => Promis
 }
 
 describe('session liveness (PR #1715)', () => {
-    it('keeps a real owner and backend live after SIGTERM until confirmed exit', async () => {
+    // Windows: Windows terminates on SIGTERM instead of running the POSIX shutdown signal handler.
+  it.skipIf(process.platform === 'win32')('keeps a real owner and backend live after SIGTERM until confirmed exit', async () => {
         await withOwner(async (fixture) => {
             const { owner } = fixture;
             await fixture.message('ready');

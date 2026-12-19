@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -62,11 +63,11 @@ describe('HappyHerd Terminal daemon boot', () => {
       expect.objectContaining({
         windowsHide: true,
         env: expect.objectContaining({
-          BELLOX_HOME_DIR: '/fixture/home/.bellox',
-          HAPPYHERD_HOME_DIR: '/fixture/home/.bellox',
-          HAPPY_HOME_DIR: '/fixture/home/.bellox',
-          HAPPY_TERMINAL_HOME: '/fixture/home/.bellox/terminal',
-          HAPPY_TERMINAL_CONFIGURATION_DIRECTORY: '/fixture/home/.bellox/terminal/config',
+          BELLOX_HOME_DIR: resolve('/fixture/home/.bellox'),
+          HAPPYHERD_HOME_DIR: resolve('/fixture/home/.bellox'),
+          HAPPY_HOME_DIR: resolve('/fixture/home/.bellox'),
+          HAPPY_TERMINAL_HOME: resolve('/fixture/home/.bellox/terminal'),
+          HAPPY_TERMINAL_CONFIGURATION_DIRECTORY: resolve('/fixture/home/.bellox/terminal/config'),
         }),
       }),
     );
