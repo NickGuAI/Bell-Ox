@@ -213,6 +213,9 @@ cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.
 ## Hub jobs
 
 The comment watcher ships in `packages/bellox/hub/scripts/watch_comments.py`.
+The [operating guide](HUB-WATCH.md) covers its cadence, retained state, author
+checks and the runtime/scheduler wiring still needed. This guide adds no runtime
+behavior; the tests below remain the evidence for the helper.
 Its existing tests use synthetic names and IDs. Timeout cleanup reaps an exited
 child before signalling its group so macOS does not report a zombie group as
 a permission failure; regressions also verify live group members are killed
