@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/happyherd-wire",
+    "packages/bellox"
   ],
   "engines": {
     "node": ">=20"

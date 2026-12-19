@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 2,
+  "repository": "https://github.com/NickGuAI/HappyHerd.git",
+  "commit": "dc23a567f14af0d3bca765f29104b3738ba6f206",
+  "mappings": [
+    {
+      "source": "server/packages/happyherd-wire/src",
+      "target": "packages/happyherd-wire/src"
+    },
+    {
+      "source": "server/packages/happyherd-wire/package.json",
+      "target": "packages/happyherd-wire/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-wire/tsconfig.json",
+      "target": "packages/happyherd-wire/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-wire/vitest.config.ts",
+      "target": "packages/happyherd-wire/vitest.config.ts"
+    }
+  ],
+  "excluded": [
+    {
+      "path": "server/packages/happyherd-wire/src/automation.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-wire/src/commanderContext.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    }
+  ],
+  "runtimeImport": {
+    "repository": "https://github.com/NickGuAI/BellOx.git",
+    "commit": "d2822ad635337eda58955b80029b90aa6045ac80",
+    "packages": [
+      "packages/happyherd-wire"
+    ],
+    "supportPaths": [
+      "packages/bellox/scripts/check-internal-package.cjs"
+    ]
+  }
+}
