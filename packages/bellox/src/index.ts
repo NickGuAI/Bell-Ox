@@ -778,7 +778,7 @@ ${chalk.bold('Usage:')}
   bellox auth              Manage authentication
   bellox machine           Discover account machines
   bellox project           List existing account Projects
-  bellox context-folder    Show, find, create, or select the Drive context folder
+  bellox context-folder    Show or create BellOx's folder in Google Drive
   bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine

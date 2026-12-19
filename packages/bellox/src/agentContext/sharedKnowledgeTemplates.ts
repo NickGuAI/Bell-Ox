@@ -130,37 +130,34 @@ restart, cleanup or reset as a read-only diagnostic.
 
 ~~~sh
 bellox context-folder show --json
-bellox context-folder ensure --json
-bellox context-folder set --id ID --json
 bellox context-folder ensure --account EMAIL --json
-bellox context-folder set --id ID --account EMAIL --json
+bellox context-folder ensure --json
 ~~~
 
-The machine settings hold contextFolder with a name and optional ID and account.
-An absent or blank name means MyContext. Changing the name clears an old ID and
-keeps the recorded account. show reads the saved name, ID, Drive link and
-account without a network call; unset values are null. ensure confirms a
-recorded ID, or searches the top of My Drive by name. One match is recorded, no
-match creates the folder, and several matches leave settings unchanged and ask
-you to choose with set --id. set checks that the account can open the ID as a
-folder, then saves its name and ID. Each action accepts --json. ensure and set
-accept --account EMAIL, record it only on success, and pass the recorded
-account to every later gog call. Without a given or recorded account, gog
-chooses the account.
+BellOx keeps its files in one folder named BellOx at the top of My Drive; the
+user does not choose it. google/drive-folder.json in the BellOx home holds its
+ID and name with the Google account BellOx uses. show reads them, with the
+Drive link, without a network call; unset values are null. ensure checks the
+saved folder by ID, or finds the one folder named BellOx that the account owns,
+or creates it when there is none, and saves it. When two or more match, it
+lists them, changes nothing and exits non-zero; the user keeps one. ensure
+--account EMAIL chooses the account and saves it on success; later runs use the
+saved account. Without a given or saved account, ensure runs nothing.
 
-Google access uses your own gog on PATH; BellOx stores no Google token. Without
-gog or Google sign-in, ensure and set exit non-zero. Sign in to Google Workspace
-with gog, then run bellox context-folder ensure. When gog needs an account
-choice among several sign-ins, its message is shown with bellox context-folder
-ensure --account EMAIL. This setting stays on this machine and does not move or
-create documents.
+Google access goes through gwscli, Google's Workspace CLI, signed in as one
+account; BellOx stores no Google token. Each run first checks that gwscli is
+signed in as that account and stops when it is not. Without gwscli or its
+sign-in, ensure exits non-zero and names the step: bellox setup
+google-workspace. This record stays on this machine; ensure never moves
+documents.
 
 ## Integrations
 
-The imported setup/integration/context-folder commands retain their existing
-Google, GitHub and tracker behavior. Google access currently uses the user's
-gog command. Setup is not yet the complete BellOx Hub and role onboarding
-workflow. Use command help and report missing sign-in or account-control steps.
+The imported setup/integration commands retain their GitHub and tracker
+behavior. Google Workspace goes through gwscli: bellox setup google-workspace
+installs it and starts its one sign-in for the commands BellOx runs. Setup is
+not yet the complete BellOx Hub and role onboarding workflow. Use command help
+and report missing sign-in or account-control steps.
 
 Automations, context and session tools operate within this installation.
 Their existence is not permission to run jobs, contact services, or change a

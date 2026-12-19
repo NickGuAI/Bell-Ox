@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ensureManagedFolder, fileStore, MANAGED_FOLDER_QUERY } from '../../dist/google/managedFolder.js';
+import { ensureManagedFolder, fileStore, MANAGED_FOLDER_QUERY, managedFolderStore, readGoogleSelection } from '../../dist/google/managedFolder.js';
 import { OWNER, PROFILE, cleanup, failure, fakeGwscli, temporaryDirectory } from './testing/fake.mjs';
 
 after(cleanup);
@@ -117,3 +117,36 @@ describe('fileStore', () => {
     assert.equal(readFileSync(path, 'utf8'), '{"id": 1}');
   });
 });
+
+describe('readGoogleSelection', () => {
+  it('is not set up before the folder is first saved', async () => {
+    const home = temporaryDirectory();
+    const result = await readGoogleSelection(home);
+    assert.equal(failure(result).kind, 'not-set-up');
+    assert.equal(result.error.hint, 'Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL');
+  });
+
+  it('returns the saved account and folder, with the record that ensureManagedFolder keeps', async () => {
+    const home = temporaryDirectory();
+    const { gwscli, calls } = fakeGwscli({ 'drive search_files': { stdout: { files: [] } }, 'drive create_file': { stdout: folder('F1') }, 'drive get_file_metadata': { stdout: folder('F1') } });
+    await ensureManagedFolder(gwscli, managedFolderStore(home));
+    const { ok, value } = await readGoogleSelection(home);
+    assert.deepEqual([ok, value.account, value.folder], [true, OWNER, { id: 'F1', name: 'BellOx' }]);
+    assert.deepEqual(JSON.parse(readFileSync(join(home, 'google', 'drive-folder.json'), 'utf8')), SAVED_F1);
+    // A command hands the record back to ensureManagedFolder, which reuses the folder by its ID.
+    assert.equal((await ensureManagedFolder(gwscli, value.store)).value.created, false);
+    assert.deepEqual(calls(), [PROFILE, SEARCH, CREATE, GET_F1]);
+  });
+
+  it('reports a damaged record as failed and leaves it as it is', async () => {
+    const home = temporaryDirectory();
+    await managedFolderStore(home).write(SAVED_F1);
+    const path = join(home, 'google', 'drive-folder.json');
+    writeFileSync(path, '{"id": 1}');
+    const error = failure(await readGoogleSelection(home));
+    assert.equal(error.kind, 'failed');
+    assert.ok(error.hint.includes(path));
+    assert.equal(readFileSync(path, 'utf8'), '{"id": 1}');
+  });
+});
+

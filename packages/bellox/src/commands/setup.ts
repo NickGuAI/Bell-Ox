@@ -1,6 +1,6 @@
 /**
  * Connects the tools that agents use on this machine: Google Workspace through
- * gog, GitHub through gh and TickTick through the ticktick CLI. Each tool keeps
+ * gwscli, GitHub through gh and TickTick through the ticktick CLI. Each tool keeps
  * its own sign-in. HappyHerd installs a missing tool, starts the tool's sign-in
  * in a terminal, reads the tool's own check and copies the tool's usage skill
  * into each agent's skills folder. It also keeps the task tracker pick and the
@@ -11,7 +11,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import spawn from 'cross-spawn';
@@ -19,14 +19,15 @@ import tweetnacl from 'tweetnacl';
 import { z } from 'zod';
 import { decodeBase64, encodeBase64 } from '@/api/encryption';
 import { configuration } from '@/configuration';
+import { BELLOX_COMMANDS, findGwscli, gwscliCommand, signedInProfile } from '@/google/gwscli';
 import { projectPath } from '@/projectPath';
 import { readLocalHappyHerdAgentCredentials } from '@/resume/localHappyHerdAgentAuth';
 import { createDefaultClient } from './machine';
 
 type State = 'ready' | 'not-signed-in' | 'not-installed';
 type Tracker = 'ticktick' | 'github';
-type Check = { state: State; detail?: string; reauthorize?: boolean };
-type GoogleOptions = { credentials?: string; 'gcloud-project'?: string; 'create-project'?: boolean; 'enable-apis'?: boolean };
+type Check = { state: State; detail?: string };
+type GoogleOptions = { credentials?: string };
 type Ask = (question: string) => Promise<string | undefined>;
 type Result = { integration: Integration; check: Check; skillInstalled?: boolean; skillError?: string };
 type Project = { id: string; name: string };
@@ -49,12 +50,11 @@ interface Integration {
     signInNote?: string;
     check(): Promise<Check>;
     /** Asks first, then runs the tool's own sign-in; false when the User skipped it. */
-    signIn(context: { google: GoogleOptions; check: Check; ask: Ask }): Promise<boolean>;
+    signIn(context: { google: GoogleOptions; ask: Ask }): Promise<boolean>;
 }
 
 const TRACKERS: readonly Tracker[] = ['ticktick', 'github'];
 const STATE_LABELS: Record<State, string> = { ready: 'ready', 'not-signed-in': 'not signed in', 'not-installed': 'not installed' };
-const GOOGLE_SERVICES = ['gmail', 'calendar', 'drive', 'docs', 'sheets', 'slides', 'contacts'];
 const CHECK_TIMEOUT_MS = 60_000;
 const NETWORK_TIMEOUT_MS = 15_000;
 const TRACKER_STEP = 'Choose the task tracker: `bellox setup --tracker ticktick` or `bellox setup --tracker github`.';
@@ -62,12 +62,6 @@ const PLACES: Record<Tracker, { label: string; example: string; valid: (place: s
     ticktick: { label: 'TickTick list', example: 'LIST', valid: (place) => place.length > 0 },
     github: { label: 'GitHub repository', example: 'OWNER/REPO', valid: (place) => /^[\w.-]+\/[\w.-]+$/.test(place) },
 };
-const doctorSchema = z.object({
-    checks: z.array(z.object({ name: z.string(), status: z.string(), detail: z.string().optional(), hint: z.string().optional() })),
-});
-const accountsSchema = z.object({
-    accounts: z.array(z.object({ services: z.array(z.string()).optional(), error: z.string().optional() })),
-});
 const placesSchema = z.record(z.string(), z.object({ name: z.string(), place: z.string().optional() }));
 const settingsResponseSchema = z.object({ settings: z.string().nullable(), settingsVersion: z.number() });
 const settingsUpdateSchema = z.union([
@@ -126,56 +120,28 @@ const INTEGRATIONS: Integration[] = [
     {
         name: 'google-workspace',
         title: 'Google Workspace',
-        tool: 'gog',
+        tool: 'gwscli',
         install: {
-            command: 'brew',
-            args: ['install', 'openclaw/tap/gogcli'],
-            manual: 'brew install openclaw/tap/gogcli, or download gog from https://github.com/openclaw/gogcli/releases',
+            command: 'npm',
+            args: ['install', '--global', '@googleworkspace/gwscli'],
+            manual: 'install Node.js 22 or later, then run npm install --global @googleworkspace/gwscli',
         },
-        signInNote: 'It asks for your Google account. If gog asks for an OAuth client, follow its steps, then run `bellox setup google-workspace --credentials FILE`.',
+        signInNote: 'gwscli signs in with your own OAuth client: if it asks for one, create it as https://developers.google.com/workspace/guides/workspace-cli shows, then run `bellox setup google-workspace --credentials FILE`.',
         async check() {
-            const doctor = await run('gog', ['auth', 'doctor', '--check', '--json', '--no-input'], 'capture');
-            if (doctor.missing) return { state: 'not-installed' };
-            let checks: z.infer<typeof doctorSchema>['checks'] = [];
-            try {
-                checks = doctorSchema.parse(JSON.parse(doctor.stdout)).checks;
-            } catch {
-                return { state: 'not-signed-in', detail: 'gog auth doctor gave no result.' };
-            }
-            // A stored sign-in and no failing check; gog's other warnings do not block it.
-            const tokens = checks.find((check) => check.name === 'tokens');
-            const problem = checks.find((check) => check.status === 'error') ?? (tokens?.status === 'ok' ? undefined : tokens);
-            if (!tokens || problem) {
-                const detail = problem ? [problem.detail, problem.hint].filter(Boolean).join('; ') : 'no sign-in is stored';
-                return { state: 'not-signed-in', detail: `gog: ${detail}` };
-            }
-            // Ready also needs one stored sign-in that grants all seven services.
-            const list = await run('gog', ['auth', 'list', '--json', '--no-input'], 'capture');
-            let accounts: z.infer<typeof accountsSchema>['accounts'] = [];
-            try {
-                accounts = accountsSchema.parse(JSON.parse(list.stdout)).accounts;
-            } catch {
-                return { state: 'not-signed-in', detail: 'gog auth list gave no result.' };
-            }
-            const missing = accounts
-                .filter((account) => !account.error)
-                .map((account) => GOOGLE_SERVICES.filter((service) => !account.services?.includes(service)))
-                .sort((left, right) => left.length - right.length)[0] ?? GOOGLE_SERVICES;
-            if (missing.length === 0) return { state: 'ready' };
-            return { state: 'not-signed-in', detail: `gog: the stored sign-in lacks ${missing.join(', ')}`, reauthorize: true };
+            // Ready when gwscli names the signed-in account; each BellOx call checks that account again.
+            const profile = await signedInProfile({ timeoutMs: CHECK_TIMEOUT_MS });
+            if (profile.ok) return { state: 'ready' };
+            if (profile.error.kind === 'not-installed') return { state: 'not-installed' };
+            const detail = profile.error.kind === 'not-signed-in' ? 'no Google sign-in is stored for the commands BellOx runs' : profile.error.message;
+            return { state: 'not-signed-in', detail: `gwscli: ${detail}` };
         },
-        async signIn({ google, check, ask }) {
-            const email = await ask('Google account to sign in (email, empty to skip): ');
-            if (!email) return false;
-            await run('gog', [
-                'auth', 'setup', email, '--services', GOOGLE_SERVICES.join(','), '--login',
-                // A new consent grants the missing services and a refresh token that covers them.
-                ...(check.reauthorize ? ['--force-consent'] : []),
-                ...(google['gcloud-project'] ? ['--gcloud-project', google['gcloud-project']] : []),
-                ...(google['create-project'] ? ['--create-project'] : []),
-                ...(google['enable-apis'] ? ['--enable-apis'] : []),
-                ...(google.credentials ? ['--credentials', google.credentials] : []),
-            ], 'terminal');
+        async signIn({ google, ask }) {
+            if (!(await confirm(ask, 'Start the Google sign-in in your browser?'))) return false;
+            // The gwscli that the check found, started as the adapter starts it: no shell on Windows.
+            const gwscli = (...args: string[]) => run(...gwscliCommand(findGwscli() ?? 'gwscli', args), 'terminal');
+            if (google.credentials) await gwscli('auth', 'setup', `--oauth_client_file=${resolve(google.credentials)}`);
+            // One sign-in for every command BellOx runs, so no later call asks again.
+            await gwscli('auth', 'login', ...BELLOX_COMMANDS);
             return true;
         },
     },
@@ -462,14 +428,14 @@ async function reportErrors(json: boolean, action: () => Promise<void>): Promise
     }
 }
 
-const INTEGRATION_NAMES = 'Integrations (NAME): google-workspace (gog), github (gh), ticktick (ticktick).';
+const INTEGRATION_NAMES = 'Integrations (NAME): google-workspace (gwscli), github (gh), ticktick (ticktick).';
 
 const SETUP_HELP = `bellox setup - Connect Google Workspace, GitHub and TickTick on this machine
 
 Usage:
   bellox setup [NAME] [--tracker ticktick|github] [--json]
   bellox setup [NAME] --project PROJECT --place PLACE [--tracker ticktick|github] [--json]
-  bellox setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]
+  bellox setup google-workspace [--credentials FILE]
 
 ${INTEGRATION_NAMES}
 
@@ -478,8 +444,9 @@ a missing tool with Homebrew or npm, or names the install step, and copies the
 tool's usage skill into the skills folder of Claude Code, and of Codex and
 Antigravity when they are on this machine. In a terminal it then asks before
 it starts each tool's own sign-in in your browser; each question says how to
-skip it. Google Workspace is ready only when one sign-in grants Gmail,
-Calendar, Drive, Docs, Sheets, Slides and Contacts.
+skip it. Google Workspace is ready when gwscli, Google's Workspace CLI, names
+the signed-in account. Its one sign-in covers every Drive, Docs, Sheets and
+profile command BellOx runs.
 
 A full run in a terminal ends by asking for the task tracker, then for the
 place of each account Project's tasks in it: a TickTick list, or a GitHub
@@ -490,7 +457,8 @@ reads the same values; listing the Projects and reading or saving these needs
 the account-control link (bellox machine auth login). A second run skips
 integrations that are ready.
 
-The Google options go to gog auth setup.
+--credentials FILE gives gwscli your OAuth client (gwscli auth setup) before
+the Google sign-in.
 
 With --json, or without a terminal, setup starts no sign-in and asks nothing.
 It prints each integration's state and the next steps for the User.
@@ -543,9 +511,6 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
                 project: { type: 'string' },
                 place: { type: 'string' },
                 credentials: { type: 'string' },
-                'gcloud-project': { type: 'string' },
-                'create-project': { type: 'boolean' },
-                'enable-apis': { type: 'boolean' },
             },
         });
         if (values.help || positionals[0] === 'help') {
@@ -558,14 +523,9 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
         if (values.tracker !== undefined && !isTracker(values.tracker)) {
             throw new Error(`Unknown task tracker: ${values.tracker}. Choose ticktick or github.`);
         }
-        const google: GoogleOptions = {
-            credentials: values.credentials,
-            'gcloud-project': values['gcloud-project'],
-            'create-project': values['create-project'],
-            'enable-apis': values['enable-apis'],
-        };
-        if (name && name !== 'google-workspace' && Object.values(google).some((value) => value !== undefined)) {
-            throw new Error('--credentials, --gcloud-project, --create-project and --enable-apis apply to google-workspace.');
+        const google: GoogleOptions = { credentials: values.credentials };
+        if (name && name !== 'google-workspace' && google.credentials !== undefined) {
+            throw new Error('--credentials applies to google-workspace.');
         }
         const listProjects = dependencies.listProjects ?? listAccountProjects;
 
@@ -605,7 +565,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
             }
             const skillError = check.state === 'not-installed' ? undefined : await installSkill(integration, folders);
             say(`${label}: ${STATE_LABELS[check.state]}`);
-            if (check.state === 'not-signed-in' && interactive && await integration.signIn({ google, check, ask })) {
+            if (check.state === 'not-signed-in' && interactive && await integration.signIn({ google, ask })) {
                 check = await integration.check();
                 say(`${label}: ${STATE_LABELS[check.state]}`);
             }

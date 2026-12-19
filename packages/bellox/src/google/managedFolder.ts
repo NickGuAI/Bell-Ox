@@ -5,7 +5,7 @@
  * runs reuse it by ID even after the user renames or moves it.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fail, type GoogleFailure, type Gwscli } from './gwscli.js';
 import { createWorkspace, FOLDER_MIME_TYPE, quote, type DriveFile } from './workspace.js';
 
@@ -125,4 +125,62 @@ export function fileStore(path: string): FolderStore {
       await rename(temporary, path);
     },
   };
+}
+
+/**
+ * The record of this BellOx home's Google selection: the account and the
+ * managed folder, in google/drive-folder.json. `bellox context-folder ensure`
+ * writes it through ensureManagedFolder; commands read it with
+ * readGoogleSelection instead of opening the file.
+ */
+export function managedFolderStore(home: string): FolderStore {
+  return fileStore(join(home, 'google', 'drive-folder.json'));
+}
+
+/** The Google account and BellOx folder selected for a BellOx home. */
+export interface GoogleSelection {
+  /** The account BellOx uses. Pass it to createGwscli, which checks that gwscli is signed in as it. */
+  account: string;
+  /** The managed BellOx folder, as last saved. */
+  folder: { id: string; name: string };
+  /** The record itself, for ensureManagedFolder, which re-checks the folder in Drive and saves any replacement. */
+  store: FolderStore;
+}
+
+export type GoogleSelectionResult =
+  | { ok: true; value: GoogleSelection }
+  | { ok: false; error: { kind: 'not-set-up' | 'failed'; message: string; hint: string } };
+
+/**
+ * Reads the Google selection of a BellOx home without contacting Google: the
+ * account and the managed folder that `bellox context-folder ensure --account
+ * EMAIL` saved. `not-set-up` until that has succeeded once; `failed` when the
+ * record is damaged (it is reported, never replaced).
+ */
+export async function readGoogleSelection(home: string): Promise<GoogleSelectionResult> {
+  const store = managedFolderStore(home);
+  let saved: SavedFolder | undefined;
+  try {
+    saved = await store.read();
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        kind: 'failed',
+        message: `BellOx could not read its Google selection: ${(error as Error).message}`,
+        hint: `Fix or delete ${join(home, 'google', 'drive-folder.json')}, then run: bellox context-folder ensure --account EMAIL`,
+      },
+    };
+  }
+  if (!saved) {
+    return {
+      ok: false,
+      error: {
+        kind: 'not-set-up',
+        message: 'No Google account and BellOx folder are selected for BellOx yet.',
+        hint: 'Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL',
+      },
+    };
+  }
+  return { ok: true, value: { account: saved.account, folder: { id: saved.id, name: saved.name }, store } };
 }

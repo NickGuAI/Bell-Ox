@@ -24,10 +24,10 @@ The npm launcher downloads the gwscli program from `dl.google.com` and updates i
 
 ## How you sign in
 
-You do this once, in your own terminal. BellOx never runs a sign-in: it opens a browser and waits, so it cannot run unattended.
+You do this once, in your own terminal. `bellox setup google-workspace` does steps 2 and 3 for you: it installs gwscli when it is missing (`npm install --global @googleworkspace/gwscli`), asks, then runs `gwscli auth setup` when you give `--credentials FILE`, and the sign-in below. Without a terminal, or with `--json`, it starts no sign-in and names this step instead: a sign-in opens a browser and waits, so it cannot run unattended.
 
 1. Create an OAuth client in Google Cloud, as the [guide](https://developers.google.com/workspace/guides/workspace-cli) shows: application type "Desktop app", with "Use this client for an AI-powered agent" selected, and the Drive, Docs, Sheets and People services turned on.
-2. `gwscli auth setup --oauth_client_file=/path/to/client_secret.json`
+2. `gwscli auth setup --oauth_client_file=/path/to/client_secret.json`, or `bellox setup google-workspace --credentials /path/to/client_secret.json`
 3. Sign in for exactly the commands BellOx runs:
 
    ```sh
@@ -36,11 +36,11 @@ You do this once, in your own terminal. BellOx never runs a sign-in: it opens a 
 
    This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`.
 
-gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all.
+gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all. You select it once, with `bellox context-folder ensure --account EMAIL`, and BellOx saves it with its folder. `bellox setup` counts Google Workspace as ready when gwscli names the signed-in account.
 
 ## The BellOx folder
 
-BellOx keeps its files in one folder named `BellOx` at the top of your My Drive. You do not choose it.
+BellOx keeps its files in one folder named `BellOx` at the top of your My Drive. You do not choose it. `bellox context-folder ensure --account EMAIL` finds or creates it and saves it; `bellox context-folder show` prints the saved folder without calling Google.
 
 ```text
 saved folder for this account? ──yes──► still a folder, not in the trash? ──yes──► use it (no search)
@@ -56,7 +56,7 @@ Running it again finds the saved folder by ID and changes nothing, even after yo
 
 ## What BellOx stores
 
-In its local config, in a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
+In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. Other BellOx commands read this selection only through `readGoogleSelection(home)` in [`managedFolder.ts`](../packages/bellox/src/google/managedFolder.ts): the account and the folder, or `not-set-up` until `bellox context-folder ensure --account EMAIL` has saved them, or `failed` for a damaged file, which BellOx reports and never replaces. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
 
 ## What each operation runs
 
@@ -98,4 +98,5 @@ No sign-in and no call to Google was made to build this. The command lines and o
 - that `update_values` takes one JSON row per `--values`;
 - that `read_file_content --includeComments` prints JSON with `commentThreads`;
 - the error text Google returns for no access, not found and rate limits;
-- that `people get_user_profile` returns `emailAddress` with the scopes above.
+- that `people get_user_profile` returns `emailAddress` with the scopes above;
+- that the one sign-in `bellox setup google-workspace` starts leaves no BellOx command asking to sign in again.
