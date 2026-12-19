@@ -96,6 +96,10 @@ vi.mock("fs", async () => {
 
 import { attachmentRoutes } from "./attachmentRoutes";
 
+// Upstream's local file storage tests use POSIX paths; local file storage is
+// not verified on Windows.
+const itPosix = process.platform === 'win32' ? it.skip : it;
+
 async function createApp() {
     const app = fastify();
     app.setValidatorCompiler(validatorCompiler);
@@ -373,7 +377,7 @@ describe("attachmentRoutes — GET (download)", () => {
     beforeEach(() => { resetState(); });
     afterEach(async () => { if (app) await app.close(); });
 
-    it("serves the encrypted blob to the session owner in local mode", async () => {
+    itPosix("serves the encrypted blob to the session owner in local mode", async () => {
         seedSession("s1", "u1");
         state.useLocalStorage = true;
         state.uploads.set("sessions/s1/attachments/abc.enc", Buffer.from("payload"));

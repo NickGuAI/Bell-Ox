@@ -131,6 +131,10 @@ the output. `pack:check` checks the private metadata and the built file, schema
 and migrations. Both packages are copied unchanged from the pushed runtime
 import; see [PROVENANCE.md](PROVENANCE.md).
 
+On Windows, four of the server's local file storage tests are skipped:
+upstream wrote them for POSIX paths, and local file storage is not verified
+on Windows. The manifest lists the three test files as changed on purpose.
+
 ## CI matrix
 
 Each pull request and push to `main` runs the checks on `ubuntu-latest`,

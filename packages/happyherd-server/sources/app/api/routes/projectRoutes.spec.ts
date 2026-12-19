@@ -181,6 +181,10 @@ vi.mock('@/storage/inTx', () => ({
 
 import { projectRoutes } from './projectRoutes';
 
+// Upstream's local file storage tests use POSIX paths; local file storage is
+// not verified on Windows.
+const itPosix = process.platform === 'win32' ? it.skip : it;
+
 async function createApp() {
     const app = fastify();
     app.setValidatorCompiler(validatorCompiler);
@@ -338,7 +342,7 @@ describe('projectRoutes', () => {
         expect(state.sessions[0].projectId).toBeNull();
     });
 
-    it('uploads locally, requires explicit avatar activation, and downloads only the current ref', async () => {
+    itPosix('uploads locally, requires explicit avatar activation, and downloads only the current ref', async () => {
         app = await createApp();
         const created = await app.inject({ method: 'POST', url: '/v1/projects', headers: { 'x-user-id': 'u1' }, payload: { externalId: 'a', metadata: 'one', dataEncryptionKey: 'AQI=' } });
         const projectId = created.json().id;
@@ -396,7 +400,7 @@ describe('projectRoutes', () => {
         expect(download.json().downloadUrl).toBe('https://s3.test/download');
     });
 
-    it('keeps uploaded candidates when removing the active avatar', async () => {
+    itPosix('keeps uploaded candidates when removing the active avatar', async () => {
         app = await createApp();
         const created = await app.inject({ method: 'POST', url: '/v1/projects', headers: { 'x-user-id': 'u1' }, payload: { externalId: 'a', metadata: 'one' } });
         const projectId = created.json().id;

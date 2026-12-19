@@ -130,6 +130,20 @@
     "supportPaths": [
       "packages/bellox/scripts/check-internal-package.cjs",
       "patches/fix-pglite-prisma-bytes.cjs"
+    ],
+    "changedPaths": [
+      {
+        "path": "packages/happyherd-server/sources/app/api/publicLocalFilePath.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/attachmentRoutes.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      }
     ]
   }
 }
