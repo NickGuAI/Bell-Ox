@@ -1,0 +1,232 @@
+/**
+ * Run HappyHerd's memory jobs, shipped unchanged in this package's `memory/`
+ * folder, for BellOx's roles:
+ *
+ *   bellox memory observe  →  python3 memory/memory-observer.py [DATE | --since D --until D]
+ *   bellox memory reflect  →  python3 memory/commander-memory-cleanup/scripts/memory-reflector.py weekly
+ *
+ * The scripts are given the folders and settings they already read: the
+ * BellOx home as HAPPYHERD_HOME_DIR, and for the reflector's roster the
+ * `bellox` command as HAPPYHERD_CLI_BIN. Their agents run on one harness,
+ * chosen in one place below; first supported: Codex. See docs/MEMORY.md.
+ */
+import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export type MemoryJob = 'observe' | 'reflect';
+
+export type MemoryJobErrorCode =
+  | 'unsupported-platform'
+  | 'python-missing'
+  | 'python-too-old'
+  | 'harness-unsupported'
+  | 'harness-missing'
+  | 'bellox-missing'
+  | 'bad-arguments';
+
+/** A reason a memory job cannot start, with a message to show as is. */
+export class MemoryJobError extends Error {
+  readonly code: MemoryJobErrorCode;
+
+  constructor(code: MemoryJobErrorCode, message: string) {
+    super(message);
+    this.name = 'MemoryJobError';
+    this.code = code;
+  }
+}
+
+/** The oldest Python the shipped scripts run on. */
+export const MIN_PYTHON = [3, 9] as const;
+
+/**
+ * The harnesses the memory agents can run on. The shipped scripts start their
+ * agents with `codex exec`, so Codex is the first and, for now, only one.
+ */
+export const MEMORY_HARNESSES = {
+  codex: { label: 'Codex', command: 'codex', commandSetting: 'CODEX_BIN' },
+} as const;
+export type MemoryHarness = keyof typeof MEMORY_HARNESSES;
+export const DEFAULT_MEMORY_HARNESS: MemoryHarness = 'codex';
+
+/** The one place the harness is chosen: BELLOX_MEMORY_HARNESS, or Codex. */
+export function memoryHarness(env: NodeJS.ProcessEnv): MemoryHarness {
+  const chosen = env.BELLOX_MEMORY_HARNESS || DEFAULT_MEMORY_HARNESS;
+  if (!Object.prototype.hasOwnProperty.call(MEMORY_HARNESSES, chosen)) {
+    throw new MemoryJobError(
+      'harness-unsupported',
+      `The memory jobs do not run on "${chosen}". Supported: ${Object.keys(MEMORY_HARNESSES).join(', ')}.`,
+    );
+  }
+  return chosen as MemoryHarness;
+}
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/;
+
+/** The installed `bellox` package folder: the nearest parent with its package.json. */
+export function packageRoot(from: string = fileURLToPath(import.meta.url)): string {
+  for (let folder = dirname(from); ; folder = dirname(folder)) {
+    try {
+      const manifest = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { name?: unknown };
+      if (manifest.name === 'bellox') return folder;
+    } catch {
+      // No package.json here; keep climbing.
+    }
+    if (dirname(folder) === folder) throw new Error('The bellox package folder was not found.');
+  }
+}
+
+export function memoryScripts(root: string = packageRoot()): { observer: string; reflector: string } {
+  return {
+    observer: join(root, 'memory', 'memory-observer.py'),
+    reflector: join(root, 'memory', 'commander-memory-cleanup', 'scripts', 'memory-reflector.py'),
+  };
+}
+
+/** An executable on PATH, or the given absolute path when it is executable. */
+export function findExecutable(name: string, env: NodeJS.ProcessEnv): string | null {
+  const candidates = isAbsolute(name) ? [name] : (env.PATH ?? '').split(delimiter).filter(Boolean).map((folder) => join(folder, name));
+  for (const candidate of candidates) {
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // Not here; keep looking.
+    }
+  }
+  return null;
+}
+
+function findPython(env: NodeJS.ProcessEnv): string {
+  const name = env.BELLOX_PYTHON || 'python3';
+  const python = findExecutable(name, env);
+  if (!python) {
+    throw new MemoryJobError('python-missing', `The memory jobs need Python ${MIN_PYTHON.join('.')} or later as \`python3\` on PATH (or set BELLOX_PYTHON). It was not found.`);
+  }
+  const probe = spawnSync(python, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])'], { encoding: 'utf8', env });
+  const [major, minor] = (probe.stdout ?? '').trim().split('.').map(Number);
+  if (probe.status !== 0 || major === undefined || minor === undefined || Number.isNaN(major) || Number.isNaN(minor)) {
+    throw new MemoryJobError('python-missing', `${python} did not run. The memory jobs need Python ${MIN_PYTHON.join('.')} or later.`);
+  }
+  if (major < MIN_PYTHON[0] || (major === MIN_PYTHON[0] && minor < MIN_PYTHON[1])) {
+    throw new MemoryJobError('python-too-old', `The memory jobs need Python ${MIN_PYTHON.join('.')} or later; ${python} is ${major}.${minor}.`);
+  }
+  return python;
+}
+
+export interface ObserveInput {
+  date?: string;
+  since?: string;
+  until?: string;
+}
+
+export interface ReflectInput {
+  maxConcurrency?: number;
+  model?: string;
+  noTimeout?: boolean;
+}
+
+function badArguments(message: string): never {
+  throw new MemoryJobError('bad-arguments', message);
+}
+
+/** The observer's own arguments. The script itself checks the window (at most 14 days). */
+export function observeArguments(input: ObserveInput): string[] {
+  for (const value of [input.date, input.since, input.until]) {
+    if (value !== undefined && !DATE.test(value)) badArguments(`"${value}" is not a date; use YYYY-MM-DD.`);
+  }
+  if (input.date !== undefined && (input.since !== undefined || input.until !== undefined)) {
+    badArguments('Give one DATE, or --since with --until, not both.');
+  }
+  if ((input.since === undefined) !== (input.until === undefined)) badArguments('--since and --until go together.');
+  if (input.date !== undefined) return [input.date];
+  if (input.since !== undefined && input.until !== undefined) return ['--since', input.since, '--until', input.until];
+  return [];
+}
+
+/** The reflector's weekly run over every role. */
+export function reflectArguments(input: ReflectInput): string[] {
+  const args = ['weekly'];
+  if (input.maxConcurrency !== undefined) {
+    if (![1, 2, 3].includes(input.maxConcurrency)) badArguments('--max-concurrency takes 1, 2 or 3.');
+    args.push('--max-concurrency', String(input.maxConcurrency));
+  }
+  if (input.model !== undefined) {
+    if (!MODEL.test(input.model)) badArguments(`"${input.model}" is not a model name.`);
+    args.push('--model', input.model);
+  }
+  if (input.noTimeout) args.push('--no-timeout');
+  return args;
+}
+
+export interface MemoryJobContext {
+  /** The BellOx home, where the role folders are. */
+  belloxHome: string;
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** The home folder whose Claude and Codex transcripts the observer reads. */
+  operatorHome?: string;
+  /** The `bellox` executable; the reflector runs `bellox commander list --json` for its roster. */
+  belloxCommand?: string;
+  /** The installed package folder that holds `memory/`. */
+  root?: string;
+}
+
+export interface MemoryJobPlan {
+  python: string;
+  /** -B: Python writes no caches into the installed package. */
+  pythonOptions: string[];
+  script: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+}
+
+/** Check everything a job needs and return the exact command to run. */
+export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
+  const env = context.env ?? process.env;
+  if ((context.platform ?? process.platform) === 'win32') {
+    throw new MemoryJobError(
+      'unsupported-platform',
+      'The memory jobs run on Linux and macOS: the reflector stops its agents through POSIX process groups. Sessions on Windows still load their memory.',
+    );
+  }
+  const args = job === 'observe' ? observeArguments(input) : reflectArguments(input);
+  const harness = MEMORY_HARNESSES[memoryHarness(env)];
+  const python = findPython(env);
+  if (!findExecutable(env[harness.commandSetting] || harness.command, env)) {
+    throw new MemoryJobError(
+      'harness-missing',
+      `The memory jobs run their agents on ${harness.label}: install \`${harness.command}\` and sign in. It was not found on PATH.`,
+    );
+  }
+  const operatorHome = context.operatorHome ?? homedir();
+  const jobEnv: NodeJS.ProcessEnv = {
+    ...env,
+    HAPPYHERD_HOME_DIR: context.belloxHome,
+    HAPPYHERD_OPERATOR_HOME: operatorHome,
+    HAPPYHERD_WORKSPACE_ROOT: operatorHome,
+  };
+  if (job === 'reflect') {
+    const bellox = context.belloxCommand ?? findExecutable('bellox', env);
+    if (!bellox) {
+      throw new MemoryJobError('bellox-missing', 'The reflector reads its roster through `bellox commander list --json`, but no `bellox` command was found on PATH.');
+    }
+    jobEnv.HAPPYHERD_CLI_BIN = bellox;
+  }
+  const scripts = memoryScripts(context.root);
+  return { python, pythonOptions: ['-B'], script: job === 'observe' ? scripts.observer : scripts.reflector, args, env: jobEnv };
+}
+
+export type SpawnFunction = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
+
+/** Run a planned job with the terminal attached; resolves with its exit code. */
+export async function runMemoryJob(plan: MemoryJobPlan, spawnFunction: SpawnFunction = spawn): Promise<number> {
+  const child = spawnFunction(plan.python, [...plan.pythonOptions, plan.script, ...plan.args], { env: plan.env, stdio: 'inherit' });
+  return new Promise<number>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
+  });
+}

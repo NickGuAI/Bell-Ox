@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, test } from 'node:test';
+import {
+  DEFAULT_MEMORY_HARNESS,
+  memoryHarness,
+  memoryScripts,
+  observeArguments,
+  packageRoot,
+  planMemoryJob,
+  reflectArguments,
+  runMemoryJob,
+} from '../../dist/memory/jobs.js';
+
+const posixOnly = process.platform === 'win32' && 'the memory jobs run on Linux and macOS';
+const cleanups = [];
+after(() => cleanups.forEach((cleanup) => cleanup()));
+
+function folder() {
+  const path = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-memory-jobs-')));
+  cleanups.push(() => rmSync(path, { recursive: true, force: true }));
+  return path;
+}
+
+/** A PATH holding only fake `python3` and `codex`. The fake python records each run. */
+function fakeTools({ pythonVersion = '3.12', codex = true, pythonExit = 0 } = {}) {
+  const bin = folder();
+  const record = join(bin, 'runs.jsonl');
+  writeFileSync(join(bin, 'python3'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('-c')) { process.stdout.write(${JSON.stringify(`${pythonVersion}\n`)}); process.exit(0); }
+const keys = ['HAPPYHERD_HOME_DIR', 'HAPPYHERD_OPERATOR_HOME', 'HAPPYHERD_WORKSPACE_ROOT', 'HAPPYHERD_CLI_BIN'];
+fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.fromEntries(keys.map((key) => [key, process.env[key] ?? null])) }) + '\\n');
+process.exit(${pythonExit});
+`);
+  chmodSync(join(bin, 'python3'), 0o755);
+  if (codex) {
+    writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(bin, 'codex'), 0o755);
+  }
+  const runs = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
+  return { env: { PATH: bin }, bin, runs };
+}
+
+const home = join(tmpdir(), 'bellox-home');
+const context = (env, extra = {}) => ({ belloxHome: home, env, operatorHome: '/operator', platform: 'linux', ...extra });
+
+function rejectsCode(action, code) {
+  assert.throws(action, (error) => {
+    assert.equal(error.name, 'MemoryJobError');
+    assert.equal(error.code, code);
+    return true;
+  });
+}
+
+test('the shipped scripts are found in the package', () => {
+  const root = packageRoot();
+  assert.equal(root, fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, ''));
+  const scripts = memoryScripts(root);
+  assert.ok(existsSync(scripts.observer), scripts.observer);
+  assert.ok(existsSync(scripts.reflector), scripts.reflector);
+});
+
+test('observe passes one date, or a range, and nothing else', () => {
+  assert.deepEqual(observeArguments({}), []);
+  assert.deepEqual(observeArguments({ date: '2026-12-18' }), ['2026-12-18']);
+  assert.deepEqual(observeArguments({ since: '2026-12-01', until: '2026-12-07' }), ['--since', '2026-12-01', '--until', '2026-12-07']);
+  rejectsCode(() => observeArguments({ date: 'yesterday' }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ since: '2026-12-01' }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ date: '2026-12-18', since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
+});
+
+test('reflect runs the weekly mode with the reflector\'s own options', () => {
+  assert.deepEqual(reflectArguments({}), ['weekly']);
+  assert.deepEqual(reflectArguments({ maxConcurrency: 3, model: 'gpt-test-model', noTimeout: true }), ['weekly', '--max-concurrency', '3', '--model', 'gpt-test-model', '--no-timeout']);
+  rejectsCode(() => reflectArguments({ maxConcurrency: 4 }), 'bad-arguments');
+  rejectsCode(() => reflectArguments({ model: 'two words' }), 'bad-arguments');
+});
+
+test('Windows is refused with the reason', () => {
+  rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: '' }, { platform: 'win32' })), 'unsupported-platform');
+});
+
+test('the harness is one setting; Codex is the first supported', () => {
+  assert.equal(DEFAULT_MEMORY_HARNESS, 'codex');
+  assert.equal(memoryHarness({}), 'codex');
+  assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'codex' }), 'codex');
+  rejectsCode(() => memoryHarness({ BELLOX_MEMORY_HARNESS: 'other-agent' }), 'harness-unsupported');
+  rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: '', BELLOX_MEMORY_HARNESS: 'other-agent' })), 'harness-unsupported');
+});
+
+test('a missing or old Python, or a missing harness, is named', { skip: posixOnly }, () => {
+  rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: folder() })), 'python-missing');
+  rejectsCode(() => planMemoryJob('observe', {}, context(fakeTools({ pythonVersion: '3.8' }).env)), 'python-too-old');
+  rejectsCode(() => planMemoryJob('observe', {}, context(fakeTools({ codex: false }).env)), 'harness-missing');
+  rejectsCode(() => planMemoryJob('reflect', {}, context(fakeTools().env)), 'bellox-missing');
+});
+
+test('observe runs the observer script with the BellOx home', { skip: posixOnly }, async () => {
+  const tools = fakeTools();
+  const plan = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env));
+
+  assert.equal(await runMemoryJob(plan), 0);
+
+  assert.deepEqual(tools.runs(), [{
+    args: ['-B', memoryScripts().observer, '2026-12-18'],
+    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: null },
+  }]);
+});
+
+test('reflect runs the reflector with bellox as its roster command, and passes its exit code back', { skip: posixOnly }, async () => {
+  const tools = fakeTools({ pythonExit: 7 });
+  const plan = planMemoryJob('reflect', { maxConcurrency: 2 }, context(tools.env, { belloxCommand: '/usr/local/bin/bellox' }));
+
+  assert.equal(await runMemoryJob(plan), 7);
+
+  assert.deepEqual(tools.runs(), [{
+    args: ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2'],
+    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
+  }]);
+});
