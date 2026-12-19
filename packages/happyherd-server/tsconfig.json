@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "commonjs",
+    "lib": [
+      "es2022",
+      "esnext.asynciterable",
+      "dom"
+    ],
+    "outDir": "./dist",
+    "downlevelIteration": true,
+    "strict": true,
+    "baseUrl": ".",
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@/*": [
+        "./sources/*"
+      ]
+    }
+  },
+  "include": [
+    "sources/**/*"
+  ]
+}

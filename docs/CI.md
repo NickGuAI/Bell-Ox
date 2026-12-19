@@ -45,6 +45,7 @@ path named must exist.
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
+| b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its unchanged Vitest suites, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
@@ -113,6 +114,22 @@ the existing BellOx tarball installation check still runs. `config.test.ts`
 checks home expansion on each native CI platform; `config.paths.test.ts` also
 covers bare tilde, normalization, preserving explicit absolute overrides and
 Windows path semantics on every test host.
+## Server pair runtime slice
+
+`happyherd-server` (the sync server) and `happyherd-server-self-host` (its
+launcher and build) are private and build after wire, which the server imports.
+`npm install` runs the root postinstall, the upstream patch that makes the
+PGlite Prisma adapter pass Bytes columns as plain arrays, so the server's tests
+run against the same adapter as upstream. The server's `npm test` runs its 44
+Vitest suites: the session, machine, Project, feed, credential, attachment,
+push and voice routes, the socket handlers, migrations, storage and monitoring,
+with an in-memory PGlite database where one is needed. The self-host `npm test` runs the launcher's engine selection tests. Its
+`build` compiles the server into one Node file, `dist/standalone.mjs`, with
+esbuild instead of Bun, which CI and npm do not have; it applies the adapter
+patch first and keeps upstream's check that the production summary timer is in
+the output. `pack:check` checks the private metadata and the built file, schema
+and migrations. Both packages are copied unchanged from the pushed runtime
+import; see [PROVENANCE.md](PROVENANCE.md).
 
 ## CI matrix
 
