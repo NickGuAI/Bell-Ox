@@ -144,6 +144,11 @@ the import snapshot.
 by their immutable event time. It explicitly requests UTC for its UTC-midnight
 expectation, so the same test runs correctly in a contributor's local timezone.
 
+The root-banner fixture closes Fastify before removing its temporary web folder,
+so Windows teardown does not race open files. The control-agent smoke test that
+starts seven unauthenticated CLI commands has a 30-second budget for Windows
+startup time. Both tests retain their assertions and run on every OS/Node entry.
+
 ## CI matrix
 
 Each pull request and push to `main` runs the checks on `ubuntu-latest`,
