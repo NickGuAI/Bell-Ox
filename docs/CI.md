@@ -2,8 +2,9 @@
 
 ```text
 Pull request / main push → install lockfile → lint → types → tests → build → install tarball
-Pull request            → release dry run → tarball + SHA-256 checksums
-Version tag / manual    → same preparation → GitHub release → npm (when token is set)
+Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
+Version tag / manual    → same preparation → GitHub release (created, or kept if it exists)
+                                           → npm gets the release's own tarball (when token is set)
 ```
 
 The current `bellox` package is a pre-release skeleton. It implements only
@@ -31,7 +32,7 @@ npm run pack:check
 | `npm run typecheck` | TypeScript checks each workspace without emitting files. |
 | `npm test` | Offline tests check observable behavior using local fixtures and subprocesses. |
 | `npm run build` | Every workspace builds its distributable files. |
-| `npm run pack:check` | Each workspace checks its package. For `bellox`, npm packs a tarball, installs it into a clean temporary global prefix, and executes the installed `bellox --version`. |
+| `npm run pack:check` | Each workspace checks its package. For `bellox`, npm packs a tarball, installs it into a clean temporary global prefix, and executes the installed `bellox --version`. The install resolves the package's runtime dependencies from the npm registry, so this check needs network access; the tests do not. |
 
 Every workspace must define all five scripts. Root scripts use npm's workspace
 runner and deliberately fail if a workspace omits a check. Add dependencies and
@@ -68,12 +69,14 @@ the Node 20 matrix entry does not imply upstream security support. See the
    bypass 2FA enabled for noninteractive publishing. Confirm that the
    publishing account controls that package name. Keep the token current.
 3. Leave `NPM_TOKEN` unset to produce GitHub release assets only. The workflow
-   explicitly reports the skipped npm publication in its job summary.
+   explicitly reports the skipped npm publication in its job summary. That
+   version can be published to npm later; see
+   [Publish an existing release to npm](#publish-an-existing-release-to-npm).
 
 | Required check | Covers |
 | --- | --- |
 | `CI required` | All 12 OS/Node combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
-| `Release preparation` | The release workflow's validation, checks, tarball, checksum verification and artifact upload, without publication. |
+| `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 
 Select these names after their first completed run. CI does not use path filters,
 so documentation-only pull requests also report the required checks.
@@ -98,14 +101,50 @@ reviewed. A green skeleton build is not a completed product release.
    branch or a matching version tag. To publish, select the existing matching
    version tag and disable `dry_run`. A branch cannot be published through manual
    dispatch. Manual dispatch becomes available after the workflow is on `main`.
+   If a GitHub release for that tag already exists, the run keeps it unchanged
+   and only publishes to npm, as described below.
 4. Check the GitHub release assets and npm publication result. Install the exact
    released version in a clean environment before announcing it.
 
-The pipeline checks the tag against the package version, runs the checks, builds
-and packs `bellox`, and computes a SHA-256 checksum. It publishes the same tarball
-to GitHub and npm. Pre-release versions use npm's `next` tag and GitHub's
-pre-release flag; stable versions use `latest`.
+The preparation checks the tag against the package version and runs the checks.
+`npm run pack:check --workspace bellox -- --keep "$PWD/artifacts"` then packs
+`bellox` once, installs that exact file into a clean prefix, runs it, and writes
+`SHA256SUMS` from the bytes it ran. Every later step verifies that checksum
+before it uses the file, so a second pack with different output cannot take the
+tested file's place. The GitHub release receives this tarball and `SHA256SUMS`.
+The npm job downloads both back from the GitHub release, verifies the checksum,
+installs and runs the tarball from a clean prefix again, and publishes that file.
+Pre-release versions use npm's `next` tag and GitHub's pre-release flag; stable
+versions use `latest`.
 
 On pull requests, the Release workflow exercises preparation and artifact creation
 without creating a Git tag, GitHub release, or npm publication. Manual dry runs
 also stop before those external effects. No npm secret is needed for these checks.
+
+## Publish an existing release to npm
+
+A release made while `NPM_TOKEN` was unset exists only on GitHub. To publish the
+same version to npm later:
+
+1. Add the `NPM_TOKEN` secret.
+2. Run the **Release** workflow manually on that release's tag, with `dry_run` off.
+
+The run repeats the preparation checks, finds the existing GitHub release and
+keeps it unchanged, then publishes the release's own `bellox-<version>.tgz` after
+its `SHA256SUMS` check and a clean-prefix installation pass. Re-running a failed
+npm job works the same way. The tarball comes from the GitHub release, not from
+the run's 7-day workflow artifact, so there is no time limit.
+
+Limits:
+
+- The release must still have its original `bellox-<version>.tgz` and
+  `SHA256SUMS` assets. The run fails if either is missing or they do not match.
+- npm receives the GitHub release's tarball. The tarball the new run builds is
+  only checked; it is not published or attached.
+- The npm provenance statement names the new run and the tag's commit. Do not
+  move a tag after its release, so that this commit stays the one the tarball was
+  built from.
+- npm accepts each version once. A run for a version that is already on npm fails
+  at the publish step and changes nothing.
+- A run never replaces an existing release's assets. To rebuild a release's
+  assets, delete that GitHub release (keep the tag) before running the workflow.

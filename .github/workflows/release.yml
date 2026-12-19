@@ -47,12 +47,11 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm run pack:check
-      - name: Pack release and calculate checksums
+      - name: Pack once, then install and run that tarball from a clean prefix
+        run: npm run pack:check --workspace bellox -- --keep "$PWD/artifacts"
+      - name: Verify the release tarball is the checked one
         id: artifacts
         run: |
-          mkdir -p artifacts
-          npm pack --workspace bellox --pack-destination artifacts --json > artifacts/pack.json
           node scripts/release.mjs artifacts
           cd artifacts
           sha256sum --check SHA256SUMS
@@ -69,7 +68,7 @@ jobs:
         run: echo 'Dry run complete. No tag, GitHub release, or npm publication was created.' >> "$GITHUB_STEP_SUMMARY"
 
   github-release:
-    name: Create GitHub release
+    name: Create or keep GitHub release
     needs: prepare
     if: >-
       ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
@@ -86,7 +85,7 @@ jobs:
       - name: Verify artifacts
         working-directory: artifacts
         run: sha256sum --check SHA256SUMS
-      - name: Create release from existing tag
+      - name: Create the release from the existing tag, or keep an existing release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -94,6 +93,14 @@ jobs:
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         shell: bash
         run: |
+          if gh release view "$RELEASE_TAG" --json tagName > /dev/null 2> "$RUNNER_TEMP/release-view.log"; then
+            echo "Release $RELEASE_TAG already exists. Its assets were kept unchanged; npm receives its tarball." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! grep --quiet 'release not found' "$RUNNER_TEMP/release-view.log"; then
+            cat "$RUNNER_TEMP/release-view.log" >&2
+            exit 1
+          fi
           flags=(--verify-tag --generate-notes --title "$RELEASE_TAG")
           if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease --latest=false)
@@ -116,13 +123,14 @@ jobs:
         id: npm
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
         shell: bash
         run: |
           if [[ -n "$NPM_TOKEN" ]]; then
             echo 'enabled=true' >> "$GITHUB_OUTPUT"
           else
             echo 'enabled=false' >> "$GITHUB_OUTPUT"
-            echo 'NPM_TOKEN is not configured; npm publish was skipped. The GitHub release contains the package and checksums.' >> "$GITHUB_STEP_SUMMARY"
+            echo "NPM_TOKEN is not configured; npm publish was skipped. The GitHub release $RELEASE_TAG contains the package and checksums. To publish it to npm later, add NPM_TOKEN and run this workflow on tag $RELEASE_TAG with dry_run off." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.npm.outputs.enabled == 'true' }}
@@ -134,18 +142,29 @@ jobs:
           node-version: 24
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download the GitHub release's tarball and checksums
         if: ${{ steps.npm.outputs.enabled == 'true' }}
-        with:
-          name: release-package
-          path: artifacts
-      - name: Publish the verified tarball with provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          TARBALL: ${{ needs.prepare.outputs.tarball }}
+        run: |
+          gh release download "$RELEASE_TAG" --pattern "$TARBALL" --pattern SHA256SUMS --dir released
+          cd released
+          sha256sum --check SHA256SUMS
+      - name: Install and run the released tarball from a clean prefix
+        if: ${{ steps.npm.outputs.enabled == 'true' }}
+        env:
+          TARBALL: ${{ needs.prepare.outputs.tarball }}
+        run: npm run pack:check --workspace bellox -- --tarball "$PWD/released/$TARBALL"
+      - name: Publish the released tarball with provenance
         if: ${{ steps.npm.outputs.enabled == 'true' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TAG: ${{ needs.prepare.outputs.npm_tag }}
           TARBALL: ${{ needs.prepare.outputs.tarball }}
         run: |
-          cd artifacts
+          cd released
           sha256sum --check SHA256SUMS
-          npm publish "$TARBALL" --access public --provenance --tag "$NPM_TAG" --ignore-scripts
+          npm publish "./$TARBALL" --access public --provenance --tag "$NPM_TAG" --ignore-scripts

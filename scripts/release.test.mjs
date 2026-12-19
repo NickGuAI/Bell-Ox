@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -27,19 +27,25 @@ test('invalid versions cannot inject output, paths, or tags', () => {
   }
 });
 
-test('release artifacts contain a checksum of the exact tarball and reject another package', () => {
+test('release artifacts must be the one checked tarball with its recorded checksum', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-release-'));
   try {
     const filename = 'bellox-1.2.3.tgz';
     writeFileSync(join(directory, filename), 'abc');
+    writeFileSync(join(directory, 'SHA256SUMS'),
+      `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  ${filename}\n`);
     const pack = [{ name: 'bellox', version: '1.2.3', filename }];
     assert.deepEqual(releaseArtifacts(pack, '1.2.3', directory), { tarball: filename });
-    assert.equal(readFileSync(join(directory, 'SHA256SUMS'), 'utf8'),
-      `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  ${filename}\n`);
     assert.throws(() => releaseArtifacts([], '1.2.3', directory), /exactly one/);
     assert.throws(() => releaseArtifacts(pack, '1.2.4', directory), /does not match/);
     assert.throws(() => releaseArtifacts([{ ...pack[0], filename: `../${filename}` }], '1.2.3', directory), /does not match/);
     assert.throws(() => releaseArtifacts([{ ...pack[0], name: 'different' }], '1.2.3', directory), /does not match/);
+
+    writeFileSync(join(directory, filename), 'abd');
+    assert.throws(() => releaseArtifacts(pack, '1.2.3', directory), /SHA256SUMS does not match/);
+    writeFileSync(join(directory, filename), 'abc');
+    writeFileSync(join(directory, 'bellox-1.2.2.tgz'), 'abc');
+    assert.throws(() => releaseArtifacts(pack, '1.2.3', directory), /must contain only/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

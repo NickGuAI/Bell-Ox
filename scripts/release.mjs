@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -26,9 +26,17 @@ export function releaseArtifacts(pack, version, directory) {
   if (item.name !== 'bellox' || item.version !== version || item.filename !== expected || basename(item.filename) !== item.filename) {
     throw new Error('Packed package name, version, or filename does not match bellox.');
   }
-  const checksum = createHash('sha256').update(readFileSync(resolve(directory, item.filename))).digest('hex');
-  writeFileSync(resolve(directory, 'SHA256SUMS'), `${checksum}  ${item.filename}\n`);
-  return { tarball: item.filename };
+  const tarballs = readdirSync(directory).filter((file) => file.endsWith('.tgz'));
+  if (tarballs.length !== 1 || tarballs[0] !== expected) {
+    throw new Error(`The release directory must contain only ${expected}.`);
+  }
+  // pack:check --keep wrote SHA256SUMS from the bytes it installed and ran, so any
+  // other file under the same name (such as the output of a second pack) fails here.
+  const checksum = createHash('sha256').update(readFileSync(resolve(directory, expected))).digest('hex');
+  if (readFileSync(resolve(directory, 'SHA256SUMS'), 'utf8') !== `${checksum}  ${expected}\n`) {
+    throw new Error('SHA256SUMS does not match the tarball that pack:check installed and ran.');
+  }
+  return { tarball: expected };
 }
 
 function main(command) {
