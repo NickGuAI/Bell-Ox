@@ -39,6 +39,7 @@ test('URLs, relative paths, variables, placeholders and runner homes are not hom
     'cd ~/project && ls $HOME/.config "%USERPROFILE%"',
     `${slash('', 'home', '<user>', 'x')} ${slash('', 'Users', '...', 'x')}`,
     `${slash('', 'home', 'runner', 'work')} ${slash('', 'Users', 'runner')} C:${'\\'}Users${'\\'}runneradmin`,
+    `${slash('', 'home', 'test')} ${slash('C:', 'Users', 'test')} ${slash('', 'home', 'example-user')} ${slash('', 'Users', 'you')}`,
   ]) assert.deepEqual(kinds(line), [], line);
 });
 
@@ -78,6 +79,7 @@ test('a planted session or document identifier fails; synthetic ones pass', () =
     '00000000-0000-0000-0000-000000000000', 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
     '123e4567-e89b-12d3-a456-426614174000', 'session_0123456789abcdefghij',
     'Generated with [Claude Code](https://claude.ai/code)',
+    'https://drive.google.com/drive/folders/fixture-saved', `id: ${'csynthetic'}000000000000001`,
     'git sha 3d3c42e5aac5ba805825da76410c181273ba90b1',
   ]) assert.deepEqual(kinds(line), [], line);
   assert.equal(looksSynthetic('00000000-0000-4000-8000-000000000001'), true);
@@ -90,12 +92,17 @@ test('a planted private network address or host name fails; public and example o
     `tailnet ${dotted(100, 100, 7, 9)}`, `[${['fd7a', '115c', 'a1e0', '', '1'].join(':')}]`,
   ]) assert.deepEqual(kinds(line), ['private network address'], line);
   assert.deepEqual(kinds(`ip-${[10, 0, 1, 5].join('-')}`), ['private network address']);
-  for (const host of [dotted('build-box', 'local'), dotted('db', 'corp', 'internal'), dotted('laptop', `tail${token(6)}`, 'ts', 'net'), dotted('nas', 'lan')]) {
+  for (const host of [
+    dotted('build-box', 'local'), dotted('db-1', 'corp', 'internal'), dotted('laptop', `tail${token(6)}`, 'ts', 'net'),
+    dotted('nas-01', 'lan'), dotted('Alexs-MacBook-Pro', 'local'),
+  ]) {
     assert.deepEqual(kinds(`connect to ${host}`), ['private host name'], host);
   }
   for (const line of [
     'listen on 127.0.0.1 and 0.0.0.0', 'docs use 192.0.2.10 and 203.0.113.7', 'range 10.0.0.0/8 to 10.255.255.255',
     'version 1.2.3.4', 'copy .env.local and settings.local.json', 'host.docker.internal',
+    'if (flags.local || options.local) return iface.internal; bypass internal.corp',
+    'a host such as <name>-1.local',
   ]) assert.deepEqual(kinds(line), [], line);
 });
 

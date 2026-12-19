@@ -13,7 +13,7 @@ const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9](?:[A-Za-z0-
 const IPV4 = /(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?!\d|\.\d|\/\d)/g;
 const EC2_HOSTNAME = /(?<![A-Za-z0-9-])ip-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?![0-9])/g;
 const IPV6_PRIVATE = /(?<![0-9A-Za-z:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):[0-9a-f:]*[0-9a-f](?![0-9A-Za-z:]|\/\d)/gi;
-const PRIVATE_HOST = /(?<![\w.-])(?:[A-Za-z0-9-]+\.)+(?:local|localdomain|internal|lan|intranet|corp|home\.arpa|ts\.net)(?![\w-]|\.[\w-])/gi;
+const PRIVATE_HOST = /(?<![\w.-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:local|localdomain|internal|lan|intranet|corp|home\.arpa|ts\.net)(?![\w-]|\.[\w-])/gi;
 const UUID = /(?<![0-9A-Za-z])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9A-Za-z])/gi;
 const CUID = /(?<![0-9A-Za-z_])c[a-z0-9]{24}(?![0-9A-Za-z_])/g;
 const HEX32 = /(?<![0-9A-Za-z_])[0-9a-f]{32}(?![0-9A-Za-z_])/gi;
@@ -26,7 +26,7 @@ const DOCUMENT_LINK = new RegExp(`(?:${[
   String.raw`claude\.ai\/(?:chat|share|project|artifact)\/`,
   String.raw`claude\.ai\/code\/(?:session_|artifact\/)`,
   String.raw`(?:chatgpt\.com|chat\.openai\.com)\/(?:c|share|g)\/`,
-].map((host) => `(?:${host})`).join('|')})[^\\s"'<>)\\]]+`, 'gi');
+].map((host) => `(?:${host})`).join('|')})([A-Za-z0-9_-]{8,})[^\\s"'<>)\\]]*`, 'gi');
 const SECRETS = [
   /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
   /(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})/g,
@@ -37,13 +37,17 @@ const SECRETS = [
   /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
 ];
 
+const PLACEHOLDER_USER = /^(?:user|username|you|me|name|someone|alice|bob|foo|bar|runner|runneradmin|nobody|guest|shared|public|default)$/i;
 const count = (token, pattern) => (token.match(pattern) ?? []).length;
 const isMixed = (token) => count(token, /\d/g) >= 2 && count(token, /[A-Za-z]/g) >= 2;
 
-// Synthetic fixtures (all zeros, repeated or counting characters) are not identifiers.
+const PLACEHOLDER_WORD = /example|fixture|synthetic|placeholder|sample|dummy|fake|mock|test/i;
+
+// Synthetic fixtures (all zeros, repeated or counting characters, placeholder
+// words) are not identifiers.
 export function looksSynthetic(token) {
   const body = token.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
-  if (new Set(body).size <= 8) return true;
+  if (new Set(body).size <= 8 || /(.)\1{5}/.test(body) || PLACEHOLDER_WORD.test(body)) return true;
   const order = '0123456789abcdefghijklmnopqrstuvwxyz';
   for (let i = 1, run = 1; i < body.length; i += 1) {
     run = order.indexOf(body[i]) === order.indexOf(body[i - 1]) + 1 ? run + 1 : 1;
@@ -92,7 +96,8 @@ export function scanLine(line, allow = new Set()) {
   };
   for (const pattern of [HOME_PATH_UNIX, HOME_PATH_WINDOWS]) {
     for (const [value] of matches(pattern, line)) {
-      if (!/[\\/]\.+$/.test(value)) add('home path', value);
+      const user = value.split(/[\\/]+/).pop();
+      if (!/^\.+$/.test(user) && !PLACEHOLDER_USER.test(user) && !PLACEHOLDER_WORD.test(user)) add('home path', value);
     }
   }
   for (const [value] of matches(EMAIL, line)) {
@@ -106,8 +111,13 @@ export function scanLine(line, allow = new Set()) {
   for (const [value] of matches(IPV6_PRIVATE, line)) {
     if (value.split(':').length > 2) add('private network address', value);
   }
-  for (const [value] of matches(PRIVATE_HOST, line)) add('private host name', value);
-  for (const [value] of matches(DOCUMENT_LINK, line)) add('document or session link', value);
+  for (const [value] of matches(PRIVATE_HOST, line)) {
+    // Code such as flags.local is a property, not a host; machine names carry a hyphen or a digit.
+    if (/[-\d]/.test(value) || /\.(?:ts\.net|home\.arpa)$/i.test(value)) add('private host name', value);
+  }
+  for (const [value, id] of matches(DOCUMENT_LINK, line)) {
+    if (isMixed(id) && !looksSynthetic(id)) add('document or session link', value);
+  }
   for (const pattern of [UUID, CUID, HEX32, PREFIXED_ID]) {
     for (const [value] of matches(pattern, line)) {
       if (isMixed(value) && !looksSynthetic(value)) add('session or document identifier', value);
