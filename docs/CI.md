@@ -44,6 +44,7 @@ path named must exist.
 | a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs` |
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
+| b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
@@ -98,6 +99,20 @@ unchanged shared helper in `packages/bellox/scripts/check-internal-package.cjs`.
 Only BellOx is installed from a tarball by the existing packed-install check.
 The package is copied unchanged from the pushed runtime import; provenance and
 the blob/mode verification command are in [PROVENANCE.md](PROVENANCE.md).
+
+## Control-agent runtime slice
+
+`happyherd-control-agent` is private and follows wire in workspace order, before
+BellOx. Root typechecking builds wire first so clean installations resolve its
+declarations. The unchanged default Vitest configuration runs 13 offline test
+suites using mocked services and isolated fixture homes. Its separate
+`test:integration` suite is preserved but not enabled: it requires upstream
+development environments and real daemon/provider sessions absent from this
+slice. The shared private-artifact check from the wire slice is reused, and
+the existing BellOx tarball installation check still runs. `config.test.ts`
+checks home expansion on each native CI platform; `config.paths.test.ts` also
+covers bare tilde, normalization, preserving explicit absolute overrides and
+Windows path semantics on every test host.
 
 ## CI matrix
 
