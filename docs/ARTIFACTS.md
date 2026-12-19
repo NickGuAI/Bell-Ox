@@ -1,6 +1,6 @@
 # HTML artifacts with comments
 
-Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). Pre-release: the code is in `packages/bellox/src/artifacts/`, and the commands join `bellox` when the imported command line tool is in `main`.
+Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). Pre-release: `bellox artifact` is in `main`, and there is no release to install yet ([status](../README.md#status)).
 
 ```text
  you or your agent                    your Vercel account                  a reviewer on your team

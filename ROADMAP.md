@@ -59,7 +59,7 @@ flowchart LR
 | j | CPU and memory protection when workers start: [resource guard](docs/RESOURCE-GUARD.md) | In progress | [`bb1d7ab`](https://github.com/NickGuAI/Bell-Ox/commit/bb1d7ab43cfc6c27ac23facd5736b3ef568b04c2f276bc3f08dcf28ac2c75f30) (pure policy); daemon admission, typed refusals, explicit override and corrected macOS sampling implemented; cross-platform CI validation pending | Previously the daemon reported CPU and memory but admitted every start; the new check covers daemon-managed launches without changing existing sessions or resumes |
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
 | l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
-| m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
+| m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | Done | – | Nothing in HappyHerd yet |
 | n | Credentials: [details below](#n-credentials) | In review | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler), [#26](https://github.com/NickGuAI/Bell-Ox/pull/26) (CLI registration) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | o | UWA, the agents' private archive: [design and commands](docs/UWA.md) | Implemented; offline launch verified | [Design #20](https://github.com/NickGuAI/Bell-Ox/pull/20), [client #22](https://github.com/NickGuAI/Bell-Ox/pull/22), [public #23](https://github.com/NickGuAI/Bell-Ox/pull/23), [launch #24](https://github.com/NickGuAI/Bell-Ox/pull/24); command registration in this change | Workspace input/review, private verified Q&A reuse and guarded public reads; customer repository and named Google-backed credential setup remain prerequisites |
 | Later | GitHub as a second store | Later | – | Roadmap only |
@@ -77,6 +77,8 @@ Decided on 19 December 2026. Runs after the runtime import (b).
   - Every commenter needs a Vercel account.
   - The free Hobby plan is for personal or non-commercial use only.
   - Inviting commenters from outside the team needs a Pro or Enterprise plan.
+
+Built: `bellox artifact` runs it, tested offline against a stand-in for `vercel`. Not yet run against a real Vercel account; that needs a test account's token.
 
 Sources: [Vercel Comments](https://vercel.com/docs/comments), [`vercel comments`](https://vercel.com/docs/cli/comments), [Vercel terms, Hobby plan](https://vercel.com/legal/terms). Commands: [HTML artifacts](docs/COMMANDS.md#html-artifacts-vercel). Setup, examples and limits: [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
 

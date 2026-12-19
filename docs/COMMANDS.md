@@ -228,7 +228,7 @@ managed folder. UWA requires an already provisioned store; see
 
 ## HTML artifacts (Vercel)
 
-Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account only when `bellox artifact publish` is run; nothing is uploaded by default. People comment on the rendered page with Vercel's built-in comments, and the agent reads and answers them through BellOx, which runs [`vercel comments`](https://vercel.com/docs/cli/comments). These five forms are settled by (m). Setup, examples and limits: [ARTIFACTS.md](ARTIFACTS.md).
+Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account only when `bellox artifact publish` is run; nothing is uploaded by default. People comment on the rendered page with Vercel's built-in comments, and the agent reads and answers them through BellOx, which runs [`vercel comments`](https://vercel.com/docs/cli/comments). These five forms are settled by (m) and run in `bellox`. Setup, examples and limits: [ARTIFACTS.md](ARTIFACTS.md).
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
