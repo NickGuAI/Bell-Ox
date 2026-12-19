@@ -46,13 +46,13 @@ path named must exist.
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
 | b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its Vitest suites including local-file access restrictions, attachment downloads and project-avatar activation/downloads on Windows, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
-| c. Terminal first run | – | Nothing yet. | – |
+| c. Terminal first run | `packages/happyherd-control-agent/src/terminalAuth/` | On every OS/Node matrix entry: account-control approval validates canonical request keys and matching account ownership, reuses the encrypted response contract, bounds login polling, refuses invalid responses, and hides transport details in errors. CLI routing awaits the CLI import; see [Terminal account-control approval](#terminal-account-control-approval). | `packages/happyherd-control-agent/src/auth.test.ts`, `packages/happyherd-control-agent/src/terminalAuth/approve.test.ts` |
 | d. Data policy | `packages/happyherd-server/sources/app/monitoring/` | On every OS/Node matrix entry, server metrics require exact `BELLOX_METRICS=1`: disabled collection constructs no collectors, reads no labels, runs no metric queries, monitoring hooks, summary or Redis-lag timers, and opens no metrics listener. Health routes remain available; explicit opt-in and timer cleanup work. Redis requires an explicit destination. | `packages/happyherd-server/sources/app/monitoring/metrics2.policy.test.ts`, `packages/happyherd-server/sources/app/monitoring/metrics.test.ts`, `packages/happyherd-server/sources/app/api/socket.metrics.spec.ts`, `packages/happyherd-server/sources/app/api/utils/enableMonitoring.spec.ts` |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. Trash uses the shared sign-in and checked account, accepts an empty success response, and preserves access, missing-file, rate-limit and approval errors. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
 | f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
 | g. Who may trigger | `packages/bellox/hub/` | The watcher reads the README display-name list each run, defaults to the signed-in owner, delivers allowed authors only, applies additions and removals on the next run, excludes denied posts from thread context, and preserves agent-label skipping and retry identities. Missing author names cannot dispatch. | `packages/bellox/hub/tests/test_watch_comments.py` |
 | h. Memory | `packages/bellox/src/memory/` | HappyHerd's memory observer and reflector, shipped unchanged in `packages/bellox/memory/`, pass their own tests with the oldest and the newest Python on Linux and macOS, and the package ships them without tests or Python caches; see [Memory jobs](#memory-jobs). A role folder has the shape the scripts and the session loader read and holds no persona; existing memory is kept and links are refused; the unchanged reflector accepts BellOx role folders as its roster. | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs` |
-| i. Drive backup | `packages/bellox/src/backup/` | Snapshot packing preserves allowed UTF-8 state byte for byte, records sizes and SHA-256 hashes, and verifies the full archive. Credentials, keys, caches, logs, unknown files, links and recognized secret content cannot enter a snapshot. Corruption, missing content, unsafe paths, duplicate names, incomplete roles and size limits are checked on every OS/Node matrix entry. The home `credentials.key` is excluded. The durable background queue uploads through the managed Drive folder, retries without blocking local work, resumes after restart, reconciles lost replies by checking bytes, and refuses account changes, duplicate folders and corrupt jobs. Awaited shutdown drains accepted captures, uploads, receipts and failure writes before cleanup; status reads create no folders. | `packages/bellox/src/backup/snapshot.test.mjs`, `packages/bellox/src/backup/queue.test.mjs` |
+| i. Drive backup | `packages/bellox/src/backup/` | Snapshot packing preserves allowed UTF-8 state byte for byte, records sizes and SHA-256 hashes, and verifies the full archive. Credentials, keys, caches, logs, unknown files, links and recognized secret content cannot enter a snapshot. Corruption, missing content, unsafe paths, duplicate names, incomplete roles and size limits are checked on every OS/Node matrix entry. The home `credentials.key` is excluded. The durable background queue uploads through the managed Drive folder, retries without blocking local work, resumes after restart, reconciles lost replies by checking bytes, and refuses account changes, duplicate folders and corrupt jobs. Awaited shutdown drains accepted captures, uploads, receipts and failure writes before cleanup; status reads create no folders. Fake Drive round trips prove restore checks every file before writing, refuses damaged or partial snapshots and unsafe paths, requires explicit overwrite, preserves unrelated state and rolls back failed publication. Rollback fault injections match canonical paths through directory aliases on every system; unavailable hard links are refused before destination changes. | `packages/bellox/src/backup/snapshot.test.mjs`, `packages/bellox/src/backup/queue.test.mjs`, `packages/bellox/src/backup/restore.test.mjs` |
 | j. CPU and memory protection | `packages/bellox/src/resourceGuard/` | The admission policy: defaults and config, each limit, override, failed and partial readings. An idle Mac is never refused for memory, and each CI machine's real memory reading passes; see [Resource guard](#resource-guard). | `packages/bellox/src/resourceGuard/index.test.mjs` |
 | k. Clean-machine run | – | Nothing yet. | – |
 | l. HappyHerd side | – | Checked in the HappyHerd repository. | – |
@@ -114,6 +114,21 @@ the existing BellOx tarball installation check still runs. `config.test.ts`
 checks home expansion on each native CI platform; `config.paths.test.ts` also
 covers bare tilde, normalization, preserving explicit absolute overrides and
 Windows path semantics on every test host.
+
+## Terminal account-control approval
+
+The control-agent workspace discovers `src/auth.test.ts` and
+`src/terminalAuth/approve.test.ts` through its ordinary Vitest test script on
+the existing OS/Node matrix. Synthetic accounts and mocked HTTP responses prove
+canonical request-key validation, token/secret ownership agreement, compatibility
+with the existing encrypted approval payload, bounded login polling, invalid
+response refusal, and errors that do not expose transport details. Missing or
+invalid account-control credentials cannot approve a request.
+
+This slice exports the terminal approver and prints terminal login instructions.
+CLI routing waits for the CLI import; these tests do not prove an installed
+BellOx command or a live server/provider workflow.
+
 ## Server pair runtime slice
 
 `happyherd-server` (the sync server) and `happyherd-server-self-host` (its
@@ -287,6 +302,9 @@ cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.
 ## Hub jobs
 
 The comment watcher ships in `packages/bellox/hub/scripts/watch_comments.py`.
+The [operating guide](HUB-WATCH.md) covers its cadence, retained state, author
+checks and the runtime/scheduler wiring still needed. This guide adds no runtime
+behavior; the tests below remain the evidence for the helper.
 Its existing tests use synthetic names and IDs. Timeout cleanup reaps an exited
 child before signalling its group so macOS does not report a zombie group as
 a permission failure; regressions also verify live group members are killed
@@ -301,6 +319,8 @@ cannot dispatch, and routing, roster lookup and delivery invoke `bellox`.
 They also cover the OldBlue label and the separate default state folder,
 README author checks and accepted person mentions, denied thread context,
 pending suggestions, and retry identity after an author is removed.
+The exact-message test checks that delivery points to the `bellox-project-manager`
+skill, whose receiving session is responsible for posting the thread reply.
 
 The suite covers routing by anchor, remembering moved or removed anchors,
 once-only delivery, start boundaries, shared state, deterministic retry IDs,
