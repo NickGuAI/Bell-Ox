@@ -57,7 +57,7 @@ You remember; your workers do not.
 | 5 | Follow it until its notice arrives | `bellox session side-chat status CHILD_ID --json` | As is |
 | 6 | Start a reviewer with the brief and the result only | The same create command, with a review brief | Adapted (j) |
 | 7 | Accept: check the evidence yourself against every acceptance criterion | Read the handoff and the files it names | |
-| 8 | Show the result: the line moves to Completed with its link, or to Review when it waits for the user | No BellOx command yet edits a Hub page | Not built yet |
+| 8 | Show the result: the line moves to Completed with its link (or gets a done note where it cannot move), or to Review when it waits for the user | No BellOx command yet edits a Hub page | Not built yet |
 | 9 | Close the worker and the reviewer; record their folders as removed, kept or pending | `bellox session side-chat close CHILD_ID --json` | As is |
 
 The skill `bellox-project-manager` holds the detail of each step, and of setup and handover.

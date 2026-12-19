@@ -24,7 +24,7 @@ Give bounded work to a fresh session, keep acceptance for yourself, and deliver 
 
 ## Settings
 
-- `--provider`, `--model`, `--effort` and `--permission` are optional on `side-chat create`. Use what the user asked for, in the request or in the Hub's Global Rules; otherwise leave them out, and the machine's defaults apply.
+- `--provider`, `--model`, `--effort` and `--permission` are optional on `side-chat create`. Use what the user asked for, in the request or in the Hub's Global Rules (no BellOx command reads a Hub tab yet); otherwise leave them out, and the machine's defaults apply.
 - Use only values the machine offers for that provider; `side-chat create` checks them before the child starts. If a setting is not available, say so; never put another in its place without saying so. Read the applied settings back from the create receipt.
 - A permission mode lets an agent work without asking at each step. It does not widen what the brief or the Global Rules allow.
 - Workers that run at the same time write to separate folders, such as separate clones or worktrees, or to files that do not overlap. Each brief names its write ownership.

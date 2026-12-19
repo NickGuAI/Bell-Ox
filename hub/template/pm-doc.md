@@ -5,6 +5,7 @@ The project manager's working record. The Project's page links here; the page st
 ### Conventions
 
 - Start time for comment delivery (UTC): <time, written before the page named this PM>
+- Timezone: <IANA timezone, from the setup job>
 - Project folder: [<folder name>](<link>)
 - File names: <the convention, or "as the Hub README says">
 
