@@ -179,7 +179,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory. | `bellox memory show <oldblue\|pm-id> [--json]` | New (h). |
 | `bellox memory reflect` | Fold new observations into memory now. A schedule also runs it. | `bellox memory reflect <oldblue\|pm-id> [--json]` | New (h). |
 | `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
-| `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gws. |
+| `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
 | `bellox backup now` | Queue a snapshot of memory and settings for the BellOx Drive folder. | `bellox backup now [--json]` | New (i). |
 | `bellox backup status` | Show the last snapshot, the queue and any failure. | `bellox backup status [--json]` | New (i). |
@@ -203,9 +203,9 @@ Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML a
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gws, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
-| `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gws. One sign-in serves the Hub, comments and Drive. |
-| `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gws and the coding agents instead of gog, gh and TickTick. |
+| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gwscli, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
+| `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gwscli; the user runs its sign-in ([GOOGLE.md](GOOGLE.md)). One sign-in serves the Hub, comments and Drive. |
+| `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gwscli and the coding agents instead of gog, gh and TickTick. |
 | `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. |
 | `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | Not in BellOx: work arrives as Docs comments. |
 
