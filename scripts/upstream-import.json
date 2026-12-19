@@ -166,7 +166,7 @@
       },
       {
         "path": "packages/happyherd-server/sources/app/api/utils/enableRootBanner.spec.ts",
-        "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder on Windows."
+        "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder; rmSync retries transient Windows removal errors up to 10 times with retryDelay 50 ms."
       },
       {
         "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
