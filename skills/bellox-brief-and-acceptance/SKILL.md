@@ -18,7 +18,7 @@ Six parts, one for each required option of `bellox session side-chat create`:
 | Dependencies | `--dependencies` | Links to what the worker needs: files, Docs, earlier results, the rules that apply |
 | Write ownership | `--write-ownership` | The only folders, files or documents it may change |
 | Verification | `--verification` | The acceptance criteria: what must be true, and how each point is shown |
-| Handoff | `--handoff` | Where to save the handoff file, and the three-line notice to send you |
+| Handoff | `--handoff` | Where to save the handoff file, and the three-line notice: `bellox session send <your session ID> --text-file <file> --message-id <id> --json`, with your session ID written out |
 
 - Acceptance criteria come before the work. If the request has none, agree them with the user before you delegate; use existing criteria without asking again.
 - Link established context instead of copying it, and link the rules that apply instead of repeating them.

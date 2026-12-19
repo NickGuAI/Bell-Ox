@@ -53,7 +53,7 @@ A PM is the elephant: it keeps its memory and its record for the life of the Pro
 
 ## The commands these guides use
 
-State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command works yet: the runtime import, task point (b) in the [roadmap](../ROADMAP.md), brings the commands marked "As is" and "Adapted", and the commands marked "New" are not built yet.
+State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command works yet: the runtime import, task point (b) in the [roadmap](../ROADMAP.md), brings the commands marked "As is" and the HappyHerd form of those marked "Adapted"; an "Adapted" command takes its BellOx form in the task point its row names, and the commands marked "New" are not built yet.
 
 | Command | Used for | State |
 | --- | --- | --- |
@@ -64,7 +64,8 @@ State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command wor
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |
 | `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create, list, show and retire PMs | New (f), not built yet |
 | `bellox session send`, `bellox session inspect` | Send a job from a file; read a session's recent messages | As is |
-| `bellox session side-chat create`, `status`, `close` | Start a worker or reviewer from the PM's session; follow it; close it | Adapted (j): a CPU and memory check runs before the start |
+| `bellox session side-chat create` | Start a worker or reviewer from the PM's session | Adapted (j): a CPU and memory check runs before the start |
+| `bellox session side-chat status`, `close` | Follow a worker or reviewer; close it | As is |
 | `bellox automation create` | The PM's comment and follow-up schedules | Adapted (h): a schedule belongs to a role, not to a Commander |
 | `bellox automation history` | Proof that a schedule ran | As is |
 | `bellox memory show`, `bellox memory reflect` | What OldBlue or a PM remembers | New (h), not built yet |
