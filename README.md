@@ -46,13 +46,14 @@ As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which k
 What that means today:
 
 - **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install -g bellox`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
-- **In `main`:** the plan and the design documents; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; three modules that no command reaches yet: the Google adapter, HTML artifacts on Vercel, and the policy of the CPU and memory guard; the Hub template; the role guides and their skills.
-- **Next:** most commands arrive with the runtime import (b).
+- **In `main`:** the plan and the design documents; CI and the release pipeline; a `bellox` package skeleton that prints only its help and its version; code that no command reaches yet: the Google adapter, HTML artifacts on Vercel, the policy of the CPU and memory guard, and HappyHerd's memory jobs; the Hub template; the role guides and their skills.
+- **Next:** most commands arrive with the runtime import (b). The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 ## Documents
 
 | Document | What it covers |
 | --- | --- |
+| [docs/ONBOARDING.md](docs/ONBOARDING.md) | From install to your first reply, step by step, and what is built of each step |
 | [ROADMAP.md](ROADMAP.md) | The plan of record: requirements, task points and their state |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | Every command: what it does, its usage, its state in BellOx |
 | [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx reuses from HappyHerd and what it adds |
@@ -63,7 +64,7 @@ What that means today:
 | [roles/README.md](roles/README.md) | OldBlue, project managers and workers |
 | [skills/README.md](skills/README.md) | The skills the roles work by |
 | [hub/README.md](hub/README.md) | The Hub template and how it is copied |
-| [docs/CI.md](docs/CI.md) | Checks, the guards on every change, and releases |
+| [docs/CI.md](docs/CI.md) | What CI proves for each task point, the guards on every change, and releases |
 
 ## License
 
