@@ -9,7 +9,7 @@ const failed = (kind, message) => ({ ok: false, error: { kind, message, hint: 'T
 // Fake transport beneath the real Workspace adapter. No subprocess or service call.
 export function fakeDrive() {
   const files = new Map(), bytes = new Map(), calls = [];
-  const fake = { files, bytes, calls, uploads: 0, failUploads: 0, loseReply: false, block: undefined };
+  const fake = { files, bytes, calls, uploads: 0, failUploads: 0, loseReply: false, failTrash: 0, loseTrashReply: false, block: undefined };
   fake.add = (title, parentId, mimeType = folderMime) => {
     const file = { id: `file-${files.size + 1}`, title, parentId, mimeType, owner: account, trashed: false };
     files.set(file.id, file);
@@ -35,6 +35,14 @@ export function fakeDrive() {
       bytes.set(file.id, await readFile(flags.filePath));
       if (fake.loseReply) { fake.loseReply = false; return failed('failed', 'Upload response was lost.'); }
       return ok(file);
+    }
+    if (tool === 'trash_file') {
+      if (fake.failTrash-- > 0) return failed('rate-limited', 'Trash rate limited.');
+      const file = files.get(flags.fileId);
+      if (!file) return failed('not-found', 'Missing file.');
+      file.trashed = true;
+      if (fake.loseTrashReply) { fake.loseTrashReply = false; return failed('failed', 'Trash response was lost.'); }
+      return ok(null);
     }
     if (tool === 'download_file_content') {
       await writeFile(flags.destinationPath, bytes.get(flags.fileId));

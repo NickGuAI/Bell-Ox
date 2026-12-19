@@ -66,15 +66,19 @@ async function savedFolder(home: string): Promise<SavedFolder | undefined> {
   return value as SavedFolder;
 }
 
-async function findSnapshot(snapshotId: string, options: RestoreOptions): Promise<DriveFile> {
-  const google = createWorkspace(options.gwscli), account = options.gwscli.account!.trim().toLowerCase();
+type LookupOptions = Pick<RestoreOptions, 'home' | 'gwscli'>;
+/** Read-only lookup shared by restore, listing and retention; never creates a folder. */
+export async function findBackupFolder(options: LookupOptions): Promise<DriveFile | undefined> {
+  const google = createWorkspace(options.gwscli), account = options.gwscli.account?.trim().toLowerCase();
+  if (!account) throw new RestoreError('no-account', 'Select the Google account that owns the backup.');
   const matches = (file: DriveFile, mime: string, parent?: string, title?: string) => file.id && !file.trashed && file.mimeType === mime
     && (file.owner === undefined || file.owner.toLowerCase() === account)
     && (parent === undefined || file.parentId === undefined || file.parentId === parent)
     && (title === undefined || file.title === title);
   async function one(query: string, mime: string, parent: string, title: string) {
     const found = result(await google.drive.find(query));
-    if (found.length !== 1) throw new RestoreError(found.length ? 'ambiguous' : 'not-found', `Expected exactly one ${title} in the managed Drive folder.`);
+    if (!found.length) return undefined;
+    if (found.length !== 1) throw new RestoreError('ambiguous', `Expected exactly one ${title} in the managed Drive folder.`);
     if (!matches(found[0]!, mime, parent, title)) throw new RestoreError('invalid-remote', 'The remote file metadata does not match the requested snapshot location.');
     return found[0]!;
   }
@@ -89,9 +93,37 @@ async function findSnapshot(snapshotId: string, options: RestoreOptions): Promis
     }
   }
   managed ??= await one(MANAGED_FOLDER_QUERY, FOLDER_MIME_TYPE, 'root', MANAGED_FOLDER_NAME);
-  const backups = await one(`title = 'backups' and parentId = ${quote(managed.id)} and mimeType = ${quote(FOLDER_MIME_TYPE)} and owner = 'me' and trashed = false`, FOLDER_MIME_TYPE, managed.id, 'backups');
-  const title = `bellox-${snapshotId}.json.gz`;
-  return one(`title = ${quote(title)} and parentId = ${quote(backups.id)} and owner = 'me' and trashed = false`, 'application/gzip', backups.id, title);
+  if (!managed) return undefined;
+  return one(`title = 'backups' and parentId = ${quote(managed.id)} and mimeType = ${quote(FOLDER_MIME_TYPE)} and owner = 'me' and trashed = false`, FOLDER_MIME_TYPE, managed.id, 'backups');
+}
+
+function snapshotId(file: DriveFile, folderId: string, account: string): string | undefined {
+  const id = /^bellox-(.+)\.json\.gz$/.exec(file.title)?.[1];
+  return id && ID.test(id) && !file.trashed && file.mimeType === 'application/gzip'
+    && (file.parentId === undefined || file.parentId === folderId)
+    && (file.owner === undefined || file.owner.toLowerCase() === account) ? id : undefined;
+}
+
+/** Names are candidates, not verified archives. Restore checks every byte before use. */
+export async function listSnapshots(options: LookupOptions): Promise<{ snapshotId: string; fileId: string }[]> {
+  const folder = await findBackupFolder(options);
+  if (!folder) return [];
+  const found = result(await createWorkspace(options.gwscli).drive.find(`parentId = ${quote(folder.id)} and owner = 'me' and trashed = false`));
+  return found.flatMap((file) => {
+    const id = snapshotId(file, folder.id, options.gwscli.account!.trim().toLowerCase());
+    return id ? [{ snapshotId: id, fileId: file.id }] : [];
+  }).sort((a, b) => a.snapshotId.localeCompare(b.snapshotId) || a.fileId.localeCompare(b.fileId));
+}
+
+async function findSnapshot(id: string, options: RestoreOptions): Promise<DriveFile> {
+  const folder = await findBackupFolder(options);
+  if (!folder) throw new RestoreError('not-found', 'The managed backup folder was not found.');
+  const found = result(await createWorkspace(options.gwscli).drive.find(`title = ${quote(`bellox-${id}.json.gz`)} and parentId = ${quote(folder.id)} and owner = 'me' and trashed = false`));
+  if (found.length !== 1) throw new RestoreError(found.length ? 'ambiguous' : 'not-found', 'Expected exactly one matching snapshot.');
+  if (snapshotId(found[0]!, folder.id, options.gwscli.account!.trim().toLowerCase()) !== id) {
+    throw new RestoreError('invalid-remote', 'The remote file metadata does not match the requested snapshot location.');
+  }
+  return found[0]!;
 }
 
 interface PlannedFile { file: SnapshotFile; target: string; before?: Stats }
