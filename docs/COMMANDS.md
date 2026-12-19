@@ -19,7 +19,7 @@ bellox
 ├─ memory      show · reflect                                            (new)
 ├─ drive       show · ensure                                             ← was `context-folder`
 ├─ backup      now · status · list        restore        archive         (new)
-├─ artifact    publish · list · comments                                 (new) HTML previews on Vercel, with comments
+├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
 ├─ credentials list · run · add (new) · remove (new)                     saved secrets, used by agents only through run
@@ -31,10 +31,10 @@ bellox
 
 ```mermaid
 pie showData
-    title 113 commands in this file
+    title 115 commands in this file
     "As is" : 54
     "Adapted" : 22
-    "New in BellOx" : 22
+    "New in BellOx" : 24
     "Not in BellOx" : 15
 ```
 
@@ -48,12 +48,12 @@ pie showData
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 1 | 9 | 2 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 7 | 1 |
-| [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 3 | |
+| [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 113** | **54** | **22** | **22** | **15** |
+| **Total: 115** | **54** | **22** | **24** | **15** |
 
 ## How to read this
 
@@ -67,7 +67,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **79 `happyherd` rows, before the last table.** These are every command that this version's help prints: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **22 `bellox` rows.** These are new.
+- **24 `bellox` rows.** These are new.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -189,13 +189,15 @@ A side chat is a child session started from a parent with a six-part brief: outc
 
 ## HTML artifacts (Vercel)
 
-Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account only when `bellox artifact publish` is run; nothing is uploaded by default. People comment on the rendered page with Vercel's built-in comments, and the agent answers through [`vercel comments`](https://vercel.com/docs/cli/comments). All three commands are proposals.
+Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account only when `bellox artifact publish` is run; nothing is uploaded by default. People comment on the rendered page with Vercel's built-in comments, and the agent reads and answers them through BellOx, which runs [`vercel comments`](https://vercel.com/docs/cli/comments). These five forms are settled by (m). Setup, examples and limits: [ARTIFACTS.md](ARTIFACTS.md).
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox artifact publish` | Deploy an HTML artifact as a preview in your own Vercel account and print its link. | `bellox artifact publish <path> [--json]` | New (m), proposal. |
-| `bellox artifact list` | List published artifacts, with their links and open comment threads. | `bellox artifact list [--json]` | New (m), proposal. |
-| `bellox artifact comments` | Poll an artifact for new comment threads and pass them to the agent, which replies and resolves them with `vercel comments`. | `bellox artifact comments <artifact> [--new] [--json]` | New (m), proposal. |
+| `bellox artifact publish` | Deploy an `.html` file or a folder as a preview in your own Vercel account and print its link. The only command that uploads. | `bellox artifact publish <path> [--json]` | New (m). |
+| `bellox artifact list` | List published artifacts from the local record, with their links and the open threads at the last check. Needs no network. | `bellox artifact list [--json]` | New (m). |
+| `bellox artifact comments` | Show an artifact's open comment threads. With `--new`, only comments no earlier `--new` call returned: the call an agent polls. | `bellox artifact comments <artifact> [--new] [--json]` | New (m). |
+| `bellox artifact reply` | Add a Markdown reply to a thread, from `--message`, a file, or standard input. | `bellox artifact reply <artifact> <thread> (--message TEXT \| --file PATH) [--json]` | New (m). |
+| `bellox artifact resolve` | Resolve a thread, after an optional closing reply. | `bellox artifact resolve <artifact> <thread> [--message TEXT] [--json]` | New (m). |
 
 ## Setup and integrations
 
@@ -260,5 +262,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `memory`, `drive`, `backup`, `restore`, `archive` and `artifact` are proposals. The task point that builds each one settles it here first.
+2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `memory`, `drive`, `backup`, `restore` and `archive` are proposals. The task point that builds each one settles it here first. Task point (m) settled `artifact`.
 3. **Saved credentials without the app.** They can only be added in the HappyHerd app today. Decided on 19 December 2026: in BellOx the user adds and removes them in the terminal, and the basic store is the `credentials` Sheet in the BellOx Drive folder ([task point n](../ROADMAP.md#n-credentials)). Still open: how the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly.
