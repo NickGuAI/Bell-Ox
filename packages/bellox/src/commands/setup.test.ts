@@ -342,7 +342,7 @@ describe('bellox setup', () => {
     expect(report.skillProviders).toEqual(['claude', 'codex']);
     for (const skill of skills) {
       const source = await readFile(path.join(packageSkills, skill, 'SKILL.md'), 'utf8');
-      expect(source).toMatch(new RegExp(`^---\\nname: ${skill}\\ndescription: .+\\n---\\n`));
+      expect(source).toMatch(new RegExp(`^---\\r?\\nname: ${skill}\\r?\\ndescription: .+\\r?\\n---\\r?\\n`));
       expect(await readFile(skillPath('.claude/skills', skill), 'utf8')).toBe(source);
       expect(await readFile(skillPath('.codex/skills', skill), 'utf8')).toBe(source);
     }

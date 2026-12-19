@@ -790,6 +790,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('reports Claude transcript usage with a provider-stable key and can suppress backfill accounting', async () => {
         const client = new ApiSessionClient('fake-token', session);
+        const usageEnqueues = vi.spyOn(client, 'sendProviderUsageReport');
         const assistant = {
             type: 'assistant',
             uuid: 'jsonl-uuid-1',
@@ -812,6 +813,12 @@ describe('ApiSessionClient v3 messages API migration', () => {
             { ...assistant, uuid: 'historical-backfill' },
             { reportUsage: false },
         );
+
+        // The transcript sends enqueue usage without awaiting it. Finish both
+        // real outbox writes before closing the client and removing its home;
+        // observing the first report does not mean the duplicate write is done.
+        expect(usageEnqueues).toHaveBeenCalledTimes(2);
+        await Promise.all(usageEnqueues.mock.results.map((result) => result.value));
 
         await waitForCheck(() => {
             expect(mockSocket.emitWithAck.mock.calls.some(([event]: [string]) => event === 'usage-report')).toBe(true);

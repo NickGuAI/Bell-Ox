@@ -663,7 +663,7 @@
       },
       {
         "path": "packages/bellox/src/api/apiSession.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows."
       },
       {
         "path": "packages/bellox/src/artifacts/command.test.mjs",
@@ -730,12 +730,24 @@
         "reason": "Existing BellOx module or test retained unchanged from main."
       },
       {
+        "path": "packages/bellox/src/backup/restore.test.mjs",
+        "reason": "BellOx checked-restore tests added on main; prove validation, overwrite decisions, rollback and native filesystem behavior."
+      },
+      {
+        "path": "packages/bellox/src/backup/restore.ts",
+        "reason": "BellOx checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
+      },
+      {
         "path": "packages/bellox/src/backup/snapshot.test.mjs",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
       },
       {
         "path": "packages/bellox/src/backup/snapshot.ts",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/testing/fake-drive.mjs",
+        "reason": "BellOx fake Drive helper added on main for offline backup queue and checked-restore tests."
       },
       {
         "path": "packages/bellox/src/claude/__fixtures__/goal-status/active.jsonl",
@@ -935,7 +947,7 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout."
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
@@ -1031,7 +1043,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes the completed scheduled-run history write before reading it instead of racing asynchronous persistence with polling."
+        "reason": "Awaits each real scheduled execute promise before checking history, registers the fake child after spawn, and drains deferred reconciliation reads before resetting the fixture home; preserves all spawn, rejection and recovery assertions without Windows polling races."
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",

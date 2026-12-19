@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 import type { MachineMetadata, Metadata } from '@/api/types';
 import type { HappyHerdAutomationService } from '@/automations/service';
-import { HappyHerdAutomationStore } from '@/automations/store';
 import type { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import type { resolveCredentialAccountEnvironment } from '@/credentialPool/store';
 
@@ -118,12 +117,15 @@ let daemonRun: Promise<void> | undefined;
 // Long enough that the heartbeat never fires by itself during a test.
 const heartbeatIntervalMs = 24 * 60 * 60 * 1000;
 let intervals: MockInstance<typeof setInterval>;
+let activeRunReads: MockInstance<HappyHerdAutomationService['listActiveRuns']> | undefined;
+const deferredCallbacks = new Map<ReturnType<typeof setTimeout>, () => void>();
 
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.handlers = undefined;
   mocks.ready = false;
   daemonRun = undefined;
+  activeRunReads = undefined;
   root = await mkdtemp(join(tmpdir(), 'happyherd-pre-spawn-'));
   vi.stubEnv('BELLOX_HOME_DIR', join(root, '.happyherd'));
   vi.stubEnv('HAPPYHERD_MISSING_PRESPAWN_TEST_VAR', undefined);
@@ -143,6 +145,18 @@ beforeEach(async () => {
   intervals = vi.spyOn(global, 'setInterval');
   daemonRun = startDaemon();
   await vi.waitFor(() => expect(mocks.ready).toBe(true));
+  activeRunReads = vi.spyOn(mocks.handlers!.automations, 'listActiveRuns');
+  const realSetTimeout = global.setTimeout;
+  vi.spyOn(global, 'setTimeout').mockImplementation(((callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    if (delay !== 0) return realSetTimeout(callback, delay, ...args);
+    const invoke = () => {
+      deferredCallbacks.delete(timer);
+      callback(...args);
+    };
+    const timer = realSetTimeout(invoke, delay);
+    deferredCallbacks.set(timer, invoke);
+    return timer;
+  }) as typeof setTimeout);
 });
 
 afterEach(async () => {
@@ -154,7 +168,23 @@ afterEach(async () => {
       if (index >= 0) clearTimeout(timers.mock.results[index].value);
       await daemonRun;
     }
+    // Webhook reconciliation is queued independently of daemon shutdown.
+    // Run even callbacks whose zero-delay timers have not fired, then drain
+    // their real reads before another case changes the store's fixture home.
+    let observedReads = 0;
+    do {
+      for (const [timer, invoke] of deferredCallbacks) {
+        clearTimeout(timer);
+        invoke();
+      }
+      const reads = activeRunReads?.mock.results ?? [];
+      const pending = reads.slice(observedReads);
+      observedReads = reads.length;
+      await Promise.all(pending.filter((result) => result.type === 'return').map((result) => result.value));
+    } while (deferredCallbacks.size > 0 || observedReads < (activeRunReads?.mock.results.length ?? 0));
   } finally {
+    for (const timer of deferredCallbacks.keys()) clearTimeout(timer);
+    deferredCallbacks.clear();
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     await rm(root, { recursive: true, force: true });
@@ -193,6 +223,36 @@ function limitAllAccounts() {
   });
 }
 
+function captureScheduledTick(service: HappyHerdAutomationService, automationId: string) {
+  // The real cron callback intentionally returns void and catches failures.
+  // Observe its real execution promise so this fixture neither polls a file
+  // during atomic writes nor mistakes a rejected tick for a missing event.
+  const execute = vi.spyOn(service as unknown as {
+    execute: (id: string, source: 'schedule' | 'manual', scheduledFor: Date) => ReturnType<HappyHerdAutomationService['runNow']>;
+  }, 'execute');
+  const callback = mocks.schedule.mock.calls.at(-1)![1];
+  return () => {
+    const index = execute.mock.calls.length;
+    callback();
+    expect(execute.mock.calls.slice(index)).toEqual([[automationId, 'schedule', expect.any(Date)]]);
+    const result = execute.mock.results[index];
+    expect(result.type).toBe('return');
+    return result.value as ReturnType<HappyHerdAutomationService['runNow']>;
+  };
+}
+
+function registerNextScheduledSpawn(sessionId: string) {
+  mocks.spawnHappyHerdCLI.mockImplementationOnce(() => {
+    // The daemon installs its webhook waiter synchronously after spawn returns.
+    // A child reports registration on the next turn, not from inside spawn.
+    queueMicrotask(() => mocks.handlers!.onHappyHerdSessionWebhook(sessionId, {
+      path: root, host: 'test-host', hostPid: 4321,
+      homeDir: root, happyHomeDir: process.env.BELLOX_HOME_DIR!, happyLibDir: root, happyToolsDir: root,
+    }));
+    return { pid: 4321, on: vi.fn(), kill: vi.fn() };
+  });
+}
+
 async function expectScheduledPreparationFailureThenRecovery({
   name,
   commanderId,
@@ -210,38 +270,25 @@ async function expectScheduledPreparationFailureThenRecovery({
     schedule: '* * * * *', timezone: 'UTC', workspace: root,
     rail: 'codex', commanderId, status: 'active', maxRetries: 0,
   });
-  const tick = mocks.schedule.mock.calls.at(-1)![1];
-  let signalStarted!: () => void;
-  const started = new Promise<void>((resolve) => { signalStarted = resolve; });
-  const appendRun = HappyHerdAutomationStore.prototype.appendRun;
-  vi.spyOn(HappyHerdAutomationStore.prototype, 'appendRun').mockImplementation(async function (this: HappyHerdAutomationStore, run) {
-    await appendRun.call(this, run);
-    if (run.automationId === automation.id && run.status === 'started') signalStarted();
-  });
+  const tick = captureScheduledTick(service, automation.id);
 
   rejectPreparation();
-  tick();
-  await vi.waitFor(async () => {
+  await expect(tick()).resolves.toMatchObject({ status: 'failed', sessionId: null });
+  {
     const { runs } = await service.history(automation.id);
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({
       status: 'failed', sessionId: null, finishedAt: expect.any(String),
       message: expect.stringContaining(errorMessage),
     });
-  });
+  }
   expect(await service.listActiveRuns()).toEqual([]);
   expectNoSpawn();
 
-  tick();
-  await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
   const recoveredSessionId = `${name.toLowerCase().replaceAll(' ', '-')}-recovered`;
-  mocks.handlers!.onHappyHerdSessionWebhook(recoveredSessionId, {
-    path: root, host: 'test-host', hostPid: 4321,
-    homeDir: root, happyHomeDir: process.env.BELLOX_HOME_DIR!, happyLibDir: root, happyToolsDir: root,
-  });
-  // The scheduler callback is fire-and-forget. Observe its completed write
-  // before reading history, rather than racing it with a one-second poll.
-  await started;
+  registerNextScheduledSpawn(recoveredSessionId);
+  await expect(tick()).resolves.toMatchObject({ status: 'started', sessionId: recoveredSessionId });
+  expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce();
   {
     const { runs } = await service.history(automation.id);
     expect(runs).toHaveLength(2);
@@ -356,27 +403,24 @@ describe('daemon pre-spawn rejection evidence', () => {
       schedule: '* * * * *', timezone: 'UTC', workspace: root,
       rail: 'codex', commanderId: null, status: 'active', maxRetries: 0,
     });
-    const tick = mocks.schedule.mock.calls.at(-1)![1];
+    const tick = captureScheduledTick(service, automation.id);
     for (const count of [1, 2]) {
-      tick();
-      await vi.waitFor(async () => {
+      await expect(tick()).resolves.toMatchObject({ status: 'failed', sessionId: null });
+      {
         const { runs } = await service.history(automation.id);
         expect(runs).toHaveLength(count);
         expect(runs.every((run) => run.status === 'failed' && run.finishedAt !== null && run.sessionId === null)).toBe(true);
-      });
+      }
       expect(await service.listActiveRuns()).toEqual([]);
     }
     expect(mocks.resolveCredentials).toHaveBeenCalledTimes(2);
     expectNoSpawn();
 
     mocks.resolveCredentials.mockResolvedValue({ selection: { type: 'unconfigured' }, env: {} });
-    tick();
-    await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
-    mocks.handlers!.onHappyHerdSessionWebhook('recovered-session', {
-      path: root, host: 'test-host', hostPid: 4321,
-      homeDir: root, happyHomeDir: process.env.BELLOX_HOME_DIR!, happyLibDir: root, happyToolsDir: root,
-    });
-    await vi.waitFor(async () => {
+    registerNextScheduledSpawn('recovered-session');
+    await expect(tick()).resolves.toMatchObject({ status: 'started', sessionId: 'recovered-session' });
+    expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce();
+    {
       const { runs } = await service.history(automation.id);
       expect(runs).toHaveLength(3);
       expect(runs.filter((run) => run.status === 'failed')).toHaveLength(2);
@@ -384,7 +428,7 @@ describe('daemon pre-spawn rejection evidence', () => {
         source: 'schedule', sessionId: 'recovered-session', finishedAt: null,
       });
       expect(runs.some((run) => run.status === 'skipped')).toBe(false);
-    });
+    }
   });
 
   it('keeps an ambiguous scheduled launch active and skips the next tick without spawning again', async () => {
@@ -395,23 +439,23 @@ describe('daemon pre-spawn rejection evidence', () => {
       schedule: '* * * * *', timezone: 'UTC', workspace: root,
       rail: 'codex', commanderId: null, status: 'active', maxRetries: 0,
     });
-    const tick = mocks.schedule.mock.calls.at(-1)![1];
-    tick();
-    await vi.waitFor(async () => {
+    const tick = captureScheduledTick(service, automation.id);
+    await expect(tick()).resolves.toMatchObject({ status: 'running', sessionId: null });
+    {
       const { runs } = await service.history(automation.id);
       expect(runs).toHaveLength(1);
       expect(runs[0]).toMatchObject({
         status: 'running', sessionId: null, finishedAt: null,
         message: expect.stringContaining('Provider start could not be disproved'),
       });
-    });
-    tick();
-    await vi.waitFor(async () => {
+    }
+    await expect(tick()).resolves.toMatchObject({ status: 'skipped' });
+    {
       const { runs } = await service.history(automation.id);
       expect(runs).toHaveLength(2);
       expect(runs.filter((run) => run.status === 'running')).toHaveLength(1);
       expect(runs.filter((run) => run.status === 'skipped')).toHaveLength(1);
-    });
+    }
     expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce();
   });
 });
