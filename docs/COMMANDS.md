@@ -21,7 +21,8 @@ bellox
 ├─ backup      now · status · list        restore        archive         (new)
 ├─ artifact    publish · list · comments                                 (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
-├─ connect · accounts · credentials                                      coding-agent accounts and saved secrets
+├─ connect · accounts                                                    coding-agent accounts
+├─ credentials list · run · add (new) · remove (new)                     saved secrets, used by agents only through run
 ├─ automation  list · create · update · pause · resume · run-now · delete · history · stop-run · abandon-run
 ├─ server · daemon · doctor · sandbox · integration
 ```
@@ -30,17 +31,18 @@ bellox
 
 ```mermaid
 pie showData
-    title 111 commands in this file
-    "As is" : 56
-    "Adapted" : 20
-    "New in BellOx" : 20
+    title 113 commands in this file
+    "As is" : 54
+    "Adapted" : 22
+    "New in BellOx" : 22
     "Not in BellOx" : 15
 ```
 
 | Group | As is | Adapted | New | Not in BellOx |
 | --- | ---: | ---: | ---: | ---: |
 | [Start an agent session](#start-an-agent-session) | 6 | 1 | | 1 |
-| [Sign-in and accounts](#sign-in-and-accounts) | 8 | 3 | | 2 |
+| [Sign-in and accounts](#sign-in-and-accounts) | 6 | 3 | | 2 |
+| [Credentials](#credentials) | | 2 | 2 | |
 | [Machines and pairing](#machines-and-pairing) | 4 | 2 | 1 | |
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
@@ -51,7 +53,7 @@ pie showData
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 111** | **56** | **20** | **20** | **15** |
+| **Total: 113** | **54** | **22** | **22** | **15** |
 
 ## How to read this
 
@@ -65,7 +67,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **79 `happyherd` rows, before the last table.** These are every command that this version's help prints: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **20 `bellox` rows.** These are new.
+- **22 `bellox` rows.** These are new.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -97,8 +99,17 @@ Builds of HappyHerd made before this commit can lack some of these commands.
 | `happyherd accounts list` | List named coding-agent accounts. | `happyherd accounts list [claude\|codex\|grok] [--json]` | As is. |
 | `happyherd accounts use` | Choose the named account a coding agent uses. | `happyherd accounts use [<provider>] <nickname>` | As is. |
 | `happyherd accounts remove` | Remove a named account. | `happyherd accounts remove [<provider>] <nickname>` | As is. |
-| `happyherd credentials list` | List the account's saved credentials, without their secrets. | `happyherd credentials list [--json]` | As is. Credentials are added in the HappyHerd app today; see [open decisions](#open-decisions). |
-| `happyherd credentials run` | Run a command with chosen credentials in its environment. | `happyherd credentials run --env VAR=<name\|id> -- <command> [args...]` | As is. |
+
+## Credentials
+
+Task point [(n)](../ROADMAP.md#n-credentials). The user adds and removes credentials in the terminal. The basic store is a Google Sheet named `credentials` in the BellOx Drive folder, for the user's own eyes only. Agents get a credential only through `bellox credentials run`. How the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly is an [open design point](../ROADMAP.md#n-credentials). `add` and `remove` are proposals.
+
+| Command | What it does | Usage | BellOx |
+| --- | --- | --- | --- |
+| `happyherd credentials list` | List the account's saved credentials, without their secrets. | `happyherd credentials list [--json]` | Adapted (n): lists what is in the `credentials` Sheet, not on the sync server; still without the secrets. |
+| `happyherd credentials run` | Run a command with chosen credentials in its environment. | `happyherd credentials run --env VAR=<name\|id> -- <command> [args...]` | Adapted (n): takes the secret from the `credentials` Sheet, not from the sync server. The only way an agent gets a credential. |
+| `bellox credentials add` | Save a credential under a name. The secret is typed at a hidden prompt, not given on the command line. | `bellox credentials add <name> [--json]` | New (n), proposal. |
+| `bellox credentials remove` | Delete a saved credential. | `bellox credentials remove <name> [--json]` | New (n), proposal. |
 
 ## Machines and pairing
 
@@ -250,4 +261,4 @@ These exist in the source but are not listed by `--help`.
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
 2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `memory`, `drive`, `backup`, `restore`, `archive` and `artifact` are proposals. The task point that builds each one settles it here first.
-3. **Saved credentials without the app.** They can only be added in the HappyHerd app today. Whether BellOx needs a terminal command to add them is open.
+3. **Saved credentials without the app.** They can only be added in the HappyHerd app today. Decided on 19 December 2026: in BellOx the user adds and removes them in the terminal, and the basic store is the `credentials` Sheet in the BellOx Drive folder ([task point n](../ROADMAP.md#n-credentials)). Still open: how the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly.

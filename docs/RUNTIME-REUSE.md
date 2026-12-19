@@ -100,6 +100,7 @@ How: one import of these packages, pinned to a HappyHerd commit, in task point (
 | Drive backup and archive; restore checked file by file | (i) |
 | CPU and memory guard before a worker starts | (j) |
 | HTML artifacts as previews in the user's own Vercel account, reviewed with Vercel comments | (m) |
+| Credentials kept in a `credentials` Sheet in the BellOx Drive folder, added and removed in the terminal; agents get them only through the command line tool | (n) |
 
 ## Working without the HappyHerd interface
 
