@@ -1,0 +1,3 @@
+# Python caches from running the tests are never published.
+__pycache__/
+*.pyc

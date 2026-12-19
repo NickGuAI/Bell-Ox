@@ -38,6 +38,46 @@ jobs:
       - run: npm run build
       - run: npm run pack:check
 
+  memory-jobs:
+    name: Memory jobs (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # The newest Python 3, and the oldest each runner offers that the scripts
+        # support: 3.10 on Ubuntu 26.04, 3.9 on macOS (the scripts need 3.9).
+        include:
+          - os: ubuntu-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.x'
+          - os: macos-latest
+            python: '3.9'
+          - os: macos-latest
+            python: '3.x'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Observer tests
+        working-directory: packages/bellox/memory
+        env:
+          # The fixtures build paths from the temp folder and the reflector rejects
+          # symbolic links; macOS's default temp folder is reached through one.
+          TMPDIR: ${{ runner.temp }}
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Reflector and skill tests
+        working-directory: packages/bellox/memory/commander-memory-cleanup
+        env:
+          # The fixtures build paths from the temp folder and the reflector rejects
+          # symbolic links; macOS's default temp folder is reached through one.
+          TMPDIR: ${{ runner.temp }}
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-latest
@@ -59,12 +99,13 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [checks, workflow-lint]
+    needs: [checks, memory-jobs, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require every check to pass
         env:
           CHECKS_RESULT: ${{ needs.checks.result }}
+          MEMORY_RESULT: ${{ needs.memory-jobs.result }}
           LINT_RESULT: ${{ needs.workflow-lint.result }}
-        run: test "$CHECKS_RESULT" = success && test "$LINT_RESULT" = success
+        run: test "$CHECKS_RESULT" = success && test "$MEMORY_RESULT" = success && test "$LINT_RESULT" = success

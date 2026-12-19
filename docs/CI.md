@@ -73,6 +73,32 @@ an idle CPU fixture; it must never reject macOS because of that memory value.
 This is policy verification only. The production sampler and daemon integration
 must be tested after import, including a corrected macOS available-memory reading.
 
+## Memory jobs
+
+The memory observer and reflector are HappyHerd's Python scripts, shipped
+unchanged in `packages/bellox/memory/` ([MEMORY.md](MEMORY.md)). A separate job
+runs their own tests, unchanged too, with the newest Python 3 and with the
+oldest Python each runner offers that the scripts support: 3.10 on
+`ubuntu-latest` (Ubuntu 26.04 offers nothing older) and 3.9 on `macos-latest`
+(the scripts import `zoneinfo`, new in 3.9). Windows is left out because the
+reflector stops its agents through POSIX process groups.
+
+| Step | What it proves |
+| --- | --- |
+| Observer tests (6) | The evidence window, the agent's instructions and its single `codex exec` call. |
+| Reflector and skill tests (75) | Roster discovery, staging, validation, atomic publish with rollback, the audit, process-group cleanup, and the skill text's contract. |
+| `test/memory-package.test.mjs` in the Node checks | The npm package contains the two scripts, the skill text and the secret patterns, and none of the tests. |
+
+The job sets `TMPDIR` to the runner's own temp folder. The test fixtures build
+paths from the temp folder, and the reflector rejects paths through a symbolic
+link; macOS's default temp folder is reached through one. Run the same tests
+locally from `packages/bellox/memory/`:
+
+```sh
+python3 -m unittest discover -s tests -p 'test_*.py'
+cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.py'
+```
+
 ## Maintainer setup
 
 1. Require pull requests for `main` and require the CI checks listed below in a
@@ -89,7 +115,7 @@ must be tested after import, including a corrected macOS available-memory readin
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations, the 4 memory-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, and new module folders, packages and workflows update this file; see [Sync guard](#sync-guard). |
