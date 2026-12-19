@@ -13,6 +13,49 @@ The current `bellox` package is a pre-release skeleton. It implements only
 `--help` and `--version`; there are no application commands yet. The private root
 package manages workspaces under `packages/*` and is never published.
 
+## What a pull request adds
+
+A pull request that adds or changes behaviour brings, in the same pull request:
+
+1. **Tests that prove it.** Put them beside the code
+   (`packages/<name>/src/<folder>/<file>.test.mjs`) or under
+   `packages/<name>/test/`. They run offline against fakes. CI finds new test
+   files by itself and runs them on Linux, macOS and Windows with each Node
+   version; no workflow edit is needed. Where behaviour differs by system,
+   feed the test each system's real reading.
+2. **Its row in the map below.** Name your module folders, what CI now proves,
+   and the test files that prove it.
+3. **No private literal** in files, commit messages, commit identities or the
+   description; see [Hygiene](#hygiene). Commit with your GitHub noreply address.
+
+The sync guard fails a pull request that changes source without a test, adds a
+module folder, package or workflow without changing this file, or leaves the
+map naming a path that is gone; see [Sync guard](#sync-guard).
+
+## What CI proves
+
+The map, task point by task point (see the [roadmap](../ROADMAP.md)). Each pull
+request extends its row. The sync guard reads the Module folders and Tests
+columns: every folder directly under `packages/*/src/` needs a row, and every
+path named must exist.
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene blocks private literals; the sync guard keeps tests and this map current. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs` |
+| b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
+| c. Terminal first run | – | Nothing yet. | – |
+| d. Data policy | – | Nothing yet. | – |
+| e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
+| f. Roles, skills, Hub | – | Nothing yet. | – |
+| g. Who may trigger | – | Nothing yet. | – |
+| h. Memory | – | Nothing yet. | – |
+| i. Drive backup | – | Nothing yet. | – |
+| j. CPU and memory protection | `packages/bellox/src/resourceGuard/` | The admission policy: defaults and config, each limit, override, failed and partial readings. An idle Mac is never refused for memory, and each CI machine's real memory reading passes; see [Resource guard](#resource-guard). | `packages/bellox/src/resourceGuard/index.test.mjs` |
+| k. Clean-machine run | – | Nothing yet. | – |
+| l. HappyHerd side | – | Checked in the HappyHerd repository. | – |
+| m. HTML artifacts | `packages/bellox/src/artifacts/` | vercel is found and checked (missing, too old, signed out) before anything runs; publish makes a preview, never production, and keeps a local record; comments are returned once across polls, replies and resolves reach vercel unchanged, and a thread ID can never become an option. | `packages/bellox/src/artifacts/vercel.test.mjs`, `packages/bellox/src/artifacts/publish.test.mjs`, `packages/bellox/src/artifacts/comments.test.mjs` |
+| n. Credentials | – | Nothing yet. | – |
+
 ## Local checks
 
 Use a maintained Node.js release and its bundled npm. Development tooling needs
@@ -92,7 +135,7 @@ must be tested after import, including a corrected macOS available-memory readin
 | `CI required` | All 12 OS/Node combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
-| `Sync guard` | Source changes come with tests, and new module folders, packages and workflows update this file; see [Sync guard](#sync-guard). |
+| `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |
 
 Select these names after their first completed run. CI does not use path filters,
 so documentation-only pull requests also report the required checks.
@@ -134,12 +177,13 @@ Tests that need a private-looking value assemble it at run time, as
 ## Sync guard
 
 The `Sync guard` job of the Guard workflow checks each pull request against
-two rules. It runs again when the description is edited.
+three rules. It runs again when the description is edited.
 
 | Rule | Fails when |
 | --- | --- |
 | Tests keep up | A file under `packages/<name>/src/` is added, changed or renamed, and no test in `packages/<name>/` is added or changed. |
 | This file keeps up | A new module folder (`packages/<name>/src/<folder>/`), a new package or a new workflow arrives without a change to `docs/CI.md`. |
+| The map is current | A folder directly under `packages/*/src/` has no row in [What CI proves](#what-ci-proves), or the map names a path that does not exist. |
 
 Tests are `*.test.*` and `*.spec.*` files, files under `test/`, `tests/` or
 `__tests__/`, and Python `test_*.py` or `*_test.py`. Test helpers (`fake-*`,
@@ -154,7 +198,8 @@ Mechanical change: <a reason of at least three words>
 ```
 
 The job then passes, reports each waived problem as a warning, and shows the
-line and the waived problems in its summary. Run
+line and the waived problems in its summary. The line does not waive the map
+rule: a rename or a move updates the paths in the map. Run
 `PR_BODY="$(cat body.md)" node scripts/sync-guard.mjs origin/main HEAD` to see
 the result before pushing.
 

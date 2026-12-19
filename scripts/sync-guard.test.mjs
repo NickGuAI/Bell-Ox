@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { escapeReason, evaluate, isSource, isTest, summarize } from './sync-guard.mjs';
+import { checkMap, escapeReason, evaluate, isSource, isTest, readMap, summarize } from './sync-guard.mjs';
 
 const base = new Set(['packages', 'packages/demo', 'packages/demo/src', 'packages/demo/src/old', 'packages/demo/test']);
 const run = (changes, body = '') => evaluate({
@@ -93,9 +93,47 @@ test('the summary shows each rule, the escape and its reason', () => {
   assert.match(summarize(run(['M README.md'])), /\| Source changes come with tests \| no source change \|/);
 });
 
+const mapDoc = (...rows) => [
+  '# Checks', '', '## What CI proves', '', 'Intro.', '',
+  '| Task point | Module folders | What CI proves | Tests |', '| --- | --- | --- | --- |', ...rows, '', '## Next', '| x | y |',
+].join('\n');
+const tree = new Set([
+  'docs', 'docs/CI.md', 'packages', 'packages/demo', 'packages/demo/src', 'packages/demo/src/cli.ts',
+  'packages/demo/src/old', 'packages/demo/src/old/run.ts', 'packages/demo/src/old/run.test.mjs',
+]);
+
+test('the map is read from the table under "What CI proves"', () => {
+  const map = readMap(mapDoc(
+    '| a. Old | `packages/demo/src/old/` | runs \\| stops | `packages/demo/src/old/run.test.mjs` |',
+    '| b. Later | – | nothing yet | – |',
+  ));
+  assert.deepEqual(map, { rows: 2, folders: ['packages/demo/src/old/'], tests: ['packages/demo/src/old/run.test.mjs'] });
+  assert.equal(readMap('# Checks\n\nNo map.\n'), null);
+  assert.equal(readMap('## What CI proves\n\n| Task point | Proves |\n| --- | --- |\n| a | b |\n'), null);
+});
+
+test('a planted module folder without a row, or a stale path in the map, fails and cannot be waived', () => {
+  const good = readMap(mapDoc('| a | `packages/demo/src/old/` | x | `packages/demo/src/old/run.test.mjs` |'));
+  assert.deepEqual(checkMap(good, tree), []);
+  const grown = new Set([...tree, 'packages/demo/src/jobs', 'packages/demo/src/jobs/index.ts']);
+  assert.deepEqual(checkMap(good, grown), ['packages/demo/src/jobs has no row in the map in docs/CI.md']);
+  const stale = readMap(mapDoc('| a | `packages/demo/src/old/` | x | `packages/demo/src/old/gone.test.mjs` |'));
+  assert.deepEqual(checkMap(stale, tree), ['The map in docs/CI.md names packages/demo/src/old/gone.test.mjs, which does not exist']);
+  assert.match(checkMap(null, tree)[0], /has no map/);
+
+  const result = evaluate({
+    changes: [{ status: 'M', path: 'packages/demo/src/old/run.ts' }], baseDirectories: base,
+    body: 'Mechanical change: rename only, no behaviour change', map: stale, headPaths: tree,
+  });
+  assert.equal(result.waived, true);
+  assert.equal(result.passed, false);
+  assert.match(summarize(result), /names every module folder and only existing paths \(not waivable\) \| fail \|/);
+  assert.match(summarize(result), /Map problems:\n- The map in docs\/CI.md names packages\/demo\/src\/old\/gone.test.mjs/);
+});
+
 const script = fileURLToPath(new URL('sync-guard.mjs', import.meta.url));
 
-test('the command reads the change from git, fails, and passes with the escape line', () => {
+test('the command reads the change and the map from git; the escape waives only the two rules', () => {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-'));
   const identity = '1+bot@users.noreply.github.com';
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
@@ -105,45 +143,55 @@ test('the command reads the change from git, fails, and passes with the escape l
     mkdirSync(join(directory, dirname(path)), { recursive: true });
     writeFileSync(join(directory, path), text);
   };
+  const commit = (message) => {
+    git('add', '.');
+    git('commit', '--quiet', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
   const check = (from, to, body) => {
-    const summary = join(directory, '.summary.md');
+    const summary = join(directory, '..', `${directory.split(/[\\/]/).pop()}-summary.md`);
     writeFileSync(summary, '');
     const result = spawnSync(process.execPath, [script, from, to], {
       cwd: directory, encoding: 'utf8', env: { ...env, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary, PR_BODY: body },
     });
-    return { status: result.status, stdout: result.stdout, summary: readFileSync(summary, 'utf8') };
+    const text = readFileSync(summary, 'utf8');
+    rmSync(summary, { force: true });
+    return { status: result.status, stdout: result.stdout, summary: text };
   };
+  const oldRow = '| a | `packages/demo/src/old/` | runs | `packages/demo/src/old/run.test.mjs` |';
+  const escape = 'Moves code.\nMechanical change: generated code moved, no logic change';
   try {
     git('init', '--quiet');
     write('packages/demo/src/old/run.ts', 'export const run = 1;\n');
     write('packages/demo/src/old/run.test.mjs', 'test\n');
-    git('add', '.');
-    git('commit', '--quiet', '-m', 'Start');
-    const start = git('rev-parse', 'HEAD');
+    write('docs/CI.md', mapDoc(oldRow));
+    const start = commit('Start');
+
     write('packages/demo/src/old/run.ts', 'export const run = 2;\n');
-    write('packages/demo/src/jobs/index.ts', 'export {};\n');
-    git('add', '.');
-    git('commit', '--quiet', '-m', 'Change');
-    const change = git('rev-parse', 'HEAD');
-
-    const failed = check(start, change, '');
+    const edit = commit('Edit without a test');
+    const failed = check(start, edit, '');
     assert.equal(failed.status, 1);
-    assert.match(failed.summary, /packages\/demo: 2 source file\(s\), 0 test file\(s\)/);
-    assert.match(failed.summary, /added: `packages\/demo\/src\/jobs`/);
+    assert.match(failed.summary, /packages\/demo: 1 source file\(s\), 0 test file\(s\)/);
     assert.match(failed.stdout, /::error::Sync guard: Source in packages\/demo\/src changed/);
-
-    const waived = check(start, change, 'Moves code.\nMechanical change: generated code moved, no logic change');
+    const waived = check(start, edit, escape);
     assert.equal(waived.status, 0, waived.stdout);
     assert.match(waived.summary, /\*\*used\*\*: Mechanical change: generated code moved, no logic change/);
     assert.match(waived.stdout, /::warning::Sync guard: /);
 
+    write('packages/demo/src/jobs/index.ts', 'export {};\n');
     write('packages/demo/src/jobs/index.test.mjs', 'test\n');
-    write('docs/CI.md', 'jobs\n');
-    git('add', '.');
-    git('commit', '--quiet', '-m', 'Test and document');
-    const passed = check(start, git('rev-parse', 'HEAD'), '');
+    const folder = commit('Add a module folder');
+    const unmapped = check(start, folder, escape);
+    assert.equal(unmapped.status, 1);
+    assert.match(unmapped.summary, /added: `packages\/demo\/src\/jobs`; `docs\/CI.md` changed: no/);
+    assert.match(unmapped.summary, /- packages\/demo\/src\/jobs has no row in the map in docs\/CI.md/);
+
+    write('docs/CI.md', mapDoc(oldRow, '| b | `packages/demo/src/jobs/` | starts | `packages/demo/src/jobs/index.test.mjs` |'));
+    const mapped = commit('Map the module');
+    const passed = check(start, mapped, '');
     assert.equal(passed.status, 0, passed.stdout);
     assert.match(passed.summary, /\*\*Passed\*\*/);
+    assert.match(passed.summary, /\| pass \| 2 task point row\(s\), 4 path\(s\) \|/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
