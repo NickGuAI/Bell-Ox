@@ -74,7 +74,7 @@ Decided on 19 December 2026. Runs after the runtime import (b).
   - The free Hobby plan is for personal or non-commercial use only.
   - Inviting commenters from outside the team needs a Pro or Enterprise plan.
 
-Sources: [Vercel Comments](https://vercel.com/docs/comments), [`vercel comments`](https://vercel.com/docs/cli/comments), [Vercel terms, Hobby plan](https://vercel.com/legal/terms). Proposed commands: [HTML artifacts](docs/COMMANDS.md#html-artifacts-vercel).
+Sources: [Vercel Comments](https://vercel.com/docs/comments), [`vercel comments`](https://vercel.com/docs/cli/comments), [Vercel terms, Hobby plan](https://vercel.com/legal/terms). Commands: [HTML artifacts](docs/COMMANDS.md#html-artifacts-vercel). Setup, examples and limits: [docs/ARTIFACTS.md](docs/ARTIFACTS.md).
 
 ### n. Credentials
 
@@ -122,6 +122,6 @@ Task points m and n have no earlier step. Both were added on 19 December 2026.
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 22 that BellOx adds. Of these 113, 54 are carried over as is, 22 are adapted, 22 are new, and 15 stay in HappyHerd only.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 24 that BellOx adds. Of these 115, 54 are carried over as is, 22 are adapted, 24 are new, and 15 stay in HappyHerd only.
 
 [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.
