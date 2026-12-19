@@ -156,6 +156,8 @@ Each pull request and push to `main` runs the checks on `ubuntu-latest`,
 major. The lockfile fixes package dependencies; action references use full commit
 SHAs. CI has read-only repository permissions.
 
+The 12 OS/Node matrix entries run in parallel within GitHub's concurrency limits.
+
 | Node | Reason |
 | --- | --- |
 | 20 | Existing runtime compatibility floor; tested for compatibility only. |
