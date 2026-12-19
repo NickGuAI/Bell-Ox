@@ -51,7 +51,7 @@ flowchart LR
 | e | One Google route through Google's Workspace CLI, and the managed BellOx Drive folder | In progress | – | Google calls go through gog; the user names or picks the folder |
 | f | Generic OldBlue and project-manager roles, the skills with their documents, the Hub template copied at setup | In progress | – | The skills, the comment watcher and the Hub layout exist outside the public HappyHerd repository and assume Commanders |
 | g | Who may trigger: the Hub README list, adding a person by mention | Not started | – | To check: a read of today's comment watcher found no check of who wrote a comment |
-| h | Memory for OldBlue and project managers, taken from the Commander memory system | In progress | [#5](https://github.com/NickGuAI/BellOx/pull/5) | Observer, reflector and memory loading run for Commanders |
+| h | Memory for OldBlue and project managers, taken from the Commander memory system: [MEMORY.md](docs/MEMORY.md) | In progress | [#5](https://github.com/NickGuAI/BellOx/pull/5) | Observer, reflector and memory loading run for Commanders |
 | i | Drive backup and archive, with a checked restore | Not started | – | Nothing for Drive yet |
 | j | CPU and memory protection when workers start | In progress | [#4](https://github.com/NickGuAI/BellOx/pull/4) | CPU and memory are read when a worker starts and by `machine list`; nothing holds a start back |
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
@@ -122,6 +122,6 @@ Task points m and n have no earlier step. Both were added on 19 December 2026.
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 24 that BellOx adds. Of these 115, 54 are carried over as is, 22 are adapted, 24 are new, and 15 stay in HappyHerd only.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 26 that BellOx adds. Of these 117, 54 are carried over as is, 23 are adapted, 26 are new, and 14 stay in HappyHerd only.
 
 [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.

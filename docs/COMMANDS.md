@@ -16,7 +16,7 @@ bellox
 ├─ pm          list · create · show · remove                             (new)
 ├─ hub         show · ensure · watch                                     (new)
 ├─ access      list · sync                                               (new)
-├─ memory      show · reflect                                            (new)
+├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure                                             ← was `context-folder`
 ├─ backup      now · status · list        restore        archive         (new)
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
@@ -31,11 +31,11 @@ bellox
 
 ```mermaid
 pie showData
-    title 115 commands in this file
+    title 117 commands in this file
     "As is" : 54
-    "Adapted" : 22
-    "New in BellOx" : 24
-    "Not in BellOx" : 15
+    "Adapted" : 23
+    "New in BellOx" : 26
+    "Not in BellOx" : 14
 ```
 
 | Group | As is | Adapted | New | Not in BellOx |
@@ -46,14 +46,14 @@ pie showData
 | [Machines and pairing](#machines-and-pairing) | 4 | 2 | 1 | |
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
-| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 1 | 9 | 2 |
-| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 7 | 1 |
+| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
+| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 9 | 1 |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 115** | **54** | **22** | **24** | **15** |
+| **Total: 117** | **54** | **23** | **26** | **14** |
 
 ## How to read this
 
@@ -67,7 +67,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **79 `happyherd` rows, before the last table.** These are every command that this version's help prints: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **24 `bellox` rows.** These are new.
+- **26 `bellox` rows.** These are new.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -159,8 +159,8 @@ A side chat is a child session started from a parent with a six-part brief: outc
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Not in BellOx: Commander personas stay in HappyHerd. |
-| `happyherd commander create` | Install a new Commander from a manifest. | `happyherd commander create --manifest <file>` | Not in BellOx: as above. |
+| `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Adapted (h): hidden from the help. The memory reflector reads the roster of role folders through `bellox commander list --json` ([MEMORY.md](MEMORY.md)). |
+| `happyherd commander create` | Install a new Commander from a manifest. | `happyherd commander create --manifest <file>` | Not in BellOx: Commander personas stay in HappyHerd. |
 | `happyherd commander guide` | Write missing shared guides; keep existing files. | `happyherd commander guide [--json]` | Adapted (f): `bellox setup` writes the OldBlue and project-manager guides. |
 | `bellox pm list` | List project managers, with their Project, session and Hub tab. | `bellox pm list [--json]` | New (f). |
 | `bellox pm create` | Create a project manager for a Project: its long-lived session and its Hub tab. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f). |
@@ -176,8 +176,10 @@ A side chat is a child session started from a parent with a six-part brief: outc
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory. | `bellox memory show <oldblue\|pm-id> [--json]` | New (h). |
-| `bellox memory reflect` | Fold new observations into memory now. A schedule also runs it. | `bellox memory reflect <oldblue\|pm-id> [--json]` | New (h). |
+| `bellox memory list` | List the memory of OldBlue and of each Project's manager, with the size of each memory file. | `bellox memory list [--json]` | New (h). |
+| `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory, with the file paths. | `bellox memory show <oldblue\|project-id> [--json]` | New (h). |
+| `bellox memory observe` | Record the evidence of the previous day's Claude and Codex sessions on this machine in each role's observations. A daily schedule runs it. | `bellox memory observe [DATE \| --since DATE --until DATE]` | New (h). Runs HappyHerd's observer script as it is. |
+| `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. A weekly schedule runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script as it is; it always takes every role. |
 | `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
 | `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
@@ -262,5 +264,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `memory`, `drive`, `backup`, `restore` and `archive` are proposals. The task point that builds each one settles it here first. Task point (m) settled `artifact`.
+2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `drive`, `backup`, `restore` and `archive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md). Task point (m) settled `artifact`.
 3. **Saved credentials without the app.** They can only be added in the HappyHerd app today. Decided on 19 December 2026: in BellOx the user adds and removes them in the terminal, and the basic store is the `credentials` Sheet in the BellOx Drive folder ([task point n](../ROADMAP.md#n-credentials)). Still open: how the store keeps an agent, which holds the same Google sign-in, from reading the Sheet directly.

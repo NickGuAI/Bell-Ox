@@ -117,6 +117,6 @@ How: one import of these packages, pinned to a HappyHerd commit, in task point (
 
 ## Open points for the task points
 
-- The memory jobs are Python scripts, and BellOx installs with npm. Either BellOx requires Python 3, or (h) rewrites the jobs in TypeScript.
+- The memory jobs are Python scripts, and BellOx installs with npm. Decided: BellOx ships them as they are, so the memory jobs need Python 3 ([MEMORY.md](MEMORY.md)).
 - Observations are kept as JSON lines; working and long-term memory are Markdown. All stay local files, and Drive holds copies.
 - The project-manager skills, the comment watcher and the Hub layout are not in the public HappyHerd repository. (f) brings them here after personal details are removed.

@@ -1,0 +1,139 @@
+# Memory
+
+OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
+
+**Status:** in progress. The [command list](COMMANDS.md#memory-drive-and-backup) marks what exists.
+
+## The three layers
+
+```mermaid
+flowchart LR
+    T["Agent sessions on this machine<br/>(Claude and Codex transcripts)"] -->|"every day<br/>bellox memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
+    L1 -->|"every week<br/>bellox memory reflect"| L2["L2 working memory<br/>1-working-memory.md"]
+    L1 -->|"every week<br/>bellox memory reflect"| L3["L3 long-term memory<br/>2-long-term-memory.md"]
+    L2 -->|"session start<br/>up to 64 KiB"| S["Next session of the same role"]
+    L3 -->|"session start<br/>up to 64 KiB"| S
+```
+
+| Layer | File | Format | What it holds | Written by | Loaded when a session starts |
+| --- | --- | --- | --- | --- | --- |
+| L1 observations | `0-observations.jsonl` | **JSON lines, not Markdown.** One JSON object per line. | Daily evidence: what was asked, decided, delivered, fixed or left open. | The observer adds lines. The weekly reflector may remove three kinds of lines (below). | No. An agent reads it when it needs to. |
+| L2 working memory | `1-working-memory.md` | Markdown | Current state that should shape the next task: limits in force, handoffs, paths, warnings. | The weekly reflector | Yes, up to 64 KiB |
+| L3 long-term memory | `2-long-term-memory.md` | Markdown | Lasting decisions with their reasons, methods and domain knowledge, grouped by topic. | The weekly reflector | Yes, up to 64 KiB |
+
+One L1 line:
+
+```json
+{"ts":"2026-12-18T15:04:05Z","tier":"medium","text":"What happened and why it matters.","source":"session-observer:codex:2026-12-18","refs":["codex:<session-id>"]}
+```
+
+`tier` is `high` (a lasting decision, limit or method), `medium` (project state, a milestone, a trade-off) or `low` (one day's task flow, which the reflector may later expire).
+
+## Where the files are
+
+```text
+~/.bellox/commanders/                     (BELLOX_HOME_DIR moves ~/.bellox)
+├─ oldblue/                               OldBlue
+│  ├─ COMMANDER.md                        role file: name, id, workspace folder
+│  └─ agentcontext/memory/
+│     ├─ 0-observations.jsonl             L1
+│     ├─ 1-working-memory.md              L2
+│     └─ 2-long-term-memory.md            L3
+└─ <project-id>/                          the project manager of that Project
+   ├─ COMMANDER.md                        workspace = the Project's folder
+   └─ agentcontext/memory/
+      └─ (the same three files)
+```
+
+- The folder keeps the shape and names that HappyHerd's observer, reflector and session loader read, so none of them changes. `COMMANDER.md` here is a short role file that BellOx writes. It is not a persona, and no HappyHerd Commander file is copied.
+- The role file starts with the block the loader reads. The `workspace` must be an absolute folder; the observer uses it to tell which sessions belong to the role.
+
+  ```yaml
+  ---
+  identity_and_scope:
+    name: OldBlue
+    commander_id: oldblue
+    workspace: /absolute/folder
+    role: BellOx super agent
+  ---
+  ```
+
+- A project manager's memory is kept by Project ID, so it stays when the manager is removed, and the next manager of that Project starts with it.
+- All files are ordinary local files. There is no FUSE mount and no dependence on GitHub. Drive backup and restore of these folders is task point i.
+
+## Who sees what
+
+```text
+OldBlue session ──────────────► commanders/oldblue/        only
+PM session of Project A ──────► commanders/<A>/            only: never <B>, never oldblue/
+Worker or reviewer of that PM ► nothing                    starts fresh, with its brief only
+```
+
+A session of OldBlue or of a project manager is bound to its role and loads only that role's L2 and L3. A worker or reviewer loads no memory: it starts with `--context fresh` and knows only its brief ([roles](../roles/README.md#elephant-and-goldfish)). Its session still runs in the Project's folder, so the observer can file its evidence under that Project's L1, and what is worth keeping reaches the manager through the handoff.
+
+In HappyHerd a side chat keeps its parent's Commander and so loads that Commander's memory. BellOx starts workers without the role, so they load none.
+
+## What runs when
+
+| When | What runs | Reads | Writes | Limits |
+| --- | --- | --- | --- | --- |
+| A session of OldBlue or a project manager starts or resumes | The session loader | Its role file, L2 and L3 | Nothing. The context reaches the agent in a temporary file, with each file's path and bytes. | 64 KiB per memory file, cut at a whole character. L1 is not loaded. |
+| Every day, by schedule | `bellox memory observe` runs `memory-observer.py`: one Codex agent | The previous day's Claude and Codex transcripts on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | One day by default, at most 14. A second run over the same days adds nothing. |
+| Every week, by schedule | `bellox memory reflect` runs `memory-reflector.py weekly`: one Codex agent per role, then one audit agent | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
+| When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
+
+`bellox setup` adds the two schedules (task point f).
+
+## What the memory jobs need
+
+| Need | Why |
+| --- | --- |
+| Python 3.9 or later on `PATH` as `python3` | The observer and the reflector are HappyHerd's Python scripts, shipped unchanged. |
+| The Codex command line tool, installed and signed in | Each job's semantic work is done by `codex exec`. |
+| Linux or macOS | The reflector stops its agents through POSIX process groups. On Windows, sessions still load memory, but the two jobs do not run. |
+
+Loading memory at session start needs none of these.
+
+Known behaviour kept as it is: the observer counts days in New York time (`America/New_York`).
+
+### The observer
+
+- It adds lines only. It never edits, merges, reorders or deletes a line.
+- It finds the roles from the role files, and decides who owns a transcript from the role named in the session's context or from a working folder inside exactly one role's workspace. It skips sessions with an unclear owner and reports them.
+- Each session and day gets one `source` and `ref` pair. If L1 already holds the pair, that session and day are skipped, so a rerun changes nothing.
+- It leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript.
+
+### The reflector
+
+```text
+live files ──copy──► staging ──Codex agent edits the copy──► checks ──all pass──► replace live files together
+                                                                │                       │ any failure
+                                                                └── any check fails ────┴──► live files unchanged
+```
+
+- It gets the roster of roles from `bellox commander list --json`, a hidden command that lists the role folders.
+- Checks before publishing: the agent's report has the exact expected shape, the file hashes match, only that role's memory files changed, no secret is present, and every L1 change is one of the three allowed kinds.
+- Allowed L1 changes: merge medium lines on the same topic, remove a line already kept in a rule file of the role or a shared rule file, remove an expired low line. Every other line stays byte for byte.
+- Publishing replaces the files one after another. If it fails or the run is stopped part-way, every file goes back to its earlier content, and a failed rollback is reported.
+- Ideas that belong to every role or to a project guide go into the report only. The reflector never writes rules, guides or another role's memory.
+- Agents run with a minimal environment, without Codex's user rules and tool servers. The command prints only counts, states and IDs, never memory text.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
+| `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
+| `bellox memory observe [DATE \| --since DATE --until DATE]` | Run the observer now: one day by default, at most 14. |
+| `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | Run the reflector now, for every role. |
+
+## Where the code comes from
+
+All from HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), under the same MIT licence.
+
+| In BellOx | From HappyHerd | Change |
+| --- | --- | --- |
+| `packages/bellox/memory/memory-observer.py` and its tests | `server/scripts/` | None |
+| `packages/bellox/memory/commander-memory-cleanup/` (skill text, reflector, tests) | `.dev/skills/commander-memory-cleanup/` | One line of the skill text, so that its own contract test passes |
+| `packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py` | none; the reflector loads its patterns from this path | New, written from public token formats |
+| The session loader | `server/packages/happyherd-cli/src/agentContext/commanderContext.ts`, imported with the runtime | None |
