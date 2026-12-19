@@ -3,3 +3,5 @@ dist/
 .env*
 .bellox/
 .DS_Store
+*.tgz
+artifacts/
