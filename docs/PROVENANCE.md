@@ -87,3 +87,33 @@ git diff --exit-code d2822ad635337eda58955b80029b90aa6045ac80 dae93567413a96b3ef
 import commit above. The current checkout deliberately includes the later
 configuration correction and its regression tests. The verifier is unchanged
 and does not exempt these files from its byte-for-byte check.
+## Files changed after the copy
+
+`scripts/verify-import.sh` checks every file of the sliced packages against the
+snapshot, except the files that `runtimeImport.changedPaths` in the manifest
+lists, each with its reason. A file that is neither in the snapshot nor listed
+fails the check. Listed today: the control agent's home expansion fix and its
+test (Windows paths), four Windows-only skips in three server tests (POSIX
+paths), and the self-host package's test script (test discovery rule).
+
+## Server pair slice
+
+`packages/happyherd-server` (199 files) and `packages/happyherd-server-self-host`
+(7 files) are copied unchanged from the same pushed snapshot,
+`d2822ad635337eda58955b80029b90aa6045ac80`, with `patches/fix-pglite-prisma-bytes.cjs`.
+Their upstream sources are `server/packages/happyherd-server`,
+`server/packages/happyherd-server-self-host` and `server/patches` in HappyHerd at
+`dc23a567f14af0d3bca765f29104b3738ba6f206`. The manifest lists their mappings;
+none of their upstream files is left out.
+
+Compared with upstream, the snapshot changes only the npm integration of these
+two packages: their `package.json` scripts and workspace version references,
+an ESLint suppression baseline for the server, and the self-host build script,
+which builds with esbuild instead of Bun and compiles the wire package, chalk 4
+and the patched PGlite adapter into the server file. Root `package.json` adds
+the two workspaces, the adapter patch as `postinstall` as upstream did, the
+`whatwg-url` override from upstream's pnpm settings, and an override that lets
+npm accept the adapter with Prisma 6, as upstream's pnpm settings did. The lock
+resolves each direct dependency of the two packages to the version in
+upstream's pnpm lock file.
+

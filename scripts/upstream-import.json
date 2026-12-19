@@ -42,6 +42,62 @@
     {
       "source": "server/packages/happyherd-control-agent/vitest.integration.config.ts",
       "target": "packages/happyherd-control-agent/vitest.integration.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-server/sources",
+      "target": "packages/happyherd-server/sources"
+    },
+    {
+      "source": "server/packages/happyherd-server/prisma",
+      "target": "packages/happyherd-server/prisma"
+    },
+    {
+      "source": "server/packages/happyherd-server/package.json",
+      "target": "packages/happyherd-server/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/tsconfig.json",
+      "target": "packages/happyherd-server/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/vitest.config.ts",
+      "target": "packages/happyherd-server/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-server/tsconfig.build.json",
+      "target": "packages/happyherd-server/tsconfig.build.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/.gitignore",
+      "target": "packages/happyherd-server/.gitignore"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/bin",
+      "target": "packages/happyherd-server-self-host/bin"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/scripts",
+      "target": "packages/happyherd-server-self-host/scripts"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/package.json",
+      "target": "packages/happyherd-server-self-host/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/index.cjs",
+      "target": "packages/happyherd-server-self-host/index.cjs"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/index.test.cjs",
+      "target": "packages/happyherd-server-self-host/index.test.cjs"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/.gitignore",
+      "target": "packages/happyherd-server-self-host/.gitignore"
+    },
+    {
+      "source": "server/patches/fix-pglite-prisma-bytes.cjs",
+      "target": "patches/fix-pglite-prisma-bytes.cjs"
     }
   ],
   "excluded": [
@@ -67,10 +123,43 @@
     "commit": "d2822ad635337eda58955b80029b90aa6045ac80",
     "packages": [
       "packages/happyherd-wire",
-      "packages/happyherd-control-agent"
+      "packages/happyherd-control-agent",
+      "packages/happyherd-server",
+      "packages/happyherd-server-self-host"
     ],
     "supportPaths": [
-      "packages/bellox/scripts/check-internal-package.cjs"
+      "packages/bellox/scripts/check-internal-package.cjs",
+      "patches/fix-pglite-prisma-bytes.cjs"
+    ],
+    "changedPaths": [
+      {
+        "path": "packages/happyherd-server/sources/app/api/publicLocalFilePath.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/attachmentRoutes.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
+        "reason": "Skips its local file storage tests on Windows: upstream wrote them for POSIX paths."
+      },
+      {
+        "path": "packages/happyherd-server-self-host/package.json",
+        "reason": "Its test script lets Node find index.test.cjs instead of naming it, as the repository's test discovery rule requires."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      }
     ]
   }
 }
