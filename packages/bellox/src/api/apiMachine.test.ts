@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiMachineClient } from './apiMachine';
 import type { Machine } from './types';
 import { decodeBase64, decrypt } from './encryption';
+import type { ResourceGuardRefusal } from '@happyherd/wire';
 
 const {
     mockIo,
@@ -200,6 +201,38 @@ describe('ApiMachineClient socket reconnection', () => {
         mockSampleHostResourceUsage.mockResolvedValue(next);
         await expect(handler({})).resolves.toMatchObject({ sampledAt: next.sampledAt });
         expect(mockSampleHostResourceUsage).toHaveBeenCalledTimes(2);
+        await client.shutdown();
+    });
+
+    it.each([undefined, false, true, 'true', 1])('forwards only exact true as a spawn guard override (%s)', async (overrideResourceGuard) => {
+        const machine = makeMachine();
+        machine.metadata.cliAvailability = { claude: true, codex: false, gemini: false, detectedAt: 1 };
+        const spawnSession = vi.fn().mockResolvedValue({ type: 'requestToApproveDirectoryCreation', directory: '/fixture/project' });
+        const client = new ApiMachineClient('fake-token', machine);
+        client.setRPCHandlers({ spawnSession, stopSession: vi.fn(), requestShutdown: vi.fn() });
+        const handler = mockRegisterHandler.mock.calls.find(([name]) => name === 'spawn-happy-session')![1];
+        await handler({ directory: '/fixture/project', overrideResourceGuard });
+        expect(spawnSession).toHaveBeenCalledOnce();
+        expect(spawnSession.mock.calls[0][0]).toMatchObject({ overrideResourceGuard: overrideResourceGuard === true });
+        await client.shutdown();
+    });
+
+    it('returns the complete resource refusal through the spawn API handler', async () => {
+        const resourceGuard: ResourceGuardRefusal = {
+            allowed: false, code: 'RESOURCE_LIMIT_EXCEEDED', retryable: true,
+            platform: 'darwin', memoryCheck: 'enforced', sampledAt: '2026-01-01T00:00:00Z', readingStatus: 'ok',
+            observed: { cpuBusyPercent: 95, memoryUsedPercent: 50 },
+            limits: { maxCpuBusyPercent: 85, maxMemoryUsedPercent: 90 },
+            violations: [{ metric: 'cpuBusyPercent', observedPercent: 95, limitPercent: 85 }],
+            unavailableMetrics: [], message: 'CPU busy 95% exceeds 85%; wait or use another machine.',
+        };
+        const result = { type: 'error', errorMessage: resourceGuard.message, resourceGuard, retrySafe: true };
+        const machine = makeMachine();
+        machine.metadata.cliAvailability = { claude: true, codex: false, gemini: false, detectedAt: 1 };
+        const client = new ApiMachineClient('fake-token', machine);
+        client.setRPCHandlers({ spawnSession: vi.fn().mockResolvedValue(result), stopSession: vi.fn(), requestShutdown: vi.fn() });
+        const handler = mockRegisterHandler.mock.calls.find(([name]) => name === 'spawn-happy-session')![1];
+        await expect(handler({ directory: '/fixture/project' })).resolves.toBe(result);
         await client.shutdown();
     });
 

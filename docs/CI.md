@@ -101,7 +101,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| j. CPU and memory protection | `packages/bellox/src/resourceGuard/` | The admission policy: defaults and config, each limit, override, failed and partial readings. An idle Mac is never refused for memory, and each CI machine's real memory reading passes; see [Resource guard](#resource-guard). | `packages/bellox/src/resourceGuard/index.test.mjs` |
+| j. CPU and memory protection | `packages/bellox/src/resourceGuard/` | Policy boundaries on all three platforms; per-admission settings and override; serialized sampling through launch; typed local HTTP, CLI JSON and control-agent refusals. Fake macOS readings cover reclaimable cache, overload and parser failure; each CI host's real sampler memory passes with idle CPU injected. See [Resource guard](#resource-guard). | `packages/bellox/src/resourceGuard/index.test.mjs`, `packages/bellox/src/daemon/resourceGuard.test.ts`, `packages/bellox/src/daemon/hostResourceUsage.test.ts`, `packages/bellox/src/daemon/controlServer.resourceGuard.test.ts`, `packages/bellox/src/commands/machine.resourceGuard.test.ts`, `packages/happyherd-wire/src/resourceGuard.test.ts`, `packages/happyherd-control-agent/src/control.test.ts`, `packages/happyherd-control-agent/src/machineRpc.test.ts` |
 
 ### k. Clean-machine run
 
@@ -357,14 +357,21 @@ the Node 20 matrix entry does not imply upstream security support. See the
 ## Resource guard
 
 Resource-guard tests run through `npm test` on every OS/Node matrix entry.
-They prove defaults/config, CPU and memory boundaries, explicit override,
-failed/partial readings, and serializable refusal details. macOS fixtures cover
-idle total-minus-free readings of 89.7–94.5%: memory cannot refuse, while CPU
-still can. Linux/Windows fixtures continue enforcing memory. A host-memory test
-also feeds each runner's real total/free values into the platform policy with
-an idle CPU fixture; it must never reject macOS because of that memory value.
-This is policy verification only. The production sampler and daemon integration
-must be tested after import, including a corrected macOS available-memory reading.
+The pure policy checks defaults/config, threshold equality, CPU and memory
+refusals on Linux/macOS/Windows, override and failed/partial readings.
+`daemon/resourceGuard.test.ts` proves refusal before launch, settings read per
+admission and a fresh sample only after the previous launch attempt completes.
+Adapter suites preserve the typed receipt through local HTTP 429, CLI text/JSON
+with exit 1, wire validation and control-agent RPC. No provider is started.
+
+`daemon/hostResourceUsage.test.ts` injects `vm_stat` output with 4/16-KiB pages:
+cached idle memory is admitted, genuinely high usage is refused, and malformed
+or failed commands leave memory unavailable without a free-only fallback.
+Windows retains its portable memory accounting. A separate `CI=true` test
+uses the existing production sampler for each runner's real memory and injects
+idle CPU; it requires an available memory reading that passes the defaults.
+Local offline runs skip that live probe. The tests establish admission behavior,
+not reservations for future worker peaks; see [RESOURCE-GUARD.md](RESOURCE-GUARD.md).
 
 ## Memory jobs
 

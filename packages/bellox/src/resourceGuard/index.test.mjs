@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { freemem, platform, totalmem } from 'node:os';
 import {
   DEFAULT_RESOURCE_GUARD_LIMITS,
   decideResourceGuard as decideForPlatform,
@@ -124,39 +123,28 @@ test('Linux load averages do not replace or override CPU busy percent', () => {
   assert.equal(decideResourceGuard(sample).allowed, false);
 });
 
-test('idle Mac cache usage cannot refuse admission, but CPU still can', () => {
-  for (const used of [89.7, 90, 94.5, 99]) {
-    const result = decideResourceGuard(reading(25, used), { platform: 'darwin' });
-    assert.equal(result.allowed, true);
-    assert.equal(result.reason, 'reading-unavailable');
-    assert.equal(result.memoryCheck, 'macos-sampler-unusable');
-    assert.ok(Math.abs(result.observed.memoryUsedPercent - used) < 1e-10);
-    assert.deepEqual(result.unavailableMetrics, ['memoryUsedPercent']);
-    assert.match(result.message, /macOS total-minus-free memory includes cache/);
-    assert.match(result.message, /until the sampler is corrected/);
-    const busy = decideResourceGuard(reading(95, used), { platform: 'darwin' });
-    assert.equal(busy.allowed, false);
-    assert.deepEqual(busy.violations.map(v => v.metric), ['cpuBusyPercent']);
-  }
+test('macOS sampler failure leaves memory unavailable without hiding CPU overload', () => {
+  const sample = reading(25, null);
+  sample.status = 'partial';
+  const result = decideResourceGuard(sample, { platform: 'darwin' });
+  assert.equal(result.allowed, true);
+  assert.equal(result.reason, 'reading-unavailable');
+  assert.equal(result.memoryCheck, 'unavailable');
+  assert.deepEqual(result.unavailableMetrics, ['memoryUsedPercent']);
+  sample.cpu.busyPercent = 95;
+  const busy = decideResourceGuard(sample, { platform: 'darwin' });
+  assert.equal(busy.allowed, false);
+  assert.deepEqual(busy.violations.map(v => v.metric), ['cpuBusyPercent']);
 });
 
-test('Linux and Windows continue enforcing the memory limit', () => {
-  for (const platform of ['linux', 'win32']) {
+test('Linux, macOS and Windows enforce corrected memory readings at the same boundary', () => {
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    for (const used of [89.7, 90]) assert.equal(decideResourceGuard(reading(25, used), { platform }).allowed, true);
     const result = decideResourceGuard(reading(25, 94.5), { platform });
     assert.equal(result.allowed, false);
     assert.equal(result.memoryCheck, 'enforced');
     assert.deepEqual(result.violations.map(v => v.metric), ['memoryUsedPercent']);
   }
-});
-
-test('CI host total/free reading obeys platform memory policy', { skip: !['darwin', 'linux', 'win32'].includes(platform()) }, () => {
-  // Real host memory with an idle CPU fixture isolates this policy. This is
-  // test input, not another production sampler.
-  const total = totalmem();
-  const used = total - Math.min(total, freemem());
-  const result = decideResourceGuard(reading(0, used, total), { platform: platform() });
-  assert.equal(result.allowed, platform() === 'darwin' || used / total <= 0.9);
-  if (platform() === 'darwin') assert.equal(result.memoryCheck, 'macos-sampler-unusable');
 });
 
 test('a failed reading fails open with an explicit warning', () => {

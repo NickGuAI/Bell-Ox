@@ -1,3 +1,4 @@
+import { resourceGuardFailure } from '@/daemon/resourceGuard';
 import { posix, win32 } from 'node:path';
 
 import {
@@ -105,6 +106,7 @@ type SessionCreateOptions = {
   projectId?: string;
   isSuperSession: boolean;
   createDirectory: boolean;
+  overrideResourceGuard?: boolean;
   json: boolean;
 };
 
@@ -157,10 +159,10 @@ Usage:
   bellox session inspect SESSION_ID [--limit 1..100] [--json]
   bellox session set-settings <session-id> [--model MODEL] [--effort EFFORT] [--permission MODE] [--json]
   bellox session create --local --path ABSOLUTE_PATH --provider PROVIDER \\
-    [--model MODEL] [--effort EFFORT] [--permission MODE] [--commander ID] [--project PROJECT_ID] [--json]
+    [--model MODEL] [--effort EFFORT] [--permission MODE] [--commander ID] [--project PROJECT_ID] [--override-resource-guard] [--json]
   bellox session create --machine ID_OR_HOST --path ABSOLUTE_PATH --provider PROVIDER \\
     [--model MODEL] [--effort EFFORT] [--permission MODE] [--commander ID] [--project PROJECT_ID] \\
-    [--super-session] [--create-dir] [--json]
+    [--super-session] [--create-dir] [--override-resource-guard] [--json]
   bellox session set-commander <session-id> <commander-id|none> [--json]
   bellox session set-project <session-id> <project-id|none> [--json]
   bellox session archive <session-id> [--json]
@@ -257,7 +259,7 @@ export function parseSessionCreateOptions(args: string[]): SessionCreateOptions 
   const flags = parseFlags(
     args,
     new Set(['machine', 'path', 'provider', 'model', 'effort', 'permission', 'commander', 'project']),
-    new Set(['super-session', 'create-dir', 'json', 'local']),
+    new Set(['super-session', 'create-dir', 'json', 'local', 'override-resource-guard']),
   );
   if (flags.local === true && flags.machine !== undefined) {
     throw new Error('--local and --machine cannot be combined');
@@ -285,6 +287,7 @@ export function parseSessionCreateOptions(args: string[]): SessionCreateOptions 
     projectId: optionalFlag(flags, 'project'),
     isSuperSession,
     createDirectory: flags['create-dir'] === true,
+    ...(flags['override-resource-guard'] === true ? { overrideResourceGuard: true } : {}),
     json: flags.json === true,
   };
 }
@@ -835,7 +838,7 @@ export async function handleMachineCommand(
   outputFor(dependencies)(['ID\tHOST\tSTATUS\tKIND\tSESSION_CREATE\tPROVIDERS\tCPU%\tLOAD_1/5/15\tMEMORY_USED/TOTAL_BYTES\tSESSIONS\tSAMPLED_AT', ...lines].join('\n'));
 }
 
-export async function handleSessionCommand(
+async function handleSessionCommandUnchecked(
   args: string[],
   dependencies?: MachineCommandDependencies,
 ): Promise<void> {
@@ -928,6 +931,7 @@ export async function handleSessionCommand(
       directory: options.directory,
       agent: options.provider,
       approvedNewDirectoryCreation: options.createDirectory,
+      ...(options.overrideResourceGuard ? { overrideResourceGuard: true } : {}),
       ...(options.model ? { modelMode: options.model } : {}),
       ...(options.effort ? { effortLevel: options.effort } : {}),
       ...(options.permission ? { permissionMode: options.permission } : {}),
@@ -999,6 +1003,7 @@ export async function handleSessionCommand(
   const created = await controlCall(() => remoteClient.spawnSessionOnMachineConfirmed(machine, {
     directory: options.directory,
     approvedNewDirectoryCreation: options.createDirectory,
+      ...(options.overrideResourceGuard ? { overrideResourceGuard: true } : {}),
     agent: options.provider,
     ...(options.model ? { modelMode: options.model } : {}),
     ...(options.effort ? { effortLevel: options.effort } : {}),
@@ -1059,4 +1064,17 @@ export async function handleSessionCommand(
   if (commanderReceipt) outputFor(dependencies)(`Commander: ${commanderLabel(commanderReceipt)}`);
   if (project) outputFor(dependencies)(`Project: ${project.name} (${project.id})`);
   if (options.isSuperSession) outputFor(dependencies)('Super Session (Pinned)');
+}
+
+/** Resource refusals remain actionable for both people and agent callers. */
+export async function handleSessionCommand(args: string[], dependencies?: MachineCommandDependencies): Promise<void> {
+  try { await handleSessionCommandUnchecked(args, dependencies); }
+  catch (error) {
+    const resourceGuard = resourceGuardFailure(error);
+    if (!resourceGuard) throw error;
+    outputFor(dependencies)(args.includes('--json')
+      ? JSON.stringify({ schemaVersion: 1, type: 'session-refused', success: false, ...resourceGuard })
+      : resourceGuard.message);
+    (dependencies?.setExitCode ?? ((code) => { process.exitCode = code; }))(1);
+  }
 }

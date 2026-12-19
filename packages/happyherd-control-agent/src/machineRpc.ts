@@ -1,7 +1,9 @@
 import { io, Socket } from 'socket.io-client';
 import {
     HappyHerdMachineSessionSettingsSchema,
+    parseResourceGuardError,
     type HappyHerdMachineSessionSettings,
+    type ResourceGuardRefusal,
 } from '@happyherd/wire';
 import type { Config } from './config';
 import type { DecryptedMachine, DecryptedSession } from './api';
@@ -21,6 +23,7 @@ export type SpawnSessionRuntimeContext = {
 };
 
 export type SpawnSessionOnMachineOptions = {
+    overrideResourceGuard?: boolean;
     directory: string;
     approvedNewDirectoryCreation?: boolean;
     agent?: SupportedAgent;
@@ -40,7 +43,7 @@ export type SpawnSessionOnMachineOptions = {
 export type SpawnMachineSessionResult =
     | { type: 'success'; sessionId: string; settings?: HappyHerdMachineSessionSettings }
     | { type: 'requestToApproveDirectoryCreation'; directory: string }
-    | { type: 'error'; errorMessage: string };
+    | { type: 'error'; errorMessage: string; resourceGuard?: ResourceGuardRefusal };
 
 export type ResumeMachineSessionResult =
     | { type: 'success'; sessionId: string }
@@ -96,6 +99,13 @@ function normalizeRpcError(error: string | undefined, machineId: string): string
         return `Machine ${machineId} is offline or its daemon is not connected.`;
     }
     return error;
+}
+
+function throwResourceGuardError(value: unknown): void {
+    const direct = value !== null && typeof value === 'object' && 'resourceGuard' in value
+        ? value.resourceGuard : value;
+    const error = parseResourceGuardError(direct);
+    if (error) throw error;
 }
 
 function requireBoundedContextValue(value: string | undefined, label: string): string | undefined {
@@ -169,6 +179,7 @@ export async function spawnSessionOnMachine(
                 resumeCodexThreadId: options.resumeCodexThreadId,
                 parentSessionId: options.parentSessionId,
                 isSideChat: options.isSideChat,
+                ...(options.overrideResourceGuard === true ? { overrideResourceGuard: true } : {}),
             }),
         );
 
@@ -194,6 +205,7 @@ export async function spawnSessionOnMachine(
             throw new Error('RPC call returned invalid data');
         }
 
+        throwResourceGuardError(decrypted);
         if ('error' in decrypted && typeof decrypted.error === 'string') {
             throw new Error(String(decrypted.error));
         }
@@ -285,6 +297,7 @@ export async function resumeSessionOnMachine(
             throw new Error('RPC call returned invalid data');
         }
 
+        throwResourceGuardError(decrypted);
         if ('error' in decrypted && typeof decrypted.error === 'string') {
             throw new Error(String(decrypted.error));
         }
@@ -357,6 +370,7 @@ export async function callMachineRpc<TResult = unknown>(
             machine.encryption.variant,
             decodeBase64(response.result),
         );
+        throwResourceGuardError(decrypted);
         if (
             decrypted != null
             && typeof decrypted === 'object'

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
+import { ResourceGuardError } from '@happyherd/wire';
 import { io, type Socket } from 'socket.io-client';
 import { decodeBase64, decrypt, encodeBase64, encrypt, getRandomBytes } from './encryption';
 import type { DecryptedMachine, DecryptedSession } from './api';
@@ -90,7 +91,7 @@ describe('spawnSessionOnMachine', () => {
         rpcResultOverride = undefined;
     });
 
-    it('forwards Commander and bounded runtime context through encrypted RPC', async () => {
+    it.each([undefined, false, true, 'true', 1])('forwards context and only an exact override true through encrypted RPC (%s)', async (overrideResourceGuard) => {
         await expect(spawnSessionOnMachine(
             { serverUrl: 'https://happy.example', homeDir: '/tmp/happyherd', credentialPath: '/tmp/key' },
             machine,
@@ -113,6 +114,7 @@ describe('spawnSessionOnMachine', () => {
                 resumeCodexThreadId: 'thread-child',
                 parentSessionId: 'session-parent',
                 isSideChat: true,
+                overrideResourceGuard: overrideResourceGuard as boolean | undefined,
             },
         )).resolves.toEqual({
             type: 'success',
@@ -152,6 +154,31 @@ describe('spawnSessionOnMachine', () => {
             isSideChat: true,
         }));
         expect(socket.rpcPayload?.params).not.toContain('account-token');
+        if (overrideResourceGuard === true) expect(params).toHaveProperty('overrideResourceGuard', true);
+        else expect(params).not.toHaveProperty('overrideResourceGuard');
+    });
+
+    it.each(['spawn', 'resume', 'generic'])('preserves the refusal from direct and wrapped %s results', async (operation) => {
+        const resourceGuard = {
+            allowed: false, code: 'RESOURCE_LIMIT_EXCEEDED', retryable: true,
+            platform: 'win32', memoryCheck: 'enforced', sampledAt: '2026-01-01T00:00:00Z', readingStatus: 'ok',
+            observed: { cpuBusyPercent: 20, memoryUsedPercent: 95 },
+            limits: { maxCpuBusyPercent: 85, maxMemoryUsedPercent: 90 },
+            violations: [{ metric: 'memoryUsedPercent', observedPercent: 95, limitPercent: 90 }],
+            unavailableMetrics: [], message: 'Memory used 95% exceeds 90%; wait or use another machine.',
+        };
+        const config = { serverUrl: 'https://server.example', homeDir: '/tmp/fixture-home', credentialPath: '/tmp/fixture-key' };
+        for (const receipt of [resourceGuard, { type: 'error', errorMessage: resourceGuard.message, resourceGuard }, { error: resourceGuard.message, resourceGuard }]) {
+            rpcResultOverride = receipt;
+            const pending = operation === 'spawn'
+                ? spawnSessionOnMachine(config, machine, 'synthetic-token', { directory: '/srv/project' })
+                : operation === 'resume'
+                    ? resumeSessionOnMachine(config, machine, 'synthetic-token', 'session-1')
+                    : callMachineRpc(config, machine, 'synthetic-token', 'spawn-happy-session', {});
+            await expect(pending).rejects.toBeInstanceOf(ResourceGuardError);
+            await expect(pending).rejects.toMatchObject({ code: resourceGuard.code, retryable: true, message: resourceGuard.message, resourceGuard });
+            expect(socket.connected).toBe(false);
+        }
     });
 
     it('forwards Claude resume and child-lineage fields through the spawn RPC', async () => {

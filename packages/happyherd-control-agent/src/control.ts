@@ -1,6 +1,7 @@
 import type { Config } from './config';
 import {
     HappyHerdMachineSessionSettingsSchema,
+    parseResourceGuardError,
     type HappyHerdMachineSessionSettings,
 } from '@happyherd/wire';
 import { loadConfig } from './config';
@@ -41,6 +42,7 @@ export type HappyHerdControlClientOptions = {
 };
 
 export type SpawnCodexSessionOptions = {
+    overrideResourceGuard?: boolean;
     machineId: string;
     directory: string;
     commanderId: string;
@@ -52,6 +54,7 @@ export type SpawnCodexSessionOptions = {
 };
 
 export type SpawnMachineSessionOptions = {
+    overrideResourceGuard?: boolean;
     directory: string;
     approvedNewDirectoryCreation: boolean;
     agent: SupportedAgent;
@@ -276,6 +279,7 @@ export class HappyHerdControlClient {
             effortLevel: options.effortLevel,
             commanderId: options.commanderId,
             runtimeContext: options.runtimeContext,
+            ...(options.overrideResourceGuard === true ? { overrideResourceGuard: true } : {}),
         });
     }
 
@@ -338,6 +342,7 @@ export class HappyHerdControlClient {
                 resumeCodexThreadId: options.resumeCodexThreadId,
                 parentSessionId: options.parentSessionId,
                 isSideChat: options.isSideChat,
+                ...(options.overrideResourceGuard === true ? { overrideResourceGuard: true } : {}),
             },
         );
 
@@ -345,7 +350,7 @@ export class HappyHerdControlClient {
             throw new Error(`Directory creation requires approval: ${result.directory}`);
         }
         if (result.type === 'error') {
-            throw new Error(result.errorMessage);
+            throw parseResourceGuardError(result.resourceGuard) ?? new Error(result.errorMessage);
         }
         return result;
     }

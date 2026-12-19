@@ -97,6 +97,10 @@ import {
   type SideChatOperationResult,
 } from './sideChatLifecycle';
 import { sampleHostResourceUsage } from './hostResourceUsage';
+import { guardSessionStarts } from '@/daemon/resourceGuard';
+import type { ResourceGuardPlatform } from '@/resourceGuard/index';
+import { readSettings } from '@/persistence';
+import { ResourceGuardError } from '@happyherd/wire';
 import { SessionTransportRecovery } from './sessionTransport';
 import { resolveCredentialAccountEnvironment, selectCredentialAccount } from '@/credentialPool/store';
 import { ProviderAccountWaits, type ProviderAccountWait } from './providerAccountWaits';
@@ -613,7 +617,7 @@ export async function startDaemon(): Promise<void> {
     };
 
     // Spawn a new session (sessionId reserved for future --resume functionality)
-    const spawnSession = async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
+    const spawnSession = guardSessionStarts(async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
       logger.debugLargeJson('[DAEMON RUN] Spawning session', options.automation
         ? {
           ...options,
@@ -1023,7 +1027,12 @@ export async function startDaemon(): Promise<void> {
           ...(providerLaunchAttempted ? {} : { retrySafe: true }),
         };
       }
-    };
+    }, {
+      sample: sampleHostResourceUsage,
+      limits: async () => (await readSettings()).resourceGuard,
+      platform: os.platform() as ResourceGuardPlatform,
+      report: (decision) => logger.debug(`[RESOURCE GUARD] ${decision.message}`),
+    });
 
     const spawnTrackedHappyHerdProcess = ({
       args,
@@ -2237,6 +2246,7 @@ export async function startDaemon(): Promise<void> {
       });
       const result = await spawnSession({ ...request, effectiveSettings });
       if (result.type !== 'success') {
+        if (result.type === 'error' && result.resourceGuard) throw new ResourceGuardError(result.resourceGuard);
         throw new Error(result.type === 'error' ? result.errorMessage : `Directory creation requires approval: ${result.directory}`);
       }
       const metadata = persisted[result.sessionId]?.metadata;

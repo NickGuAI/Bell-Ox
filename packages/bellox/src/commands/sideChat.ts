@@ -1,4 +1,4 @@
-import type { HappyHerdMachineSessionSettings } from '@happyherd/wire';
+import { ResourceGuardError, type HappyHerdMachineSessionSettings, type ResourceGuardRefusal } from '@happyherd/wire';
 
 type ParentSession = {
   id: string;
@@ -30,7 +30,7 @@ type SpawnSideChatInput = {
 type SpawnSideChatResult =
   | { type: 'success'; sessionId: string; settings?: HappyHerdMachineSessionSettings }
   | { type: 'requestToApproveDirectoryCreation'; directory: string }
-  | { type: 'error'; errorMessage: string };
+  | { type: 'error'; errorMessage: string; resourceGuard?: ResourceGuardRefusal };
 
 export type SideChatCommandDependencies = {
   resolveSession: (sessionId: string) => Promise<ParentSession>;
@@ -156,6 +156,7 @@ export type SideChatSingleReceipt = {
   child: SideChatStatusReceipt | null;
   phases: SideChatPhaseReceipt[];
   resource?: SideChatResourceUsage;
+  resourceGuard?: ResourceGuardRefusal;
   settings?: HappyHerdMachineSessionSettings;
   context?: SideChatContext;
 };
@@ -431,6 +432,7 @@ export async function createChildSideChat(
   });
 
   if (spawnResult.type === 'error') {
+    if (spawnResult.resourceGuard) throw new ResourceGuardError(spawnResult.resourceGuard);
     throw new Error(`Failed to create side chat: ${spawnResult.errorMessage}`);
   }
   if (spawnResult.type === 'requestToApproveDirectoryCreation') {

@@ -1,3 +1,4 @@
+import { resourceGuardFailure } from '@/daemon/resourceGuard';
 import type {
   CreateChildSideChatResult,
   SideChatContext,
@@ -65,6 +66,7 @@ function failedSingle(
     sessionId,
     child: null,
     phases: [phase(name, 'failed', error instanceof Error ? error.message : String(error))],
+    ...(resourceGuardFailure(error) ? { resourceGuard: resourceGuardFailure(error) } : {}),
   };
 }
 
