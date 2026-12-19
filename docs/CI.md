@@ -41,7 +41,7 @@ path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene blocks private literals; the sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs` |
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | c. Terminal first run | – | Nothing yet. | – |
@@ -214,6 +214,46 @@ generic, such as a runner's home folder, goes on one line of
 `scripts/hygiene-allow.txt`, with the reason in the pull request description.
 Tests that need a private-looking value assemble it at run time, as
 `scripts/hygiene.test.mjs` does.
+
+### Files imported unchanged
+
+A file imported unchanged from HappyHerd receives a limited exemption. CI
+checks all three conditions:
+
+1. A manifest named `upstream-import.json` anywhere in the repository maps its
+   BellOx path to an upstream path: `{"repository": …, "commit": …, "mappings":
+   [{"source": "<upstream path>", "target": "<BellOx path>"}]}`. Mappings can
+   name folders or individual files.
+2. The repository and commit match an accepted `upstream` line in
+   `scripts/hygiene-allow.txt`: HappyHerd at
+   `dc23a567f14af0d3bca765f29104b3738ba6f206`.
+3. The file has the same Git blob as the mapped upstream file. CI fetches the
+   upstream file listing; set `HYGIENE_UPSTREAM_DIR` to a local clone for an
+   offline check. If the listing cannot be read, no files are exempt.
+
+| In an unchanged imported file | Result |
+| --- | --- |
+| E-mail address | Ordinary rules: reserved/example and noreply addresses pass; real-looking addresses need an explicit allowance |
+| Home path | Ordinary rules: placeholder users pass; real-looking users need an explicit allowance |
+| Document or session link | Ordinary rules: synthetic IDs pass; real-looking IDs need an explicit allowance |
+| Other existing hygiene patterns | Exempt |
+
+These three checks are exactly the same in ordinary and exempt files. Other
+patterns, such as session identifiers and UUIDs, are exempt only in unchanged
+imports. A third party's public address that the ordinary scan flags needs its
+own literal line in `scripts/hygiene-allow.txt`, a preceding comment explaining
+the reason, and the
+reason in the pull request description. No identity-specific data is needed.
+Files that differ from upstream or have no accepted mapping receive all normal
+checks on their added lines. A newly imported file is therefore scanned in full
+if even one byte differs. Commit identities, messages and pull request text
+always receive the normal checks. The job summary counts exempt files and
+added lines, and mapped files that differ, for each manifest.
+
+The offline hygiene tests exercise blob matching, rejected upstreams and fetch
+failure, parity with the ordinary rules for the remaining three checks, explicit
+allowances, changed files, and command execution through a symbolic link. Both
+guards have symlink regression tests, run on every OS/Node matrix entry.
 
 ## Sync guard
 

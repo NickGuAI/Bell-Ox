@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  addedLines, isAcceptedEmail, looksSynthetic, parseAllowList, readRange, scanChange, scanIdentity, scanLine,
+  addedLines, findExempt, isAcceptedEmail, looksSynthetic, parseAllowList, parseConfig, readRange, scanChange,
+  scanIdentity, scanLine,
 } from './hygiene.mjs';
 
 // Planted literals are assembled at run time, so this file passes the check it tests.
@@ -212,6 +213,215 @@ test('without a usable base only the head commit is scanned, and the summary say
     const result = check(directory, 'missing-base', head);
     assert.equal(result.status, 0, result.stdout);
     assert.match(result.summary, /only the head commit was scanned/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the allow list also names accepted upstreams', () => {
+  const config = parseConfig([
+    '# test', slash('C:', 'Users', 'Builder'), `upstream https://example.test/upstream.git ${'a'.repeat(40)}`,
+  ].join('\n'));
+  assert.deepEqual([...config.allow], [slash('c:', 'users', 'builder')]);
+  assert.deepEqual(config.upstreams, [{ repository: 'https://example.test/upstream.git', commit: 'a'.repeat(40) }]);
+  assert.deepEqual(parseConfig(readFileSync(new URL('hygiene-allow.txt', import.meta.url), 'utf8')).upstreams, [{
+    repository: 'https://github.com/NickGuAI/HappyHerd.git', commit: 'dc23a567f14af0d3bca765f29104b3738ba6f206',
+  }]);
+});
+
+test('exempt files apply the ordinary e-mail rules and explicit allowances', () => {
+  const address = at('casey.rivera', 'mail-host.dev');
+  const allowed = parseAllowList(`# Public upstream attribution, retained unchanged.\n${address}\n`);
+  for (const exempt of [false, true]) {
+    assert.deepEqual(scanLine(address, new Set(), { exempt }), [{ kind: 'e-mail address', value: address }]);
+    assert.deepEqual(scanLine(address.toUpperCase(), allowed, { exempt }), []);
+    for (const accepted of [
+      at('user', 'example.com'), at('dev', 'site.test'), at('12345+someone', 'users.noreply.github.com'),
+      at('noreply', 'github.com'), at('git', 'github.com'),
+    ]) assert.deepEqual(scanLine(accepted, new Set(), { exempt }), []);
+  }
+});
+
+test('exempt files apply the ordinary home-path rules on every system', () => {
+  for (const exempt of [false, true]) {
+    for (const home of [slash('', 'home', 'casey'), slash('', 'Users', 'casey'), ['C:', 'Users', 'casey'].join('\\')]) {
+      assert.deepEqual(scanLine(home, new Set(), { exempt }), [{ kind: 'home path', value: home }]);
+      assert.deepEqual(scanLine(home, parseAllowList(home), { exempt }), []);
+    }
+    for (const home of [slash('', 'home', 'user'), slash('', 'Users', 'example-user'), ['C:', 'Users', 'test'].join('\\')]) {
+      assert.deepEqual(scanLine(home, new Set(), { exempt }), []);
+    }
+  }
+});
+
+test('exempt files apply the ordinary document-link rules and explicit allowances', () => {
+  const link = `docs.google.com/document/${'d'}/${token(44)}/edit`;
+  for (const exempt of [false, true]) {
+    assert.deepEqual(scanLine(`https://${link}`, new Set(), { exempt }), [{ kind: 'document or session link', value: link }]);
+    assert.deepEqual(scanLine(`https://${link}`, parseAllowList(link), { exempt }), []);
+    for (const id of ['fixture-document', 'reference', 'x']) {
+      assert.deepEqual(scanLine(`https://docs.google.com/document/${'d'}/${id}/edit`, new Set(), { exempt }), []);
+    }
+  }
+});
+
+test('the import exemption still skips other kinds of literals', () => {
+  const line = `${uuid} ${dotted(10, 1, 2, 3)}`;
+  assert.deepEqual(scanLine(line).map((finding) => finding.kind), ['private network address', 'session or document identifier']);
+  assert.deepEqual(scanLine(line, new Set(), { exempt: true }), []);
+});
+
+test('only a changed file with the same blob as its mapped upstream file is exempt', () => {
+  const commit = 'a'.repeat(40);
+  const manifest = (data) => ({ path: 'scripts/upstream-import.json', data: { repository: 'https://example.test/upstream', commit, ...data } });
+  const mappings = [
+    { source: 'server/cli/src', target: 'packages/demo/src' },
+    { source: 'server/cli/src/special', target: 'packages/demo/src/special' },
+    { source: 'server/LICENSE', target: 'licenses/UPSTREAM-LICENSE' },
+  ];
+  const upstream = new Map([
+    ['server/cli/src/same.ts', 'b1'], ['server/cli/src/edited.ts', 'b2'], ['server/cli/src/special/x.ts', 'b3'],
+    ['server/LICENSE', 'b4'],
+  ]);
+  const headBlobs = new Map([
+    ['packages/demo/src/same.ts', 'b1'], ['packages/demo/src/edited.ts', 'b2-edited'], ['packages/demo/src/special/x.ts', 'b3'],
+    ['licenses/UPSTREAM-LICENSE', 'b4'], ['packages/demo/src/new.ts', 'b9'], ['docs/notes.md', 'b1'],
+  ]);
+  const changed = [...headBlobs.keys()];
+  const reads = [];
+  const upstreamTree = (repository, at) => {
+    reads.push(`${repository}@${at}`);
+    return upstream;
+  };
+  const { exempt, report } = findExempt({
+    changed, manifests: [manifest({ mappings })], headBlobs, upstreamTree,
+    upstreams: [{ repository: 'https://example.test/upstream.git', commit }],
+  });
+  assert.deepEqual([...exempt.keys()].sort(), ['licenses/UPSTREAM-LICENSE', 'packages/demo/src/same.ts', 'packages/demo/src/special/x.ts']);
+  assert.equal(exempt.get('packages/demo/src/special/x.ts').source, 'server/cli/src/special/x.ts');
+  assert.deepEqual(report.map(({ files, differ, note }) => ({ files, differ, note })), [{ files: 3, differ: 2, note: '' }]);
+  assert.deepEqual(reads, [`https://example.test/upstream@${commit}`]);
+
+  const other = findExempt({
+    changed, manifests: [manifest({ mappings, commit: 'b'.repeat(40) })], headBlobs, upstreamTree,
+    upstreams: [{ repository: 'https://example.test/upstream.git', commit }],
+  });
+  assert.equal(other.exempt.size, 0);
+  assert.match(other.report[0].note, /not an accepted upstream commit/);
+  const failing = findExempt({
+    changed, manifests: [manifest({ mappings })], headBlobs, upstreams: [{ repository: 'https://example.test/upstream', commit }],
+    upstreamTree: () => { throw new Error('network down'); },
+  });
+  assert.equal(failing.exempt.size, 0);
+  assert.match(failing.report[0].note, /could not read the upstream \(network down\); nothing is exempt/);
+});
+
+function gitIn(directory) {
+  const identity = at('1+bot', 'users.noreply.github.com');
+  return (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args], {
+    cwd: directory, encoding: 'utf8',
+    env: { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity },
+  }).trim();
+}
+
+const writeIn = (directory) => (path, text) => {
+  mkdirSync(join(directory, dirname(path)), { recursive: true });
+  writeFileSync(join(directory, path), text);
+};
+
+test('the command exempts files imported unchanged, scans edited ones, and runs through a symbolic link', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-import-'));
+  try {
+    const upstreamDir = join(directory, 'upstream');
+    const repo = join(directory, 'repo');
+    mkdirSync(upstreamDir);
+    mkdirSync(repo);
+    const address = at('casey.rivera', 'mail-host.dev');
+    const imported = {
+      'email.ts': `// Public attribution: ${address}\n`,
+      'home.ts': `// ${slash('', 'Users', 'casey')}\n`,
+      'placeholder.ts': `// ${slash('', 'home', 'user')}\n`,
+      'document.ts': `// https://docs.google.com/document/${'d'}/${token(44)}/edit\n`,
+      'accepted.ts': `// ${at('user', 'example.com')}\n// https://docs.google.com/document/${'d'}/fixture-document/edit\n`,
+      'same.ts': `// ${uuid}\n// ${dotted(10, 1, 2, 3)}\n`,
+    };
+    const upstreamGit = gitIn(upstreamDir);
+    const upstreamWrite = writeIn(upstreamDir);
+    upstreamGit('init', '--quiet');
+    for (const [file, text] of Object.entries(imported)) upstreamWrite(`server/cli/src/${file}`, text);
+    upstreamWrite('server/cli/src/edited.ts', imported['same.ts']);
+    upstreamGit('add', '.');
+    upstreamGit('commit', '--quiet', '-m', 'Upstream');
+    const pinned = upstreamGit('rev-parse', 'HEAD');
+
+    const git = gitIn(repo);
+    const write = writeIn(repo);
+    git('init', '--quiet');
+    copyFileSync(script, join(repo, 'hygiene.mjs'));
+    const source = 'https://example.test/upstream.git';
+    const config = `upstream ${source} ${pinned}\n`;
+    write('hygiene-allow.txt', config);
+    write('README.md', 'Demo.\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Start');
+    const base = git('rev-parse', 'HEAD');
+    write('scripts/upstream-import.json', JSON.stringify({
+      schemaVersion: 2, repository: source, commit: pinned,
+      mappings: [{ source: 'server/cli/src', target: 'packages/demo/src' }], excluded: [],
+    }, null, 2));
+    write('packages/demo/src/email.ts', imported['email.ts']);
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Import');
+    let head = git('rev-parse', 'HEAD');
+
+    const run = (scriptPath) => {
+      const summary = join(directory, 'summary.md');
+      writeFileSync(summary, '');
+      const result = spawnSync(process.execPath, [scriptPath], {
+        cwd: repo, encoding: 'utf8',
+        env: {
+          ...process.env, GITHUB_ACTIONS: 'true', HYGIENE_BASE: base, HYGIENE_HEAD: head,
+          GITHUB_STEP_SUMMARY: summary, HYGIENE_UPSTREAM_DIR: upstreamDir,
+        },
+      });
+      return { status: result.status, output: result.stdout + result.stderr, summary: readFileSync(summary, 'utf8') };
+    };
+    const email = run(join(repo, 'hygiene.mjs'));
+    assert.equal(email.status, 1, email.output);
+    assert.match(email.summary, /\*\*Imported unchanged:\*\* 1 file\(s\) and 1 line\(s\) are exempt/);
+    assert.match(email.summary, /\| packages\/demo\/src\/email.ts:1 \| e-mail address \|/);
+    assert.match(email.summary, /^1 private literal\(s\) found/m);
+
+    write('hygiene-allow.txt', `${config}# Public upstream attribution, retained unchanged.\n${address}\n`);
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Allow public upstream attribution');
+    head = git('rev-parse', 'HEAD');
+    const allowed = run(join(repo, 'hygiene.mjs'));
+    assert.equal(allowed.status, 0, allowed.output);
+    assert.match(allowed.summary, /No private literal found/);
+
+    for (const [file, text] of Object.entries(imported)) write(`packages/demo/src/${file}`, text);
+    write('packages/demo/src/edited.ts', `${imported['same.ts']}// one more line\n`);
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Import remaining fixtures');
+    head = git('rev-parse', 'HEAD');
+    const result = run(join(repo, 'hygiene.mjs'));
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.summary, /\*\*Imported unchanged:\*\* 6 file\(s\) and 8 line\(s\) are exempt/);
+    assert.match(result.summary, /\| `scripts\/upstream-import.json` \| .+ \| 6 \| 1 \| – \|/);
+    assert.match(result.summary, /\| packages\/demo\/src\/home.ts:1 \| home path \|/);
+    assert.match(result.summary, /\| packages\/demo\/src\/document.ts:1 \| document or session link \|/);
+    assert.match(result.summary, /\| packages\/demo\/src\/edited.ts:1 \| session or document identifier \|/);
+    assert.match(result.summary, /\| packages\/demo\/src\/edited.ts:2 \| private network address \|/);
+    assert.doesNotMatch(result.summary, /email\.ts|placeholder\.ts|same\.ts|accepted\.ts/);
+    assert.match(result.summary, /^4 private literal\(s\) found/m);
+
+    // Through a linked folder (a junction on Windows) the command must still run.
+    const link = join(directory, 'linked');
+    symlinkSync(repo, link, 'junction');
+    const linked = run(join(link, 'hygiene.mjs'));
+    assert.equal(linked.status, 1, linked.output);
+    assert.match(linked.summary, /^4 private literal\(s\) found/m);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

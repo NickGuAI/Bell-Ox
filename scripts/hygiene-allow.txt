@@ -24,3 +24,8 @@ host.docker.internal
 
 # Public package author address in the imported glob npm deprecation notice
 i@izs.me
+
+# The accepted upstream of imported files. A file byte-identical (same Git blob)
+# to the same file at this commit, through the mapping of an upstream-import.json
+# manifest, receives the limited exemption described in docs/CI.md.
+upstream https://github.com/NickGuAI/HappyHerd.git dc23a567f14af0d3bca765f29104b3738ba6f206
