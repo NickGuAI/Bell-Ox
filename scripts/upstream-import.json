@@ -163,6 +163,14 @@
       {
         "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
         "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/utils/enableRootBanner.spec.ts",
+        "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder on Windows."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
+        "reason": "Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
       }
     ]
   }

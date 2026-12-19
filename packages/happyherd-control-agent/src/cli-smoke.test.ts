@@ -340,7 +340,7 @@ describe('Smoke: Error handling', () => {
                 expect(exitCode).not.toBe(0);
                 expect(stderr).toContain('happyherd-control-agent auth login');
             }
-        });
+        }, 30_000);
     });
 
     describe('invalid session ID (in unit-tested code paths)', () => {
