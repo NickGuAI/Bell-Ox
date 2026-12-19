@@ -104,7 +104,7 @@ describe('aggregateUsageReports', () => {
 
         expect(septemberThird).toHaveLength(1);
         expect(septemberFourth).toHaveLength(0);
-        expect(aggregateUsageReports(septemberThird, 'day').usage[0].timestamp)
+        expect(aggregateUsageReports(septemberThird, 'day', 'UTC').usage[0].timestamp)
             .toBe(new Date('2026-09-03T00:00:00.000Z').getTime() / 1000);
     });
 
