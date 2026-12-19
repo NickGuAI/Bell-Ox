@@ -21,3 +21,6 @@ host.docker.internal
 
 # Example UUID from RFC 4122
 123e4567-e89b-12d3-a456-426614174000
+
+# Public package author address in the imported glob npm deprecation notice
+i@izs.me

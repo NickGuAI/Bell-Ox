@@ -43,6 +43,7 @@ path named must exist.
 | --- | --- | --- | --- |
 | a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene blocks private literals; the sync guard keeps tests and this map current. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs` |
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
+| b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
@@ -85,6 +86,18 @@ their lockfile entries when adding a workspace. npm runs workspaces in their
 declared order; packages that depend on another workspace's build must arrange
 that order explicitly. Tests must remain offline and must not need user accounts
 or provider sessions.
+
+## Wire runtime slice
+
+`@happyherd/wire` is private and builds before `bellox`. Its imported `npm test`
+script builds and runs all 17 Vitest suites under `src/`; the tests cover message
+and session schemas, automation, commander context, credentials, device pairing,
+provider metadata, queues, voice and workspace messages. `pack:check` verifies
+its private package metadata and built CJS, ESM and type entry points using the
+unchanged shared helper in `packages/bellox/scripts/check-internal-package.cjs`.
+Only BellOx is installed from a tarball by the existing packed-install check.
+The package is copied unchanged from the pushed runtime import; provenance and
+the blob/mode verification command are in [PROVENANCE.md](PROVENANCE.md).
 
 ## CI matrix
 
