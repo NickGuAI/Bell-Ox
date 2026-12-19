@@ -41,7 +41,7 @@ path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene blocks private literals; the sync guard keeps tests and this map current. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene blocks private literals; the sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs` |
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | c. Terminal first run | – | Nothing yet. | – |
@@ -76,7 +76,7 @@ npm run pack:check
 | --- | --- |
 | `npm run lint` | JavaScript and TypeScript follow the shared ESLint rules. |
 | `npm run typecheck` | TypeScript checks each workspace without emitting files. |
-| `npm test` | Offline tests check observable behavior using local fixtures and subprocesses. |
+| `npm test` | Offline tests check observable behavior using local fixtures and subprocesses. Node finds the test files by itself: every `*.test.mjs` under `scripts/`, and in each workspace whatever its own test script discovers. No script lists files, so a new test file runs without an edit. |
 | `npm run build` | Every workspace builds its distributable files. |
 | `npm run pack:check` | Each workspace checks its package. For `bellox`, npm packs a tarball, installs it into a clean temporary global prefix, and executes the installed `bellox --version`. The install resolves the package's runtime dependencies from the npm registry, so this check needs network access; the tests do not. |
 
