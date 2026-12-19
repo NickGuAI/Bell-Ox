@@ -2,7 +2,7 @@
 
 This page describes the imported server's monitoring, storage and optional
 service destinations, together with the CLI policy section below.
-CLI endpoint, push and remaining upload policy changes are still pending.
+The following sections state each implemented policy and its limits.
 This is not yet a local-only installation guarantee.
 
 | Destination | What is sent or collected | When | Enable or disable |
@@ -27,7 +27,7 @@ of a separately selected agent harness or dependency installer.
 
 ## Attachment destinations
 
-This slice restricts attachment transfers. The broader default-local policy, including the default sync-server selection, is pending separate changes. It does not establish an offline guarantee for the CLI.
+This slice restricts attachment transfers. It does not establish an offline guarantee for the CLI.
 
 Attachment negotiation still contacts the configured server: upload requests include the attachment name and encrypted size; download requests include its reference. The resulting encrypted blob upload or download is allowed only at that server’s exact origin unless `BELLOX_ATTACHMENT_ORIGINS` explicitly lists additional comma-separated HTTP(S) origins, for example `https://storage.example,http://127.0.0.1:9000`. The default list is empty. Scheme and port must match; paths, queries, fragments and URL user information are not allowed in the list.
 
@@ -67,7 +67,13 @@ inspecting, validating, locking, logging, storing or relaying the report. An
 older opted-in client may remove its outbox record after that acknowledgment;
 the server has not retained the report. Both ends must opt in for retention.
 
-The usage tests use fake transports and storage. CLI endpoint defaults, push,
-token-upload policy, remote-log policy and the complete outbound inventory
+The usage tests use fake transports and storage. Agent-harness traffic,
+dependency installers and the complete outbound inventory
 remain separate work. The full fresh-home first-run/session/message network
 recording is pending.
+
+## Explicit actions
+
+This section covers explicit actions and their outbound destinations. Bare `bellox setup` lists choices without integration probes; NAME or `--all` selects checks and may install tools through Homebrew/npm and contact Google, GitHub or TickTick. Google Workspace checks and sign-in use the shared gwscli adapter after selection; `--credentials FILE` requires `google-workspace` or `--all`. Tracker/place flags alone change account settings without selecting integrations. `bellox connect claude|codex|gemini --upload-to-server` authorizes provider login and sends OAuth tokens to the displayed configured server; without the flag it refuses before reading credentials or starting login. `--acct` remains the named local-account path and cannot be combined with upload. Explicit OAuth contacts `claude.ai` / `console.anthropic.com`, `auth.openai.com`, or `accounts.google.com` / `oauth2.googleapis.com`; callbacks listen on loopback. Gemini also saves local provider credentials. Logs stay local unless `BELLOX_REMOTE_LOGGING=1`; that exact opt-in sends plaintext logs to the configured server’s `/logs-combined-from-cli-and-mobile-for-simple-ai-debugging` endpoint. Legacy logging switches do not opt in. Archive commands always suppress remote diagnostic logging and its stdout banner, including when that opt-in is set.
+
+The MCP title bridge lazily sends requested titles to its explicit `--url` or `HAPPYHERD_HTTP_MCP_URL` target; generated agent bridges use loopback. Voice construction, RPC registration and status do not install or fetch. Explicit voice installation invokes npm (`ffmpeg-static@5.2.0`, `sherpa-onnx-node@1.13.8`), pip (`mlx-audio==0.5.8`), Hugging Face (`mlx-community/Qwen3-ASR-0.6B-8bit`), and GitHub sherpa-onnx release model downloads; registries and redirected asset hosts may vary. Explicit transcription may also check/download Hugging Face model data, so it has no offline guarantee. Runtime voice behavior is unchanged. Synthetic offline fakes cover these boundaries; live providers, downloads and whole-CLI fresh-home network behavior remain unverified.

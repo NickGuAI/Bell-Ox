@@ -308,7 +308,7 @@ const machineSettings = () => path.join(home, '.happyherd', 'settings.json');
 
 describe('bellox setup', () => {
   it('names each install step, and the account-control link for the tracker, when nothing is set up', async () => {
-    const { status, report } = runJson(['setup']);
+    const { status, report } = runJson(['setup', '--all']);
     expect(status).toBe(2);
     expect(report.status).toBe('action-required');
     expect(report.integrations.map(({ name, tool, state: integrationState, skillInstalled }: Record<string, unknown>) => [name, tool, integrationState, skillInstalled])).toEqual([
@@ -326,7 +326,7 @@ describe('bellox setup', () => {
     ]);
     expect(existsSync(path.join(home, '.claude'))).toBe(false);
 
-    const text = run(['setup']);
+    const text = run(['setup', '--all']);
     expect(text.status).toBe(2);
     expect(text.stdout).toContain('google-workspace  gwscli    not installed');
     expect(text.stdout).toContain('Task tracker: unknown');
@@ -336,7 +336,7 @@ describe('bellox setup', () => {
   it('installs missing tools and skills without starting a sign-in when no terminal is attached', async () => {
     await install('brew', 'npm');
     await mkdir(path.join(home, '.codex'));
-    const { status, report, stderr } = runJson(['setup']);
+    const { status, report, stderr } = runJson(['setup', '--all']);
     expect(status).toBe(2);
     expect(stderr).toContain('installing gwscli');
     expect((await calls()).filter(([tool]) => tool === 'brew' || tool === 'npm')).toEqual([
@@ -380,7 +380,7 @@ describe('bellox setup', () => {
     await writeFile(path.join(home, '.claude', 'skills', 'unrelated.md'), 'kept');
     await startAccount({ schemaVersion: 2, experiments: true });
 
-    const first = runJson(['setup', '--tracker', 'ticktick']);
+    const first = runJson(['setup', '--all', '--tracker', 'ticktick']);
     expect(first.status).toBe(0);
     expect(first.report).toMatchObject({ status: 'ready', tracker: 'ticktick', nextSteps: [], skillProviders: ['claude', 'agy'] });
     expect(await account()).toMatchObject({ settings: { schemaVersion: 2, experiments: true, taskTracker: 'ticktick' }, version: 2 });
@@ -390,13 +390,13 @@ describe('bellox setup', () => {
     expect(await readFile(skillPath('.gemini/config/skills', 'bellox-github'), 'utf8')).toBe(source);
     expect(await readFile(path.join(home, '.claude', 'skills', 'unrelated.md'), 'utf8')).toBe('kept');
 
-    const second = runJson(['setup']);
+    const second = runJson(['setup', '--all']);
     expect(second.status).toBe(0);
     expect(second.report).toMatchObject({ status: 'ready', tracker: 'ticktick', nextSteps: [] });
     expect((await account()).version).toBe(2);
     expect((await calls()).every(([, ...args]) => ['status', 'get_user_profile'].some((action) => args.includes(action)))).toBe(true);
 
-    expect(runJson(['setup', '--tracker', 'github']).report.tracker).toBe('github');
+    expect(runJson(['setup', '--all', '--tracker', 'github']).report.tracker).toBe('github');
     expect(await account()).toMatchObject({ settings: { experiments: true, taskTracker: 'github' }, version: 3 });
     expect(runJson(['tracker', 'show']).report).toEqual({ tracker: 'github', projects: [] });
     expect(run(['tracker', 'show']).stdout.trim()).toBe('github');
@@ -406,7 +406,7 @@ describe('bellox setup', () => {
     await install('gwscli', 'gh', 'ticktick');
     await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ schemaVersion: 2, experiments: true }, { schemaVersion: 2, experiments: false, viewInline: true });
-    expect(runJson(['setup', '--tracker', 'github']).status).toBe(0);
+    expect(runJson(['setup', '--all', '--tracker', 'github']).status).toBe(0);
     const stored = await account();
     expect(stored.settings).toEqual({ schemaVersion: 2, experiments: false, viewInline: true, taskTracker: 'github' });
     expect(stored.version).toBe(3);
@@ -432,7 +432,7 @@ describe('bellox setup', () => {
     await install('gwscli', 'gh', 'ticktick');
     await startAccount();
     const result = await runInTerminal(
-      ['setup', '--credentials', 'client.json'],
+      ['setup', '--all', '--credentials', 'client.json'],
       [
         [/Start the Google sign-in in your browser\? \(Y\/n\)/, ''],
         [/Start the GitHub sign-in in your browser\? \(Y\/n\)/, ''],
@@ -461,11 +461,11 @@ describe('bellox setup', () => {
     await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick' });
 
-    const kept = await runInTerminal(['setup'], [[/Task tracker \(ticktick or github, empty keeps ticktick\)/, '']]);
+    const kept = await runInTerminal(['setup', '--all'], [[/Task tracker \(ticktick or github, empty keeps ticktick\)/, '']]);
     expect(kept.status, kept.output).toBe(0);
     expect(await account()).toMatchObject({ settings: { taskTracker: 'ticktick' }, version: 1 });
 
-    const changed = await runInTerminal(['setup'], [[/Task tracker \(ticktick or github, empty keeps ticktick\)/, 'github']]);
+    const changed = await runInTerminal(['setup', '--all'], [[/Task tracker \(ticktick or github, empty keeps ticktick\)/, 'github']]);
     expect(changed.status, changed.output).toBe(0);
     expect(await account()).toMatchObject({ settings: { taskTracker: 'github' }, version: 2 });
     expect(changed.output).toContain('Task tracker: github');
@@ -474,7 +474,7 @@ describe('bellox setup', () => {
 
   it('lets the User skip each sign-in in a terminal, and asks no tracker it cannot save', async () => {
     await install('gwscli', 'gh', 'ticktick');
-    const result = await runInTerminal(['setup'], [
+    const result = await runInTerminal(['setup', '--all'], [
       [/Start the Google sign-in/, 'n'],
       [/Start the GitHub sign-in/, '\x03'],
       [/Start the TickTick sign-in/, 'n'],
@@ -505,14 +505,14 @@ describe('bellox setup', () => {
 
   it('rejects unknown names, trackers, misplaced options, and picks it cannot save', async () => {
     expect(runJson(['setup', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown integration: linear. Choose google-workspace, github or ticktick.' } });
-    expect(runJson(['setup', '--tracker', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown task tracker: linear. Choose ticktick or github.' } });
-    expect(runJson(['setup', 'github', '--credentials', 'client.json'])).toMatchObject({ status: 1, report: { error: '--credentials applies to google-workspace.' } });
+    expect(runJson(['setup', '--all', '--tracker', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown task tracker: linear. Choose ticktick or github.' } });
+    expect(runJson(['setup', 'github', '--credentials', 'client.json'])).toMatchObject({ status: 1, report: { error: '--credentials requires google-workspace or --all.' } });
     // The Google Cloud project options are gone: gwscli takes only the OAuth client.
     expect(runJson(['setup', 'google-workspace', '--gcloud-project', 'fixture-project']).status).toBe(1);
     expect(runJson(['setup', '--project', 'Alpha'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     expect(runJson(['setup', '--place', 'Work'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     // Without the account-control link nothing can be saved with the account, and nothing is saved on the machine.
-    expect(runJson(['setup', '--tracker', 'ticktick'])).toMatchObject({ status: 1, report: { error: notLinked } });
+    expect(runJson(['setup', '--all', '--tracker', 'ticktick'])).toMatchObject({ status: 1, report: { error: notLinked } });
     expect(runJson(['setup', '--project', 'Alpha', '--place', 'Work'])).toMatchObject({ status: 1, report: { error: notLinked } });
     expect(runJson(['tracker', 'show'])).toMatchObject({ status: 1, report: { error: notLinked } });
     expect(existsSync(machineSettings())).toBe(false);
@@ -521,10 +521,10 @@ describe('bellox setup', () => {
     expect(runJson(['setup', '--project', 'Alpha', '--place', 'Work'])).toMatchObject({
       status: 1, report: { error: 'Choose the task tracker with --tracker ticktick or --tracker github before a place.' },
     });
-    expect(runJson(['setup', '--tracker', 'github', '--project', 'Alpha', '--place', 'octo'])).toMatchObject({
+    expect(runJson(['setup', '--all', '--tracker', 'github', '--project', 'Alpha', '--place', 'octo'])).toMatchObject({
       status: 1, report: { error: 'A GitHub repository place looks like OWNER/REPO.' },
     });
-    expect(runJson(['setup', '--tracker', 'ticktick', '--project', 'Alpha', '--place', 'Work'])).toMatchObject({
+    expect(runJson(['setup', '--all', '--tracker', 'ticktick', '--project', 'Alpha', '--place', 'Work'])).toMatchObject({
       status: 1, report: { error: 'No Project Alpha in this account. Run bellox project list.' },
     });
     expect(await account()).toMatchObject({ settings: { schemaVersion: 2 }, version: 1 });
@@ -541,7 +541,7 @@ describe('bellox setup', () => {
     await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick' }, undefined, ['/v1/projects']);
     const started = Date.now();
-    const { status, report } = runJson(['setup']);
+    const { status, report } = runJson(['setup', '--all']);
     expect(status).toBe(2);
     expect(report.nextSteps).toHaveLength(1);
     expect(report.nextSteps[0]).toMatch(/^List the account's Projects to choose where each keeps its tasks, then run `bellox setup` again\. \(.*timeout of 15000ms exceeded\)$/);
@@ -590,7 +590,7 @@ fs.mkdir = async (target, ...options) => {
 };
 require('node:module').syncBuiltinESMExports();
 `);
-    const { status, report } = runJson(['setup', '--tracker', 'github'], {
+    const { status, report } = runJson(['setup', '--all', '--tracker', 'github'], {
       NODE_OPTIONS: `--import=${pathToFileURL(preload).href}`,
       USERPROFILE: home,
     });
@@ -629,7 +629,7 @@ describe("the place of each Project's tasks", () => {
     await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ schemaVersion: 2 });
     const listProjects = async () => [alpha, beta];
-    const first = await setupInProcess([], {
+    const first = await setupInProcess(['--all'], {
       interactive: true,
       listProjects,
       ask: answers([
@@ -660,7 +660,7 @@ describe("the place of each Project's tasks", () => {
     expect(run(['tracker', 'show']).stdout.trim()).toBe('ticktick\nAlpha: Work\nBeta: Home');
 
     // A renamed Project keeps its place; a Project that left the account is dropped.
-    const later = await setupInProcess(['--json'], { interactive: false, listProjects: async () => [{ id: 'p2', name: 'Beta Two' }] });
+    const later = await setupInProcess(['--all', '--json'], { interactive: false, listProjects: async () => [{ id: 'p2', name: 'Beta Two' }] });
     expect(later.status, later.output).toBe(0);
     expect((await account()).settings?.taskPlaces).toEqual({ ticktick: { p2: { name: 'Beta Two', place: 'Home' } } });
     expect(existsSync(machineSettings())).toBe(false);
@@ -671,7 +671,7 @@ describe("the place of each Project's tasks", () => {
     await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick', taskPlaces: { ticktick: { p1: { name: 'Alpha', place: 'Work' } } } });
     const listProjects = async () => [alpha];
-    const github = await setupInProcess([], {
+    const github = await setupInProcess(['--all'], {
       interactive: true,
       listProjects,
       ask: answers([
@@ -687,7 +687,7 @@ describe("the place of each Project's tasks", () => {
     });
 
     const version = (await account()).version;
-    const again = await setupInProcess([], {
+    const again = await setupInProcess(['--all'], {
       interactive: true,
       listProjects,
       ask: answers([

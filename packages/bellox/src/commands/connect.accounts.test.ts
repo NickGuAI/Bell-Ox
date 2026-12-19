@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     })),
     credentialPoolPaths,
     defaultCredentialPoolPaths: vi.fn(() => credentialPoolPaths),
+    existsSync: vi.fn(() => false),
     listCredentialAccounts: vi.fn(async () => ({ state: {}, accounts: [] })),
     mkdir: vi.fn(),
     mkdirSync: vi.fn(),
@@ -49,6 +50,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('cross-spawn', () => ({ default: mocks.spawn }));
 vi.mock('fs', async (importOriginal) => ({
   ...await importOriginal<typeof import('fs')>(),
+  existsSync: mocks.existsSync,
   mkdirSync: mocks.mkdirSync,
   writeFileSync: mocks.writeFileSync,
 }));
@@ -194,6 +196,16 @@ describe('named provider account connection', () => {
       args: ['claude', '--acct'],
       error: /Missing nickname after --acct/,
     },
+    {
+      label: 'a mixed local account and upload choice',
+      args: ['codex', '--acct', 'work', '--upload-to-server'],
+      error: /cannot be combined with --acct/,
+    },
+    {
+      label: 'an upload option on status',
+      args: ['status', '--upload-to-server'],
+      error: /applies only to claude, codex or gemini/,
+    },
   ])('rejects $label before any authentication side effect', async ({ args, error }) => {
     await expect(handleConnectCommand(args)).rejects.toThrow(error);
 
@@ -208,14 +220,35 @@ describe('named provider account connection', () => {
     expect(mocks.useCredentialAccount).not.toHaveBeenCalled();
   });
 
+  it.each(['claude', 'codex', 'gemini'])('refuses %s token upload before credential reads or provider login without the flag', async (target) => {
+    await expect(handleConnectCommand([target])).rejects.toThrow('--upload-to-server');
+    expect(mocks.readCredentials).not.toHaveBeenCalled();
+    expect(mocks.apiCreate).not.toHaveBeenCalled();
+    expect(mocks.authenticateClaude).not.toHaveBeenCalled();
+    expect(mocks.authenticateCodex).not.toHaveBeenCalled();
+    expect(mocks.authenticateGemini).not.toHaveBeenCalled();
+    expect(mocks.registerVendorToken).not.toHaveBeenCalled();
+    expect(mocks.spawn).not.toHaveBeenCalled();
+    expect(mocks.spawn.sync).not.toHaveBeenCalled();
+    expect(mocks.defaultCredentialPoolPaths).not.toHaveBeenCalled();
+  });
+
+  it('explains the upload destination and local alternative in help without authentication', async () => {
+    await handleConnectCommand(['--help']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('--upload-to-server sends provider OAuth tokens to:'));
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('--acct runs provider authentication, stores a named local account'));
+    expect(mocks.readCredentials).not.toHaveBeenCalled();
+    expect(mocks.registerVendorToken).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['claude', 'anthropic'],
     ['codex', 'openai'],
     ['gemini', 'gemini'],
-  ] as const)('preserves legacy %s connection with no account option', async (target, vendor) => {
+  ] as const)('uploads %s tokens only with the explicit server flag', async (target, vendor) => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
-    await handleConnectCommand([target]);
+    await handleConnectCommand([target, '--upload-to-server']);
 
     expect(mocks.readCredentials).toHaveBeenCalledOnce();
     expect(mocks.apiCreate).toHaveBeenCalledOnce();
