@@ -61,5 +61,5 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 | --- | --- |
 | Template, page layout, PM Doc layout, handover text | In this folder |
 | Copying the template, printing the link: `bellox hub ensure`, `bellox hub show` | New (f), not built yet |
-| Delivering comments and posting answers: `bellox hub watch` | New (f), not built yet |
-| Checking comment authors against the README list; adding a person by @ mention: `bellox access list`, `bellox access sync` | New (g), not built yet. Until it is built, comments are delivered without an author check, so the Hub must not be shared |
+| Delivering comments and posting answers: `bellox hub watch` | Python watcher shipped; runtime commands, the CLI wrapper and scheduling still need wiring. The receiving session posts answers. See the [operating guide](../docs/HUB-WATCH.md) |
+| Checking comment authors against the README list; adding a person by @ mention | The watcher checks display names before delivery and rereads the list each pass. `bellox access list` and `bellox access sync` are not wired; the helper needs no separate sync command. See the [limits](../docs/HUB-WATCH.md#who-may-trigger-agents) |
