@@ -219,6 +219,26 @@
       {
         "path": "packages/happyherd-server/sources/app/monitoring/metrics2.ts",
         "reason": "Requires exact BELLOX_METRICS=1 before collector construction, label parsing, database metrics queries and updater startup."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/auth.ts",
+        "reason": "Shows terminal approval instructions, bounds authentication requests and polling, refuses invalid account secrets, and exports the terminal approver while retaining the existing account-link protocol."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/auth.test.ts",
+        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.ts",
+        "reason": "Adds terminal account-control approval using canonical request keys, matching token and secret ownership, and the existing encrypted account-link response contract."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.test.ts",
+        "reason": "Tests account ownership agreement, encrypted response compatibility, invalid input and response refusal, and errors that hide transport details."
+      },
+      {
+        "path": "packages/happyherd-control-agent/eslint-suppressions.json",
+        "reason": "Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
       }
     ]
   }
