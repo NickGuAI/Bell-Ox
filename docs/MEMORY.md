@@ -45,14 +45,14 @@ One L1 line:
       └─ (the same three files)
 ```
 
-- The folder keeps the shape and names that HappyHerd's observer, reflector and session loader read, so none of them changes. `COMMANDER.md` here is a short role file that BellOx writes. It is not a persona, and no HappyHerd Commander file is copied.
+- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer, reflector and session loader run unchanged.
+- `COMMANDER.md` here is a short role file that BellOx writes: the role's name, workspace and duties, and no persona. The role's ID is its folder name. No HappyHerd Commander file is copied.
 - The role file starts with the block the loader reads. The `workspace` must be an absolute folder; the observer uses it to tell which sessions belong to the role.
 
   ```yaml
   ---
   identity_and_scope:
     name: OldBlue
-    commander_id: oldblue
     workspace: /absolute/folder
     role: BellOx super agent
   ---

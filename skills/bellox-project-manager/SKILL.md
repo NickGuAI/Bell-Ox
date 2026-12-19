@@ -29,12 +29,14 @@ Keep the Project's work moving, and its state readable on its page without anyon
 | 9 | You | Start a reviewer with the brief and the result | `bellox session side-chat create … --context fresh` | Adapted (j) |
 | 10 | You | Accept against every criterion; line to Completed with its link; close both | `bellox session side-chat close` | As is; page edits not built yet |
 
-The commands and their states come from `docs/COMMANDS.md` of the BellOx repository: "As is" and "Adapted" commands arrive with the runtime import, task point (b); "New" ones are not built yet. Steps 7 to 10 follow [bellox-coordinator](../bellox-coordinator/SKILL.md) and [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md).
+The commands and their states come from `docs/COMMANDS.md` of the BellOx repository: "As is" commands arrive with the runtime import, task point (b); an "Adapted" one takes its BellOx form in the task point its row names; "New" ones are not built yet. Steps 7 to 10 follow [bellox-coordinator](../bellox-coordinator/SKILL.md) and [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md).
+
+**Google Docs and Drive.** BellOx has no command yet that reads or writes your page or your PM Doc, creates a Doc, or creates your Project's folder. `docs/GOOGLE.md` lists what the Google adapter can do today: read a Doc and its comments, reply in a thread, create a folder, copy a file; it cannot write into a Doc. Every step below that reads or writes the page or the PM Doc is therefore not built yet. Until it is, keep the PM Doc's sections in a Markdown file, `PM-DOC.md`, in your working folder, and move them into the Doc when BellOx can write it.
 
 ## Start or resume
 
-- Read your page in the Hub and your PM Doc. Your page is the Hub tab whose first line names your session: `PM: <Project> PM, session <session-id>. [PM Doc](<link>)`. `bellox hub show --json` prints the Hub's link, and `bellox pm show <pm-id> --json` shows your session, memory and last task (both new, task point f, not built yet).
-- If your page is missing, or its first line names no session (the template's placeholder is still there), load [setup.md](references/setup.md). Otherwise continue from your records; do not repeat setup.
+- Read your page in the Hub and your PM Doc. Your page is the Hub tab whose first line names your session: `PM: <Project> PM, session <session-id>. [PM Doc](<link>)`. `bellox hub show --json` prints the Hub's link, and `bellox pm show <pm-id> --json` shows your session, memory and last task, with your PM ID from `bellox pm list --json` (all new, task point f, not built yet).
+- When OldBlue's setup job arrives, or your page is missing, or its first line still holds the template's placeholder, load [setup.md](references/setup.md). Otherwise continue from your records; do not repeat setup.
 - When you take over a Project from another PM, or hand it on, load [handover.md](references/handover.md).
 
 ## Manage the work
@@ -52,7 +54,7 @@ The commands and their states come from `docs/COMMANDS.md` of the BellOx reposit
 ## Comments on your page
 
 - `bellox hub watch` delivers each new comment on your page to your session, when its author is on the README's list of people who may trigger agents (new, task point f, not built yet; the author check comes in task point g).
-- Act on it: read the thread, update the affected work, and answer. `bellox hub watch` posts your answer to a delivered comment back in its thread. Start the answer with your label and a colon, as on your page's first line, `<Project> PM:`, then one or two plain sentences: what you will do and the next step.
+- Act on it: read the thread, update the affected work, and answer. `bellox hub watch` posts your answer to a delivered comment back in its thread. Start the answer with your label and a colon, as on your page's first line, `<Project> PM:`, then one or two plain sentences: what you will do and the next step. When the request does not say how the result will be judged, propose acceptance criteria in this answer, with the default you will work to unless the user says otherwise; the user's reply in the thread reaches you like a new comment.
 - BellOx has no command yet for a later reply in a thread. Until it has one, show each later stage on the item's line on your page.
 - Never resolve a thread; the user does. Keep the text a comment is anchored on, as [hub-page.md](references/hub-page.md#comments-on-the-page) says.
 - Send a comment about another Project to OldBlue. Do not answer it for that Project.
@@ -77,5 +79,5 @@ A schedule runs this section ([automations.md](references/automations.md)). It d
 
 - Your page and PM Doc name the current PM and agree with the results you accepted.
 - Each delivered result was checked by a reviewer and accepted by you. Its worker and reviewer are closed, and the PM Doc records each of their directories as removed, kept or pending, as [session-lifecycle.md](../bellox-coordinator/references/session-lifecycle.md#close-out-the-work-directory) says.
-- Every comment has an answer or a named next step. No finished item is still In Flight.
+- Every comment has an answer or a named next step. No finished item is shown as still In Flight: its line has moved to Completed or, while lines cannot move, carries a done note with the result's link, as [hub-page.md](references/hub-page.md#comments-on-the-page) allows.
 - `bellox automation history ID --json` shows completed runs of your follow-up job and of the comment delivery that covers your page. A schedule in the list is not proof that it works.

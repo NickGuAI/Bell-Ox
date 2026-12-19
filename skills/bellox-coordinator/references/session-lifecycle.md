@@ -1,6 +1,6 @@
 # Worker and reviewer sessions
 
-Load when you start, follow, correct or close a worker or reviewer, or close out its directory. Check exact usage with `bellox session side-chat --help`; do not copy usage into briefs.
+Load when you start, follow, correct or close a worker or reviewer, or close out its directory. Check exact usage with `bellox session side-chat --help`; do not copy usage into briefs, except the notice command of the handoff part. `--model`, `--effort` and `--permission` are options of `side-chat create` in the HappyHerd command it is carried over from; `docs/COMMANDS.md` shows only its short form.
 
 | Do | Command | State |
 | --- | --- | --- |
