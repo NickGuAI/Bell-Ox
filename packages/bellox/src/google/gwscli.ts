@@ -23,6 +23,7 @@ export const BELLOX_COMMANDS = [
   'drive create_file',
   'drive download_file_content',
   'drive copy_file',
+  'drive trash_file',
   'drive read_file_content',
   'drive add_comment_reply',
   'docs read_doc',

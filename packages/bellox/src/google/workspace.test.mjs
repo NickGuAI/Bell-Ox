@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createWorkspace, quote } from '../../dist/google/workspace.js';
+import { BELLOX_COMMANDS, SIGN_IN } from '../../dist/google/gwscli.js';
 import { PROFILE, cleanup, failure, fakeGwscli } from './testing/fake.mjs';
 
 after(cleanup);
@@ -61,6 +62,20 @@ const cases = [
     value: { ...FOLDER, id: 'H2', title: 'Hub', mimeType: 'application/vnd.google-apps.document' },
   },
   {
+    name: 'drive.trash accepts the empty successful response',
+    scenario: { 'drive trash_file': { stdout: {} } },
+    run: (google) => google.drive.trash('U1'),
+    args: [['drive', 'trash_file', '--fileId=U1']],
+    value: { id: 'U1' },
+  },
+  {
+    name: 'drive.trash accepts blank successful output',
+    scenario: { 'drive trash_file': { stdout: '' } },
+    run: (google) => google.drive.trash('U1'),
+    args: [['drive', 'trash_file', '--fileId=U1']],
+    value: { id: 'U1' },
+  },
+  {
     name: 'docs.read returns the document JSON',
     scenario: { 'docs read_doc': { stdout: { content: { title: 'Hub', body: [] } } } },
     run: (google) => google.docs.read('D1'),
@@ -98,6 +113,10 @@ const cases = [
 ];
 
 describe('operations', () => {
+  it('includes trash in the shared sign-in command list', () => {
+    assert.ok(BELLOX_COMMANDS.includes('drive trash_file'));
+    assert.ok(SIGN_IN.includes('"drive trash_file"'));
+  });
   for (const { name, scenario, run, args, value } of cases) {
     it(`${name}, as the checked account`, async () => {
       const { gwscli, calls } = fakeGwscli(scenario);
@@ -109,6 +128,25 @@ describe('operations', () => {
   it('passes errors through as typed results', async () => {
     const { gwscli } = fakeGwscli({ 'drive get_file_metadata': { stderr: 'Error: NOT_FOUND: File not found: F9.', code: 1 } });
     assert.equal(failure(await createWorkspace(gwscli).drive.get('F9')).kind, 'not-found');
+  });
+
+  for (const [stderr, kind] of [
+    ['Error: PERMISSION_DENIED: Access denied.', 'no-access'],
+    ['Error: NOT_FOUND: File not found: U1.', 'not-found'],
+    ['Error: RESOURCE_EXHAUSTED: Rate limit exceeded.', 'rate-limited'],
+    ['Error: confirmation input required.', 'needs-approval'],
+  ]) {
+    it(`drive.trash preserves ${kind} failures`, async () => {
+      const { gwscli, calls } = fakeGwscli({ 'drive trash_file': { stderr, code: 1 } });
+      assert.equal(failure(await createWorkspace(gwscli).drive.trash('U1')).kind, kind);
+      assert.deepEqual(calls(), [PROFILE, ['drive', 'trash_file', '--fileId=U1']]);
+    });
+  }
+
+  it('drive.trash does nothing when the checked account differs', async () => {
+    const { gwscli, calls } = fakeGwscli({}, { account: 'different@example.com' });
+    assert.equal(failure(await createWorkspace(gwscli).drive.trash('U1')).kind, 'wrong-account');
+    assert.deepEqual(calls(), [PROFILE]);
   });
 
   for (const [what, stdout, message] of [
