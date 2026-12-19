@@ -2,7 +2,9 @@
 // that changes source under packages/*/src/ must add or change a test in the
 // same package, and one that adds a module folder, a package or a workflow must
 // update docs/CI.md. A line "Mechanical change: <reason>" in the pull request
-// description waives both rules; the job summary reports it.
+// description waives both rules; the job summary reports it. The map in
+// docs/CI.md (section "What CI proves") must name every module folder and only
+// paths that exist; the escape line does not waive that.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -26,11 +28,52 @@ export function escapeReason(body = '') {
   return match ? match[1] : null;
 }
 
+const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((cell) => cell.trim());
+const codeSpans = (cell = '') => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+const withoutSlash = (path) => path.replace(/\/+$/, '');
+
+// The map: the table under "## What CI proves" in docs/CI.md. Returns the paths
+// named in its "Module folders" and "Tests" columns, or null without a table.
+export function readMap(markdown) {
+  const lines = markdown.split(/\r?\n/);
+  let index = lines.findIndex((line) => /^##\s+What CI proves/i.test(line));
+  if (index < 0) return null;
+  while (++index < lines.length && !lines[index].startsWith('|') && !lines[index].startsWith('#'));
+  const rows = [];
+  for (; index < lines.length && lines[index].startsWith('|'); index += 1) rows.push(splitRow(lines[index]));
+  const header = (rows[0] ?? []).map((cell) => cell.toLowerCase());
+  const folders = header.findIndex((cell) => cell.includes('module folder'));
+  const tests = header.findIndex((cell) => cell === 'tests');
+  if (rows.length < 3 || folders < 0 || tests < 0) return null;
+  const entries = rows.slice(2);
+  return {
+    rows: entries.length,
+    folders: entries.flatMap((row) => codeSpans(row[folders])),
+    tests: entries.flatMap((row) => codeSpans(row[tests])),
+  };
+}
+
+// Problems of the map against the tree at head: headPaths holds every file and directory.
+export function checkMap(map, headPaths) {
+  if (map === null) return [`${CI_DOC} has no map: a "## What CI proves" section with a Module folders and a Tests column`];
+  const problems = [];
+  const mapped = new Set(map.folders.map(withoutSlash));
+  const modules = [...headPaths].filter((path) => /^packages\/[^/]+\/src\/[^/]+$/.test(path) &&
+    [...headPaths].some((other) => other.startsWith(`${path}/`)));
+  for (const module of modules.sort()) {
+    if (!mapped.has(module)) problems.push(`${module} has no row in the map in ${CI_DOC}`);
+  }
+  for (const path of [...map.folders, ...map.tests]) {
+    if (!headPaths.has(withoutSlash(path))) problems.push(`The map in ${CI_DOC} names ${path}, which does not exist`);
+  }
+  return problems;
+}
+
 const enoughReason = (reason) => reason !== null && reason.split(/\s+/).filter(Boolean).length >= 3;
 
 // changes: [{ status, path }] with git's status letter and, for renames and
 // copies, the new path. baseDirectories: every directory that existed at the base.
-export function evaluate({ changes, baseDirectories, body = '' }) {
+export function evaluate({ changes, baseDirectories, body = '', map, headPaths }) {
   const live = changes.filter((change) => change.status !== 'D');
   const sources = new Map();
   const tests = new Map();
@@ -62,9 +105,10 @@ export function evaluate({ changes, baseDirectories, body = '' }) {
   }
   const reason = escapeReason(body);
   const waived = problems.length > 0 && enoughReason(reason);
+  const mapProblems = map === undefined ? [] : checkMap(map, headPaths);
   return {
-    sources, tests, newFolders: [...newFolders], newWorkflows, ciDocChanged, problems, reason,
-    waived, passed: problems.length === 0 || waived,
+    sources, tests, newFolders: [...newFolders], newWorkflows, ciDocChanged, problems, reason, waived,
+    map, mapProblems, passed: (problems.length === 0 || waived) && mapProblems.length === 0,
   };
 }
 
@@ -92,11 +136,19 @@ export function summarize(result) {
     `| New module folders, packages and workflows update \`${CI_DOC}\` | ${docMark} | added: ${cell(list(added))}; \`${CI_DOC}\` changed: ${result.ciDocChanged ? 'yes' : 'no'} |`,
     `| Escape line | ${cell(escape)} | |`,
   ];
+  if (result.map !== undefined) {
+    const mapped = result.map ? `${result.map.rows} task point row(s), ${result.map.folders.length + result.map.tests.length} path(s)` : 'no map';
+    out.splice(out.length - 1, 0,
+      `| The map in \`${CI_DOC}\` names every module folder and only existing paths (not waivable) | ${result.mapProblems.length ? 'fail' : 'pass'} | ${mapped} |`);
+  }
   if (result.problems.length > 0) {
     out.push('', result.waived ? 'Waived:' : 'Problems:', ...result.problems.map((problem) => `- ${problem}`));
   }
+  if (result.mapProblems?.length > 0) {
+    out.push('', 'Map problems:', ...result.mapProblems.map((problem) => `- ${problem}`));
+  }
   if (!result.passed) {
-    out.push('', 'Add or change a test in the same package, or update `docs/CI.md`. For a mechanical change only,',
+    out.push('', 'Add or change a test in the same package, and update the map in `docs/CI.md`. For a mechanical change only,',
       'add the line `Mechanical change: <reason>` to the pull request description. See `docs/CI.md`, section Sync guard.');
   }
   return `${out.join('\n')}\n`;
@@ -116,8 +168,11 @@ const isCommit = (ref) => {
   }
 };
 
-// Changes between the merge base and head, and the directories under packages/ at the merge base.
-export function readChanges(base, head) {
+// Changes between the merge base and head, the directories under packages/ at
+// the merge base, and the map with every path of tree: in CI the result of
+// merging the pull request, so a branch cut before a map change is judged by
+// what main will hold.
+export function readChanges(base, head, tree = head) {
   const from = isCommit(base) ? git(['merge-base', base, head]).trim() : `${head}^`;
   const fields = git(['diff', '--name-status', '-z', '--find-renames', from, head]).split('\0');
   const changes = [];
@@ -127,23 +182,30 @@ export function readChanges(base, head) {
     changes.push({ status, path });
     i += status === 'R' || status === 'C' ? 3 : 2;
   }
-  const baseDirectories = new Set();
-  for (const file of git(['ls-tree', '-r', '--name-only', from, '--', 'packages']).split('\n').filter(Boolean)) {
-    const parts = file.split('/');
-    for (let depth = 1; depth < parts.length; depth += 1) baseDirectories.add(parts.slice(0, depth).join('/'));
-  }
-  return { changes, baseDirectories };
+  const paths = (ref, ...scope) => {
+    const all = new Set();
+    for (const file of git(['ls-tree', '-r', '--name-only', ref, '--', ...scope]).split('\n').filter(Boolean)) {
+      const parts = file.split('/');
+      for (let depth = 1; depth <= parts.length; depth += 1) all.add(parts.slice(0, depth).join('/'));
+    }
+    return all;
+  };
+  const headPaths = paths(tree);
+  const map = headPaths.has(CI_DOC) ? readMap(git(['show', `${tree}:${CI_DOC}`])) : null;
+  return { changes, baseDirectories: paths(from, 'packages'), map, headPaths };
 }
 
 function main() {
   const base = process.env.GUARD_BASE || process.argv[2] || 'origin/main';
   const head = process.env.GUARD_HEAD || process.argv[3] || 'HEAD';
-  const result = evaluate({ ...readChanges(base, head), body: process.env.PR_BODY ?? '' });
+  const tree = process.env.GUARD_TREE || process.argv[4] || head;
+  const result = evaluate({ ...readChanges(base, head, tree), body: process.env.PR_BODY ?? '' });
   const summary = summarize(result);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   if (process.env.GITHUB_ACTIONS === 'true') {
     const level = result.waived ? 'warning' : 'error';
     for (const problem of result.problems) console.log(`::${level}::Sync guard: ${problem.replace(/[\r\n%]/g, ' ')}`);
+    for (const problem of result.mapProblems) console.log(`::error::Sync guard: ${problem.replace(/[\r\n%]/g, ' ')}`);
   }
   console.log(summary.trim());
   process.exitCode = result.passed ? 0 : 1;

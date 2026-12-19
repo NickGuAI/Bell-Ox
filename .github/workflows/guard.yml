@@ -53,5 +53,7 @@ jobs:
         env:
           GUARD_BASE: ${{ github.event.pull_request.base.sha }}
           GUARD_HEAD: ${{ github.event.pull_request.head.sha }}
+          # The checked-out merge result: the map is checked as main will hold it.
+          GUARD_TREE: ${{ github.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node scripts/sync-guard.mjs
