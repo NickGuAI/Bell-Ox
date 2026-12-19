@@ -1,6 +1,6 @@
 # BellOx roadmap
 
-Status as of 19 December 2026. This file is the plan of record. It is written before the code, development follows it, and each step's status is kept here.
+Status as of 19 December 2026. This file is the plan of record. It is written before the code, development follows it, and each task point's status is kept here.
 
 ## What BellOx is
 
@@ -13,23 +13,83 @@ Status as of 19 December 2026. This file is the plan of record. It is written be
 7. **Release.** This repository holds the tool, the onboarding instructions, the memory system, the skills with their documents, and the Hub template. A run on a clean machine, from install to a reply dispatched by a Docs comment, is required before a release. The release, README, onboarding and Hub handover are kept in step.
 8. **HappyHerd.** No migration for now. HappyHerd points its users to BellOx. Usage tracking and default uploads are removed from HappyHerd, and that is stated.
 
-## Steps
+## Task points
 
-| # | Step | Status | Note |
-| --- | --- | --- | --- |
-| 1 | `bellox` on npm | In progress | Built from HappyHerd's TypeScript command line tool. The first task is a map of what to lift and what ties it to the HappyHerd server. |
-| 2 | Command groups: projects, sessions, machine pairing | Exists in HappyHerd | To carry over. |
-| 3 | Agent sessions that carry out tasks | Exists in HappyHerd | Project managers already start working sessions. |
-| 4 | Several coding agents | Exists in HappyHerd | Claude, Codex, agy, Grok, dsh and ACP agents. |
-| 5 | Who may trigger: the Hub README list, adding by mention | To check | The comment watcher reads the README. Adding by mention is not confirmed. |
-| 6 | Memory for OldBlue and project managers | Not started | It runs for Commanders today. |
-| 7 | Drive storage: one BellOx folder for backup and archived artifacts | Not started | |
-| 8 | GitHub as a second store | Later | Roadmap only. |
-| 9 | Skills and their documents in this repository | Not started | Personal details are removed first. |
-| 10 | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | |
-| 11 | Hub template copied at setup | Not started | The template exists. |
-| 12 | HappyHerd side: pointer to BellOx, tracking removed | Not started | |
+Each task point is one pull request, so each can be rolled back on its own. An arrow means "needs".
+
+```mermaid
+flowchart LR
+    R0["0 Roadmap and<br/>command list"] --> A["a CI/CD"]
+    A --> B["b Runtime import<br/>BellOx name and home"]
+    B --> C["c Terminal first run<br/>sign-in, pairing"]
+    C --> D["d Data policy"]
+    B --> E["e Google route<br/>BellOx Drive folder"]
+    C --> F["f OldBlue, managers<br/>skills, Hub template"]
+    E --> F
+    F --> G["g Who may trigger"]
+    F --> H["h Memory"]
+    H --> I["i Drive backup<br/>checked restore"]
+    E --> I
+    B --> J["j CPU and memory<br/>guard for workers"]
+    D --> K["k Clean-machine run"]
+    G --> K
+    I --> K
+    J --> K
+    K --> L["l HappyHerd side"]
+    I -.-> LATER["Later: GitHub<br/>as a second store"]
+```
+
+| # | Task point | Status | Pull request | Starts from |
+| --- | --- | --- | --- | --- |
+| 0 | Roadmap and command list: this file, [COMMANDS.md](docs/COMMANDS.md), [RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | In review | [#2](https://github.com/NickGuAI/BellOx/pull/2) | The first roadmap's twelve steps |
+| a | CI/CD in GitHub | In review | [#1](https://github.com/NickGuAI/BellOx/pull/1) | HappyHerd's CI; this repository has none |
+| b | Runtime import with the BellOx name and home | Not started | – | HappyHerd's command line tool, daemon, agent runners and sync server, under the HappyHerd name, home and hosted endpoints |
+| c | Terminal first run: sign-in and machine pairing without the app | Not started | – | Sign-in, account control and pairing are approved in the HappyHerd app or web page |
+| d | Data policy: default endpoints, no usage tracking, no default uploads | Not started | – | Hosted default endpoints; push through Expo; usage reports go to the server, and `connect` can send provider tokens there |
+| e | One Google route through Google's Workspace CLI, and the managed BellOx Drive folder | Not started | – | Google calls go through gog; the user names or picks the folder |
+| f | Generic OldBlue and project-manager roles, the skills with their documents, the Hub template copied at setup | Not started | – | The skills, the comment watcher and the Hub layout exist outside the public HappyHerd repository and assume Commanders |
+| g | Who may trigger: the Hub README list, adding a person by mention | Not started | – | To check: a read of today's comment watcher found no check of who wrote a comment |
+| h | Memory for OldBlue and project managers, taken from the Commander memory system | Not started | – | Observer, reflector and memory loading run for Commanders |
+| i | Drive backup and archive, with a checked restore | Not started | – | Nothing for Drive yet |
+| j | CPU and memory protection when workers start | Not started | – | CPU and memory are read when a worker starts and by `machine list`; nothing holds a start back |
+| k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
+| l | HappyHerd side: pointer to BellOx, tracking removed | Not started | – (in HappyHerd) | No pointer yet; the app's analytics opt-out is off by default |
+| Later | GitHub as a second store | Later | – | Roadmap only |
+
+Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
+
+### The twelve steps of the first roadmap
+
+| Step | Task point | Note |
+| --- | --- | --- |
+| 1 `bellox` on npm | b | The package is built in (b) and published through the pipeline from (a), only after (k) passes. |
+| 2 Command groups: projects, sessions, machine pairing | b | Pairing from the terminal comes in (c). |
+| 3 Agent sessions that carry out tasks | f | The session engine comes in (b); managers start workers with the roles in (f); (j) guards each start. |
+| 4 Several coding agents | b | Claude, Codex, agy, Grok, dsh and ACP agents come with the runtime. |
+| 5 Who may trigger: the Hub README list, adding by mention | g | |
+| 6 Memory for OldBlue and project managers | h | |
+| 7 Drive storage: one BellOx folder for backup and archived artifacts | i | The folder itself comes in (e). |
+| 8 GitHub as a second store | Later | Stays on the roadmap only. |
+| 9 Skills and their documents in this repository | f | Personal details are removed first. |
+| 10 Clean-machine run | k | |
+| 11 Hub template copied at setup | f | |
+| 12 HappyHerd side: pointer to BellOx, tracking removed | l | |
+
+### The eight requirement groups
+
+| Group | Task points |
+| --- | --- |
+| 1 Position | b, c, f, j. Commander personas stay in HappyHerd ([commands](docs/COMMANDS.md#oldblue-project-managers-and-the-hub)). |
+| 2 Command line tool | a, b, c; project managers in f, memory in h, backup and restore in i. |
+| 3 Native Codex | b (Codex runner), c (setup inside Codex), f (OldBlue and manager sessions; managers start Codex workers). |
+| 4 Google Workspace first | e, g. |
+| 5 Hub template | f. |
+| 6 Memory | h, i; the same Google sign-in from e; GitHub later. |
+| 7 Release | 0, a, f, k. |
+| 8 HappyHerd | l; d holds BellOx itself to the same policy. |
 
 ## Commands
 
-The full command list, with usage and the state of each command, is added here from the map in step 1 before any code lands.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx: all 65 commands in the `--help` output of the installed `happyherd` 1.2.5, 14 more in the help of the newer pinned source, 11 that the help does not show, and the 17 that BellOx adds. Of these 107, 55 are carried over as is, 20 are adapted, 17 are new, and 15 stay in HappyHerd only.
+
+[docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.
