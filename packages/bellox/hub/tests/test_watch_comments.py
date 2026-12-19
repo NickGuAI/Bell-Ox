@@ -28,15 +28,15 @@ BEFORE = NOW - timedelta(minutes=1)
 HUB = "fixture-hub"
 
 
-def post(key, content="Please do this", seconds=0, deleted=False):
-    return {"postId": key, "content": content, "deleted": deleted,
+def post(key, content="Please do this", seconds=0, deleted=False, author="User"):
+    return {"postId": key, "content": content, "deleted": deleted, "author": {"displayName": author},
             "createTime": watch.stamp(NOW + timedelta(seconds=seconds))}
 
 
 def thread(key="doco.a", content="Please do this", replies=(), anchor="kix.a",
-           quote="The selected text", status="OPEN", seconds=0):
+           quote="The selected text", status="OPEN", seconds=0, author="User"):
     return {"commentId": key, "anchorId": anchor, "status": status, "plainTextQuote": quote,
-            "headPost": post(key + ".head", content, seconds), "replies": list(replies)}
+            "headPost": post(key + ".head", content, seconds, author=author), "replies": list(replies)}
 
 
 def paragraph(text):
@@ -84,7 +84,8 @@ class FakeRunner:
         for key, title, first, _ in self.pages:
             tabs[key] = {"tabProperties": {"tabId": key, "title": title},
                          "documentTab": {"body": {"content": [paragraph("")] + [paragraph(first)]
-                                                  + [paragraph(text) for text in self.text.get(key, [])]},
+                                                  + [paragraph(text) if isinstance(text, str) else copy.deepcopy(text)
+                                                     for text in self.text.get(key, [])]},
                                          "commentAnchors": {anchor: {"anchorId": anchor,
                                                                      "ranges": [{"tabId": key}]}
                                                             for anchor, where in self.placed.items()
@@ -283,6 +284,207 @@ class WatchTests(unittest.TestCase):
             self.fake.calls.clear()
             self.assertEqual(self.run_watch(tab=tab), 0)
             self.assertEqual([call[0] for call in self.fake.calls], ["gwscli", "gwscli"])
+
+    # Who may trigger, read again on every pass.
+
+    def allow(self, *names):
+        self.fake.text["readme"] = ["## Who may trigger agents"] + ["- " + name for name in names] + ["## Tabs"]
+
+    def test_default_owner_comes_from_the_signed_in_profile_name(self):
+        self.fake.add(thread(author="Profile Owner"))
+        self.fake.transform = lambda argv, data: dict(data, name="Profile Owner") if argv[1:3] == ["people", "get_user_profile"] else data
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+        self.assertIn("Profile Owner, 2026-01-02", self.fake.sends[0]["text"])
+
+    def test_a_stranger_is_neither_dispatched_nor_shown_by_dry_run(self):
+        self.fake.add(thread(content="STRANGER PRIVATE TEXT", author="Stranger"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.run_watch(dry=True), 0)
+        self.assertEqual(self.fake.sends, [])
+        self.assertNotIn("STRANGER PRIVATE TEXT", self.output.getvalue())
+        self.assertFalse(any(call[0] == "bellox" for call in self.fake.calls))
+
+    def test_a_person_added_to_readme_is_delivered_on_the_next_run(self):
+        self.fake.add(thread(author="Guest"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+        self.allow("{{OWNER}}", "Guest")
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+
+    def test_a_removed_persons_next_comment_is_not_delivered(self):
+        self.allow("{{OWNER}}", "Guest")
+        value = self.fake.add(thread(author="Guest"))
+        self.assertEqual(self.run_watch(), 0)
+        self.allow("{{OWNER}}")
+        value["replies"].append(post("guest-later", "NO LONGER ALLOWED", 10, author="Guest"))
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(len(self.fake.sends), 1)
+
+    def test_an_explicit_empty_list_grants_nobody_including_owner(self):
+        self.allow()
+        self.fake.add(thread())
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+
+    def test_allowed_people_with_agent_prefixes_still_do_not_trigger(self):
+        self.allow("Guest")
+        self.fake.add(thread(content="OldBlue: done", author="Guest"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+
+    def test_unauthorized_head_is_excluded_when_owner_replies(self):
+        self.fake.add(thread(content="STRANGER ROOT", author="Stranger",
+                             replies=[post("owner-reply", "Authorized request", 10)]))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+        self.assertNotIn("STRANGER ROOT", self.fake.sends[0]["text"])
+        self.assertIn("Authorized request", self.fake.sends[0]["text"])
+
+    def test_unauthorized_reply_never_triggers_or_leaks_into_later_context(self):
+        value = self.fake.add(thread())
+        self.assertEqual(self.run_watch(), 0)
+        value["replies"].append(post("stranger-reply", "STRANGER REPLY", 10, author="Stranger"))
+        self.assertEqual(self.run_watch(now=NOW + timedelta(seconds=20)), 0)
+        self.assertEqual(len(self.fake.sends), 1)
+        value["replies"].append(post("owner-later", "Owner followup", 30))
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(len(self.fake.sends), 2)
+        self.assertNotIn("STRANGER REPLY", self.fake.sends[-1]["text"])
+
+    def test_missing_and_anonymous_authors_grant_nothing(self):
+        for author in (None, {}, {"displayName": ""}, {"displayName": "User", "anonymous": True}):
+            with self.subTest(author=author):
+                value = thread()
+                value["headPost"]["author"] = author
+                self.fake.threads = []
+                self.fake.add(value)
+                self.assertEqual(self.run_watch(), 0)
+                self.assertEqual(self.sessions(), [])
+
+    def test_missing_profile_name_fails_closed_even_with_an_explicit_list(self):
+        self.allow("Guest")
+        self.fake.add(thread(author="Guest"))
+        for name in (None, "", "   "):
+            with self.subTest(name=name):
+                self.fake.transform = lambda argv, data: dict(data, name=name) if argv[1:3] == ["people", "get_user_profile"] else data
+                self.assertEqual(self.run_watch(), 1)
+                self.assertEqual(self.sessions(), [])
+
+    def test_name_matching_trims_edges_but_is_case_sensitive(self):
+        self.allow("  Guest  ")
+        self.fake.add(thread("lowercase", author="guest"))
+        self.fake.add(thread("trimmed", author=" Guest "))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertNotIn("Thread lowercase,", self.fake.sends[0]["text"])
+        self.assertIn("Thread trimmed,", self.fake.sends[0]["text"])
+
+    def test_structured_list_and_person_chip_stop_at_next_heading(self):
+        title = paragraph("Who may trigger agents")
+        title["paragraph"]["paragraphStyle"] = {"namedStyleType": "HEADING_2"}
+        owner = paragraph("{{OWNER}}")
+        owner["paragraph"]["bullet"] = {}
+        person = {"paragraph": {"elements": [{"person": {"personProperties": {
+            "name": "Guest", "email": "guest@example.invalid"}}}]}}
+        end = paragraph("Tabs")
+        end["paragraph"]["paragraphStyle"] = {"namedStyleType": "HEADING_2"}
+        self.fake.text["readme"] = [title, owner, person, end, "- Stranger"]
+        self.fake.add(thread("guest", author="Guest"))
+        self.fake.add(thread("stranger", author="Stranger"))
+        self.fake.add(thread("email", author="guest@example.invalid"))
+        self.assertEqual(self.run_watch(), 0)
+        text = self.fake.sends[0]["text"]
+        self.assertIn("Thread guest,", text)
+        self.assertNotIn("Thread stranger,", text)
+        self.assertNotIn("Thread email,", text)
+
+    def test_missing_person_chip_name_grants_nothing(self):
+        chip = {"paragraph": {"bullet": {}, "elements": [{"person": {
+            "personProperties": {"email": "guest@example.invalid"}}}]}}
+        self.fake.text["readme"] = ["## Who may trigger agents", chip, "## Tabs"]
+        self.fake.add(thread(author="guest@example.invalid"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+
+    def test_author_list_on_other_tabs_cannot_grant_access(self):
+        self.fake.text["a"] = ["## Who may trigger agents", "- Stranger"]
+        self.fake.add(thread(author="Stranger"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+
+    def test_pending_suggestion_cannot_grant_but_suggested_deletion_keeps_access(self):
+        text = paragraph("Guest")
+        text["paragraph"]["bullet"] = {}
+        text["paragraph"]["elements"][0]["textRun"]["suggestedInsertionIds"] = ["fixture-suggestion"]
+        chip = {"paragraph": {"bullet": {}, "elements": [{"person": {
+            "personProperties": {"name": "Guest"}, "suggestedInsertionIds": ["fixture-suggestion"]}}]}}
+        element = copy.deepcopy(chip)
+        del element["paragraph"]["elements"][0]["person"]["suggestedInsertionIds"]
+        element["paragraph"]["elements"][0]["suggestedInsertionIds"] = ["fixture-suggestion"]
+        self.fake.text["readme"] = ["## Who may trigger agents", text, chip, element, "## Tabs"]
+        self.fake.add(thread(author="Guest"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+        accepted = copy.deepcopy(chip)
+        props = accepted["paragraph"]["elements"][0]["person"]
+        del props["suggestedInsertionIds"]
+        props["suggestedDeletionIds"] = ["fixture-suggestion"]
+        self.fake.text["readme"].insert(1, accepted)
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+
+    def test_a_strangers_anchor_is_remembered_before_later_authorization(self):
+        self.fake.add(thread(author="Guest"), tab="b")
+        self.assertEqual(self.run_watch(tab=None), 0)
+        self.fake.placed.clear()
+        self.allow("Guest")
+        self.assertEqual(self.run_watch(tab="b"), 0)
+        self.assertEqual(self.sessions(), ["pm-b"])
+
+    def test_revocation_filters_pending_batch_but_keeps_its_retry_identity(self):
+        self.allow("{{OWNER}}", "Guest")
+        self.fake.add(thread(replies=[post("guest-reply", "REVOKED TEXT", 10, author="Guest")]))
+        self.fake.accept_then_timeout.add("pm-a")
+        self.assertEqual(self.run_watch(), 1)
+        sent_id = self.fake.sends[0]["id"]
+        self.allow("{{OWNER}}")
+        self.fake.accept_then_timeout.clear()
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(self.fake.sends[-1]["id"], sent_id)
+        self.assertNotIn("REVOKED TEXT", self.fake.sends[-1]["text"])
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertNotIn("pending", self.state())
+
+    def test_revocation_keeps_all_surviving_threads_in_one_pending_retry(self):
+        self.allow("{{OWNER}}", "Guest")
+        self.fake.add(thread("first", anchor="kix.first", replies=[
+            post("removed-last", "REVOKED TEXT", 10, author="Guest")]))
+        self.fake.add(thread("second", anchor="kix.second"))
+        self.fake.accept_then_timeout.add("pm-a")
+        self.assertEqual(self.run_watch(), 1)
+        sent_id = self.fake.sends[0]["id"]
+        self.allow("{{OWNER}}")
+        self.fake.accept_then_timeout.clear()
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(self.fake.sends[-1]["id"], sent_id)
+        self.assertIn("Thread first,", self.fake.sends[-1]["text"])
+        self.assertIn("Thread second,", self.fake.sends[-1]["text"])
+        self.assertNotIn("REVOKED TEXT", self.fake.sends[-1]["text"])
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=2)), 0)
+        self.assertEqual(len(self.fake.sends), 2)
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_revocation_drops_a_pending_batch_with_no_authorized_entries(self):
+        self.allow("Guest")
+        self.fake.add(thread(author="Guest"))
+        self.fake.fail_sessions.add("pm-a")
+        self.assertEqual(self.run_watch(), 1)
+        self.allow("{{OWNER}}")
+        self.fake.fail_sessions.clear()
+        self.assertEqual(self.run_watch(now=NOW + timedelta(minutes=1)), 0)
+        self.assertEqual(len(self.fake.sends), 1)
+        self.assertNotIn("pending", self.state())
 
     # Where a thread belongs.
 

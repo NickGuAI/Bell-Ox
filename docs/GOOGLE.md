@@ -82,7 +82,13 @@ The adapter preserves permission, rate-limit and approval failures. It never ans
 
 ## Who wrote a comment
 
-gwscli names a comment's author only by display name: `commentThreads[].headPost.authorName` and `commentThreads[].replies[].authorName`. Its output has no email address or account ID for an author, and anyone can choose the same display name. So BellOx does not treat `authorName` as an identity, and the check of who may trigger an agent cannot rest on it.
+The Drive comment command reports `authorName`. The watcher's structured Docs read uses `headPost.author.displayName` and `replies[].author.displayName`, as defined by the [Docs Post schema](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Post). BellOx compares display names with the list under **Who may trigger agents** in the Hub's README tab. Names match exactly, including case, after trimming surrounding spaces.
+
+Pending suggestions do not add names; accept the edit first. An explicitly empty list permits nobody, while a missing README or section defaults to the owner.
+
+The default is the signed-in profile's name. Adding or removing a name in the README takes effect on the next run; a missing author name cannot trigger. Denied posts are left out of forwarded thread history as well.
+
+A display name is not a verified identity: someone else can choose the same name. The Doc's sharing controls who can comment at all, and its edit access controls who can change the list. Removing a name cannot retract a message already queued to a session.
 
 ## Not checked against live Google
 

@@ -22,7 +22,8 @@ export interface DriveFile {
 /**
  * One post in a comment thread. gwscli reports the author only as
  * `authorName`, a display name: it is not an identity, and anyone can choose
- * the same name. Never decide who may trigger an agent from it.
+ * the same name. The Hub watcher uses a display-name allow-list; document
+ * sharing controls who can comment at all.
  */
 export interface CommentPost {
   postId: string;

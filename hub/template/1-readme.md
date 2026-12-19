@@ -22,9 +22,13 @@ For anything that is not about one Project, such as a new Project or a question 
 
 ## Who may trigger agents
 
-Only the people on this list can give work by comment. Comments from anyone else reach no agent.
+Only the people on this list can give work by comment. Comments from anyone else reach no agent and receive no answer. The default is your signed-in Google profile's name.
+
+BellOx matches display names exactly, including case, after trimming surrounding spaces. A display name is not a verified identity: another person can choose the same name. This Doc's sharing controls who can comment at all; its edit access controls who can change this list.
 
 - {{OWNER}}
+
+Pending suggestions do not add names; accept the edit first. An empty list stops all comment dispatch.
 
 To add someone, type @ and their name on a new line of this list, and pick them. BellOx adds them to its list on its next run. To remove someone, delete their line.
 
