@@ -8,6 +8,7 @@ Back to the [roadmap](../ROADMAP.md). Every command is listed in [COMMANDS.md](C
 flowchart TB
     subgraph GOOGLE["Google Workspace, through gws, one sign-in"]
         COMMENT["Comment in a Doc"]
+        REPLY["Reply in the<br/>comment thread"]
         HUB["Hub Doc<br/>README: who may trigger"]
         DRIVE["BellOx folder in Drive"]
     end
@@ -31,6 +32,7 @@ flowchart TB
     COMMENT --> WATCH
     HUB --> WATCH
     WATCH --> PM
+    PM -->|session output| REPLY
     OLDBLUE -->|creates| PM
     OLDBLUE -->|copies the template| HUB
     PM -->|brief| GUARD
@@ -53,7 +55,7 @@ flowchart TB
     classDef needed fill:#ffedd5,stroke:#ea580c,color:#0f172a
     classDef optional fill:#f1f5f9,stroke:#94a3b8,color:#475569,stroke-dasharray: 5 5
     class DAEMON,WORKER,MEMJOBS,FILES reused
-    class WATCH,OLDBLUE,PM,GUARD,BACKUP,HUB,DRIVE added
+    class WATCH,OLDBLUE,PM,GUARD,BACKUP,HUB,DRIVE,REPLY added
     class SERVER,SIGNIN needed
     class APP optional
 ```
@@ -91,8 +93,8 @@ How: one import of these packages, pinned to a HappyHerd commit, in task point (
 | BellOx name, package and home folder (proposed `~/.bellox`); never reads HappyHerd's home | (b) |
 | Terminal first run: `bellox setup`, sign-in, account control, pairing | (c) |
 | Data policy: local default endpoints, no usage tracking, no default uploads | (d) |
-| One Google route through gws, and the BellOx folder in Drive | (e) |
-| OldBlue and project-manager roles, their skills and documents, the Hub template | (f) |
+| One Google route through gws for comments, replies and Drive, and the BellOx folder in Drive | (e) |
+| OldBlue and project-manager roles, their skills and documents, the Hub template, and session output posted back as a reply in the Docs thread | (f) |
 | Who may trigger: the Hub README list, adding a person by @ mention | (g) |
 | Memory for OldBlue and for each project manager | (h) |
 | Drive backup and archive; restore checked file by file | (i) |
@@ -103,10 +105,11 @@ How: one import of these packages, pinned to a HappyHerd commit, in task point (
 | Need | Today in HappyHerd | In BellOx | Task point |
 | --- | --- | --- | --- |
 | **Sync server** | Exists and runs locally with `happyherd server`, but the npm package does not include it. With nothing set, the tool uses hosted endpoints ([`configuration.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/configuration.ts)). | Ships with `bellox`, API only. `bellox setup` starts it, and it is the default endpoint. | (b), (c), (d) |
-| **Terminal sign-in** | `auth login` waits for approval from the mobile app (QR code) or the web page ([`ui/auth.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/ui/auth.ts)). The account's master secret stays there; each machine gets only a derived key. | Sign-in finishes in the terminal. The terminal creates the account secret and shows its backup code, which today only the app can show. | (c) |
-| Account control | `machine auth login` is approved in the app. | Approved from a terminal that is already signed in. | (c) |
+| **Terminal sign-in** | `auth login` waits for approval from the mobile app (QR code) or the web page ([`ui/auth.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/ui/auth.ts)). In the current flow, the machine receives the account's public key and makes its own machine key; it does not hold the account secret. An older flow that hands over the secret is still accepted. | Sign-in finishes in the terminal. On the first machine, the terminal creates the account and its secret, keeps them as the account-control credential, and shows the backup code, which today only the app can show. Each later machine is approved from a terminal that holds that credential. | (c) |
+| Account control | `machine auth login` is approved in the app by QR code. It is a separate credential: it receives the account secret and saves it, with its token, in the HappyHerd home on that machine ([`auth.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-control-agent/src/auth.ts), [`credentials.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-control-agent/src/credentials.ts) in `happyherd-control-agent`). | Approved from a terminal that already holds it. As today, it keeps the account secret on that machine. | (c) |
 | **Pairing in the terminal** | `machine pair` shows a code, and the app confirms it ([device pairing](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/docs/device-pairing.md)). | `bellox machine pair confirm <code>` on a machine with account control. | (c) |
-| Replies | Push notifications to the app, sent through Expo ([`pushNotifications.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/api/pushNotifications.ts)). | The reply goes to the Docs comment thread. Push is off. | (d) |
+| Replies | A session's answers are session messages, synced through the sync server to the app or web page ([`apiSession.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/api/apiSession.ts)). | Session output goes back as a reply in the Docs comment thread, through gws. | (e), (f) |
+| Notifications | Push through Expo says that a session is done, or needs a permission or an answer. Its text is the session title ([`pushNotifications.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/api/pushNotifications.ts)). | Off. | (d) |
 
 "Without the HappyHerd interface" does not mean "without a browser". Google and each coding agent keep their own sign-in, once, in the browser.
 

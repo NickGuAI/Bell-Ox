@@ -15,7 +15,7 @@ Status as of 19 December 2026. This file is the plan of record. It is written be
 
 ## Task points
 
-Each task point is one pull request, so each can be rolled back on its own. An arrow means "needs".
+Each task point is one pull request, so each can be rolled back on its own. An arrow means "is a prerequisite for".
 
 ```mermaid
 flowchart LR
@@ -82,7 +82,7 @@ Status words: Not started, In progress, In review, Done, Later. "–" means no p
 | 1 Position | b, c, f, j. Commander personas stay in HappyHerd ([commands](docs/COMMANDS.md#oldblue-project-managers-and-the-hub)). |
 | 2 Command line tool | a, b, c; project managers in f, memory in h, backup and restore in i. |
 | 3 Native Codex | b (Codex runner), c (setup inside Codex), f (OldBlue and manager sessions; managers start Codex workers). |
-| 4 Google Workspace first | e, g. |
+| 4 Google Workspace first | e; f (the comment watcher, and replies in the Docs thread); g. |
 | 5 Hub template | f. |
 | 6 Memory | h, i; the same Google sign-in from e; GitHub later. |
 | 7 Release | 0, a, f, k. |
@@ -90,6 +90,6 @@ Status words: Not started, In progress, In review, Done, Later. "–" means no p
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx: all 65 commands in the `--help` output of the installed `happyherd` 1.2.5, 14 more in the help of the newer pinned source, 11 that the help does not show, and the 17 that BellOx adds. Of these 107, 55 are carried over as is, 20 are adapted, 17 are new, and 15 stay in HappyHerd only.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 17 that BellOx adds. Of these 108, 56 are carried over as is, 20 are adapted, 17 are new, and 15 stay in HappyHerd only.
 
 [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.

@@ -29,8 +29,8 @@ bellox
 
 ```mermaid
 pie showData
-    title 107 commands in this file
-    "As is" : 55
+    title 108 commands in this file
+    "As is" : 56
     "Adapted" : 20
     "New in BellOx" : 17
     "Not in BellOx" : 15
@@ -48,8 +48,8 @@ pie showData
 | [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
-| [Not shown in the help](#not-shown-in-the-help) | 5 | | | 6 |
-| **Total: 107** | **55** | **20** | **17** | **15** |
+| [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
+| **Total: 108** | **56** | **20** | **17** | **15** |
 
 ## How to read this
 
@@ -58,9 +58,14 @@ pie showData
 - **New**: does not exist in HappyHerd. Its usage line is a proposal; the task point that builds it settles the final form and updates this file.
 - **Not in BellOx**: stays in HappyHerd only.
 - Letters in brackets, such as (c), are the [task points](../ROADMAP.md#task-points) that make the change.
-- † marks a command that is in the help of the pinned source but not yet in the installed 1.2.5 build.
 
-Sources: the `--help` output of the installed `happyherd` 1.2.5, command by command, and the HappyHerd source at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), mainly [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package. Usage lines follow the pinned source where it is newer than the installed build.
+Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206).
+
+- **79 `happyherd` rows, before the last table.** These are every command that this version's help prints: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
+- **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
+- **17 `bellox` rows.** These are new.
+
+Builds of HappyHerd made before this commit can lack some of these commands.
 
 ## Start an agent session
 
@@ -109,16 +114,16 @@ Sources: the `--help` output of the installed `happyherd` 1.2.5, command by comm
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd project list` † | List the account's Projects. | `happyherd project list [--json]` | As is. |
-| `happyherd project create` † | Create a Project. | `happyherd project create --name NAME [--json]` | As is. |
-| `happyherd project rename` † | Rename a Project; its sessions stay. | `happyherd project rename PROJECT_ID --name NAME [--json]` | As is. |
+| `happyherd project list` | List the account's Projects. | `happyherd project list [--json]` | As is. |
+| `happyherd project create` | Create a Project. | `happyherd project create --name NAME [--json]` | As is. |
+| `happyherd project rename` | Rename a Project; its sessions stay. | `happyherd project rename PROJECT_ID --name NAME [--json]` | As is. |
 | `happyherd session create` | Create a tracked session on this or another machine. | `happyherd session create --local --path ABSOLUTE_PATH --provider PROVIDER [--project PROJECT_ID] [--json]` | Adapted (f, j): no `--commander` or `--super-session`; roles come from `bellox oldblue` and `bellox pm`. CPU and memory are checked first. |
 | `happyherd session send` | Send a message from a file; the message ID makes a retry safe. | `happyherd session send SESSION_ID --text-file ABSOLUTE_FILE --message-id ID [--json]` | As is. |
 | `happyherd session inspect` | Show a session's recent messages. | `happyherd session inspect SESSION_ID [--limit 1..100] [--json]` | As is. |
-| `happyherd session set-settings` † | Change a session's model, effort or permission mode. | `happyherd session set-settings SESSION_ID [--model MODEL] [--effort EFFORT] [--permission MODE] [--json]` | As is. |
+| `happyherd session set-settings` | Change a session's model, effort or permission mode. | `happyherd session set-settings SESSION_ID [--model MODEL] [--effort EFFORT] [--permission MODE] [--json]` | As is. |
 | `happyherd session set-commander` | Attach a Commander to a session, or detach it. | `happyherd session set-commander <session-id> <commander-id\|none> [--json]` | Not in BellOx: Commanders stay in HappyHerd. |
-| `happyherd session set-project` † | Put a session in a Project, or take it out. | `happyherd session set-project <session-id> <project-id\|none> [--json]` | As is. |
-| `happyherd session archive` † | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
+| `happyherd session set-project` | Put a session in a Project, or take it out. | `happyherd session set-project <session-id> <project-id\|none> [--json]` | As is. |
+| `happyherd session archive` | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
 | `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): becomes `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role and no Commander. |
 
 ## Workers: side chats
@@ -150,7 +155,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f). |
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f). |
-| `bellox hub watch` | Read new Docs comments and pass each one from an allowed person to its project manager. A schedule runs it. | `bellox hub watch [--once] [--json]` | New (f). The author check comes in (g). |
+| `bellox hub watch` | Read new Docs comments, pass each one from an allowed person to its project manager, and post the session's answer back in the thread. A schedule runs it. | `bellox hub watch [--once] [--json]` | New (f). The author check comes in (g). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
 | `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |
 
@@ -160,9 +165,9 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | --- | --- | --- | --- |
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory. | `bellox memory show <oldblue\|pm-id> [--json]` | New (h). |
 | `bellox memory reflect` | Fold new observations into memory now. A schedule also runs it. | `bellox memory reflect <oldblue\|pm-id> [--json]` | New (h). |
-| `happyherd context-folder show` † | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
-| `happyherd context-folder ensure` † | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gws. |
-| `happyherd context-folder set` † | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
+| `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
+| `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gws. |
+| `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
 | `bellox backup now` | Queue a snapshot of memory and settings for the BellOx Drive folder. | `bellox backup now [--json]` | New (i). |
 | `bellox backup status` | Show the last snapshot, the queue and any failure. | `bellox backup status [--json]` | New (i). |
 | `bellox backup list` | List the snapshots in Drive. | `bellox backup list [--json]` | New (i). |
@@ -173,11 +178,11 @@ A side chat is a child session started from a parent with a six-part brief: outc
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd setup` † | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gws, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
-| `happyherd setup google-workspace` † | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gws. One sign-in serves the Hub, comments and Drive. |
-| `happyherd integration list` † | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gws and the coding agents instead of gog, gh and TickTick. |
-| `happyherd integration check` † | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. |
-| `happyherd tracker show` † | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | Not in BellOx: work arrives as Docs comments. |
+| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gws, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
+| `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gws. One sign-in serves the Hub, comments and Drive. |
+| `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gws and the coding agents instead of gog, gh and TickTick. |
+| `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. |
+| `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | Not in BellOx: work arrives as Docs comments. |
 
 ## Service, schedules and server
 
@@ -208,7 +213,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd sandbox disable` | Turn sandboxing off. | `happyherd sandbox disable` | As is. |
 | `happyherd doctor` | Check settings, sign-in and processes. | `happyherd doctor` | Adapted (d): also prints the endpoints in use and what leaves the machine. |
 | `happyherd doctor clean` | Kill every related process: daemon and sessions. | `happyherd doctor clean` | As is. |
-| `happyherd notify` | Send a push notification to the mobile app. | `happyherd notify -p <message> [-t <title>]` | Not in BellOx: there is no app to notify; replies go to the Docs comment (d). |
+| `happyherd notify` | Send a push notification to the mobile app. | `happyherd notify -p <message> [-t <title>]` | Not in BellOx: there is no app to notify (d). Answers go back to the Docs thread (e, f). |
 
 ## Not shown in the help
 
@@ -222,7 +227,8 @@ These exist in the source but are not listed by `--help`.
 | `happyherd daemon stop-session` | Stop one session through the service. | `happyherd daemon stop-session <session-id>` | As is. |
 | `happyherd daemon logs` | Print the path of the latest service log. | `happyherd daemon logs` | As is. |
 | `happyherd daemon install` | Install the service system-wide. macOS only; needs sudo. | `sudo happyherd daemon install` | As is. |
-| `happyherd daemon uninstall` | Remove that system service. | `happyherd daemon uninstall` | As is. |
+| `happyherd daemon uninstall` | Remove that system service. macOS only; needs sudo. | `sudo happyherd daemon uninstall` | As is. |
+| `happyherd session side-chat close-all` | Close all of a parent's side chats; the same as `close <parent-session-id> --all`. | `happyherd session side-chat close-all <parent-session-id> [--json]` | As is. |
 | `happyherd gemini model set` | Save the Gemini model. | `happyherd gemini model set <model>` | Not in BellOx: Gemini is deprecated. |
 | `happyherd gemini model get` | Show it. | `happyherd gemini model get` | Not in BellOx: as above. |
 | `happyherd gemini project set` | Save the Google Cloud project Gemini uses. | `happyherd gemini project set <project-id>` | Not in BellOx: as above. |
