@@ -87,6 +87,9 @@ function main() {
     const id = nextId('dpl');
     const host = `${project.name}-${id.replace('dpl_', 'x')}-fixture.vercel.app`;
     state.deployments.push({ id, url: host, projectId: project.id, target, files: readTree(directory) });
+    // A test can have another program write a file while this deployment runs.
+    if (state.whileDeploying) writeFileSync(state.whileDeploying.file, state.whileDeploying.text);
+    state.whileDeploying = null;
     const deployment = {
       id, url: `https://${host}`, productionUrl: `${project.name}.vercel.app`, inspectorUrl: `https://vercel.com/fixture/${project.name}/${id}`,
       readyState: 'READY', target: target === 'production' ? target : null, environment: target,

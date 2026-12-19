@@ -157,6 +157,10 @@ export async function publishArtifact(path: string, options: ArtifactOptions = {
       );
     }
 
+    // Read again: what another BellOx run recorded while this one deployed stays, both other
+    // artifacts and comments that a poll of this artifact returned meanwhile.
+    const latest = await readRecord(home);
+    const current = latest.find((item) => item.name === name) ?? existing;
     const artifact: ArtifactRecord = {
       name,
       source,
@@ -165,12 +169,10 @@ export async function publishArtifact(path: string, options: ArtifactOptions = {
       deployment: deployed.id,
       project,
       publishedAt: (options.now?.() ?? new Date()).toISOString(),
-      seen: existing?.seen ?? {},
-      ...(existing?.checked === undefined ? {} : { checked: existing.checked }),
+      seen: current?.seen ?? {},
+      ...(current?.checked === undefined ? {} : { checked: current.checked }),
     };
-    // Read again, so an artifact that another BellOx run recorded meanwhile stays.
-    const others = (await readRecord(home)).filter((item) => item.name !== name);
-    await writeRecord(home, [...others, artifact]);
+    await writeRecord(home, [...latest.filter((item) => item.name !== name), artifact]);
     return { artifact, created: existing === undefined };
   } finally {
     await rm(staging, { recursive: true, force: true });
