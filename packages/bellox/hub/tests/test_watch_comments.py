@@ -44,7 +44,7 @@ def paragraph(text):
 
 
 class FakeRunner:
-    """The hub as the Docs API returns it, and HappyHerd as its CLI answers."""
+    """The hub as the Docs API returns it, and BellOx as its CLI answers."""
 
     def __init__(self):
         # (tab ID, title, first line, parent tab ID)
@@ -57,7 +57,7 @@ class FakeRunner:
         self.text = {}          # tab ID -> more paragraphs
         self.placed = {}        # anchor ID -> the tab where it is now
         self.threads = []
-        self.names = ["Agent A", "Agent B", "BigBoss"]
+        self.names = ["Agent A", "Agent B", "OldBlue"]
         self.calls, self.sends, self.deliveries = [], [], []
         self.fail_sessions, self.failed_receipts, self.timeout_sessions = set(), set(), set()
         self.stopped_sessions, self.accept_then_timeout, self.delivered = set(), set(), set()
@@ -102,7 +102,7 @@ class FakeRunner:
                 raise AssertionError("Unexpected shell call: " + repr(argv))
             self.profiles.append(argv[4])
             argv = argv[5:]
-        limit = watch.SEND_SECONDS if argv[:3] == ["happyherd", "session", "send"] else watch.COMMAND_SECONDS
+        limit = watch.SEND_SECONDS if argv[:3] == ["bellox", "session", "send"] else watch.COMMAND_SECONDS
         if not 0 < timeout <= limit:
             raise AssertionError("Missing or excessive child timeout")
         if self.cost:
@@ -110,19 +110,17 @@ class FakeRunner:
             if self.cost > timeout:
                 raise subprocess.TimeoutExpired(argv, timeout)
         code = 0
-        if argv[0] == "gog":
-            params = json.loads(argv[argv.index("--params") + 1])
-            if argv[:9] != ["gog", "--account", "owner@example.invalid", "--no-input", "api", "call",
-                            "docs", "v1", "docs.documents.get"] or argv[-1] != "--json":
-                raise AssertionError("Unexpected gog call: " + repr(argv))
-            if params["documentId"] != HUB:
-                raise AssertionError("Wrong document")
-            data = self.document()
-        elif argv[:3] == ["happyherd", "commander", "list"]:
+        if argv == ["gwscli", "people", "get_user_profile"]:
+            data = {"emailAddress": "owner@example.invalid", "name": "User"}
+        elif argv == ["gwscli", "docs", "read_doc", "--documentId=" + HUB, "--commentsIncluded"]:
+            data = {"content": self.document()}
+        elif argv == ["bellox", "commander", "list", "--json"]:
             data = {"commanders": [{"name": name, "id": "fixture-" + name} for name in self.names]}
-        elif argv[:3] == ["happyherd", "session", "ensure-assistant"]:
+        elif argv == ["bellox", "session", "ensure-assistant", "--json"]:
             data = {"sessionId": "boss-session"}
-        elif argv[:3] == ["happyherd", "session", "send"]:
+        elif argv[:3] == ["bellox", "session", "send"]:
+            if len(argv) != 9 or argv[4] != "--text-file" or argv[6] != "--message-id" or argv[8] != "--json":
+                raise AssertionError("Unexpected BellOx send arguments: " + repr(argv))
             session = argv[3]
             path = Path(argv[argv.index("--text-file") + 1])
             if not path.is_absolute():
@@ -241,7 +239,7 @@ class WatchTests(unittest.TestCase):
     def test_a_place_seen_by_any_watcher_of_the_hub_is_remembered_for_all(self):
         self.fake.text["a"] = ["The selected text"]
         value = self.fake.add(thread("doco.s", anchor="kix.s"), tab="b")
-        self.assertEqual(self.run_watch(tab=None), 0)  # Coordinator's watcher sees it first
+        self.assertEqual(self.run_watch(tab=None), 0)  # OldBlue's watcher sees it first
         self.assertEqual(self.sessions(), [])
         del self.fake.placed["kix.s"]
         self.reply(value, "doco.s.reply", "Please hurry", 20)
@@ -275,16 +273,16 @@ class WatchTests(unittest.TestCase):
                 self.fake.calls.clear()
                 self.output, self.errors = io.StringIO(), io.StringIO()
                 self.assertEqual(self.run_watch(tab=tab, now=NOW + timedelta(minutes=1)), 0)
-                self.assertEqual([call[0] for call in self.fake.calls], ["gog"])
+                self.assertEqual([call[0] for call in self.fake.calls], ["gwscli", "gwscli"])
                 self.assertEqual(self.files(), before)
                 self.assertEqual(self.errors.getvalue() + self.output.getvalue(), "")
         self.assertEqual(self.sessions(), ["pm-a", "boss-session"])
 
-    def test_an_empty_hub_is_one_read_and_no_happyherd_call(self):
+    def test_an_empty_hub_is_one_read_and_no_bellox_call(self):
         for tab in ("a", None):
             self.fake.calls.clear()
             self.assertEqual(self.run_watch(tab=tab), 0)
-            self.assertEqual([call[0] for call in self.fake.calls], ["gog"])
+            self.assertEqual([call[0] for call in self.fake.calls], ["gwscli", "gwscli"])
 
     # Where a thread belongs.
 
@@ -353,7 +351,7 @@ class WatchTests(unittest.TestCase):
         self.run_watch(tab=None, now=NOW + timedelta(minutes=1))   # H is not sent again
         self.assertEqual(self.sessions(), ["pm-a"])
         self.reply(value, "doco.h.gap", "Made while the line was gone", 90)
-        self.run_watch(tab=None, now=NOW + timedelta(minutes=2))   # G to Coordinator
+        self.run_watch(tab=None, now=NOW + timedelta(minutes=2))   # G to OldBlue
         self.fake.first_line("a", "PM: Agent A, session pm-a. PM Doc")
         self.run_watch(tab="a", now=NOW + timedelta(minutes=3))    # G is not sent again
         self.assertEqual(self.sessions(), ["pm-a", "boss-session"])
@@ -362,7 +360,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(self.sessions(), ["pm-a", "boss-session", "pm-a"])
 
     def test_a_comment_made_during_set_up_reaches_the_pm(self):
-        # Coordinator's watcher has not run; the PM's automation starts after the
+        # OldBlue's watcher has not run; the PM's automation starts after the
         # PM wrote its first line, with --start at the start of its set-up.
         self.fake.first_line("a", "A new page")
         self.fake.add(thread(seconds=30))
@@ -413,6 +411,18 @@ class WatchTests(unittest.TestCase):
         self.assertIn("Thread user,", self.fake.sends[0]["text"])
         self.assertNotIn("Thread agent-", self.fake.sends[0]["text"])
         self.assertEqual(self.seen()["agent-ended"], "answer")
+
+    def test_oldblue_label_is_skipped_without_a_send(self):
+        self.fake.add(thread("oldblue-reply", "OldBlue: done", anchor="kix.oldblue"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), [])
+        self.assertIn(["bellox", "commander", "list", "--json"], self.fake.calls)
+        self.assertEqual(self.seen(), {"oldblue-reply": "oldblue-reply.head"})
+
+    def test_default_state_is_separate_from_the_original_runtime(self):
+        args = watch.parser().parse_args(["--hub", HUB, "--account", "owner@example.invalid", "--unowned"])
+        self.assertEqual(args.state_dir, Path.home() / ".local/state/bellox-pm-comments")
+        self.assertIn("For OldBlue", watch.parser().format_help())
 
     def test_first_run_starts_at_start_and_by_default_at_its_own_time(self):
         self.fake.add(thread("old", anchor="kix.old", seconds=-600))
@@ -510,7 +520,7 @@ class WatchTests(unittest.TestCase):
         self.fake.add(thread())
         self.fake.fail_sessions.add("pm-a")
         self.assertEqual(self.run_watch(), 1)
-        self.assertIn("happyherd session send failed", self.errors.getvalue())
+        self.assertIn("bellox session send failed", self.errors.getvalue())
         self.assertEqual(self.sessions(), ["pm-a"])
         self.assertEqual(self.seen(), {})
         first = self.fake.sends[0]["id"]
@@ -635,7 +645,7 @@ class WatchTests(unittest.TestCase):
         self.fake.cost = watch.COMMAND_SECONDS + 1
         self.errors = io.StringIO()
         self.assertEqual(self.run_watch(), 1)
-        self.assertIn("gog timed out", self.errors.getvalue())
+        self.assertIn("gwscli timed out", self.errors.getvalue())
 
     def test_python_work_has_a_wall_clock_alarm_and_a_stop_handler(self):
         with patch.object(watch.signal, "setitimer") as timer:
@@ -734,8 +744,8 @@ class WatchTests(unittest.TestCase):
         self.assertIn("Unowned: the tabs that name no PM (README, Projects, template)", text)
         self.assertIn("lost, on the text", text)
         self.assertIn("no known tab", text)
-        self.assertIn("Would send to session <BigBoss>", text)
-        self.assertFalse(any(call[:3] == ["happyherd", "session", "ensure-assistant"] for call in self.fake.calls))
+        self.assertIn("Would send to session <OldBlue>", text)
+        self.assertFalse(any(call[:3] == ["bellox", "session", "ensure-assistant"] for call in self.fake.calls))
 
     def test_dry_run_keeps_the_watcher_state_and_the_sent_record(self):
         value = self.fake.add(thread())
@@ -801,7 +811,7 @@ class WatchTests(unittest.TestCase):
     def test_invalid_json_from_a_tool_is_an_error_without_its_output(self):
         self.fake.return_invalid = True
         self.assertEqual(self.run_watch(), 1)
-        self.assertIn("gog returned invalid JSON", self.errors.getvalue())
+        self.assertIn("gwscli returned invalid JSON", self.errors.getvalue())
         self.assertNotIn("private child output", self.errors.getvalue())
 
     def test_errors_and_state_hold_no_comment_text_account_or_child_output(self):
@@ -816,15 +826,16 @@ class WatchTests(unittest.TestCase):
 
     def test_null_or_missing_fields_are_empty(self):
         def strip(argv, data):
-            if argv[0] != "gog":
+            if argv[:3] != ["gwscli", "docs", "read_doc"]:
                 return data
+            data = data["content"]
             data["comments"][0]["replies"] = None
             data["comments"][0]["plainTextQuote"] = None
             data["comments"][0]["headPost"]["content"] = None
             data["tabs"][0]["documentTab"] = None
             data["tabs"][0]["childTabs"] = None
             data["tabs"][1]["documentTab"]["body"]["content"][0]["paragraph"]["elements"] = None
-            return data
+            return {"content": data}
         self.fake.add(thread())
         self.fake.transform = strip
         self.assertEqual(self.run_watch(), 0)
@@ -832,7 +843,7 @@ class WatchTests(unittest.TestCase):
         self.assertIn("  User, 2026-01-02T12:00:00Z: \n", self.fake.sends[0]["text"])
         for document in ({"comments": None, "tabs": None}, {}):
             with self.subTest(document=document):
-                self.fake.transform = lambda argv, data: document if argv[0] == "gog" else data
+                self.fake.transform = lambda argv, data: {"content": document} if argv[:3] == ["gwscli", "docs", "read_doc"] else data
                 self.assertEqual(self.run_watch(tab=None), 0)
 
     def test_null_commander_list_is_no_names(self):
@@ -843,40 +854,87 @@ class WatchTests(unittest.TestCase):
 
     # The command line, the one read, and the profile.
 
-    def test_the_one_read_asks_the_docs_api_for_comments_and_anchors(self):
+    def test_the_one_document_read_requests_comments_through_gwscli(self):
         self.run_watch()
-        argv = self.fake.calls[0]
-        params = json.loads(argv[argv.index("--params") + 1])
-        self.assertEqual(params["includeTabsContent"], True)
-        self.assertEqual(params["commentsViewMode"], "COMMENTS_VIEW_MODE_INCLUDED")
-        self.assertEqual(params["suggestionsViewMode"], "SUGGESTIONS_INLINE")
-        for field in ("anchorId", "commentAnchors", "commentId", "headPost", "replies", "status",
-                      "plainTextQuote", "childTabs(", "textRun(content)"):
-            self.assertIn(field, params["fields"])
+        self.assertEqual(self.fake.calls, [
+            ["gwscli", "people", "get_user_profile"],
+            ["gwscli", "docs", "read_doc", "--documentId=" + HUB, "--commentsIncluded"],
+        ])
 
-    def test_profile_is_loaded_for_the_gog_call_only(self):
+    def test_no_selected_account_runs_nothing(self):
+        args = self.args()
+        args.account = "  "
+        self.assertEqual(watch.run(args, runner=self.fake, now=lambda: NOW,
+                                  output=self.output, errors=self.errors), 1)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_wrong_or_missing_account_never_reads_the_hub_or_sends(self):
+        for profile in ({}, {"emailAddress": None}, {"emailAddress": "stranger@example.invalid"}):
+            with self.subTest(profile=profile):
+                self.fake = FakeRunner()
+                self.fake.add(thread())
+                self.fake.transform = lambda argv, data: profile if argv[1:3] == ["people", "get_user_profile"] else data
+                self.assertEqual(self.run_watch(), 1)
+                self.assertEqual(self.fake.calls, [["gwscli", "people", "get_user_profile"]])
+                self.assertEqual(self.fake.sends, [])
+                self.assertNotIn("stranger@example.invalid", self.errors.getvalue())
+
+    def test_selected_account_comparison_ignores_case_and_outer_space(self):
+        self.fake.add(thread())
+        args = self.args()
+        args.account = " OWNER@EXAMPLE.INVALID "
+        self.assertEqual(watch.run(args, runner=self.fake, now=lambda: NOW,
+                                  output=self.output, errors=self.errors), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+
+    def test_invalid_document_wrapper_never_sends(self):
+        for response in ({}, {"content": None}, {"content": []}, {"content": "private text"}):
+            with self.subTest(response=response):
+                self.fake = FakeRunner()
+                self.fake.add(thread())
+                self.fake.transform = lambda argv, data: response if argv[1:3] == ["docs", "read_doc"] else data
+                self.assertEqual(self.run_watch(), 1)
+                self.assertEqual(self.fake.sends, [])
+                self.assertNotIn("private text", self.errors.getvalue())
+
+    def test_google_failure_never_sends_or_exposes_output(self):
+        fake = self.fake
+        self.fake.add(thread())
+        def fail_document(argv, timeout, input=None):
+            if argv[1:3] == ["docs", "read_doc"]:
+                return subprocess.CompletedProcess(argv, 1, b"private document", b"private error")
+            return fake(argv, timeout, input)
+        self.assertEqual(watch.run(self.args(), runner=fail_document, now=lambda: NOW,
+                                  output=self.output, errors=self.errors), 1)
+        self.assertEqual(fake.sends, [])
+        self.assertNotIn("private", self.errors.getvalue())
+
+    def test_profile_is_loaded_for_the_gwscli_call_only(self):
         self.fake.add(thread())
         self.fake.cost = watch.COMMAND_SECONDS + 1
         self.assertEqual(self.run_watch(extra=["--profile", "~/fixture-profile"]), 1)
-        self.assertIn("gog timed out", self.errors.getvalue())
+        self.assertIn("gwscli timed out", self.errors.getvalue())
         self.fake.cost = 0
         self.assertEqual(self.run_watch(extra=["--profile", "~/fixture-profile"]), 0)
-        self.assertEqual(self.fake.profiles, [str(Path.home() / "fixture-profile")] * 2)
-        self.assertTrue(all(call[0] == "/bin/bash" for call in self.fake.calls if "gog" in call))
-        self.assertTrue(all(call[0] == "happyherd" for call in self.fake.calls if "gog" not in call))
+        self.assertEqual(self.fake.profiles, [str(Path.home() / "fixture-profile")] * 3)
+        self.assertTrue(all(call[0] == "/bin/bash" for call in self.fake.calls if "gwscli" in call))
+        self.assertTrue(all(call[0] == "bellox" for call in self.fake.calls if "gwscli" not in call))
         self.assertEqual(self.sessions(), ["pm-a"])
 
-    def test_profile_gives_a_real_gog_child_its_variable_and_hides_its_output(self):
-        # Real bash, a fixture profile and a fixture gog; no Google call.
+    def test_profile_gives_a_real_gwscli_child_its_variable_and_hides_its_output(self):
+        # Real bash, a fixture profile and a fixture gwscli; no Google call.
         folder = Path(self.temp.name) / "bin"
         folder.mkdir()
-        gog = folder / "gog"
-        gog.write_text("#!" + sys.executable + "\n"
+        gwscli = folder / "gwscli"
+        gwscli.write_text("#!" + sys.executable + "\n"
                        "import json, os, sys\n"
                        "if os.environ.get('WATCHER_FIXTURE_KEY') != 'fixture-value':\n"
                        "    sys.exit('keyring is locked')\n"
-                       "print(json.dumps({'comments': [], 'tabs': []}))\n")
-        gog.chmod(0o755)
+                       "if sys.argv[1:3] == ['people', 'get_user_profile']:\n"
+                       "    print(json.dumps({'emailAddress': 'owner@example.invalid', 'name': 'User'}))\n"
+                       "else:\n"
+                       "    print(json.dumps({'content': {'comments': [], 'tabs': []}}))\n")
+        gwscli.chmod(0o755)
         profile = Path(self.temp.name) / "profile with space's.sh"
         profile.write_text("export WATCHER_FIXTURE_KEY=fixture-value\n"
                            "echo profile stdout must be hidden\n"

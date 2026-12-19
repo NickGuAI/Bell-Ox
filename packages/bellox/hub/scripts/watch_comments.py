@@ -23,21 +23,14 @@ import tempfile
 import time
 
 
-DEFAULT_STATE = Path.home() / ".local/state/happyherd-pm-comments"
+DEFAULT_STATE = Path.home() / ".local/state/bellox-pm-comments"
 PASS_SECONDS = 47  # A run starts every minute; end before the next one.
 COMMAND_SECONDS = 8
 SEND_SECONDS = 30  # A send may first have to resume a stopped session.
 CLEANUP_SECONDS = 2
 QUOTE_CHARS = 200
-MESSAGE_CHARS = 90000  # happyherd session send takes at most 100,000.
+MESSAGE_CHARS = 90000  # bellox session send takes at most 100,000.
 SHOWN_REPLIES = 30  # A post holds at most 2,048 characters.
-POST_FIELDS = "postId,content,createTime,deleted"
-TAB_FIELDS = ("tabProperties(tabId,title),documentTab(commentAnchors,"
-              "body(content(paragraph(elements(textRun(content))))))")
-# Docs nests tabs three levels deep.
-FIELDS = ("comments(commentId,anchorId,status,plainTextQuote,headPost(%s),replies(%s)),"
-          "tabs(%s,childTabs(%s,childTabs(%s)))"
-          % (POST_FIELDS, POST_FIELDS, TAB_FIELDS, TAB_FIELDS, TAB_FIELDS))
 # Loads a shell profile, hiding its output, then runs the command unchanged.
 WITH_PROFILE = 'source "$1" >/dev/null 2>&1; shift; exec "$@"'
 PM_LINE = re.compile(r"PM: ([^,]+), session ([\w-]+)\.(?:\s|$)")
@@ -98,7 +91,7 @@ class Commands:
         remaining = self.deadline - self.monotonic()
         if remaining <= 0:
             raise WatchError("Run time limit reached")
-        label = label or (" ".join(argv[:3]) if argv[0] == "happyherd" else argv[0])
+        label = label or (" ".join(argv[:3]) if argv[0] == "bellox" else argv[0])
         try:
             result = self.runner(argv, timeout=min(seconds, remaining))
         except subprocess.TimeoutExpired:
@@ -249,17 +242,31 @@ class Watcher:
     def state_path(self):
         return self.folder / (self.name + ".json")
 
-    def read_document(self):
-        params = {"documentId": self.args.hub, "includeTabsContent": True,
-                  "commentsViewMode": "COMMENTS_VIEW_MODE_INCLUDED",
-                  "suggestionsViewMode": "SUGGESTIONS_INLINE", "fields": FIELDS}
-        argv = ["gog", "--account", self.args.account, "--no-input", "api", "call",
-                "docs", "v1", "docs.documents.get", "--params", json.dumps(params), "--json"]
+    def google(self, *arguments):
+        argv = ["gwscli", *arguments]
         if self.args.profile:
-            # gog unlocks its keyring with a variable that a shell profile sets;
-            # the daemon that runs this script may not have loaded that profile.
+            # Load the optional shell environment without exposing its output.
             argv = ["/bin/bash", "-c", WITH_PROFILE, "bash", str(self.args.profile)] + argv
-        return self.commands.json(argv, label="gog")
+        return self.commands.json(argv, label="gwscli")
+
+    def read_document(self):
+        # gwscli has one signed-in account, not an --account selector.
+        account = self.args.account.strip()
+        if not account:
+            raise WatchError("No Google account selected")
+        profile = self.google("people", "get_user_profile")
+        email = profile.get("emailAddress")
+        if not isinstance(email, str) or not email:
+            raise WatchError("gwscli did not report its signed-in account")
+        if email.casefold() != account.casefold():
+            raise WatchError("gwscli is signed in as a different Google account")
+        self.owner_name = profile.get("name")
+        response = self.google("docs", "read_doc", "--documentId=" + self.args.hub,
+                               "--commentsIncluded")
+        document = response.get("content")
+        if not isinstance(document, dict):
+            raise WatchError("gwscli returned invalid document content")
+        return document
 
     def update_hub(self, places=(), seen=()):
         """The record that all watchers of the hub share: the tab of every
@@ -351,13 +358,13 @@ class Watcher:
                                          prefix=".message-%s-" % self.name, suffix=".txt") as handle:
             handle.write(message)
             handle.flush()
-            receipt = self.commands.json(["happyherd", "session", "send", session, "--text-file",
+            receipt = self.commands.json(["bellox", "session", "send", session, "--text-file",
                                           str(Path(handle.name).resolve()), "--message-id", message_id, "--json"],
                                          seconds=SEND_SECONDS, receipt=True)
         # "queued" means the session holds the message, also when the daemon
         # could not start a stopped session (then success is false).
         if receipt.get("status") != "queued":
-            raise WatchError("happyherd session send did not queue the message")
+            raise WatchError("bellox session send did not queue the message")
         self.sent = (session, [thread["commentId"] for thread, _ in items],
                      "" if receipt.get("success") is True else " (queued; the session is not running)")
         return {thread["commentId"]: mark(entries(thread)[-1]) for thread, _ in items}
@@ -395,7 +402,7 @@ class Watcher:
             if new:
                 changed.append((thread, tab, new))
         if changed:
-            names = self.commands.json(["happyherd", "commander", "list", "--json"])
+            names = self.commands.json(["bellox", "commander", "list", "--json"])
             self.names = [item["name"] for item in (names.get("commanders") or [])]
         pending = state.get("pending") or {"entries": {}}
         for key in set(pending["entries"]) - {thread["commentId"] for thread, _, _ in changed}:
@@ -425,9 +432,9 @@ class Watcher:
             if self.args.tab:
                 session = pages[self.args.tab]["session"]
             elif self.args.dry_run:
-                session = "<BigBoss>"  # a dry run does not look up or start the Assistant
+                session = "<OldBlue>"  # a dry run does not look up or start the Assistant
             else:
-                session = self.commands.json(["happyherd", "session", "ensure-assistant", "--json"])["sessionId"]
+                session = self.commands.json(["bellox", "session", "ensure-assistant", "--json"])["sessionId"]
             sent = self.send(state, session, items, pages)
             handled.update(sent)
             if sent:
@@ -518,18 +525,18 @@ def parser():
         description="Read the hub once and send the User's new comments on one tab to the session named in "
                     "that tab's first line, once. A run that finds nothing new sends nothing.")
     result.add_argument("--hub", required=True, type=name(r"[A-Za-z0-9_-]+", "document ID"), help="Hub document ID")
-    result.add_argument("--account", required=True, help="Google account that gog is signed in with")
+    result.add_argument("--account", required=True, help="Google account that gwscli must be signed in with")
     which = result.add_mutually_exclusive_group(required=True)
     which.add_argument("--tab", type=name(r"[A-Za-z0-9_.-]+", "tab ID"),
                        help="A PM's tab: take the threads anchored on it")
     which.add_argument("--unowned", action="store_true",
-                       help="For Coordinator: threads on tabs whose first line names no PM, and threads with no known "
-                            "tab; send them to BigBoss's session")
+                       help="For OldBlue: threads on tabs whose first line names no PM, and threads with no known "
+                            "tab; send them to OldBlue's session")
     result.add_argument("--start", type=start_time,
                         help="Entries made before this time are never sent. A later value moves a stored start "
                              "forward, an earlier one does not move it back (default: the first run's time)")
     result.add_argument("--profile", type=lambda value: Path(value).expanduser(), metavar="FILE",
-                        help="Shell profile to load for gog, for example ~/.bashrc when it sets the keyring variable")
+                        help="Shell profile to load for gwscli, for example ~/.bashrc")
     result.add_argument("--state-dir", type=lambda value: Path(value).expanduser().resolve(),
                         default=DEFAULT_STATE, help="Folder for what was seen and where (default: %(default)s)")
     result.add_argument("--dry-run", action="store_true",
