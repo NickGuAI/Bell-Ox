@@ -3,6 +3,7 @@
 ```text
 Pull request / main push → install lockfile → lint → types → tests → build → install tarball
 Pull request / main push → hygiene scan of the change (Guard workflow, under a minute)
+Pull request            → sync guard: tests and this file keep up with the code
 Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
 Version tag / manual    → same preparation → GitHub release (created, or kept if it exists)
                                            → npm gets the release's own tarball (when token is set)
@@ -91,6 +92,7 @@ must be tested after import, including a corrected macOS available-memory readin
 | `CI required` | All 12 OS/Node combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
+| `Sync guard` | Source changes come with tests, and new module folders, packages and workflows update this file; see [Sync guard](#sync-guard). |
 
 Select these names after their first completed run. CI does not use path filters,
 so documentation-only pull requests also report the required checks.
@@ -128,6 +130,33 @@ generic, such as a runner's home folder, goes on one line of
 `scripts/hygiene-allow.txt`, with the reason in the pull request description.
 Tests that need a private-looking value assemble it at run time, as
 `scripts/hygiene.test.mjs` does.
+
+## Sync guard
+
+The `Sync guard` job of the Guard workflow checks each pull request against
+two rules. It runs again when the description is edited.
+
+| Rule | Fails when |
+| --- | --- |
+| Tests keep up | A file under `packages/<name>/src/` is added, changed or renamed, and no test in `packages/<name>/` is added or changed. |
+| This file keeps up | A new module folder (`packages/<name>/src/<folder>/`), a new package or a new workflow arrives without a change to `docs/CI.md`. |
+
+Tests are `*.test.*` and `*.spec.*` files, files under `test/`, `tests/` or
+`__tests__/`, and Python `test_*.py` or `*_test.py`. Test helpers (`fake-*`,
+`testing/`, `fixtures/`) and Markdown files count as neither source nor test.
+Deleting source needs no test.
+
+For a mechanical change only (a rename, a move, formatting, generated code),
+add one line to the pull request description:
+
+```text
+Mechanical change: <a reason of at least three words>
+```
+
+The job then passes, reports each waived problem as a warning, and shows the
+line and the waived problems in its summary. Run
+`PR_BODY="$(cat body.md)" node scripts/sync-guard.mjs origin/main HEAD` to see
+the result before pushing.
 
 ## Cut a release
 

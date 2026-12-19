@@ -1,0 +1,150 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { escapeReason, evaluate, isSource, isTest, summarize } from './sync-guard.mjs';
+
+const base = new Set(['packages', 'packages/demo', 'packages/demo/src', 'packages/demo/src/old', 'packages/demo/test']);
+const run = (changes, body = '') => evaluate({
+  changes: changes.map((entry) => ({ status: entry[0], path: entry.slice(2) })), baseDirectories: base, body,
+});
+
+test('files are classified as source, test, or neither', () => {
+  for (const path of ['packages/demo/src/cli.ts', 'packages/demo/src/old/run.mjs', 'packages/demo/src/jobs/observer.py']) {
+    assert.equal(isSource(path), true, path);
+  }
+  for (const path of [
+    'packages/demo/src/old/run.test.mjs', 'packages/demo/src/old/run.spec.ts', 'packages/demo/test/cli.test.mjs',
+    'packages/demo/src/jobs/tests/test_observer.py', 'packages/demo/src/jobs/observer_test.py',
+  ]) {
+    assert.equal(isTest(path), true, path);
+    assert.equal(isSource(path), false, path);
+  }
+  for (const path of [
+    'packages/demo/src/old/fake-store.mjs', 'packages/demo/src/old/testing/fake.mjs', 'packages/demo/src/old/README.md',
+    'packages/demo/package.json', 'scripts/release.mjs', 'docs/CI.md',
+  ]) assert.equal(isSource(path), false, path);
+});
+
+test('a planted source change without a test fails; with a test in the same package it passes', () => {
+  const failed = run(['M packages/demo/src/old/run.ts']);
+  assert.equal(failed.passed, false);
+  assert.deepEqual(failed.problems, [
+    'Source in packages/demo/src changed without a test change in packages/demo: packages/demo/src/old/run.ts',
+  ]);
+  assert.equal(run(['M packages/demo/src/old/run.ts', 'M packages/demo/src/old/run.test.mjs']).passed, true);
+  assert.equal(run(['A packages/demo/src/old/extra.ts', 'A packages/demo/test/extra.test.mjs']).passed, true);
+  assert.equal(run(['M packages/demo/src/old/run.ts', 'M scripts/release.test.mjs']).passed, false);
+  assert.equal(run(['M packages/demo/src/old/run.ts', 'D packages/demo/src/old/run.test.mjs']).passed, false);
+});
+
+test('deletions, test helpers, Markdown and files outside packages need no test', () => {
+  assert.equal(run(['D packages/demo/src/old/run.ts']).passed, true);
+  assert.equal(run(['M packages/demo/src/old/fake-store.mjs', 'M packages/demo/src/old/README.md']).passed, true);
+  assert.equal(run(['M README.md', 'M scripts/release.mjs', 'M packages/demo/package.json']).passed, true);
+});
+
+test('a planted new module folder, package or workflow without docs/CI.md fails', () => {
+  const folder = run(['A packages/demo/src/jobs/index.ts', 'A packages/demo/src/jobs/index.test.mjs']);
+  assert.deepEqual(folder.problems, ['packages/demo/src/jobs added without a change to docs/CI.md']);
+  assert.deepEqual(run(['A packages/other/src/index.ts', 'A packages/other/test/index.test.mjs']).newFolders, ['packages/other']);
+  assert.equal(run(['A packages/other/package.json']).passed, false);
+  const workflow = run(['A .github/workflows/nightly.yml']);
+  assert.deepEqual(workflow.problems, ['.github/workflows/nightly.yml added without a change to docs/CI.md']);
+  assert.equal(run(['R .github/workflows/renamed.yaml']).passed, false);
+
+  assert.equal(run(['A packages/demo/src/jobs/index.ts', 'A packages/demo/src/jobs/index.test.mjs', 'M docs/CI.md']).passed, true);
+  assert.equal(run(['A .github/workflows/nightly.yml', 'M docs/CI.md']).passed, true);
+  assert.equal(run(['M .github/workflows/ci.yml']).passed, true);
+  assert.equal(run(['A packages/demo/src/old/more.ts', 'A packages/demo/src/old/more.test.mjs']).passed, true);
+});
+
+test('the escape line waives the rules only with a reason of three words', () => {
+  const body = 'Renames the helpers.\n\nMechanical change: rename only, no behaviour change\n';
+  assert.equal(escapeReason(body), 'rename only, no behaviour change');
+  assert.equal(escapeReason('  mechanical change:   moved files  '), 'moved files');
+  assert.equal(escapeReason('No escape here'), null);
+
+  const waived = run(['M packages/demo/src/old/run.ts', 'A .github/workflows/nightly.yml'], body);
+  assert.equal(waived.passed, true);
+  assert.equal(waived.waived, true);
+  assert.equal(waived.problems.length, 2);
+  for (const reason of ['Mechanical change:', 'Mechanical change: rename', 'Mechanical change: rename only']) {
+    assert.equal(run(['M packages/demo/src/old/run.ts'], reason).passed, false, reason);
+  }
+  assert.equal(run(['M packages/demo/src/old/run.ts'], 'mechanical change: file moves, no logic').passed, true);
+});
+
+test('the summary shows each rule, the escape and its reason', () => {
+  const waived = summarize(run(['M packages/demo/src/old/run.ts'], 'Mechanical change: rename only, no behaviour change'));
+  assert.match(waived, /\*\*Passed by the escape line\*\*/);
+  assert.match(waived, /\| Escape line \| \*\*used\*\*: Mechanical change: rename only, no behaviour change \|/);
+  assert.match(waived, /Waived:\n- Source in packages\/demo\/src changed without a test change/);
+
+  const failed = summarize(run(['A packages/demo/src/jobs/a.ts'], 'Mechanical change: rename'));
+  assert.match(failed, /\*\*Failed\*\*/);
+  assert.match(failed, /\| Source changes come with tests \| fail \| packages\/demo: 1 source file\(s\), 0 test file\(s\) \|/);
+  assert.match(failed, /added: `packages\/demo\/src\/jobs`; `docs\/CI.md` changed: no/);
+  assert.match(failed, /rejected: the line needs a reason of at least three words \(got "rename"\)/);
+
+  assert.match(summarize(run(['M README.md'])), /\| Source changes come with tests \| no source change \|/);
+});
+
+const script = fileURLToPath(new URL('sync-guard.mjs', import.meta.url));
+
+test('the command reads the change from git, fails, and passes with the escape line', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-'));
+  const identity = '1+bot@users.noreply.github.com';
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
+  const git = (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: directory, encoding: 'utf8', env }).trim();
+  const write = (path, text) => {
+    mkdirSync(join(directory, dirname(path)), { recursive: true });
+    writeFileSync(join(directory, path), text);
+  };
+  const check = (from, to, body) => {
+    const summary = join(directory, '.summary.md');
+    writeFileSync(summary, '');
+    const result = spawnSync(process.execPath, [script, from, to], {
+      cwd: directory, encoding: 'utf8', env: { ...env, GITHUB_ACTIONS: 'true', GITHUB_STEP_SUMMARY: summary, PR_BODY: body },
+    });
+    return { status: result.status, stdout: result.stdout, summary: readFileSync(summary, 'utf8') };
+  };
+  try {
+    git('init', '--quiet');
+    write('packages/demo/src/old/run.ts', 'export const run = 1;\n');
+    write('packages/demo/src/old/run.test.mjs', 'test\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Start');
+    const start = git('rev-parse', 'HEAD');
+    write('packages/demo/src/old/run.ts', 'export const run = 2;\n');
+    write('packages/demo/src/jobs/index.ts', 'export {};\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Change');
+    const change = git('rev-parse', 'HEAD');
+
+    const failed = check(start, change, '');
+    assert.equal(failed.status, 1);
+    assert.match(failed.summary, /packages\/demo: 2 source file\(s\), 0 test file\(s\)/);
+    assert.match(failed.summary, /added: `packages\/demo\/src\/jobs`/);
+    assert.match(failed.stdout, /::error::Sync guard: Source in packages\/demo\/src changed/);
+
+    const waived = check(start, change, 'Moves code.\nMechanical change: generated code moved, no logic change');
+    assert.equal(waived.status, 0, waived.stdout);
+    assert.match(waived.summary, /\*\*used\*\*: Mechanical change: generated code moved, no logic change/);
+    assert.match(waived.stdout, /::warning::Sync guard: /);
+
+    write('packages/demo/src/jobs/index.test.mjs', 'test\n');
+    write('docs/CI.md', 'jobs\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Test and document');
+    const passed = check(start, git('rev-parse', 'HEAD'), '');
+    assert.equal(passed.status, 0, passed.stdout);
+    assert.match(passed.summary, /\*\*Passed\*\*/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
