@@ -1,0 +1,34 @@
+{
+  "name": "bellox",
+  "version": "0.0.0-next.0",
+  "description": "BellOx command line tool (pre-release skeleton)",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "bellox": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NickGuAI/BellOx.git",
+    "directory": "packages/bellox"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test --test-concurrency=1",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "pack:check": "node ../../scripts/pack-check.mjs",
+    "prepack": "npm run build"
+  }
+}
