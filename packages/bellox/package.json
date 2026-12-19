@@ -9,6 +9,7 @@
   },
   "files": [
     "dist",
+    "hub/scripts/watch_comments.py",
     "memory/memory-observer.py",
     "memory/commander-memory-cleanup/SKILL.md",
     "memory/commander-memory-cleanup/scripts",
