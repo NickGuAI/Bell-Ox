@@ -29,7 +29,8 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
 | --- | --- | --- |
 | `{{OWNER}}` | The signed-in Google user, as a person mention | The copy step |
 | `{{HUB_LINK}}`, `{{FOLDER_LINK}}` | The Hub's link and the BellOx Drive folder's link | OldBlue, in the handover |
-| `<…>` in the page and PM Doc templates | The Project's own values | `bellox pm create`, then the PM |
+| `<…>` in the page template | The Project's own values; the first line names the PM's session | The PM, at its setup: `bellox pm create` adds the page with the placeholders in place |
+| `<…>` in the PM Doc template | The PM's record | The PM, at its setup |
 
 ## What the other parts rely on
 
@@ -45,7 +46,7 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 
 ## The copy step is open
 
-`bellox hub ensure` (new, task point f, not built yet) needs the Google adapter of task point (e). What it has to do:
+`bellox hub ensure` (new, task point f, not built yet) needs the Google adapter of task point (e). As `docs/GOOGLE.md` lists it, the adapter copies files and uploads them unconverted, but cannot yet create or write a Google Doc: the copy step needs that operation too. What it has to do:
 
 1. When the BellOx Drive folder has no Hub, create one Google Doc named "BellOx Hub" in it, with one tab per file `template/1-*` to `template/3-*`, in file-name order, the tab named by the file's first heading.
 2. Keep headings, nested lists and their numbering, links and code blocks. The work-item lists of a Project page are numbered 1, a, i.

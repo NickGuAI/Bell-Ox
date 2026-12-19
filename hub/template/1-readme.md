@@ -6,7 +6,8 @@ This Doc is where you give work to your agents and watch it move. Each Project h
  you comment on a Project's page ──► its PM answers in the thread and starts the work
                                      │
  the item's line on the page moves:  ▼
- Not started ──► In Flight ──► Review (waits for you) ──► Completed, with a link
+ Not started ──► In Flight ──► Completed, with a link
+                     └───► Review, when it waits for you
 ```
 
 ## Give work
