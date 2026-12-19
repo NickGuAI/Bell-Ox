@@ -31,7 +31,7 @@ You do this once, in your own terminal. BellOx never runs a sign-in: it opens a 
 3. Sign in for exactly the commands BellOx runs:
 
    ```sh
-   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive create_file" "drive download_file_content" "drive copy_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "sheets get_values" "sheets update_values"
+   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive create_file" "drive download_file_content" "drive copy_file" "drive trash_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "sheets get_values" "sheets update_values"
    ```
 
    This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`.
@@ -68,12 +68,17 @@ In its local config, in a file only you can read: the Google account BellOx uses
 | `drive.upload` | `drive create_file --filePath=… --disableConversionToGoogleType` | the file |
 | `drive.download` | `drive download_file_content --destinationPath=…` | the saved path |
 | `drive.copy` | `drive copy_file` | the copy |
+| `drive.trash` | `drive trash_file --fileId=…` | empty success, returned by the adapter as `{ id }` |
 | `docs.read` | `docs read_doc` | `content` |
 | `docs.listComments` | `drive read_file_content --includeComments` | `commentThreads[]` |
 | `docs.reply` | `drive add_comment_reply` | the reply |
 | `sheets.read`, `sheets.write` | `sheets get_values`, `sheets update_values` (one `--values` per row) | `values`, the update result |
 
 Failures come back as one of: `no-account`, `not-installed`, `not-signed-in`, `wrong-account`, `no-access`, `rate-limited`, `not-found`, `needs-approval` (gwscli asked for a confirmation; BellOx closes its input and never answers one), or `failed`. gwscli exits with 1 for every failure, so BellOx reads the kind from its error text.
+
+The trash operation moves a file to Drive’s trash; it does not permanently delete it.
+Its input and empty response follow Google’s [trash_file reference](https://developers.google.com/workspace/drive/api/reference/mcp/tools_list/trash_file).
+The adapter preserves permission, rate-limit and approval failures. It never answers an approval prompt.
 
 ## Who wrote a comment
 

@@ -139,6 +139,11 @@ export function createWorkspace(gwscli: Gwscli) {
       },
       copy: async (fileId: string, to: { title?: string; parentId?: string } = {}) => fileResult(
         await gwscli.call('drive', 'copy_file', { fileId, title: to.title, parentId: to.parentId }), 'drive copy_file'),
+      /** Moves a file to Drive's trash. Google returns an empty response on success. */
+      trash: async (fileId: string): Promise<GoogleResult<{ id: string }>> => {
+        const result = await gwscli.call('drive', 'trash_file', { fileId });
+        return result.ok ? { ok: true, value: { id: fileId } } : result;
+      },
     },
     docs: {
       /** The document as JSON, with its text and structure. */
