@@ -87,6 +87,15 @@ git diff --exit-code d2822ad635337eda58955b80029b90aa6045ac80 dae93567413a96b3ef
 import commit above. The current checkout deliberately includes the later
 configuration correction and its regression tests. The verifier is unchanged
 and does not exempt these files from its byte-for-byte check.
+## Files changed after the copy
+
+`scripts/verify-import.sh` checks every file of the sliced packages against the
+snapshot, except the files that `runtimeImport.changedPaths` in the manifest
+lists, each with its reason. A file that is neither in the snapshot nor listed
+fails the check. Listed today: the control agent's home expansion fix and its
+test (Windows paths), four Windows-only skips in three server tests (POSIX
+paths), and the self-host package's test script (test discovery rule).
+
 ## Server pair slice
 
 `packages/happyherd-server` (199 files) and `packages/happyherd-server-self-host`

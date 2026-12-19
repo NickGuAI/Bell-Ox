@@ -147,6 +147,18 @@
       {
         "path": "packages/happyherd-server-self-host/package.json",
         "reason": "Its test script lets Node find index.test.cjs instead of naming it, as the repository's test discovery rule requires."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
       }
     ]
   }
