@@ -10,8 +10,8 @@ The path of a new user, from installing BellOx to the first reply that a comment
  1 Node.js and BellOx   4 run it                    9  comments read, authors checked
  2 a coding agent       5 this machine signed in    10 first Project: OldBlue replies
  3 Google sign-in       6 BellOx folder in Drive    11 your comment on its page
-                        7 OldBlue started           12 a worker, if the guard admits it
-                        8 your Hub and its link     13 the manager replies in the thread
+                        7 OldBlue started           12 the manager replies in the thread
+                        8 your Hub and its link     13 a worker, if the guard admits it
                                                     14 kept in memory
 ```
 
@@ -30,7 +30,7 @@ The path of a new user, from installing BellOx to the first reply that a comment
 | 9 | BellOx reads new comments in your Hub and passes on only those from people on its list, by default only you: `bellox hub watch` (New (f)), `bellox access list` (New (g)) | [Who may trigger agents](../hub/template/1-readme.md#who-may-trigger-agents), [who wrote a comment](GOOGLE.md#who-wrote-a-comment) | Not built yet (f, g). Until the author check (g) is built, do not share your Hub |
 | 10 | You comment on the Projects tab to start a Project. OldBlue creates it and its manager, and replies in the thread: `bellox project create` (As is), `bellox pm create` (New (f)) | [Create a Project and its PM](../roles/oldblue.md#create-a-project-and-its-pm) | Not built yet (b, f) |
 | 11 | You comment on the Project's page, and its manager takes the comment | [Give work](../hub/template/1-readme.md#give-work) | Not built yet (f) |
-| 12 | The manager starts a worker from a brief, once the CPU and memory guard admits the start: `bellox session side-chat create` (Adapted (j)) | [RESOURCE-GUARD.md](RESOURCE-GUARD.md) | Not built yet (b, j): the guard's policy is in `main`; no worker start calls it |
-| 13 | The manager replies in the same comment thread | [Replies](../roles/project-manager.md#replies) | Not built yet (f): the Google adapter's reply call is in `main`; nothing posts a reply yet |
-| 14 | OldBlue and the manager keep what they learned for their next session: `bellox memory show` (New (h)) | [MEMORY.md](MEMORY.md), [what the memory jobs need](MEMORY.md#what-the-memory-jobs-need) | Not built yet (h): the design is in `main`; the memory jobs are not |
+| 12 | The manager replies in the same comment thread, before it starts the work | [One job, from comment to accepted result](../roles/project-manager.md#one-job-from-comment-to-accepted-result) | Not built yet (f): the Google adapter's reply call is in `main`; nothing posts a reply yet |
+| 13 | The manager starts a worker from a brief, once the CPU and memory guard admits the start: `bellox session side-chat create` (Adapted (j)) | [RESOURCE-GUARD.md](RESOURCE-GUARD.md) | Not built yet (b, j): the guard's policy is in `main`; no worker start calls it |
+| 14 | OldBlue and the manager keep what they learned for their next session: `bellox memory show` (New (h)) | [MEMORY.md](MEMORY.md), [what the memory jobs need](MEMORY.md#what-the-memory-jobs-need) | Not built yet (h): the design and HappyHerd's memory jobs are in `main`; no command runs them |
 | Optional | A result that is an HTML page becomes a preview in your Vercel account, and you comment on the page: `bellox artifact publish` (New (m)) | [ARTIFACTS.md](ARTIFACTS.md) | Not built yet (m): the code is in `main`; the commands come with the runtime import (b) |
