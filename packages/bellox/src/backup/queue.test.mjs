@@ -53,16 +53,23 @@ function fakeDrive() {
 
 async function fixture(t, options = {}) {
   const home = await mkdtemp(join(tmpdir(), 'bellox-queue-'));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  const queues = [];
+  t.after(async () => {
+    await Promise.all(queues.map((queue) => queue.stop()));
+    await rm(home, { recursive: true, force: true });
+  });
   await mkdir(join(home, 'artifacts'));
   const record = join(home, 'artifacts', 'artifacts.json');
   await writeFile(record, '{"version":1,"artifacts":[]}\n');
   const drive = fakeDrive();
   let time = 1_800_000_000_000;
   const config = { home, gwscli: drive.gwscli, now: () => time, retryMs: 10, maxRetryMs: 40, pollMs: 5, ...options };
-  const queue = createBackupQueue(config);
-  t.after(() => queue.stop());
-  return { home, record, drive, queue, config, advance: (ms) => { time += ms; } };
+  const makeQueue = (overrides = {}) => {
+    const queue = createBackupQueue({ ...config, ...overrides });
+    queues.push(queue);
+    return queue;
+  };
+  return { home, record, drive, queue: makeQueue(), makeQueue, advance: (ms) => { time += ms; } };
 }
 
 async function until(predicate) {
@@ -74,13 +81,12 @@ async function until(predicate) {
 }
 
 test('enqueue is local; a new worker resumes durable snapshots in the managed backups folder', async (t) => {
-  const { home, record, drive, queue, config } = await fixture(t);
+  const { home, record, drive, queue, makeQueue } = await fixture(t);
   const original = await readFile(record);
   const id = await queue.enqueue();
   assert.equal(drive.calls.length, 0);
   assert.equal((await queue.status()).pending, 1);
-  const resumed = createBackupQueue(config);
-  t.after(() => resumed.stop());
+  const resumed = makeQueue();
   await resumed.runOnce();
   const status = await resumed.status();
   assert.equal(status.pending, 0);
@@ -99,7 +105,7 @@ test('enqueue is local; a new worker resumes durable snapshots in the managed ba
 });
 
 test('failed upload leaves local work available and retries the saved bytes after restart', async (t) => {
-  const { record, drive, queue, config, advance } = await fixture(t);
+  const { record, drive, queue, makeQueue, advance } = await fixture(t);
   const original = await readFile(record);
   drive.failUploads = 1;
   await queue.enqueue();
@@ -108,8 +114,7 @@ test('failed upload leaves local work available and retries the saved bytes afte
   assert.match((await queue.status()).lastFailure.message, /rate limited/i);
   assert.deepEqual(await readFile(record), original);
   await writeFile(record, '{"version":1,"artifacts":[{"name":"later"}]}\n');
-  const resumed = createBackupQueue(config);
-  t.after(() => resumed.stop());
+  const resumed = makeQueue();
   await resumed.runOnce();
   assert.equal(drive.uploads, 1, 'backoff survives restart');
   advance(10);
@@ -149,7 +154,7 @@ test('background worker retries without a caller awaiting Drive and stops its ti
   await until(async () => Boolean((await queue.status()).lastFailure));
   advance(10);
   await until(async () => Boolean((await queue.status()).lastSuccess));
-  queue.stop();
+  await queue.stop();
   const calls = drive.calls.length;
   await delay(30);
   assert.equal(drive.calls.length, calls);
@@ -186,7 +191,7 @@ test('a same-name remote file with different bytes is refused and never replaced
 });
 
 test('duplicate backups folders and changed account both refuse upload', async (t) => {
-  const { drive, queue, config, advance } = await fixture(t);
+  const { drive, queue, makeQueue, advance } = await fixture(t);
   const parent = drive.add('BellOx', 'root');
   drive.add('backups', parent.id); drive.add('backups', parent.id);
   await queue.enqueue();
@@ -194,8 +199,7 @@ test('duplicate backups folders and changed account both refuse upload', async (
   assert.equal((await queue.status()).pending, 1);
   assert.equal(drive.uploads, 0);
   advance(10);
-  const other = createBackupQueue({ ...config, gwscli: { ...drive.gwscli, account: 'other@example.com' } });
-  t.after(() => other.stop());
+  const other = makeQueue({ gwscli: { ...drive.gwscli, account: 'other@example.com' } });
   const calls = drive.calls.length;
   await other.runOnce();
   assert.equal(drive.calls.length, calls, 'account mismatch is refused before any network call');
@@ -245,4 +249,52 @@ test('a linked queue folder refuses work and reports the error without touching 
   assert.equal(drive.calls.length, 0);
   assert.deepEqual(await readdir(target), ['marker']);
   assert.equal(await readFile(join(target, 'marker'), 'utf8'), 'unchanged');
+});
+
+test('stop waits for an in-flight upload and its receipt before shutdown completes', async (t) => {
+  const { home, drive, queue } = await fixture(t);
+  let release;
+  drive.block = new Promise((resolve) => { release = resolve; });
+  const id = await queue.enqueue();
+  const running = queue.runOnce();
+  try {
+    await until(() => drive.uploads === 1);
+    let stopped = false;
+    const draining = queue.stop();
+    assert.equal(queue.stop(), draining, 'repeated stop calls share the drain');
+    assert.throws(() => queue.start(), /shutdown/);
+    const stopping = draining.then(() => { stopped = true; });
+    await delay(10);
+    assert.equal(stopped, false, 'shutdown must wait while the upload is held');
+    release();
+    await stopping;
+    const job = JSON.parse(await readFile(join(home, 'backup', 'queue', `${id}.json`), 'utf8'));
+    assert.equal(job.receipt.fileId, [...drive.bytes.keys()][0]);
+  } finally { release(); await running; }
+});
+
+test('stop drains accepted captures, coalesced notifications and failure writes', async (t) => {
+  const { home, drive, queue } = await fixture(t, { maxPending: 1 });
+  queue.request(); queue.request(); // Capture, then a coalesced queue-full failure.
+  await queue.stop();
+  const directory = join(home, 'backup', 'queue');
+  const names = await readdir(directory);
+  assert.equal(names.filter((name) => name.endsWith('.json')).length, 2);
+  assert.equal(names.some((name) => name.endsWith('.tmp')), false);
+  assert.equal(JSON.parse(await readFile(join(directory, 'failure.json'), 'utf8')).kind, 'queue-full');
+  assert.equal(queue.request(), undefined);
+  await assert.rejects(queue.enqueue(), /stopped/);
+  await queue.runOnce();
+  assert.equal(drive.calls.length, 0);
+  queue.start(); // Restart is allowed after shutdown has finished.
+  await until(async () => Boolean((await queue.status()).lastSuccess));
+  await queue.stop();
+});
+
+test('status reads never create state folders, before start or after stop', async (t) => {
+  const { home, queue } = await fixture(t);
+  assert.equal((await queue.status()).pending, 0);
+  await queue.stop();
+  assert.equal((await queue.status()).pending, 0);
+  assert.deepEqual(await readdir(home), ['artifacts']);
 });

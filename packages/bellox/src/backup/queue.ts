@@ -36,6 +36,7 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
  * their concurrent enqueues can exceed the per-instance pending-count limit.
  * Local writers call request(); explicit commands await enqueue() for durability.
  * Neither path waits for Google. start() resumes persisted jobs after a restart.
+ * Await stop() before releasing the home: it drains accepted work and its writes.
  */
 export function createBackupQueue(options: BackupQueueOptions) {
   const home = resolve(options.home), directory = join(home, 'backup', 'queue');
@@ -46,13 +47,16 @@ export function createBackupQueue(options: BackupQueueOptions) {
     throw new Error('Backup retry and polling intervals must be positive integers, with maximum retry at least the initial retry.');
   }
   let timer: ReturnType<typeof setTimeout> | undefined, running = false, active: Promise<void> | undefined;
-  let capturing: Promise<string> | undefined, volatileFailure: BackupFailure | undefined;
+  let capturing: Promise<void> | undefined, volatileFailure: BackupFailure | undefined;
+  let stopped = false, stopping: Promise<void> | undefined;
   let enqueueTail: Promise<void> = Promise.resolve(), requestedAgain = false;
   const account = () => options.gwscli.account?.trim().toLowerCase() ?? '';
   const jobPath = (id: string) => join(directory, `${id}.json`);
 
-  async function folder(path: string) {
-    try { await mkdir(path, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  async function folder(path: string, create = true) {
+    if (create) {
+      try { await mkdir(path, { mode: 0o700 }); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    }
     if (!(await lstat(path)).isDirectory()) throw new QueueError('unsafe-path', 'Backup state folders must be real directories.');
   }
   async function initialize() {
@@ -90,8 +94,9 @@ export function createBackupQueue(options: BackupQueueOptions) {
     }
     return job;
   }
-  async function ids() {
-    await initialize();
+  async function ids(create = true) {
+    if (create) await initialize();
+    else for (const path of [home, join(home, 'backup'), directory]) await folder(path, false);
     return (await readdir(directory)).filter((name) => name.endsWith('.json') && ID.test(name.slice(0, -5))).map((name) => name.slice(0, -5)).sort();
   }
   function failure(error: unknown, snapshotId?: string): BackupFailure {
@@ -118,10 +123,14 @@ export function createBackupQueue(options: BackupQueueOptions) {
     await atomic(jobPath(job.id), job);
     return job.id;
   }
-  function enqueue(): Promise<string> {
+  function acceptEnqueue(): Promise<string> {
     const next = enqueueTail.then(capture).catch(async (error: unknown) => { await recordFailure(error); throw error; });
     enqueueTail = next.then(() => {}, () => {});
     return next;
+  }
+  function enqueue(): Promise<string> {
+    if (stopped) return Promise.reject(new QueueError('stopped', 'Backup queue is stopped. Start it before enqueueing.'));
+    return acceptEnqueue();
   }
   function matches(file: DriveFile, parentId: string, title: string, mimeType: string) {
     return file.id && file.title === title && file.mimeType === mimeType && !file.trashed
@@ -187,6 +196,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
     }
   }
   function runOnce(): Promise<void> {
+    if (stopped) return active ?? Promise.resolve();
     if (!active) active = work().catch((error: unknown) => recordFailure(error)).finally(() => { active = undefined; });
     return active;
   }
@@ -195,18 +205,39 @@ export function createBackupQueue(options: BackupQueueOptions) {
     timer = setTimeout(() => { timer = undefined; void runOnce().finally(schedule); }, pollMs);
     timer.unref();
   }
-  function request(): void {
-    if (capturing) { requestedAgain = true; return; }
-    capturing = enqueue();
-    void capturing.catch(() => {}).finally(() => {
+  function captureRequested(): void {
+    capturing = acceptEnqueue().then(() => {}, () => {}).finally(() => {
       capturing = undefined;
-      if (requestedAgain) { requestedAgain = false; request(); }
+      if (requestedAgain) { requestedAgain = false; captureRequested(); }
     });
+  }
+  function request(): void {
+    if (stopped) return;
+    if (capturing) { requestedAgain = true; return; }
+    captureRequested();
+  }
+  function stop(): Promise<void> {
+    stopped = true;
+    running = false;
+    if (timer) clearTimeout(timer);
+    timer = undefined;
+    stopping ??= (async () => {
+      // A notification accepted during capture can append one more capture.
+      // Drain until that chain and any upload/failure bookkeeping have settled.
+      for (;;) {
+        const tail = enqueueTail;
+        await Promise.all([tail, capturing, active]);
+        if (tail === enqueueTail && !capturing && !active) return;
+      }
+    })().finally(() => { stopping = undefined; });
+    return stopping;
   }
   async function status() {
     const status: { pending: number; lastSuccess?: BackupReceipt; lastFailure?: BackupFailure } = { pending: 0 };
     let jobs: string[];
-    try { jobs = await ids(); } catch (error) { return { ...status, lastFailure: volatileFailure ?? failure(error) }; }
+    try { jobs = await ids(false); } catch (error) {
+      return { ...status, lastFailure: volatileFailure ?? (missing(error) ? undefined : failure(error)) };
+    }
     try {
       const saved = JSON.parse((await readSafe(join(directory, 'failure.json'), 16_384)).toString('utf8')) as BackupFailure;
       if (typeof saved.kind === 'string' && typeof saved.message === 'string' && Number.isFinite(saved.at)) status.lastFailure = saved;
@@ -222,8 +253,10 @@ export function createBackupQueue(options: BackupQueueOptions) {
     if (volatileFailure && (!status.lastFailure || volatileFailure.at >= status.lastFailure.at)) status.lastFailure = volatileFailure;
     return status;
   }
-  return { enqueue, request, runOnce, status,
-    start() { running = true; schedule(); },
-    stop() { running = false; if (timer) clearTimeout(timer); timer = undefined; },
+  return { enqueue, request, runOnce, status, stop,
+    start() {
+      if (stopping) throw new QueueError('stopping', 'Wait for backup shutdown before restarting.');
+      stopped = false; running = true; schedule();
+    },
   };
 }
