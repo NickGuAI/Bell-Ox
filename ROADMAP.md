@@ -66,7 +66,7 @@ Status words: Not started, In progress, In review, Done, Later. "–" means no p
 
 Decided on 19 December 2026. Runs after the runtime import (b).
 
-- The BellOx command line tool deploys each HTML artifact as a preview in the user's own Vercel account and returns the link.
+- An HTML artifact is deployed only when `bellox artifact publish` is run: the command deploys it as a preview in the user's own Vercel account and returns the link. Nothing is uploaded by default (d).
 - The user comments on the rendered page with Vercel's built-in comments.
 - The agent reads new threads, replies and resolves them with the `vercel comments` command and its JSON output. BellOx polls for new threads; it uses no webhook.
 - Known limits:

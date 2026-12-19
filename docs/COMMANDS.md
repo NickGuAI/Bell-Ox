@@ -189,7 +189,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 
 ## HTML artifacts (Vercel)
 
-Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account. People comment on the rendered page with Vercel's built-in comments, and the agent answers through [`vercel comments`](https://vercel.com/docs/cli/comments). All three commands are proposals.
+Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML artifact becomes a preview in the user's own Vercel account only when `bellox artifact publish` is run; nothing is uploaded by default. People comment on the rendered page with Vercel's built-in comments, and the agent answers through [`vercel comments`](https://vercel.com/docs/cli/comments). All three commands are proposals.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
