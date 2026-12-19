@@ -140,6 +140,10 @@ and the expected public-file path uses native resolution. The routes themselves
 are unchanged. The manifest records why these three test files differ from
 the import snapshot.
 
+`usageAggregation.spec.ts` checks that delayed retries are filtered and bucketed
+by their immutable event time. It explicitly requests UTC for its UTC-midnight
+expectation, so the same test runs correctly in a contributor's local timezone.
+
 ## CI matrix
 
 Each pull request and push to `main` runs the checks on `ubuntu-latest`,

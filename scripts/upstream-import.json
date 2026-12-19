@@ -133,6 +133,10 @@
     ],
     "changedPaths": [
       {
+        "path": "packages/happyherd-server/sources/app/api/routes/usageAggregation.spec.ts",
+        "reason": "Passes UTC explicitly in the delayed-retry aggregation test to match its UTC midnight expectation on contributors' non-UTC machines."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/api/publicLocalFilePath.spec.ts",
         "reason": "Uses path.resolve for the expected native absolute path and runs the public local-file access checks on every system, including Windows."
       },
