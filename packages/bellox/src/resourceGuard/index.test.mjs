@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { freemem, platform, totalmem } from 'node:os';
 import {
   DEFAULT_RESOURCE_GUARD_LIMITS,
-  decideResourceGuard,
+  decideResourceGuard as decideForPlatform,
   resolveResourceGuardLimits,
 } from '../../dist/resourceGuard/index.js';
+
+// General boundary cases model Linux; production calls must supply a platform.
+const decideResourceGuard = (sample, options = {}) => decideForPlatform(sample, { platform: 'linux', ...options });
 
 // Same receipt shape as the pinned daemon sampler; all figures are synthetic.
 function reading(cpu = 25, used = 40, total = 100) {
@@ -102,22 +106,57 @@ test('Windows receipt uses sampled CPU busy percent with no load average', () =>
   sample.status = 'partial';
   sample.loadAverage = { oneMinute: null, fiveMinutes: null, fifteenMinutes: null };
   sample.memory.swapUsedBytes = null;
-  const result = decideResourceGuard(sample);
+  const result = decideResourceGuard(sample, { platform: 'win32' });
   assert.equal(result.allowed, false);
   assert.deepEqual(result.unavailableMetrics, []);
   sample.cpu.busyPercent = 25;
-  assert.equal(decideResourceGuard(sample).reason, 'within-limits');
+  assert.equal(decideResourceGuard(sample, { platform: 'win32' }).reason, 'within-limits');
   sample.memory.usedBytes = 99;
-  assert.equal(decideResourceGuard(sample).allowed, false);
+  assert.equal(decideResourceGuard(sample, { platform: 'win32' }).allowed, false);
 });
 
-test('Linux/macOS load averages do not replace or override CPU busy percent', () => {
+test('Linux load averages do not replace or override CPU busy percent', () => {
   const sample = reading();
   sample.loadAverage = { oneMinute: 500, fiveMinutes: 500, fifteenMinutes: 500 };
   assert.equal(decideResourceGuard(sample).allowed, true);
   sample.cpu.busyPercent = 99;
   sample.loadAverage.oneMinute = 0;
   assert.equal(decideResourceGuard(sample).allowed, false);
+});
+
+test('idle Mac cache usage cannot refuse admission, but CPU still can', () => {
+  for (const used of [89.7, 90, 94.5, 99]) {
+    const result = decideResourceGuard(reading(25, used), { platform: 'darwin' });
+    assert.equal(result.allowed, true);
+    assert.equal(result.reason, 'reading-unavailable');
+    assert.equal(result.memoryCheck, 'macos-sampler-unusable');
+    assert.ok(Math.abs(result.observed.memoryUsedPercent - used) < 1e-10);
+    assert.deepEqual(result.unavailableMetrics, ['memoryUsedPercent']);
+    assert.match(result.message, /macOS total-minus-free memory includes cache/);
+    assert.match(result.message, /until the sampler is corrected/);
+    const busy = decideResourceGuard(reading(95, used), { platform: 'darwin' });
+    assert.equal(busy.allowed, false);
+    assert.deepEqual(busy.violations.map(v => v.metric), ['cpuBusyPercent']);
+  }
+});
+
+test('Linux and Windows continue enforcing the memory limit', () => {
+  for (const platform of ['linux', 'win32']) {
+    const result = decideResourceGuard(reading(25, 94.5), { platform });
+    assert.equal(result.allowed, false);
+    assert.equal(result.memoryCheck, 'enforced');
+    assert.deepEqual(result.violations.map(v => v.metric), ['memoryUsedPercent']);
+  }
+});
+
+test('CI host total/free reading obeys platform memory policy', { skip: !['darwin', 'linux', 'win32'].includes(platform()) }, () => {
+  // Real host memory with an idle CPU fixture isolates this policy. This is
+  // test input, not another production sampler.
+  const total = totalmem();
+  const used = total - Math.min(total, freemem());
+  const result = decideResourceGuard(reading(0, used, total), { platform: platform() });
+  assert.equal(result.allowed, platform() === 'darwin' || used / total <= 0.9);
+  if (platform() === 'darwin') assert.equal(result.memoryCheck, 'macos-sampler-unusable');
 });
 
 test('a failed reading fails open with an explicit warning', () => {

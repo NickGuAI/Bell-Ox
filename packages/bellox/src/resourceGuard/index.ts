@@ -31,6 +31,7 @@ export function resolveResourceGuardLimits(
 }
 
 export type ResourceMetric = 'cpuBusyPercent' | 'memoryUsedPercent';
+export type ResourceGuardPlatform = 'linux' | 'darwin' | 'win32';
 export type ResourceViolation = {
   metric: ResourceMetric;
   observedPercent: number;
@@ -38,6 +39,8 @@ export type ResourceViolation = {
 };
 
 type DecisionDetails = {
+  platform: ResourceGuardPlatform;
+  memoryCheck: 'enforced' | 'unavailable' | 'macos-sampler-unusable';
   sampledAt: string | null;
   readingStatus: ResourceReading['status'];
   observed: Record<ResourceMetric, number | null>;
@@ -83,7 +86,7 @@ function percent(value: number | null): string {
  */
 export function decideResourceGuard(
   reading: ResourceReading | null,
-  options: { limits?: Partial<ResourceGuardLimits>; override?: boolean } = {},
+  options: { platform: ResourceGuardPlatform; limits?: Partial<ResourceGuardLimits>; override?: boolean },
 ): ResourceGuardDecision {
   const limits = resolveResourceGuardLimits(options.limits);
   const cpu = reading?.cpu.busyPercent;
@@ -94,20 +97,27 @@ export function decideResourceGuard(
   };
   const violations: ResourceViolation[] = [];
   const unavailableMetrics: ResourceMetric[] = [];
+  const memoryCheck = options.platform === 'darwin'
+    ? 'macos-sampler-unusable' as const
+    : memoryRatio === null ? 'unavailable' as const : 'enforced' as const;
   for (const [metric, limitPercent] of [
     ['cpuBusyPercent', limits.maxCpuBusyPercent],
     ['memoryUsedPercent', limits.maxMemoryUsedPercent],
   ] as const) {
     const value = observed[metric];
-    if (value === null) unavailableMetrics.push(metric);
+    if (value === null || (metric === 'memoryUsedPercent' && memoryCheck === 'macos-sampler-unusable')) unavailableMetrics.push(metric);
     // Compare memory ratios before scaling: e.g. 7 / 100 * 100 is slightly > 7.
     else if (metric === 'memoryUsedPercent'
       ? memoryRatio !== null && memoryRatio > limitPercent / 100
       : value > limitPercent) violations.push({ metric, observedPercent: value, limitPercent });
   }
   const measurements = `CPU busy ${percent(observed.cpuBusyPercent)} (limit ${percent(limits.maxCpuBusyPercent)}); memory used ${percent(observed.memoryUsedPercent)} (limit ${percent(limits.maxMemoryUsedPercent)})`;
-  const warning = unavailableMetrics.length ? '; warning: unavailable metrics were not checked' : '';
+  const warning = memoryCheck === 'macos-sampler-unusable'
+    ? '; warning: macOS total-minus-free memory includes cache and cannot refuse starts until the sampler is corrected'
+    : unavailableMetrics.length ? '; warning: unavailable metrics were not checked' : '';
   const details = {
+    platform: options.platform,
+    memoryCheck,
     sampledAt: reading?.sampledAt ?? null,
     readingStatus: reading?.status ?? 'failed' as const,
     observed,

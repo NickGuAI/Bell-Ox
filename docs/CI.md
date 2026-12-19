@@ -59,6 +59,18 @@ Node 20 is end-of-life. Use a maintained LTS line for development and deployment
 the Node 20 matrix entry does not imply upstream security support. See the
 [Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
 
+## Resource guard
+
+Resource-guard tests run through `npm test` on every OS/Node matrix entry.
+They prove defaults/config, CPU and memory boundaries, explicit override,
+failed/partial readings, and serializable refusal details. macOS fixtures cover
+idle total-minus-free readings of 89.7–94.5%: memory cannot refuse, while CPU
+still can. Linux/Windows fixtures continue enforcing memory. A host-memory test
+also feeds each runner's real total/free values into the platform policy with
+an idle CPU fixture; it must never reject macOS because of that memory value.
+This is policy verification only. The production sampler and daemon integration
+must be tested after import, including a corrected macOS available-memory reading.
+
 ## Maintainer setup
 
 1. Require pull requests for `main` and require the CI checks listed below in a

@@ -11,7 +11,8 @@ not yet protect session starts.**
 | Metric | Default maximum | Calculation |
 | --- | --- | --- |
 | CPU busy | 85% | Existing sampler's `cpu.busyPercent` |
-| Memory used | 90% | `memory.usedBytes / memory.totalBytes * 100` |
+| Memory used (Linux/Windows) | 90% | `memory.usedBytes / memory.totalBytes * 100` |
+| Memory used (macOS, step 1) | Not enforced | Existing total-minus-free reading includes cache and is unusable for refusal |
 
 A new start is refused if either available measurement is **greater than** its
 limit. Equality is allowed. These defaults leave headroom for the host; they
@@ -25,6 +26,7 @@ There is no environment-variable or configuration-file reader in this module.
 
 ```ts
 const decision = decideResourceGuard(reading, {
+  platform: 'linux', // Caller must supply linux, darwin or win32.
   limits: { maxCpuBusyPercent: 80, maxMemoryUsedPercent: 85 },
 });
 ```
@@ -51,10 +53,20 @@ average (which the sampler returns as null). Missing load or swap readings do
 not disable valid CPU or memory checks, even when the receipt says `partial`.
 
 Linux memory uses `/proc/meminfo` available memory when readable, with the
-existing Node total/free memory fallback. macOS and Windows use the sampler's
-Node total/free memory figures. This is the existing usage measure, not a new
-OS memory-pressure detector; cache/reclaimable-memory accounting can differ
-across platforms.
+existing Node total/free memory fallback. Windows uses the sampler's Node
+total/free memory figures.
+
+**macOS memory does not refuse starts in step 1.** Its existing sampler uses
+total minus free, counting cached memory as used; idle Macs can report
+89.7–94.5%, above the 90% threshold without being out of memory. Waiting does
+not fix that accounting. The caller must pass `platform: 'darwin'`; the result
+retains the number but marks `memoryCheck: 'macos-sampler-unusable'`, lists
+memory in `unavailableMetrics`, and explains why in its text. CPU still refuses
+above its limit. This is an explicit temporary gap in memory protection.
+
+**Step 2 requirement:** correct macOS memory accounting at the existing
+`daemon/hostResourceUsage.ts` sampler owner, test it on macOS, then enable the
+memory limit there. Do not add a second sampler in the policy module.
 
 ## Missing or failed readings
 
@@ -75,6 +87,8 @@ Refusal has the typed `ResourceGuardRefusal` shape:
 ```json
 {
   "allowed": false,
+  "platform": "linux",
+  "memoryCheck": "enforced",
   "code": "RESOURCE_LIMIT_EXCEEDED",
   "retryable": true,
   "sampledAt": "2026-01-01T00:00:00.000Z",
@@ -115,8 +129,10 @@ samples cannot predict future worker peaks; this guard is not a resource quota.
 On the current package skeleton, run `npm ci`, then `npm test`,
 `npm run typecheck`, and `npm run lint` from the repository root. The adjacent
 `index.test.mjs` uses the skeleton's Node test runner against compiled code,
-with test concurrency one. All readings are injected synthetic fixtures;
-tests never sample the host or start a provider. Coverage includes defaults,
+with test concurrency one. Boundary readings are injected synthetic fixtures;
+a separate CI test feeds the runner's real total/free memory values into the
+platform policy with an idle CPU fixture. Tests never start a provider.
+Coverage includes defaults,
 config validation/overrides, thresholds, each refusal, explicit bypass,
 Windows null-load receipts, partial/failed readings, invalid values, and JSON
 serialization of the actionable refusal. Runtime import may adopt Vitest;
