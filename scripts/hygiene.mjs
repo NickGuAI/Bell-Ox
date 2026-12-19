@@ -2,9 +2,13 @@
 // added lines and new file names of the diff, every commit message and commit
 // identity in the range, and the pull request's title and description.
 // Patterns are generic; scripts/hygiene-allow.txt lists the accepted exceptions.
+// A file imported unchanged from an accepted upstream commit (same Git blob, by
+// the mapping of an upstream-import.json manifest) is exempt, except for
+// ordinary e-mail address, home path and document link checks.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const HOME_PATH_UNIX = /(?<=^|[\s"'`([{<>=,;:|*])(?<!(?:^|[^A-Za-z0-9])[A-Za-z]:)(?:file:\/\/)?(?:\/(?:var|usr|export|mnt\/[A-Za-z]))?\/(?:home|Users)\/[A-Za-z0-9._-]+/g;
@@ -79,20 +83,36 @@ export function isAcceptedEmail(address) {
 
 export const normalize = (text) => text.toLowerCase().replace(/^file:\/\//, '').replace(/\\+/g, '/');
 
-export function parseAllowList(text) {
-  return new Set(text.split(/\r?\n/).map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#')).map(normalize));
+const UPSTREAM_LINE = /^upstream\s+(\S+)\s+([0-9a-f]{40})$/;
+
+// The allow list: literals, plus "upstream <repository> <commit>" lines naming
+// the accepted sources of imported files.
+export function parseConfig(text) {
+  const config = { allow: new Set(), upstreams: [] };
+  for (const line of text.split(/\r?\n/).map((entry) => entry.trim())) {
+    if (!line || line.startsWith('#')) continue;
+    const upstream = UPSTREAM_LINE.exec(line);
+    if (upstream) config.upstreams.push({ repository: upstream[1], commit: upstream[2] });
+    else config.allow.add(normalize(line));
+  }
+  return config;
 }
+
+export const parseAllowList = (text) => parseConfig(text).allow;
 
 function* matches(pattern, line) {
   for (const match of line.matchAll(pattern)) yield match;
 }
 
-// Returns every private literal on one line of text, except allowed ones.
-export function scanLine(line, allow = new Set()) {
+// Returns every private literal on one line of text, except allowed ones. On a
+// line of an exempt file, e-mail, home path and document link checks remain.
+export function scanLine(line, allow = new Set(), { exempt = false } = {}) {
   const found = [];
   const add = (kind, value) => {
-    if (!allow.has(normalize(value))) found.push({ kind, value });
+    const alwaysChecked = ['e-mail address', 'home path', 'document or session link'].includes(kind);
+    if ((!exempt || alwaysChecked) && !allow.has(normalize(value))) {
+      found.push({ kind, value });
+    }
   };
   for (const pattern of [HOME_PATH_UNIX, HOME_PATH_WINDOWS]) {
     for (const [value] of matches(pattern, line)) {
@@ -137,6 +157,56 @@ export function scanIdentity(role, name, email, allow = new Set()) {
     found.push({ kind: `${role} e-mail is not a GitHub noreply address`, value: email });
   }
   return found;
+}
+
+const sameRepository = (a, b) => {
+  const key = (url) => url.trim().toLowerCase().replace(/\/+$/, '').replace(/\.git$/, '');
+  return key(a) === key(b);
+};
+
+// Which changed files are byte-identical to their upstream file. Each manifest
+// ({ path, data: { repository, commit, mappings: [{ source, target }] } }) must
+// name an accepted upstream; a changed file under a mapping's target is exempt
+// when its blob equals the blob of the same file under the mapping's source.
+// upstreamTree(repository, commit) returns a Map of path to blob, or throws.
+export function findExempt({ changed, manifests, headBlobs, upstreams, upstreamTree }) {
+  const exempt = new Map();
+  const report = [];
+  for (const { path, data } of manifests) {
+    const entry = { manifest: path, upstream: `${data?.repository}@${String(data?.commit).slice(0, 7)}`, files: 0, differ: 0, note: '' };
+    report.push(entry);
+    const mappings = Array.isArray(data?.mappings) ? data.mappings.filter((mapping) =>
+      typeof mapping?.source === 'string' && typeof mapping?.target === 'string' && mapping.target) : [];
+    if (!upstreams.some((accepted) => typeof data?.repository === 'string' &&
+      sameRepository(accepted.repository, data.repository) && accepted.commit === data?.commit)) {
+      entry.note = 'not an accepted upstream commit; its files are scanned';
+      continue;
+    }
+    const mapped = [];
+    for (const file of changed) {
+      const mapping = mappings.filter((candidate) => file === candidate.target || file.startsWith(`${candidate.target.replace(/\/+$/, '')}/`))
+        .sort((a, b) => b.target.length - a.target.length)[0];
+      if (mapping && !exempt.has(file)) mapped.push([file, `${mapping.source.replace(/\/+$/, '')}${file.slice(mapping.target.replace(/\/+$/, '').length)}`]);
+    }
+    if (mapped.length === 0) continue;
+    let tree;
+    try {
+      tree = upstreamTree(data.repository, data.commit);
+    } catch (error) {
+      entry.note = `could not read the upstream (${String(error.message).split('\n')[0]}); nothing is exempt`;
+      entry.differ = mapped.length;
+      continue;
+    }
+    for (const [file, source] of mapped) {
+      if (headBlobs.get(file) !== undefined && tree.get(source) === headBlobs.get(file)) {
+        exempt.set(file, { manifest: path, source });
+        entry.files += 1;
+      } else {
+        entry.differ += 1;
+      }
+    }
+  }
+  return { exempt, report };
 }
 
 // Added lines of a unified diff produced with --unified=0, with their new line numbers.
@@ -198,11 +268,51 @@ export function readRange(base, head) {
   return { lines: addedLines(diff), paths, commits, notes };
 }
 
-export function scanChange({ lines, paths, commits, title = '', body = '' }, allow = new Set()) {
+function lsTree(ref, directory) {
+  const blobs = new Map();
+  const where = directory ? ['-C', directory] : [];
+  for (const entry of git([...where, 'ls-tree', '-r', '-z', ref]).split('\0')) {
+    const match = /^\d+ blob ([0-9a-f]+)\t([\s\S]+)$/.exec(entry);
+    if (match) blobs.set(match[2], match[1]);
+  }
+  return blobs;
+}
+
+// The upstream's file listing at one commit: from HYGIENE_UPSTREAM_DIR when set
+// (a local clone that has the commit), else fetched without file contents.
+export function fetchUpstreamTree(repository, commit) {
+  if (process.env.HYGIENE_UPSTREAM_DIR) return lsTree(commit, process.env.HYGIENE_UPSTREAM_DIR);
+  const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-upstream-'));
+  try {
+    git(['init', '--quiet', '--bare', directory]);
+    git(['-C', directory, 'remote', 'add', 'upstream', repository]);
+    git(['-C', directory, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', 'upstream', commit]);
+    return lsTree(commit, directory);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+// Exemptions for the files a change touches, from every upstream-import.json at head.
+export function readExemptions(head, changed, upstreams, upstreamTree = fetchUpstreamTree) {
+  const headBlobs = lsTree(head);
+  const manifests = [...headBlobs.keys()].filter((path) => /(?:^|\/)upstream-import\.json$/.test(path)).map((path) => {
+    try {
+      return { path, data: JSON.parse(git(['show', `${head}:${path}`])) };
+    } catch {
+      return { path, data: null };
+    }
+  });
+  if (manifests.length === 0) return { exempt: new Map(), report: [] };
+  return findExempt({ changed: [...new Set(changed)], manifests, headBlobs, upstreams, upstreamTree });
+}
+
+export function scanChange({ lines, paths, commits, title = '', body = '' }, allow = new Set(), { exempt = new Map() } = {}) {
   const findings = [];
   const record = (where, found, file, line) => {
     for (const finding of found) findings.push({ where, file, line, ...finding });
   };
+  const options = (file) => ({ exempt: exempt.has(file) });
   for (const commit of commits) {
     const short = commit.sha.slice(0, 7);
     record(`commit ${short} author`, scanIdentity('author', commit.authorName, commit.authorEmail, allow));
@@ -211,8 +321,8 @@ export function scanChange({ lines, paths, commits, title = '', body = '' }, all
       record(`commit ${short} message line ${index + 1}`, scanLine(text, allow));
     });
   }
-  for (const path of paths) record(`file name ${path}`, scanLine(path, allow), path, 1);
-  for (const { file, line, text } of lines) record(`${file}:${line}`, scanLine(text, allow), file, line);
+  for (const path of paths) record(`file name ${path}`, scanLine(path, allow, options(path)), path, 1);
+  for (const { file, line, text } of lines) record(`${file}:${line}`, scanLine(text, allow, options(file)), file, line);
   record('pull request title', scanLine(title, allow));
   body.split(/\r?\n/).forEach((text, index) => {
     record(`pull request description line ${index + 1}`, scanLine(text, allow));
@@ -227,10 +337,18 @@ const cell = (text) => text.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
 const annotationProperty = (text) => text.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
   .replace(/:/g, '%3A').replace(/,/g, '%2C');
 
-export function summarize(findings, stats, notes = []) {
+export function summarize(findings, stats, notes = [], report = []) {
+  const imports = report.filter((entry) => entry.files > 0 || entry.differ > 0 || entry.note);
   const scanned = `${stats.commits} commit(s), ${stats.lines} added line(s), ${stats.paths} new file name(s) and the pull request text`;
   const out = ['## Hygiene', ''];
   for (const note of notes) out.push(`> ${note}`, '');
+  if (imports.length > 0) {
+    out.push(`**Imported unchanged:** ${stats.exemptFiles ?? 0} file(s) and ${stats.exemptLines ?? 0} line(s) are exempt: each file is`,
+      'byte-identical (same Git blob) to the same file at the accepted upstream commit its manifest maps it from.',
+      'Their lines retain the ordinary e-mail address, home path and document link checks.', '',
+      '| Manifest | Upstream | Exempt files | Scanned: differ from upstream | Note |', '| --- | --- | --- | --- | --- |',
+      ...imports.map((entry) => `| \`${cell(entry.manifest)}\` | ${cell(entry.upstream)} | ${entry.files} | ${entry.differ} | ${cell(entry.note || '–')} |`), '');
+  }
   if (findings.length === 0) {
     out.push(`No private literal found in ${scanned}.`);
   } else {
@@ -244,11 +362,12 @@ export function summarize(findings, stats, notes = []) {
 }
 
 function main() {
-  const allow = parseAllowList(readFileSync(new URL('hygiene-allow.txt', import.meta.url), 'utf8'));
+  const { allow, upstreams } = parseConfig(readFileSync(new URL('hygiene-allow.txt', import.meta.url), 'utf8'));
   const base = process.env.HYGIENE_BASE || process.argv[2] || 'origin/main';
   const head = process.env.HYGIENE_HEAD || process.argv[3] || 'HEAD';
   const change = readRange(base, head);
-  const findings = scanChange({ ...change, title: process.env.PR_TITLE ?? '', body: process.env.PR_BODY ?? '' }, allow);
+  const { exempt, report } = readExemptions(head, [...change.paths, ...change.lines.map((line) => line.file)], upstreams);
+  const findings = scanChange({ ...change, title: process.env.PR_TITLE ?? '', body: process.env.PR_BODY ?? '' }, allow, { exempt });
   const inCi = process.env.GITHUB_ACTIONS === 'true';
   for (const finding of findings) {
     const shown = inCi ? mask(finding.value) : finding.value;
@@ -257,13 +376,17 @@ function main() {
       console.log(`::error file=${annotationProperty(finding.file)},line=${finding.line}::Private literal (${finding.kind})`);
     }
   }
-  const stats = { commits: change.commits.length, lines: change.lines.length, paths: change.paths.length };
-  const summary = summarize(findings, stats, change.notes);
+  const stats = {
+    commits: change.commits.length, lines: change.lines.length, paths: change.paths.length,
+    exemptFiles: exempt.size, exemptLines: change.lines.filter((line) => exempt.has(line.file)).length,
+  };
+  const summary = summarize(findings, stats, change.notes, report);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
   console.log(summary.trim());
   process.exitCode = findings.length > 0 ? 1 : 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// The real path: run through a symbolic link, the command must still run, never pass silently.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   main();
 }

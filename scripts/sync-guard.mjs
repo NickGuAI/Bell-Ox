@@ -6,7 +6,7 @@
 // docs/CI.md (section "What CI proves") must name every module folder and only
 // paths that exist; the escape line does not waive that.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -211,6 +211,7 @@ function main() {
   process.exitCode = result.passed ? 0 : 1;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+// The real path: run through a symbolic link, the command must still run, never pass silently.
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(resolve(process.argv[1]))).href) {
   main();
 }

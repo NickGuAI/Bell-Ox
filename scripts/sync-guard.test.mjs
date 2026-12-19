@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -234,6 +234,32 @@ test('the command reads the change and the map from git; the escape waives only 
     assert.equal(passed.status, 0, passed.stdout);
     assert.match(passed.summary, /\*\*Passed\*\*/);
     assert.match(passed.summary, /\| pass \| 2 task point row\(s\), 4 path\(s\) \|/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the command runs when started through a symbolic link, and does not pass silently', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-link-'));
+  const repo = join(directory, 'repo');
+  const identity = '1+bot@users.noreply.github.com';
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
+  const git = (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: repo, encoding: 'utf8', env }).trim();
+  try {
+    mkdirSync(join(repo, 'packages', 'demo', 'src'), { recursive: true });
+    git('init', '--quiet');
+    writeFileSync(join(repo, 'packages', 'demo', 'src', 'run.ts'), 'export const run = 1;\n');
+    git('add', '.');
+    git('commit', '--quiet', '-m', 'Start');
+    const start = git('rev-parse', 'HEAD');
+    writeFileSync(join(repo, 'packages', 'demo', 'src', 'run.ts'), 'export const run = 2;\n');
+    git('commit', '--quiet', '-am', 'Edit without a test');
+    const link = join(directory, 'linked-scripts');
+    symlinkSync(dirname(script), link, 'junction');
+    const result = spawnSync(process.execPath, [join(link, 'sync-guard.mjs'), start, 'HEAD'], { cwd: repo, encoding: 'utf8', env });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /## Sync guard/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
