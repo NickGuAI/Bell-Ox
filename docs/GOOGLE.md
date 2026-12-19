@@ -38,9 +38,25 @@ You do this once, in your own terminal. BellOx never runs a sign-in: it opens a 
 
 gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all.
 
+## The BellOx folder
+
+BellOx keeps its files in one folder named `BellOx` at the top of your My Drive. You do not choose it.
+
+```text
+saved folder for this account? ──yes──► still a folder, not in the trash? ──yes──► use it (no search)
+        │ no                                      │ deleted or in the trash
+        ▼                                         ▼
+search the top of My Drive: folders named "BellOx" that you own, not in the trash
+        ├─ none ──────► create it ──┐
+        ├─ one ───────► use it ─────┴──► save { account, id, name }
+        └─ two or more ► stop: list them, change nothing, ask you to keep one
+```
+
+Running it again finds the saved folder by ID and changes nothing, even after you rename or move it. If checking the saved folder fails for another reason (no access, a rate limit, sign-in), BellOx stops and keeps it.
+
 ## What BellOx stores
 
-No Google token or password. gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
+In its local config, in a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
 
 ## What each operation runs
 
@@ -67,7 +83,7 @@ gwscli names a comment's author only by display name: `commentThreads[].headPost
 
 No sign-in and no call to Google was made to build this. The command lines and output shapes come from gwscli 1.0.24's `--help` and `--schema`, Google's reference pages, and gwscli's own error messages. A live check, which needs your consent, is still to do. It should confirm:
 
-- that `create_file` makes a folder from `--contentMimeType`;
+- that `create_file` makes a folder from `--contentMimeType`, and that the folder search (`parentId = 'root'`, `owner = 'me'`) finds it;
 - that `update_values` takes one JSON row per `--values`;
 - that `read_file_content --includeComments` prints JSON with `commentThreads`;
 - the error text Google returns for no access, not found and rate limits;

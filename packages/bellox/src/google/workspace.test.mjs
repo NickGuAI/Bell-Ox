@@ -5,7 +5,7 @@ import { createWorkspace, quote } from '../../dist/google/workspace.js';
 import { PROFILE, cleanup, failure, fakeGwscli } from './testing/fake.mjs';
 
 after(cleanup);
-const FOLDER = { id: 'F1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', parentId: 'root', owner: 'owner@example.com', trashed: false, viewUrl: 'https://drive.google.com/drive/folders/F1' };
+const FOLDER = { id: 'F1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', parentId: 'root', owner: 'owner@example.com', trashed: false, viewUrl: 'https://example.com/folders/F1' };
 const POST = { postId: 'P1', authorName: 'Ada', content: '-1 from me', modifiedTime: '2026-12-19T10:00:00Z' };
 
 // Each operation: the fake's answer, the call, the exact gwscli arguments, the value BellOx returns.
