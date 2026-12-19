@@ -36,6 +36,7 @@ flowchart LR
     I --> K
     J --> K
     K --> L["l HappyHerd side"]
+    B --> M["m HTML artifacts<br/>with comments (Vercel)"]
     I -.-> LATER["Later: GitHub<br/>as a second store"]
 ```
 
@@ -54,9 +55,24 @@ flowchart LR
 | j | CPU and memory protection when workers start | Not started | – | CPU and memory are read when a worker starts and by `machine list`; nothing holds a start back |
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
 | l | HappyHerd side: pointer to BellOx, tracking removed | Not started | – (in HappyHerd) | No pointer yet; the app's analytics opt-out is off by default |
+| m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | Not started | – | Nothing in HappyHerd yet |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
+
+### m. HTML artifacts with comments (Vercel)
+
+Decided on 19 December 2026. Runs after the runtime import (b).
+
+- The BellOx command line tool deploys each HTML artifact as a preview in the user's own Vercel account and returns the link.
+- The user comments on the rendered page with Vercel's built-in comments.
+- The agent reads new threads, replies and resolves them with the `vercel comments` command and its JSON output. BellOx polls for new threads; it uses no webhook.
+- Known limits:
+  - Every commenter needs a Vercel account.
+  - The free Hobby plan is for personal or non-commercial use only.
+  - Inviting commenters from outside the team needs a Pro or Enterprise plan.
+
+Sources: [Vercel Comments](https://vercel.com/docs/comments), [`vercel comments`](https://vercel.com/docs/cli/comments), [Vercel terms, Hobby plan](https://vercel.com/legal/terms). Proposed commands: [HTML artifacts](docs/COMMANDS.md#html-artifacts-vercel).
 
 ### The twelve steps of the first roadmap
 
@@ -75,21 +91,23 @@ Status words: Not started, In progress, In review, Done, Later. "–" means no p
 | 11 Hub template copied at setup | f | |
 | 12 HappyHerd side: pointer to BellOx, tracking removed | l | |
 
+Task point m has no earlier step. It was added on 19 December 2026.
+
 ### The eight requirement groups
 
 | Group | Task points |
 | --- | --- |
-| 1 Position | b, c, f, j. Commander personas stay in HappyHerd ([commands](docs/COMMANDS.md#oldblue-project-managers-and-the-hub)). |
+| 1 Position | b, c, f, j, m. Commander personas stay in HappyHerd ([commands](docs/COMMANDS.md#oldblue-project-managers-and-the-hub)). m gives the user a result to open and review. |
 | 2 Command line tool | a, b, c; project managers in f, memory in h, backup and restore in i. |
 | 3 Native Codex | b (Codex runner), c (setup inside Codex), f (OldBlue and manager sessions; managers start Codex workers). |
 | 4 Google Workspace first | e; f (the comment watcher, and replies in the Docs thread); g. |
 | 5 Hub template | f. |
 | 6 Memory | h, i; the same Google sign-in from e; GitHub later. |
-| 7 Release | 0, a, f, k. |
+| 7 Release | 0, a, f, k, m. m gives the user a result to open and review. |
 | 8 HappyHerd | l; d holds BellOx itself to the same policy. |
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 17 that BellOx adds. Of these 108, 56 are carried over as is, 20 are adapted, 17 are new, and 15 stay in HappyHerd only.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. That is all 79 commands in the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the 12 that its help does not show, and the 20 that BellOx adds. Of these 111, 56 are carried over as is, 20 are adapted, 20 are new, and 15 stay in HappyHerd only.
 
 [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.

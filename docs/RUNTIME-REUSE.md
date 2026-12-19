@@ -99,6 +99,7 @@ How: one import of these packages, pinned to a HappyHerd commit, in task point (
 | Memory for OldBlue and for each project manager | (h) |
 | Drive backup and archive; restore checked file by file | (i) |
 | CPU and memory guard before a worker starts | (j) |
+| HTML artifacts as previews in the user's own Vercel account, reviewed with Vercel comments | (m) |
 
 ## Working without the HappyHerd interface
 
