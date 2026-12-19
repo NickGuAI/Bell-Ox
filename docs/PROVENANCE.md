@@ -47,7 +47,8 @@ remain for subsequent slices.
 
 ## Control-agent slice
 
-All 30 files in `packages/happyherd-control-agent` are copied unchanged from
+The import commit `dae93567413a96b3ef4d4e1c1faf42508caaf8e3` copies all 30 files
+in `packages/happyherd-control-agent` unchanged from
 the same pushed import snapshot. Their original upstream directory is
 `server/packages/happyherd-control-agent/`. The scoped manifest adds its six
 mappings and two original fixture exclusions; `control.test.ts` and
@@ -58,5 +59,31 @@ changes, npm scripts and existing ESLint baseline.
 Workspace order is wire, control-agent, BellOx. Typechecking builds wire first.
 Root ESLint adds only Node's two timer globals used by this package. Its
 private-artifact check reuses the helper landed with wire. No server or CLI/daemon
-source is imported here. The verifier now compares 72 package/support files
-to the pinned import snapshot. All existing main tests remain enabled.
+source is imported here. At that import commit, the verifier compares 72
+package/support files to the pinned import snapshot. All existing main tests
+remain enabled.
+
+### Windows home expansion correction
+
+A separate commit after the unchanged import corrects the BellOx-specific home
+change in `packages/happyherd-control-agent/src/config.ts`. Replacing `~` with
+the home directory as text left mixed separators on Windows. Leading-tilde
+overrides now use the platform path join, which also normalizes the remainder;
+explicit overrides stay exactly as given. One expectation in the import branch's
+`config.test.ts` now builds the credential path with `join` instead of assuming
+POSIX separators; its home override assertion stays unchanged. These are the
+only two previously imported files changed by the follow-up commit.
+New `config.paths.test.ts` cases
+cover bare tilde, normalization, preserving explicit absolute paths and Windows
+path semantics even when the test host is not Windows.
+
+The unchanged import remains independently verifiable in Git history:
+
+```sh
+git diff --exit-code d2822ad635337eda58955b80029b90aa6045ac80 dae93567413a96b3ef4d4e1c1faf42508caaf8e3 -- packages/happyherd-wire packages/happyherd-control-agent packages/bellox/scripts/check-internal-package.cjs
+```
+
+`scripts/verify-import.sh` checks an unchanged import checkout; run it at the
+import commit above. The current checkout deliberately includes the later
+configuration correction and its regression tests. The verifier is unchanged
+and does not exempt these files from its byte-for-byte check.

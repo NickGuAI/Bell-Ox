@@ -10,7 +10,10 @@ export type Config = {
 export function loadConfig(): Config {
     /* rename:preserve */
     const serverUrl = (process.env.HAPPYHERD_SERVER_URL ?? process.env.HAPPY_SERVER_URL ?? 'https://api.cluster-fluster.com').replace(/\/+$/, '');
-    const homeDir = process.env.BELLOX_HOME_DIR?.replace(/^~/, homedir()) || join(homedir(), '.bellox');
+    const homeOverride = process.env.BELLOX_HOME_DIR;
+    const homeDir = homeOverride?.startsWith('~')
+        ? join(homedir(), homeOverride.slice(1))
+        : homeOverride || join(homedir(), '.bellox');
     /* /rename:preserve */
     const credentialPath = join(homeDir, 'agent.key');
     return { serverUrl, homeDir, credentialPath };

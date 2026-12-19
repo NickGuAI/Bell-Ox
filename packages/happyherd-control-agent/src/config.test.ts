@@ -56,6 +56,6 @@ describe('BellOx account-control config', () => {
     it('allows explicit home and server overrides together', () => {
         process.env.BELLOX_HOME_DIR = '/fixture/context';
         process.env.HAPPYHERD_SERVER_URL = 'https://selected.example';
-        expect(loadConfig()).toEqual({ serverUrl: 'https://selected.example', homeDir: '/fixture/context', credentialPath: '/fixture/context/agent.key' });
+        expect(loadConfig()).toEqual({ serverUrl: 'https://selected.example', homeDir: '/fixture/context', credentialPath: join('/fixture/context', 'agent.key') });
     });
 });
