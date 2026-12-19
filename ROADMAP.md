@@ -43,21 +43,21 @@ flowchart LR
 
 | # | Task point | Status | Pull request | Starts from |
 | --- | --- | --- | --- | --- |
-| 0 | Roadmap and command list: this file, [COMMANDS.md](docs/COMMANDS.md), [RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | In review | [#2](https://github.com/NickGuAI/BellOx/pull/2) | The first roadmap's twelve steps |
-| a | CI/CD in GitHub | In review | [#1](https://github.com/NickGuAI/BellOx/pull/1) | HappyHerd's CI; this repository has none |
-| b | Runtime import with the BellOx name and home | Not started | – | HappyHerd's command line tool, daemon, agent runners and sync server, under the HappyHerd name, home and hosted endpoints |
-| c | Terminal first run: sign-in and machine pairing without the app | Not started | – | Sign-in, account control and pairing are approved in the HappyHerd app or web page |
+| 0 | Roadmap and command list: this file, [COMMANDS.md](docs/COMMANDS.md), [RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | Done | [#2](https://github.com/NickGuAI/BellOx/pull/2) | The first roadmap's twelve steps |
+| a | CI/CD in GitHub | Done | [#1](https://github.com/NickGuAI/BellOx/pull/1) | HappyHerd's CI; this repository has none |
+| b | Runtime import with the BellOx name and home | In progress | – | HappyHerd's command line tool, daemon, agent runners and sync server, under the HappyHerd name, home and hosted endpoints |
+| c | Terminal first run: sign-in and machine pairing without the app | In progress | – | Sign-in, account control and pairing are approved in the HappyHerd app or web page |
 | d | Data policy: default endpoints, no usage tracking, no default uploads | Not started | – | Hosted default endpoints; push through Expo; usage reports go to the server, and `connect` can send provider tokens there |
-| e | One Google route through Google's Workspace CLI, and the managed BellOx Drive folder | Not started | – | Google calls go through gog; the user names or picks the folder |
-| f | Generic OldBlue and project-manager roles, the skills with their documents, the Hub template copied at setup | Not started | – | The skills, the comment watcher and the Hub layout exist outside the public HappyHerd repository and assume Commanders |
+| e | One Google route through Google's Workspace CLI, and the managed BellOx Drive folder | In progress | – | Google calls go through gog; the user names or picks the folder |
+| f | Generic OldBlue and project-manager roles, the skills with their documents, the Hub template copied at setup | In progress | – | The skills, the comment watcher and the Hub layout exist outside the public HappyHerd repository and assume Commanders |
 | g | Who may trigger: the Hub README list, adding a person by mention | Not started | – | To check: a read of today's comment watcher found no check of who wrote a comment |
-| h | Memory for OldBlue and project managers, taken from the Commander memory system | Not started | – | Observer, reflector and memory loading run for Commanders |
+| h | Memory for OldBlue and project managers, taken from the Commander memory system | In progress | [#5](https://github.com/NickGuAI/BellOx/pull/5) | Observer, reflector and memory loading run for Commanders |
 | i | Drive backup and archive, with a checked restore | Not started | – | Nothing for Drive yet |
-| j | CPU and memory protection when workers start | Not started | – | CPU and memory are read when a worker starts and by `machine list`; nothing holds a start back |
+| j | CPU and memory protection when workers start | In progress | [#4](https://github.com/NickGuAI/BellOx/pull/4) | CPU and memory are read when a worker starts and by `machine list`; nothing holds a start back |
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
-| l | HappyHerd side: pointer to BellOx, tracking removed | Not started | – (in HappyHerd) | No pointer yet; the app's analytics opt-out is off by default |
-| m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | Not started | – | Nothing in HappyHerd yet |
-| n | Credentials: [details below](#n-credentials) | Not started | – | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
+| l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
+| m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
+| n | Credentials: [details below](#n-credentials) | Not started | – (added to the roadmap in [#3](https://github.com/NickGuAI/BellOx/pull/3)) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
