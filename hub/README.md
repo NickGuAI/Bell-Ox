@@ -46,7 +46,7 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 
 ## The copy step is open
 
-`bellox hub ensure` (new, task point f, not built yet) needs the Google adapter of task point (e). As `docs/GOOGLE.md` lists it, the adapter copies files and uploads them unconverted, but cannot yet create or write a Google Doc: the copy step needs that operation too. What it has to do:
+`bellox hub ensure` (new, task point f, not built yet) needs the Google adapter of task point (e). As `docs/GOOGLE.md` lists it, the adapter copies files and uploads them unconverted, but cannot yet create or write a Google Doc: the copy step needs that operation too, and so does `bellox pm create` to add a page. What it has to do:
 
 1. When the BellOx Drive folder has no Hub, create one Google Doc named "BellOx Hub" in it, with one tab per file `template/1-*` to `template/3-*`, in file-name order, the tab named by the file's first heading.
 2. Keep headings, nested lists and their numbering, links and code blocks. The work-item lists of a Project page are numbered 1, a, i.

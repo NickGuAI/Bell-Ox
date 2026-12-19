@@ -53,7 +53,7 @@ PM: <Project> PM, session <session-id>. [PM Doc](<link>)
 - Change only the lines that changed. Keep every other line, section and link as it is, including Inbox and any section the layout lacks.
 - Never rebuild the page, or any part of it, from read text (plain text read from a Doc carries no links), from this layout or from the template.
 - Make the changes from the bottom of the page up, so that the positions above stay valid. Then set the numbering of the lists back to 1, a, i.
-- BellOx has no command yet that reads a tab's paragraphs with their positions and links, or that replaces, inserts or deletes a range on a tab. The Google adapter (task point e) carries the Google calls; a command that uses them for a page is not named yet. Until it exists, a page change is a step that is not built yet: record the change you would make in `PM-DOC.md`, as the skill's note on Google Docs and Drive says.
+- BellOx has no command yet that reads a tab's paragraphs with their positions and links, or that replaces, inserts or deletes a range on a tab. The Google adapter (task point e) has no call yet that writes a Doc (`docs/GOOGLE.md`), and no command for a page is named yet. Until it exists, a page change is a step that is not built yet: record the change you would make in `PM-DOC.md`, as the skill's note on Google Docs and Drive says.
 
 | Change | What it may touch |
 | --- | --- |
