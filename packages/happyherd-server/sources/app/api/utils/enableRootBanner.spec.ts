@@ -23,7 +23,7 @@ async function startServer(servesWebApp: boolean) {
     enableRootBanner(app, servesWebApp);
     if (servesWebApp) {
         const staticDir = mkdtempSync(join(tmpdir(), 'happyherd-webapp-'));
-        cleanups.unshift(() => rmSync(staticDir, { recursive: true, force: true }));
+        cleanups.unshift(() => rmSync(staticDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
         writeFileSync(join(staticDir, 'index.html'), INDEX_HTML);
         app.register(fastifyStatic, { root: staticDir, prefix: '/', decorateReply: false, wildcard: false });
     }
