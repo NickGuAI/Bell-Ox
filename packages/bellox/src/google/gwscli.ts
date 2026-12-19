@@ -186,6 +186,10 @@ export interface Gwscli {
   call(service: string, tool: string, flags?: Record<string, FlagValue>, timeoutMs?: number): Promise<GoogleResult<unknown>>;
 }
 
+/**
+ * One adapter per command or job: it checks the signed-in account once, at
+ * its first call, and trusts that check for its lifetime.
+ */
 export function createGwscli(options: GwscliOptions): Gwscli {
   const env = options.env ?? process.env;
   const account = options.account?.trim() || undefined;
