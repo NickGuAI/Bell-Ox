@@ -107,6 +107,23 @@ test('the same path again: a new preview in the same project, and the record fol
   assert.deepEqual(await readRecord(home), [second.artifact]);
 });
 
+test('a new version keeps what a comments poll recorded while it deployed', async () => {
+  const vercel = fakeVercel();
+  const home = folder();
+  const page = htmlFile('plan.html', 'first');
+  const { artifact } = await publishArtifact(page, { home, env: vercel.env });
+  const meanwhile = { ...artifact, seen: { thr_1: ['msg_1'] }, checked: { at: '2026-12-19T12:30:00.000Z', openThreads: 1 } };
+  vercel.update((state) => {
+    state.whileDeploying = { file: recordPath(home), text: JSON.stringify({ version: 1, artifacts: [meanwhile] }) };
+  });
+
+  const second = await publishArtifact(page, { home, env: vercel.env });
+
+  assert.deepEqual(second.artifact.seen, meanwhile.seen);
+  assert.deepEqual(second.artifact.checked, meanwhile.checked);
+  assert.deepEqual(await readRecord(home), [second.artifact]);
+});
+
 test('list: every artifact, latest first; another file with the same name gets its own name', async () => {
   const vercel = fakeVercel();
   const home = folder();
