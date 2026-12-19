@@ -102,7 +102,7 @@ Builds of HappyHerd made before this commit can lack some of these commands.
 
 ## Credentials
 
-Task point [(n)](../ROADMAP.md#n-credentials). The store and handler are implemented; CLI router registration follows the runtime import. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
+Task point [(n)](../ROADMAP.md#n-credentials). The CLI routes these commands to the encrypted Sheet handler. Google setup must still supply its account and managed-folder store; until that integration lands, operations return `setup-required` with an instruction to run `bellox setup google-workspace`, and help remains available. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |

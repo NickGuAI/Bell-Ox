@@ -28,7 +28,7 @@ import { listDaemonSessions, stopDaemonSession } from './daemon/controlClient'
 import { handleAuthCommand } from './commands/auth'
 import { handleConnectCommand } from './commands/connect'
 import { handleAccountsCommand } from './commands/accounts'
-import { handleCredentialsCommand } from '@/commands/credentials'
+import { handleCredentialsCommand } from './credentials/command'
 import { handleSandboxCommand } from './commands/sandbox'
 import { handleServerCommand } from './commands/server'
 import { spawnHappyHerdCLI } from './utils/spawnHappyHerdCLI'
@@ -51,6 +51,12 @@ import { activateCredentialAccount } from './credentialPool/activate'
 
 (async () => {
   const args = process.argv.slice(2)
+
+  // Credential arguments must never reach the general CLI argument logger.
+  if (args[0] === 'credentials') {
+    process.exitCode = await handleCredentialsCommand(args.slice(1));
+    return;
+  }
 
   // Top-level version is a BellOx CLI query, not a Claude passthrough. Return
   // before authentication, daemon startup, or any provider launch.
@@ -135,14 +141,6 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'accounts') {
     try {
       await handleAccountsCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
-      process.exit(1)
-    }
-    return;
-  } else if (subcommand === 'credentials') {
-    try {
-      process.exitCode = await handleCredentialsCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       process.exit(1)
@@ -797,7 +795,7 @@ ${chalk.bold('Usage:')}
   bellox server            Run a local sync server and web app
   bellox connect           Connect provider tokens or named local accounts
   bellox accounts          List, select, or remove named provider accounts
-  bellox credentials       List saved credentials or run a command with them
+  bellox credentials       Add, remove, list or use encrypted Google Sheet credentials
   bellox sandbox           Configure and manage OS-level sandboxing
   bellox notify            Send push notification
   bellox daemon            Manage background service that allows

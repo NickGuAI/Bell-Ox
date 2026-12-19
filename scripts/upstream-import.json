@@ -1085,11 +1085,11 @@
       },
       {
         "path": "packages/bellox/src/credentials/command.test.mjs",
-        "reason": "Existing BellOx module or test retained unchanged from main."
+        "reason": "BellOx Sheet credentials tests, including all four operations without Google selection making no Google call or value-input read."
       },
       {
         "path": "packages/bellox/src/credentials/command.ts",
-        "reason": "Existing BellOx module or test retained unchanged from main."
+        "reason": "BellOx Sheet credentials handler; missing Google selection returns setup-required with a Google setup instruction before any call or input."
       },
       {
         "path": "packages/bellox/src/credentials/fake.mjs",
@@ -1098,6 +1098,10 @@
       {
         "path": "packages/bellox/src/credentials/input.test.mjs",
         "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/router.test.mjs",
+        "reason": "Tests the encrypted Sheet credentials route, safe JSON errors and help, setup requirements and exclusion from CLI argument logs."
       },
       {
         "path": "packages/bellox/src/credentials/store.test.mjs",
@@ -1213,7 +1217,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
