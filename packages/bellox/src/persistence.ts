@@ -9,6 +9,7 @@ import { readFile, writeFile, mkdir, open, unlink, rename, stat } from 'node:fs/
 import { existsSync, writeFileSync, readFileSync, unlinkSync, renameSync, linkSync, statSync } from 'node:fs'
 import { constants } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
+import { dirname } from 'node:path'
 import { configuration } from '@/configuration'
 import * as z from 'zod';
 import { encodeBase64, decodeBase64 } from '@/api/encryption';
@@ -85,14 +86,14 @@ export interface DaemonLocallyPersistedState {
   daemonLogPath?: string;
 }
 
-export async function readSettings(): Promise<Settings> {
-  if (!existsSync(configuration.settingsFile)) {
+export async function readSettings(settingsFile = configuration.settingsFile): Promise<Settings> {
+  if (!existsSync(settingsFile)) {
     return { ...defaultSettings }
   }
 
   try {
     // Read raw settings
-    const content = await readFile(configuration.settingsFile, 'utf8')
+    const content = await readFile(settingsFile, 'utf8')
     const raw = JSON.parse(content)
 
     // Check schema version (default to 1 if missing)
@@ -147,15 +148,16 @@ export async function writeSettings(settings: Settings): Promise<void> {
  * @returns The updated settings
  */
 export async function updateSettings(
-  updater: (current: Settings) => Settings | Promise<Settings>
+  updater: (current: Settings) => Settings | Promise<Settings>,
+  settingsFile = configuration.settingsFile,
 ): Promise<Settings> {
   // Timing constants
   const LOCK_RETRY_INTERVAL_MS = 100;  // How long to wait between lock attempts
   const MAX_LOCK_ATTEMPTS = 50;        // Maximum number of attempts (5 seconds total)
   const STALE_LOCK_TIMEOUT_MS = 10000; // Consider lock stale after 10 seconds
 
-  const lockFile = configuration.settingsFile + '.lock';
-  const tmpFile = configuration.settingsFile + '.tmp';
+  const lockFile = settingsFile + '.lock';
+  const tmpFile = settingsFile + '.tmp';
   let fileHandle;
   let attempts = 0;
 
@@ -190,19 +192,19 @@ export async function updateSettings(
 
   try {
     // Read current settings with defaults
-    const current = await readSettings() || { ...defaultSettings };
+    const current = await readSettings(settingsFile) || { ...defaultSettings };
 
     // Apply update
     const updated = await updater(current);
 
     // Ensure directory exists
-    if (!existsSync(configuration.happyHomeDir)) {
-      await mkdir(configuration.happyHomeDir, { recursive: true });
+    if (!existsSync(dirname(settingsFile))) {
+      await mkdir(dirname(settingsFile), { recursive: true });
     }
 
     // Write atomically using rename
     await writeFile(tmpFile, JSON.stringify(updated, null, 2));
-    await rename(tmpFile, configuration.settingsFile); // Atomic on POSIX
+    await rename(tmpFile, settingsFile); // Atomic on POSIX
 
     return updated;
   } finally {

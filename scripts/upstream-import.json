@@ -1373,7 +1373,7 @@
       },
       {
         "path": "packages/bellox/src/persistence.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
@@ -1410,6 +1410,14 @@
       {
         "path": "packages/bellox/src/terminalPairing/index.ts",
         "reason": "Adds the terminal pairing client using the authenticated account catalog and existing wire schemas, daemon identity checks, expiry and retry receipts."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/identity.test.ts",
+        "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/identity.ts",
+        "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
       },
       {
         "path": "packages/bellox/src/test-setup.ts",
