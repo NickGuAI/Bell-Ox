@@ -9,6 +9,10 @@
   },
   "files": [
     "dist",
+    "memory/memory-observer.py",
+    "memory/commander-memory-cleanup/SKILL.md",
+    "memory/commander-memory-cleanup/scripts",
+    "memory/systemops-preserve-ai-state/scripts",
     "LICENSE",
     "README.md"
   ],
