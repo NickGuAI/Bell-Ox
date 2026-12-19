@@ -1,12 +1,25 @@
-import { register, Counter, Gauge, Histogram } from 'prom-client';
+import { register, Counter, Gauge, Histogram, type CounterConfiguration, type GaugeConfiguration, type HistogramConfiguration } from 'prom-client';
 import { db } from '@/storage/db';
 import { forever } from '@/utils/forever';
 import { delay } from '@/utils/delay';
 import { shutdownSignal } from '@/utils/shutdown';
 import { Socket } from 'socket.io';
 
-// Global default labels — applied to ALL metrics at scrape time
-register.setDefaultLabels({ app: 'happyherd-server' });
+// Opt in before server startup. Legacy METRICS_ENABLED is not consent.
+export const metricsEnabled = process.env.BELLOX_METRICS === '1';
+if (metricsEnabled) register.setDefaultLabels({ app: 'happyherd-server' });
+
+const noop = () => {};
+export function createCounter<T extends string>(config: CounterConfiguration<T>): Pick<Counter<T>, 'inc'> {
+    return metricsEnabled ? new Counter(config) : { inc: noop };
+}
+export function createGauge<T extends string>(config: GaugeConfiguration<T>): Pick<Gauge<T>, 'inc' | 'dec' | 'set'> {
+    return metricsEnabled ? new Gauge(config) : { inc: noop, dec: noop, set: noop };
+}
+export function createHistogram<T extends string>(config: HistogramConfiguration<T>): Pick<Histogram<T>, 'observe'> {
+    return metricsEnabled ? new Histogram(config) : { observe: noop };
+}
+const disabledLabels: ClientLabels = Object.freeze({ client: 'disabled', client_type: 'disabled' });
 
 const SUPPORTED_CLIENT_TYPES = new Set([
     'cli-coding-session',
@@ -35,6 +48,7 @@ function parseClientLabels(raw: string | undefined | null): ClientLabels {
  * Spread into any metric .inc() / .observe() call.
  */
 export function getMetricsLabelsFromSocket(socket: Socket): ClientLabels {
+    if (!metricsEnabled) return disabledLabels;
     return parseClientLabels(socket.data.happyherdClient as string);
 }
 
@@ -43,58 +57,59 @@ export function getMetricsLabelsFromSocket(socket: Socket): ClientLabels {
  * Spread into any metric .inc() / .observe() call.
  */
 export function getMetricsLabelsFromRequest(request: { headers: Record<string, string | string[] | undefined> }): ClientLabels {
+    if (!metricsEnabled) return disabledLabels;
     return parseClientLabels(request.headers['x-happy-client'] as string);
 }
 
 // Application metrics
-export const websocketConnectionsGauge = new Gauge({
+export const websocketConnectionsGauge = createGauge({
     name: 'websocket_connections_total',
     help: 'Number of active WebSocket connections',
     labelNames: ['type', 'client', 'client_type'] as const,
     registers: [register]
 });
 
-export const sessionAliveEventsCounter = new Counter({
+export const sessionAliveEventsCounter = createCounter({
     name: 'session_alive_events_total',
     help: 'Total number of session-alive events',
     registers: [register]
 });
 
-export const machineAliveEventsCounter = new Counter({
+export const machineAliveEventsCounter = createCounter({
     name: 'machine_alive_events_total',
     help: 'Total number of machine-alive events',
     registers: [register]
 });
 
-export const sessionCacheCounter = new Counter({
+export const sessionCacheCounter = createCounter({
     name: 'session_cache_operations_total',
     help: 'Total session cache operations',
     labelNames: ['operation', 'result'] as const,
     registers: [register]
 });
 
-export const databaseUpdatesSkippedCounter = new Counter({
+export const databaseUpdatesSkippedCounter = createCounter({
     name: 'database_updates_skipped_total',
     help: 'Number of database updates skipped due to debouncing',
     labelNames: ['type'] as const,
     registers: [register]
 });
 
-export const websocketEventsCounter = new Counter({
+export const websocketEventsCounter = createCounter({
     name: 'websocket_events_total',
     help: 'Total WebSocket events received by type',
     labelNames: ['event_type', 'client', 'client_type'] as const,
     registers: [register]
 });
 
-export const httpRequestsCounter = new Counter({
+export const httpRequestsCounter = createCounter({
     name: 'http_requests_total',
     help: 'Total number of HTTP requests',
     labelNames: ['method', 'route', 'status', 'client', 'client_type'] as const,
     registers: [register]
 });
 
-export const httpRequestDurationHistogram = new Histogram({
+export const httpRequestDurationHistogram = createHistogram({
     name: 'http_request_duration_seconds',
     help: 'HTTP request duration in seconds',
     labelNames: ['method', 'route', 'status', 'client', 'client_type'] as const,
@@ -103,7 +118,7 @@ export const httpRequestDurationHistogram = new Histogram({
 });
 
 // Database count metrics
-export const databaseRecordCountGauge = new Gauge({
+export const databaseRecordCountGauge = createGauge({
     name: 'database_records_total',
     help: 'Total number of records in database tables',
     labelNames: ['table'] as const,
@@ -126,6 +141,7 @@ async function getEstimatedRecordCount(tableName: string): Promise<number> {
 
 // Database metrics updater
 export async function updateDatabaseMetrics(): Promise<void> {
+    if (!metricsEnabled) return;
     // Use catalog estimates instead of exact COUNT(*). Exact counts are full
     // scans in Postgres and this updater runs once a minute.
     const [accountCount, sessionCount, messageCount, machineCount] = await Promise.all([
@@ -143,6 +159,7 @@ export async function updateDatabaseMetrics(): Promise<void> {
 }
 
 export function startDatabaseMetricsUpdater(): void {
+    if (!metricsEnabled) return;
     forever('database-metrics-updater', async () => {
         await updateDatabaseMetrics();
         
@@ -152,7 +169,7 @@ export function startDatabaseMetricsUpdater(): void {
 }
 
 // Redis stream lag — how far behind this pod's reader is from the stream head
-export const redisStreamLagMsGauge = new Gauge({
+export const redisStreamLagMsGauge = createGauge({
     name: 'redis_stream_lag_ms',
     help: 'Milliseconds between this pod read cursor and stream HEAD',
     registers: [register]

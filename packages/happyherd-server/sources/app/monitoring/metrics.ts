@@ -1,9 +1,10 @@
 import fastify from 'fastify';
 import { db } from '@/storage/db';
-import { register } from '@/app/monitoring/metrics2';
+import { metricsEnabled, register } from '@/app/monitoring/metrics2';
 import { log } from '@/utils/log';
 
 export async function createMetricsServer() {
+    if (!metricsEnabled) return null;
     const app = fastify({
         logger: false // Disable logging for metrics server
     });
@@ -35,8 +36,7 @@ export async function createMetricsServer() {
 }
 
 export async function startMetricsServer(options: { host?: string } = {}): Promise<void> {
-    const enabled = process.env.METRICS_ENABLED !== 'false';
-    if (!enabled) {
+    if (!metricsEnabled) {
         log({ module: 'metrics' }, 'Metrics server disabled');
         return;
     }
@@ -44,6 +44,7 @@ export async function startMetricsServer(options: { host?: string } = {}): Promi
     const port = process.env.METRICS_PORT ? parseInt(process.env.METRICS_PORT, 10) : 9090;
     const host = options.host ?? '0.0.0.0';
     const app = await createMetricsServer();
+    if (!app) return;
 
     try {
         await app.listen({ port, host });
@@ -55,7 +56,7 @@ export async function startMetricsServer(options: { host?: string } = {}): Promi
         // users actually need; metrics is best-effort observability.
         const code = (error as NodeJS.ErrnoException)?.code;
         if (code === 'EADDRINUSE') {
-            log({ module: 'metrics', level: 'warn' }, `Metrics port ${port} already in use — continuing without metrics. Set METRICS_PORT or METRICS_ENABLED=false to silence.`);
+            log({ module: 'metrics', level: 'warn' }, `Metrics port ${port} already in use — continuing without metrics. Set METRICS_PORT or unset BELLOX_METRICS to silence.`);
             try { await app.close(); } catch { /* noop */ }
             return;
         }

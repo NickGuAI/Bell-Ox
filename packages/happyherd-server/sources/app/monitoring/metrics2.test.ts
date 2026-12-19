@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => vi.stubEnv('BELLOX_METRICS', '1'));
+afterAll(() => vi.unstubAllEnvs());
 
 const { dbMock } = vi.hoisted(() => {
     const dbMock = {

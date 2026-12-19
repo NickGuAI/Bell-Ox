@@ -6,7 +6,7 @@ import { createAdapter } from "@socket.io/redis-streams-adapter";
 import { Redis } from "ioredis";
 import { log } from "@/utils/log";
 import { auth } from "@/app/auth/auth";
-import { getMetricsLabelsFromSocket, redisStreamLagMsGauge, websocketConnectionsGauge, websocketEventsCounter } from "../monitoring/metrics2";
+import { getMetricsLabelsFromSocket, metricsEnabled, redisStreamLagMsGauge, websocketConnectionsGauge, websocketEventsCounter } from "../monitoring/metrics2";
 import { usageHandler } from "./socket/usageHandler";
 import { rpcHandler } from "./socket/rpcHandler";
 import { pingHandler } from "./socket/pingHandler";
@@ -28,22 +28,25 @@ export function startSocket(app: Fastify) {
 
         // Track stream reader lag: wrap onRawMessage to capture last-read offset,
         // then periodically compare against stream HEAD.
-        let lastReadOffset = "0-0";
-        const adapter = io.of("/").adapter as any;
-        const origOnRawMessage = adapter.onRawMessage.bind(adapter);
-        adapter.onRawMessage = (msg: any, offset: string) => {
-            lastReadOffset = offset;
-            return origOnRawMessage(msg, offset);
-        };
-        setInterval(async () => {
-            try {
-                const info = await streamClient.xinfo("STREAM", "socket.io") as any[];
-                const headId = String(info[info.indexOf("last-generated-id") + 1]);
-                const headMs = parseInt(headId.split("-")[0]);
-                const readMs = parseInt(lastReadOffset.split("-")[0]);
-                redisStreamLagMsGauge.set(headMs - readMs);
-            } catch { /* stream may not exist yet */ }
-        }, 5000);
+        if (metricsEnabled) {
+            let lastReadOffset = "0-0";
+            const adapter = io.of("/").adapter as any;
+            const origOnRawMessage = adapter.onRawMessage.bind(adapter);
+            adapter.onRawMessage = (msg: any, offset: string) => {
+                lastReadOffset = offset;
+                return origOnRawMessage(msg, offset);
+            };
+            const lagTimer = setInterval(async () => {
+                try {
+                    const info = await streamClient.xinfo("STREAM", "socket.io") as any[];
+                    const headId = String(info[info.indexOf("last-generated-id") + 1]);
+                    const headMs = parseInt(headId.split("-")[0]);
+                    const readMs = parseInt(lastReadOffset.split("-")[0]);
+                    redisStreamLagMsGauge.set(headMs - readMs);
+                } catch { /* stream may not exist yet */ }
+            }, 5000);
+            onShutdown('redis-metrics', async () => clearInterval(lagTimer));
+        }
     }
 
     // Initialize event router with Socket.IO server instance
