@@ -10,6 +10,7 @@ import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { gitBlobId, gitObjectFormat } from './git-blob.mjs';
 
 const HOME_PATH_UNIX = /(?<=^|[\s"'`([{<>=,;:|*])(?<!(?:^|[^A-Za-z0-9])[A-Za-z]:)(?:file:\/\/)?(?:\/(?:var|usr|export|mnt\/[A-Za-z]))?\/(?:home|Users)\/[A-Za-z0-9._-]+/g;
 const HOME_PATH_WINDOWS = /(?<![A-Za-z0-9])[A-Za-z]:(?:\\+|\/)(?:Users|Documents and Settings)(?:\\+|\/)[A-Za-z0-9._-]+/gi;
@@ -83,7 +84,7 @@ export function isAcceptedEmail(address) {
 
 export const normalize = (text) => text.toLowerCase().replace(/^file:\/\//, '').replace(/\\+/g, '/');
 
-const UPSTREAM_LINE = /^upstream\s+(\S+)\s+([0-9a-f]{40})$/;
+const UPSTREAM_LINE = /^upstream\s+(\S+)\s+([0-9a-f]{40}|[0-9a-f]{64})$/;
 
 // The allow list: literals, plus "upstream <repository> <commit>" lines naming
 // the accepted sources of imported files.
@@ -169,7 +170,7 @@ const sameRepository = (a, b) => {
 // name an accepted upstream; a changed file under a mapping's target is exempt
 // when its blob equals the blob of the same file under the mapping's source.
 // upstreamTree(repository, commit) returns a Map of path to blob, or throws.
-export function findExempt({ changed, manifests, headBlobs, upstreams, upstreamTree }) {
+export function findExempt({ changed, manifests, headBlobs, upstreams, upstreamTree, headBlob = (file) => headBlobs.get(file) }) {
   const exempt = new Map();
   const report = [];
   for (const { path, data } of manifests) {
@@ -198,7 +199,7 @@ export function findExempt({ changed, manifests, headBlobs, upstreams, upstreamT
       continue;
     }
     for (const [file, source] of mapped) {
-      if (headBlobs.get(file) !== undefined && tree.get(source) === headBlobs.get(file)) {
+      if (headBlobs.has(file) && tree.get(source) === headBlob(file, data.commit)) {
         exempt.set(file, { manifest: path, source });
         entry.files += 1;
       } else {
@@ -284,7 +285,7 @@ export function fetchUpstreamTree(repository, commit) {
   if (process.env.HYGIENE_UPSTREAM_DIR) return lsTree(commit, process.env.HYGIENE_UPSTREAM_DIR);
   const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-upstream-'));
   try {
-    git(['init', '--quiet', '--bare', directory]);
+    git(['init', '--quiet', '--bare', `--object-format=${gitObjectFormat(commit)}`, directory]);
     git(['-C', directory, 'remote', 'add', 'upstream', repository]);
     git(['-C', directory, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', 'upstream', commit]);
     return lsTree(commit, directory);
@@ -304,7 +305,17 @@ export function readExemptions(head, changed, upstreams, upstreamTree = fetchUps
     }
   });
   if (manifests.length === 0) return { exempt: new Map(), report: [] };
-  return findExempt({ changed: [...new Set(changed)], manifests, headBlobs, upstreams, upstreamTree });
+  const hashes = new Map();
+  const headBlob = (file, commit) => {
+    const blob = headBlobs.get(file);
+    const key = `${gitObjectFormat(commit)}:${blob}`;
+    if (!hashes.has(key)) {
+      const bytes = execFileSync('git', ['cat-file', 'blob', blob], { maxBuffer: 512 * 1024 * 1024 });
+      hashes.set(key, gitBlobId(bytes, commit));
+    }
+    return hashes.get(key);
+  };
+  return findExempt({ changed: [...new Set(changed)], manifests, headBlobs, upstreams, upstreamTree, headBlob });
 }
 
 export function scanChange({ lines, paths, commits, title = '', body = '' }, allow = new Set(), { exempt = new Map() } = {}) {

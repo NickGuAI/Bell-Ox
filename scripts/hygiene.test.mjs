@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  addedLines, findExempt, isAcceptedEmail, looksSynthetic, parseAllowList, parseConfig, readRange, scanChange,
+  addedLines, fetchUpstreamTree, findExempt, isAcceptedEmail, looksSynthetic, parseAllowList, parseConfig, readRange, scanChange,
   scanIdentity, scanLine,
 } from './hygiene.mjs';
 
@@ -144,7 +144,7 @@ function repository() {
       GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity,
     },
   }).trim();
-  run(['init', '--quiet']);
+  run(['init', '--quiet', '--object-format=sha1']);
   writeFileSync(join(directory, 'README.md'), 'clean\n');
   run(['add', '.']);
   run(['commit', '--quiet', '-m', 'Start']);
@@ -221,9 +221,13 @@ test('without a usable base only the head commit is scanned, and the summary say
 test('the allow list also names accepted upstreams', () => {
   const config = parseConfig([
     '# test', slash('C:', 'Users', 'Builder'), `upstream https://example.test/upstream.git ${'a'.repeat(40)}`,
+    `upstream https://example.test/upstream256.git ${'b'.repeat(64)}`,
   ].join('\n'));
   assert.deepEqual([...config.allow], [slash('c:', 'users', 'builder')]);
-  assert.deepEqual(config.upstreams, [{ repository: 'https://example.test/upstream.git', commit: 'a'.repeat(40) }]);
+  assert.deepEqual(config.upstreams, [
+    { repository: 'https://example.test/upstream.git', commit: 'a'.repeat(40) },
+    { repository: 'https://example.test/upstream256.git', commit: 'b'.repeat(64) },
+  ]);
   assert.deepEqual(parseConfig(readFileSync(new URL('hygiene-allow.txt', import.meta.url), 'utf8')).upstreams, [{
     repository: 'https://github.com/NickGuAI/HappyHerd.git', commit: 'dc23a567f14af0d3bca765f29104b3738ba6f206',
   }]);
@@ -329,7 +333,8 @@ const writeIn = (directory) => (path, text) => {
   writeFileSync(join(directory, path), text);
 };
 
-test('the command exempts files imported unchanged, scans edited ones, and runs through a symbolic link', () => {
+for (const [headFormat, upstreamFormat] of [['sha1', 'sha1'], ['sha256', 'sha1'], ['sha1', 'sha256'], ['sha256', 'sha256']]) {
+test(`the command exempts unchanged files and scans edits (${headFormat} head, ${upstreamFormat} upstream)`, () => {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-import-'));
   try {
     const upstreamDir = join(directory, 'upstream');
@@ -344,20 +349,24 @@ test('the command exempts files imported unchanged, scans edited ones, and runs 
       'document.ts': `// https://docs.google.com/document/${'d'}/${token(44)}/edit\n`,
       'accepted.ts': `// ${at('user', 'example.com')}\n// https://docs.google.com/document/${'d'}/fixture-document/edit\n`,
       'same.ts': `// ${uuid}\n// ${dotted(10, 1, 2, 3)}\n`,
+      'binary.bin': Buffer.from([0, 255, 128, 195, 169, 10]),
     };
     const upstreamGit = gitIn(upstreamDir);
     const upstreamWrite = writeIn(upstreamDir);
-    upstreamGit('init', '--quiet');
+    upstreamGit('init', '--quiet', `--object-format=${upstreamFormat}`);
     for (const [file, text] of Object.entries(imported)) upstreamWrite(`server/cli/src/${file}`, text);
     upstreamWrite('server/cli/src/edited.ts', imported['same.ts']);
     upstreamGit('add', '.');
     upstreamGit('commit', '--quiet', '-m', 'Upstream');
     const pinned = upstreamGit('rev-parse', 'HEAD');
+    const tree = fetchUpstreamTree(upstreamDir, pinned);
+    assert.equal(tree.get('server/cli/src/binary.bin'), upstreamGit('rev-parse', `${pinned}:server/cli/src/binary.bin`));
 
     const git = gitIn(repo);
     const write = writeIn(repo);
-    git('init', '--quiet');
+    git('init', '--quiet', `--object-format=${headFormat}`);
     copyFileSync(script, join(repo, 'hygiene.mjs'));
+    copyFileSync(new URL('./git-blob.mjs', import.meta.url), join(repo, 'git-blob.mjs'));
     const source = 'https://example.test/upstream.git';
     const config = `upstream ${source} ${pinned}\n`;
     write('hygiene-allow.txt', config);
@@ -405,10 +414,13 @@ test('the command exempts files imported unchanged, scans edited ones, and runs 
     git('add', '.');
     git('commit', '--quiet', '-m', 'Import remaining fixtures');
     head = git('rev-parse', 'HEAD');
+    // Classification follows the committed head, even if working files differ.
+    write('packages/demo/src/edited.ts', imported['same.ts']);
+    write('packages/demo/src/same.ts', 'different working bytes\n');
     const result = run(join(repo, 'hygiene.mjs'));
     assert.equal(result.status, 1, result.output);
-    assert.match(result.summary, /\*\*Imported unchanged:\*\* 6 file\(s\) and 8 line\(s\) are exempt/);
-    assert.match(result.summary, /\| `scripts\/upstream-import.json` \| .+ \| 6 \| 1 \| – \|/);
+    assert.match(result.summary, /\*\*Imported unchanged:\*\* 7 file\(s\) and 8 line\(s\) are exempt/);
+    assert.match(result.summary, /\| `scripts\/upstream-import.json` \| .+ \| 7 \| 1 \| – \|/);
     assert.match(result.summary, /\| packages\/demo\/src\/home.ts:1 \| home path \|/);
     assert.match(result.summary, /\| packages\/demo\/src\/document.ts:1 \| document or session link \|/);
     assert.match(result.summary, /\| packages\/demo\/src\/edited.ts:1 \| session or document identifier \|/);
@@ -426,3 +438,4 @@ test('the command exempts files imported unchanged, scans edited ones, and runs 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+}
