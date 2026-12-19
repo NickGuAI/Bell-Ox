@@ -1,3 +1,4 @@
+import * as path from "node:path";
 import fastify from "fastify";
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from "fastify-type-provider-zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -75,11 +76,11 @@ const {
 
     const fsMock = {
         existsSync: vi.fn((p: string) => {
-            const rel = p.replace(/^\/tmp\/test-files\//, "");
+            const rel = path.relative(filesMock.getLocalFilesDir(), p).split(path.sep).join("/");
             return state.uploads.has(rel);
         }),
         readFileSync: vi.fn((p: string) => {
-            const rel = p.replace(/^\/tmp\/test-files\//, "");
+            const rel = path.relative(filesMock.getLocalFilesDir(), p).split(path.sep).join("/");
             return state.uploads.get(rel) ?? Buffer.alloc(0);
         }),
     };
@@ -95,10 +96,6 @@ vi.mock("fs", async () => {
 });
 
 import { attachmentRoutes } from "./attachmentRoutes";
-
-// Upstream's local file storage tests use POSIX paths; local file storage is
-// not verified on Windows.
-const itPosix = process.platform === 'win32' ? it.skip : it;
 
 async function createApp() {
     const app = fastify();
@@ -377,7 +374,7 @@ describe("attachmentRoutes — GET (download)", () => {
     beforeEach(() => { resetState(); });
     afterEach(async () => { if (app) await app.close(); });
 
-    itPosix("serves the encrypted blob to the session owner in local mode", async () => {
+    it("serves the encrypted blob to the session owner in local mode", async () => {
         seedSession("s1", "u1");
         state.useLocalStorage = true;
         state.uploads.set("sessions/s1/attachments/abc.enc", Buffer.from("payload"));

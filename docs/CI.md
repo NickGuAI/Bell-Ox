@@ -45,7 +45,7 @@ path named must exist.
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
-| b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its unchanged Vitest suites, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
+| b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its Vitest suites including local-file access restrictions, attachment downloads and project-avatar activation/downloads on Windows, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
 | c. Terminal first run | – | Nothing yet. | – |
 | d. Data policy | – | Nothing yet. | – |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
@@ -131,9 +131,14 @@ the output. `pack:check` checks the private metadata and the built file, schema
 and migrations. Both packages are copied unchanged from the pushed runtime
 import; see [PROVENANCE.md](PROVENANCE.md).
 
-On Windows, four of the server's local file storage tests are skipped:
-upstream wrote them for POSIX paths, and local file storage is not verified
-on Windows. The manifest lists the three test files as changed on purpose.
+All four local-file storage tests run on every system, including Windows:
+`publicLocalFilePath.spec.ts` checks access restrictions and native absolute
+paths; `attachmentRoutes.spec.ts` checks owner downloads; `projectRoutes.spec.ts`
+checks upload, explicit avatar activation, downloads and retained candidates.
+The filesystem mocks map native paths back to slash-separated object refs,
+and the expected public-file path uses native resolution. The routes themselves
+are unchanged. The manifest records why these three test files differ from
+the import snapshot.
 
 ## CI matrix
 

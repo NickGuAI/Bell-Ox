@@ -93,8 +93,9 @@ and does not exempt these files from its byte-for-byte check.
 snapshot, except the files that `runtimeImport.changedPaths` in the manifest
 lists, each with its reason. A file that is neither in the snapshot nor listed
 fails the check. Listed today: the control agent's home expansion fix and its
-test (Windows paths), four Windows-only skips in three server tests (POSIX
-paths), and the self-host package's test script (test discovery rule).
+test (Windows paths), portable expected paths and filesystem mocks in three
+server tests (all four local-storage cases now run on Windows), and the
+self-host package's test script (test discovery rule).
 
 ## Server pair slice
 
