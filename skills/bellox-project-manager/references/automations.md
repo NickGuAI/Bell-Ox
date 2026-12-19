@@ -9,14 +9,14 @@ Load when you create, change, repair or check a schedule. Do not load for ordina
    reads new comments in the Hub               reads PM Doc, page, workers
    page with a PM line ─► that PM              something waits ─► one reminder to the PM
    other tabs ──────────► OldBlue              nothing waits ───► nothing
-   posts each answer in its thread
+   receiving session replies in the thread
                                              one per Project · owned by its PM
 ```
 
 ## Comment delivery
 
 - A schedule runs `bellox hub watch` every minute, as an exec schedule (`--rail exec`) that starts no agent. `--rail exec` and `--tag` are options of `automation create` in the HappyHerd command it is carried over from; `docs/COMMANDS.md` shows only its short form. `bellox hub watch` is new, task point f, and not built yet. It is the comment watcher used with HappyHerd, carried over; whether one schedule serves the whole Hub or each page has its own, and how a page's start time is passed to it, are settled when it is built.
-- It delivers each new comment on a page to the session named on that page's first line, and comments on the other tabs to OldBlue. Only comments from people on the README's list are delivered (task point g). It posts each session's answer in the comment's thread. Comments made before your start time, in the PM Doc, are not delivered to you.
+- It delivers each new comment on a page to the session named on that page's first line, and comments on the other tabs to OldBlue. Only comments from people on the README's list are delivered (task point g). The receiving session posts its answer in the comment's thread with `gwscli`, starting with its name and a colon (`<Project> PM:` or `OldBlue:`). Comments made before your start time, in the PM Doc, are not delivered to you.
 - Make sure that delivery covers your page: when each page has its own schedule, create yours with your start time; when one schedule serves the Hub, check that it exists. Either way, check with `bellox automation list --json`, and that it ran with `bellox automation history ID --json`. If it is missing or failing and is not yours, tell OldBlue.
 - It finds a comment's page from the comment's anchor, so the text a comment is anchored on must stay, as [hub-page.md](hub-page.md#comments-on-the-page) says.
 

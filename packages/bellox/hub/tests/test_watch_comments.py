@@ -714,7 +714,7 @@ class WatchTests(unittest.TestCase):
                          "From the comment watcher, a script. User wrote on your project page Project A.\n\n"
                          'Thread doco.a, on the text "The selected text"\n'
                          "  User, 2026-01-02T12:00:00Z: Please do this\n\n"
-                         'Do what the section "Comments on your page" of the happyherd-project-manager skill says.\n')
+                         'Do what the section "Comments on your page" of the bellox-project-manager skill says.\n')
 
     # Delivery that fails or is uncertain.
 

@@ -369,7 +369,7 @@ class Watcher:
                 lines.append("  (%d earlier replies are left out; read them in the hub)" % (len(ordered) - len(shown)))
             lines.append("  %s, %s: %s" % (agent_name(entry, self.names) or author_name(entry),
                                            entry["createTime"], entry.get("content") or ""))
-        lines += ["", 'Do what the section "Comments on your page" of the happyherd-project-manager skill says.'
+        lines += ["", 'Do what the section "Comments on your page" of the bellox-project-manager skill says.'
                   if self.args.tab else
                   "This is yours: act on it, or pass it on to the project manager it belongs to."]
         return "\n".join(lines)
