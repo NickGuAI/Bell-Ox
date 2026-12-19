@@ -4,4 +4,4 @@ dist/
 .bellox/
 .DS_Store
 *.tgz
-artifacts/
+/artifacts/
