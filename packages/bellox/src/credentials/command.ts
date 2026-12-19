@@ -17,8 +17,9 @@ Usage:
   bellox credentials run [--json] --env VAR=<name> [--env VAR=<name> ...] -- <command> [args...]
 
 add reads standard input, or a hidden prompt in a terminal. Never put a value
-in an argument. run supplies values only in the child's environment, suppresses
-child input/output, and returns its exit status. --json prints one status object.
+in an argument. run supplies values only in the child's environment, inherits
+child input/output, and returns its exit status. Child output passes through
+unchanged; --json prints one status object after the child finishes.
 Names are public metadata; do not use a secret as a name. See docs/CREDENTIALS.md.`;
 
 class CommandError extends Error {
@@ -131,8 +132,7 @@ function run(command: string, args: readonly string[], base: NodeJS.ProcessEnv, 
   return new Promise((resolve, reject) => {
     const failed = () => reject(new CommandError('run', 'Could not start the credential command.'));
     try {
-      // A child can print its environment, so none of its streams may be relayed.
-      const child = spawn(command, [...args], { env: childEnv, stdio: 'ignore', shell: false, windowsHide: true });
+      const child = spawn(command, [...args], { env: childEnv, stdio: 'inherit', shell: false, windowsHide: true });
       const signals: NodeJS.Signals[] = ['SIGINT', 'SIGTERM', 'SIGHUP'];
       const forwards = signals.map((signal) => {
         const listener = () => { child.kill(signal); };
@@ -149,7 +149,7 @@ function run(command: string, args: readonly string[], base: NodeJS.ProcessEnv, 
   });
 }
 
-/** Standalone handler; the future router supplies Google dependencies. No secret is returned or printed. */
+/** Standalone handler; the router supplies Google dependencies. BellOx never prints values; child output is inherited. */
 export async function handleCredentialsCommand(args: readonly string[], io: CredentialsCommandIO = {}): Promise<number> {
   const print = io.print ?? ((text: string) => console.log(text));
   const error = io.error ?? ((text: string) => console.error(text));

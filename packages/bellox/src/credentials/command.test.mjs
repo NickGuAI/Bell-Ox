@@ -57,31 +57,42 @@ test('run preserves the child exit status, passes command arguments unchanged an
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) assert.equal(process.listenerCount(signal), 0);
 });
 
-test('the real child cannot relay a value through stdout or stderr', async (t) => {
-  const io = await fixture(t);
-  const secret = randomBytes(32).toString('hex');
-  const module = new URL('../../dist/credentials/command.js', import.meta.url).href;
-  // Inline the fake factory so this helper process does not register this test file again.
-  const script = `import { handleCredentialsCommand } from ${JSON.stringify(module)};
-    const fakeCredentialsGoogle = ${fakeCredentialsGoogle.toString()};
-    let value = ''; for await (const chunk of process.stdin) value += chunk;
-    const io = { ...fakeCredentialsGoogle(), home: ${JSON.stringify(io.home)}, stdin: async () => value };
-    const added = await handleCredentialsCommand(['add', 'example', '--json'], io);
-    if (added) process.exit(added);
-    const code = await handleCredentialsCommand(['run', '--json', '--env', 'VALUE=example', '--env', 'COPY=example', '--', process.execPath, '-e', 'process.stdout.write(process.env.VALUE); process.stderr.write(process.env.VALUE); process.exit(process.env.VALUE === process.env.COPY && process.env.VALUE ? 0 : 1)'], io);
-    process.exitCode = code;`;
-  const captured = await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = ''; let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.on('error', reject);
-    child.on('close', (code) => resolve({ code, stdout, stderr }));
-    child.stdin.end(secret);
+for (const json of [false, true]) {
+  test(`run inherits child stdin/stdout/stderr and keeps exit status (${json ? 'JSON' : 'text'})`, async (t) => {
+    const io = await fixture(t);
+    const input = `input-${randomBytes(12).toString('hex')}\n`;
+    const module = new URL('../../dist/credentials/command.js', import.meta.url).href;
+    const childScript = `const input = require('node:fs').readFileSync(0, 'utf8');
+      process.stdout.write('child stdout: ' + input);
+      process.stderr.write('child stderr\\n');
+      process.exitCode = process.env.VALUE && process.env.VALUE === process.env.COPY
+        && !process.argv.some(arg => arg.includes(process.env.VALUE)) ? 7 : 9;`;
+    // The helper creates a synthetic credential without consuming inherited stdin.
+    const script = `import { handleCredentialsCommand } from ${JSON.stringify(module)};
+      import { randomBytes } from 'node:crypto';
+      const fakeCredentialsGoogle = ${fakeCredentialsGoogle.toString()};
+      const value = randomBytes(32).toString('hex');
+      const io = { ...fakeCredentialsGoogle(), home: ${JSON.stringify(io.home)}, stdin: async () => value };
+      const added = await handleCredentialsCommand(['add', 'example', '--json'], io);
+      if (added) process.exit(added);
+      const code = await handleCredentialsCommand(['run', ...${JSON.stringify(json ? ['--json'] : [])}, '--env', 'VALUE=example', '--env', 'COPY=example', '--', process.execPath, '-e', ${JSON.stringify(childScript)}], io);
+      process.exitCode = code;`;
+    const captured = await new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['pipe', 'pipe', 'pipe'] });
+      let stdout = ''; let stderr = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      child.stderr.on('data', (chunk) => { stderr += chunk; });
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, stdout, stderr }));
+      child.stdin.end(input);
+    });
+    assertOutput(captured, {
+      code: 7,
+      stdout: '{"added":true}\nchild stdout: ' + input + (json ? '{"exitCode":7}\n' : ''),
+      stderr: 'child stderr\n',
+    });
   });
-  assertOutput(captured, { code: 0, stdout: '{"added":true}\n{"exitCode":0}\n', stderr: '' });
-  assert.equal(JSON.stringify(captured).includes(secret), false);
-});
+}
 
 test('wrong/missing keys, raw failures and usage never include the supplied value', async (t) => {
   const io = await fixture(t);
