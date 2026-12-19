@@ -102,6 +102,9 @@ export async function dispatchSessionEventPush(params: {
     body: string;
     data?: Record<string, unknown>;
 }): Promise<PushOutcome> {
+    if (process.env.BELLOX_PUSH_NOTIFICATIONS !== '1') {
+        return { result: 'suppressed', reason: 'push-disabled' };
+    }
     const { userId, sessionId, title, body, data } = params;
 
     try {

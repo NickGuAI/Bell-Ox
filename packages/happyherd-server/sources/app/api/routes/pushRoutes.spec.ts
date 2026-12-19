@@ -96,6 +96,7 @@ describe('POST /v1/sessions/:sessionId/push-event', () => {
     let app: Fastify;
 
     beforeEach(async () => {
+        vi.stubEnv('BELLOX_PUSH_NOTIFICATIONS', '1');
         resetState();
         state.sessions.push({ id: SESSION, accountId: USER });
         state.tokens.push({ id: 'tok-1', token: 'ExponentPushToken[aaa]' });
@@ -106,6 +107,16 @@ describe('POST /v1/sessions/:sessionId/push-event', () => {
     afterEach(async () => {
         await app.close();
         vi.clearAllMocks();
+        vi.unstubAllEnvs();
+    });
+
+    it('suppresses push by default even with an existing device token', async () => {
+        vi.stubEnv('BELLOX_PUSH_NOTIFICATIONS', undefined);
+        const res = await postPushEvent(app);
+        expect(res.statusCode).toBe(200);
+        expect(res.json()).toMatchObject({ success: true, result: 'suppressed', reason: 'push-disabled' });
+        expect(dbMock.accountPushToken.findMany).not.toHaveBeenCalled();
+        expect(pushSendMock).not.toHaveBeenCalled();
     });
 
     it('sends and reports the outcome when nothing is connected', async () => {

@@ -431,6 +431,10 @@
         "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so both local project-avatar tests run on Windows too."
       },
       {
+        "path": "packages/happyherd-server/sources/app/api/routes/pushRoutes.spec.ts",
+        "reason": "Proves existing device tokens do not bypass default push suppression while enabled route behavior remains covered."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/api/routes/usageAggregation.spec.ts",
         "reason": "Passes UTC explicitly in the delayed-retry aggregation test to match its UTC midnight expectation on contributors' non-UTC machines."
       },
@@ -509,6 +513,22 @@
       {
         "path": "packages/happyherd-server/sources/app/monitoring/metrics2.ts",
         "reason": "Requires exact BELLOX_METRICS=1 before collector construction, label parsing, database metrics queries and updater startup."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/push/pushDispatch.spec.ts",
+        "reason": "Proves default dispatch suppression and explicitly enabled presence, token lookup and delivery using fakes."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/push/pushDispatch.ts",
+        "reason": "Suppresses push unless explicitly enabled before presence checks, token lookup or delivery."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/push/pushSend.spec.ts",
+        "reason": "Proves direct delivery is disabled by default and records the Expo destination and payload only after explicit opt-in."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/push/pushSend.ts",
+        "reason": "Prevents direct Expo HTTP delivery unless push is explicitly enabled."
       },
       {
         "path": "packages/happyherd-server/sources/index.defaults.spec.ts",
@@ -762,6 +782,10 @@
       {
         "path": "packages/bellox/src/api/apiSession.ts",
         "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers. Requires exact BELLOX_USAGE_REPORTING=1 before restoring, enqueuing or sending usage; preserves normal session messages and historical state."
+      },
+      {
+        "path": "packages/bellox/src/api/pushNotifications.ts",
+        "reason": "Adapts PushNotificationClient to BellOx transport policy; see docs/DATA.md for the controls present in this revision."
       },
       {
         "path": "packages/bellox/src/archive/command.test.mjs",
@@ -1270,6 +1294,10 @@
       {
         "path": "packages/bellox/src/dataPolicy/attachmentDestination.ts",
         "reason": "Separate external attachment-origin consent from the configured server."
+      },
+      {
+        "path": "packages/bellox/src/dataPolicy/pushNotifications.test.ts",
+        "reason": "Proves disabled push paths make no client or provider calls and explicitly enabled server-routed and direct delivery use recording fakes."
       },
       {
         "path": "packages/bellox/src/distribution.test.ts",
