@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { register } from 'prom-client';
+
+vi.hoisted(() => vi.stubEnv('BELLOX_METRICS', '1'));
+afterAll(() => vi.unstubAllEnvs());
+vi.mock('@/storage/db', () => ({ db: {} }));
 
 vi.mock('@/utils/log', () => ({
     log: vi.fn(),

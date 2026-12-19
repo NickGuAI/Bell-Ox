@@ -2,7 +2,7 @@ import { log } from "@/utils/log";
 import { Server, Socket } from "socket.io";
 import type { RemoteSocket } from "socket.io";
 import type { DefaultEventsMap } from "socket.io/dist/typed-events";
-import { Counter, Histogram, register } from 'prom-client';
+import { createCounter, createHistogram, metricsEnabled, register } from '@/app/monitoring/metrics2';
 import { recordProductionRpc } from '@/app/monitoring/productionLogSummary';
 
 // RPC routing uses Socket.IO rooms. A daemon registering method M for user U
@@ -92,14 +92,14 @@ const SUPPORTED_RPC_METRIC_METHODS = new Set([
     'writeFile',
 ]);
 
-const rpcCallCounter = new Counter({
+const rpcCallCounter = createCounter({
     name: 'rpc_calls_total',
     help: 'Total RPC calls by method and outcome',
     labelNames: ['method', 'result'] as const,
     registers: [register]
 });
 
-const rpcCallDuration = new Histogram({
+const rpcCallDuration = createHistogram({
     name: 'rpc_call_duration_seconds',
     help: 'RPC call duration from receipt to response',
     labelNames: ['method', 'result'] as const,
@@ -107,7 +107,7 @@ const rpcCallDuration = new Histogram({
     registers: [register]
 });
 
-const rpcLookupRetries = new Histogram({
+const rpcLookupRetries = createHistogram({
     name: 'rpc_lookup_retries',
     help: 'Number of grace-window polls before finding daemon (0 = instant)',
     labelNames: ['method'] as const,
@@ -115,7 +115,7 @@ const rpcLookupRetries = new Histogram({
     registers: [register]
 });
 
-const rpcFetchSocketsTimeouts = new Counter({
+const rpcFetchSocketsTimeouts = createCounter({
     name: 'rpc_fetchsockets_timeouts_total',
     help: 'Cross-replica fetchSockets timeouts by context',
     labelNames: ['context'] as const,
@@ -161,7 +161,7 @@ async function fetchRoomSockets(io: Server, room: string, timeoutMs: number, con
             .timeout(timeoutMs)
             .fetchSockets();
     } catch (error) {
-        rpcFetchSocketsTimeouts.inc({ context });
+        if (metricsEnabled) rpcFetchSocketsTimeouts.inc({ context });
         log({ module: 'websocket' }, `fetchSockets failed for ${room} (timeout=${timeoutMs}ms): ${error}`);
         return [];
     }
@@ -180,11 +180,11 @@ async function waitForRoomMember(io: Server, room: string, maxMs: number, metric
         const timeoutMs = RPC_LOOKUP_FETCH_TIMEOUTS_MS[Math.min(polls, RPC_LOOKUP_FETCH_TIMEOUTS_MS.length - 1)];
         const sockets = await fetchRoomSockets(io, room, timeoutMs);
         if (sockets.length > 0) {
-            rpcLookupRetries.observe({ method: metricMethod }, polls);
+            if (metricsEnabled) rpcLookupRetries.observe({ method: metricMethod }, polls);
             return sockets;
         }
         if (Date.now() >= deadline) {
-            rpcLookupRetries.observe({ method: metricMethod }, polls);
+            if (metricsEnabled) rpcLookupRetries.observe({ method: metricMethod }, polls);
             return sockets;
         }
         polls++;
@@ -225,10 +225,11 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
     });
 
     socket.on('rpc-call', async (data: any, callback: (response: any) => void) => {
-        const startTime = Date.now();
+        const startTime = metricsEnabled ? Date.now() : 0;
         const { method, params } = data ?? {};
 
         const finish = (result: string) => {
+            if (!metricsEnabled) return;
             const durationMs = Date.now() - startTime;
             const durationSec = durationMs / 1000;
             const m = baseMethodName(method || 'unknown');
@@ -251,7 +252,7 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
             const room = rpcRoom(userId, method);
             let targets = await fetchRoomSockets(io, room, RPC_LOOKUP_FETCH_TIMEOUTS_MS[0]);
             if (targets.length === 0) {
-                targets = await waitForRoomMember(io, room, RPC_RECONNECT_GRACE_MS, baseMethodName(method));
+                targets = await waitForRoomMember(io, room, RPC_RECONNECT_GRACE_MS, metricsEnabled ? baseMethodName(method) : '');
             }
 
             if (targets.length === 0) {

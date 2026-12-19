@@ -171,6 +171,54 @@
       {
         "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
         "reason": "Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket.metrics.spec.ts",
+        "reason": "Proves Redis is not constructed without a destination, lag polling is off by default, and explicit metrics polling registers shutdown cleanup."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket.test.ts",
+        "reason": "Opts existing handshake-label tests into metrics explicitly so they preserve their original label assertions."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket.ts",
+        "reason": "Skips Redis lag monitoring and socket metric work unless BELLOX_METRICS=1; clears the enabled lag timer during shutdown."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket/rpcHandler.test.ts",
+        "reason": "Opts existing RPC metric tests into metrics before importing the handler."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/socket/rpcHandler.ts",
+        "reason": "Creates RPC collectors through the disabled-by-default metrics factories."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/utils/enableMonitoring.spec.ts",
+        "reason": "Proves disabled monitoring leaves health routes available without request recording or summary timers."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/utils/enableMonitoring.ts",
+        "reason": "Registers request monitoring and production summaries only when metrics are explicitly enabled; retains health routes."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/monitoring/metrics.test.ts",
+        "reason": "Proves the disabled metrics policy does not construct routes or start a listener, and explicit private binding still works."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/monitoring/metrics.ts",
+        "reason": "Requires the startup metrics opt-in before constructing routes or listening and documents the new switch in the port-conflict message."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/monitoring/metrics2.policy.test.ts",
+        "reason": "Proves default and false-like settings perform no collector, label, database-query or updater work, and explicit opt-in enables those owners."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/monitoring/metrics2.test.ts",
+        "reason": "Opts existing collector and database-count tests into metrics before import."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/monitoring/metrics2.ts",
+        "reason": "Requires exact BELLOX_METRICS=1 before collector construction, label parsing, database metrics queries and updater startup."
       }
     ]
   }

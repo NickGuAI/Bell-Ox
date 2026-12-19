@@ -1,9 +1,12 @@
 import { socketServerOptions } from './socketConfig';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startSocket } from './socket';
 import { getMetricsLabelsFromSocket } from '@/app/monitoring/metrics2';
 import type { Socket } from 'socket.io';
 import type { Fastify } from './types';
+
+vi.hoisted(() => vi.stubEnv('BELLOX_METRICS', '1'));
+afterAll(() => vi.unstubAllEnvs());
 
 const { io, verifyToken } = vi.hoisted(() => ({
     io: { use: vi.fn(), on: vi.fn() },
