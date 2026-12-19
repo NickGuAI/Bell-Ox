@@ -41,7 +41,7 @@ path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs` |
 | b. Runtime import | – | `bellox --help` and `--version`; unknown commands, flags and arguments fail. | `packages/bellox/test/cli.test.mjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
@@ -321,6 +321,17 @@ The offline hygiene tests exercise blob matching, rejected upstreams and fetch
 failure, parity with the ordinary rules for the remaining three checks, explicit
 allowances, changed files, and command execution through a symbolic link. Both
 guards have symlink regression tests, run on every OS/Node matrix entry.
+
+### Import object formats
+
+Hygiene hashes committed file bytes as Git blobs in the accepted upstream's
+format: SHA-1 for a 40-digit commit ID, SHA-256 for a 64-digit ID. The import
+verifier checks staged and working-file bytes in that same format while keeping
+its separate file-mode checks. When the upstream commit is not already local,
+its objects are fetched into a temporary repository in their own format. The rules for accepted sources,
+changed-file classification and private literals are unchanged. Tests cover
+all four head/upstream format pairs, binary and Unicode content, changed files,
+missing files and mode changes.
 
 ## Sync guard
 
