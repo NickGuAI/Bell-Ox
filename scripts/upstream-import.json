@@ -301,7 +301,9 @@
       "scripts/e2e-google.mjs",
       "scripts/e2e-journey.mjs",
       "scripts/e2e-network-guard.cjs",
-      "scripts/e2e-network-guard.test.mjs"
+      "scripts/e2e-network-guard.test.mjs",
+      "scripts/pack-check-all.mjs",
+      "scripts/pack-check-all.test.mjs"
     ],
     "changedPaths": [
       {
@@ -611,6 +613,14 @@
       {
         "path": "scripts/e2e-network-guard.test.mjs",
         "reason": "Proves the journey network guard permits loopback and fails before external connections."
+      },
+      {
+        "path": "scripts/pack-check-all.mjs",
+        "reason": "Runs unchanged workspace checks and shares one fresh checked tarball between independent installed package checks, preserving standalone commands."
+      },
+      {
+        "path": "scripts/pack-check-all.test.mjs",
+        "reason": "Checks single-pack orchestration through real offline npm packs and clean installs, invocation isolation, lifecycle modes, failure propagation and cleanup."
       }
     ]
   },
