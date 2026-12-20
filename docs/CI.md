@@ -260,7 +260,10 @@ Linux and macOS jobs have 15-minute budgets; Windows has 30 minutes for the
 complete pipeline, including prepack builds and two clean-prefix installations.
 Individual test deadlines are unchanged. Package verification reports its
 current phase and bounds its pack/install commands to five minutes each and
-installed-version startup to 30 seconds.
+installed-version startup to 30 seconds. The package step sets `TEMP`, `TMP`
+and `TMPDIR` to GitHub's `runner.temp`, so both clean-prefix installs use the
+runner's temporary volume instead of Windows' profile temp directory. The
+basic install also records npm timing diagnostics on failure.
 
 | Node | Reason |
 | --- | --- |

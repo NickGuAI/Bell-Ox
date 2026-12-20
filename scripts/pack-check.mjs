@@ -64,7 +64,7 @@ try {
   const prefix = join(temp, 'prefix');
   run('Installing tarball into a clean prefix', process.execPath, [
     npmCli, 'install', '--global', '--prefix', prefix,
-    '--ignore-scripts', '--no-audit', '--no-fund', tarball,
+    '--ignore-scripts', '--no-audit', '--no-fund', '--timing', tarball,
   ], { cwd: temp, timeout: 5 * 60_000 });
 
   const executable = process.platform === 'win32'

@@ -38,6 +38,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run pack:check
+        env:
+          # Keep clean installs on the runner's volume instead of profile temp.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
 
   memory-jobs:
     name: Memory jobs (${{ matrix.os }}, Python ${{ matrix.python }})
