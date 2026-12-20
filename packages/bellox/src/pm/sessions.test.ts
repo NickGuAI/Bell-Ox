@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ResourceGuardError } from '@happyherd/wire';
+import { HAPPYHERD_MACHINE_SESSION_PROVIDERS, ResourceGuardError } from '@happyherd/wire';
 import { decideResourceGuard } from '../resourceGuard/index';
 import type { MachineControlClient } from '../commands/machine';
 import type { LocalSessionInspectReceipt } from '../daemon/localSessionClient';
@@ -65,6 +65,15 @@ function fixture() {
 }
 
 describe('project manager session lifecycle adapter', () => {
+  it.each([...HAPPYHERD_MACHINE_SESSION_PROVIDERS.filter(provider => !['codex', 'claude'].includes(provider)), 'unknown'])(
+    'also refuses unsupported %s at the session boundary before any client call', async (provider) => {
+      const f = fixture();
+      const createClient = vi.fn(f.dependencies.createClient);
+      await expect(createProjectManagerSession({ projectId: f.project.id, path: '/work/fixture-project', provider },
+        { ...f.dependencies, createClient })).rejects.toMatchObject({ code: 'unsupported-provider' });
+      expect(createClient).not.toHaveBeenCalled();
+      expect(f.createLocalSession).not.toHaveBeenCalled();
+    });
   it('resolves the exact account Project name without launching a provider', async () => {
     const f = fixture();
     await expect(resolveProjectManagerProject(f.project.id, f.dependencies))

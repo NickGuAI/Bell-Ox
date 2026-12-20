@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { HAPPYHERD_MACHINE_SESSION_PROVIDERS, MessageContentSchema } from '@happyherd/wire';
+import { MessageContentSchema } from '@happyherd/wire';
 import { belloxHome } from '../artifacts/record.js';
 import { parseCommanderIdentity } from '../agentContext/commanderContext';
 import { ensureProjectManagerRole, projectManagerName } from '../agentContext/projectManager';
@@ -11,7 +11,7 @@ import type { Gwscli } from '../google/gwscli.js';
 import { readHub, type SavedHub } from '../google/hub.js';
 import { archiveProjectManagerTab, createProjectManagerTab, type ProjectManagerHub } from './hub.js';
 import { projectManagerPath, readProjectManager, readProjectManagers, withProjectManagerLock, writeProjectManager, type ProjectManagerRecord } from './records.js';
-import { archiveProjectManagerSession, createProjectManagerSession, inspectProjectManagerSession, resolveProjectManagerProject, ProjectManagerSessionError, type ProjectManagerSessionDependencies } from './sessions';
+import { archiveProjectManagerSession, assertProjectManagerProvider, createProjectManagerSession, inspectProjectManagerSession, resolveProjectManagerProject, ProjectManagerSessionError, type ProjectManagerSessionDependencies } from './sessions';
 
 export const PM_HELP = `bellox pm - Project managers, their sessions, Hub tabs and memory
 
@@ -22,6 +22,7 @@ Usage:
   bellox pm remove <pm-id> [--json]
 
 The PM ID is its Project ID. Create reuses an active PM with the same settings.
+PM providers: codex (default) and claude; both load the PM role and memory.
 The Project, Hub, running daemon and account-control sign-in must already exist. The workspace
 must be an existing directory. Create starts a persistent local session with
 the Project's memory role; it sends no task. Give it work with session send or
@@ -159,8 +160,8 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
       return 0;
     }
     const provider = values.provider ?? 'codex';
-    if (!values.path || !isAbsolute(values.path) || /[\r\n\0]/.test(values.path)
-      || !(HAPPYHERD_MACHINE_SESSION_PROVIDERS as readonly string[]).includes(provider)) throw usage();
+    assertProjectManagerProvider(provider);
+    if (!values.path || !isAbsolute(values.path) || /[\r\n\0]/.test(values.path)) throw usage();
     const path = resolve(values.path);
     if (!(await stat(path)).isDirectory()) throw new CommandError('invalid-path', 'The PM workspace must be an existing directory.');
     await withProjectManagerLock(home, pmId, async () => {

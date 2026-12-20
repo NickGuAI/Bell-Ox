@@ -59,15 +59,17 @@ user comment → hub watch → PM reply envelope → hub watch → same thread
 ```
 
 - `bellox hub watch` delivers allowed comments on your registered tab to your session. The first pass includes existing open comments it has not processed. The allowed-author policy uses display names, not unique Google account IDs; see [Hub replies](../../docs/HUB-WATCH.md).
-- Act on the request and return a final answer in the exact `bellox-hub-reply` envelope supplied by the watcher. Copy its request ID unchanged. Put the complete envelope in visible root assistant text, not a tool result, thinking or worker output. Keep its inner answer at most 1900 characters, including your exact label, `<projectName> PM-agent:`.
+- Act on the request and return a final answer in the exact `bellox-hub-reply` envelope supplied by the watcher. Copy its request ID unchanged. Put the complete envelope in visible root assistant text, not a tool result, thinking or worker output. Keep its inner answer at most 1900 characters, as answer body only. The watcher adds the `<Project>-PM-agent: ` label.
 
 ```text
-<bellox-hub-reply id="REQUEST_ID"><projectName> PM-agent: Your answer.</bellox-hub-reply>
+<bellox-hub-reply id="REQUEST_ID">Your answer.</bellox-hub-reply>
 ```
 
 - The watcher alone posts the answer in the original thread. Do not post to Google yourself: never call `gwscli drive add_comment_reply` or another posting tool for a hub-watch request. Return one matching envelope; let the watcher manage posting and retries, so a comment gets one reply.
 - Say what you will do and the next step. If the result has no agreed acceptance criteria, propose them in the answer and delegate once the user agrees, as [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md) says. A later user comment arrives with its own request ID and needs its own envelope. Do not reuse a completed envelope to push another reply.
 - Keep later work stages in the Project record and on the page where editing is supported. Never add an agent label to user comments or change their text.
+- Every posted agent comment starts at character 0 with one `<role-name>-agent: ` token, using dashes between words: `Project A PM` becomes `Project-A-PM-agent: `. Keep Unicode letters/numbers, dots, dashes and underscores; replace other runs with dashes and use the Project ID if the name becomes empty. Preserve the role display name. Never add a second prefix to an already marked reply.
+- The legacy per-tab helper explicitly says it delivers only; for that helper, post with `gwscli drive add_comment_reply` and this label. Never post a second copy of an envelope response. A label prevents loops; it grants no permission and changes no author check.
 - Never resolve a thread; the user does. Keep the text a comment is anchored on, as [hub-page.md](references/hub-page.md#comments-on-the-page) says.
 - Send a comment about another Project to OldBlue. Do not answer it for that Project.
 

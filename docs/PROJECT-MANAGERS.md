@@ -15,7 +15,10 @@ Create the Project with `bellox project create`, select the Hub with
 `bellox hub ensure`, and start the daemon with `bellox daemon start` first.
 The existing session commands require account-control sign-in for Project
 assignment and archival (`bellox machine auth login`). The selected provider
-must be installed and signed in on this machine.
+must be installed and signed in on this machine. PM creation supports `codex`
+(default) and `claude`: both deliver role instructions and memory. Other
+providers are refused before writing PM state or calling account, daemon or
+Google APIs. Ordinary session provider capabilities are unchanged.
 
 ```sh
 bellox pm create --project PROJECT_ID --path /srv/example-project --provider codex --json
@@ -26,8 +29,11 @@ bellox pm remove PROJECT_ID --json
 
 There is one active PM per Project on this machine. Its PM ID and memory role
 ID are the Project ID. The role's display name, Hub tab title and first-line
-label all use `<projectName> PM`. Replies start with `<projectName> PM-agent:`
-to identify the speaker as an agent. The Project name is resolved before
+label all use `<projectName> PM`. Posted replies start with one dashed `<Project>-PM-agent: ` token at character
+0, for example `Project-A-PM-agent: answer`. Display names remain unchanged.
+Unicode letters/numbers, dots, dashes and underscores are retained; other runs
+become dashes. A name containing no retained characters falls back to its
+Project ID. Human text, including interior quotes or mentions, is unchanged. The Project name is resolved before
 starting the session; the record keeps the original `projectName` field.
 `create` uses the existing session command with a local,
 persistent session and that role. The role embeds the checked-in
@@ -38,7 +44,8 @@ sign-in command printed by `bellox setup google-workspace` again if an older
 sign-in does not grant Docs editing. No task is sent during creation; send one
 with `bellox session send`, or comment on the tab once the Hub watcher is set up.
 For a watcher request, the PM returns the matching `bellox-hub-reply` envelope;
-the watcher alone posts it. The PM must not also call Google to post that reply.
+its envelope contains the answer body only and the watcher adds the marker
+and posts it once. The PM must not also call Google to post that reply.
 
 Repeating `create` with the same active PM, workspace and provider reuses its
 record. Different settings require removal first. The role file and memory

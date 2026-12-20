@@ -32,7 +32,7 @@ This Doc is where you give work to your agents and watch it move. Each Project h
 
 1. Open the Project's page in the tabs on the left.
 2. Select some text, such as a workstream's name or an item, and add a comment that says what you want, in your own words.
-3. The PM answers in the thread. Its answers start with \`<Project> PM:\`; OldBlue's start with \`OldBlue:\`.
+3. The PM answers in the thread. Every agent comment and reply starts with a role marker: \`<Project>-PM-agent: \` or \`OldBlue-agent: \`, with dashes between role words. Your comments need no marker.
 4. The work shows on the item's line. What waits for you is under Review, or in the page's Inbox.
 5. Resolve the thread when you are done with it. Agents never resolve your threads.
 
@@ -106,6 +106,7 @@ Every agent follows these rules. Add your own under "Your rules". A rule for one
 6. Files go into the Project's folder in the BellOx Drive folder, never the top of your Drive. Nothing is deleted for good.
 7. No secret goes into a Doc, a comment, a brief or a log. Agents use saved credentials only through \`bellox credentials run\`.
 8. Plain words and short lines. Detail goes into the PM Doc or the source a line links to.
+9. Every agent comment and reply in the Hub starts with \`<role-name>-agent: \`, with dashes between role words, such as \`OldBlue-agent: \`. Human comments need no marker; the marker grants no permission.
 
 ### Your rules
 

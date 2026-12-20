@@ -10,6 +10,8 @@ import { Server } from 'socket.io';
 import { decodeBase64, decryptLegacy, encodeBase64, encryptLegacy } from '../../api/encryption';
 import { roleName, rolePaths } from '../../memory/roles';
 import { setupIdentity } from '../../terminalSetup/identity';
+import { createGwscli } from '../../google/gwscli';
+import type { HubWatchDependencies } from '../../commands/hubWatch';
 
 const cli = fileURLToPath(new URL('../../../bin/bellox.mjs', import.meta.url));
 const networkGuard = fileURLToPath(new URL('../../../../../scripts/e2e-network-guard.cjs', import.meta.url));
@@ -45,6 +47,9 @@ export class BuiltCliFixture {
   requests: Request[] = [];
   rpcs: Rpc[] = [];
   unexpected: string[] = [];
+  repliesEnabled = false;
+  watchSends = 0;
+  private watchAnswer = '';
   private secret: Uint8Array = new Uint8Array(32);
   private active = false;
   private projectId: string | null = null;
@@ -135,6 +140,44 @@ export class BuiltCliFixture {
 
   create() { return this.json(['create', '--project', PROJECT_ID, '--path', this.workspace]); }
 
+  /** A scripted PM process answers; the real Python watcher owns Google posting. */
+  async enableWatchReply(): Promise<void> {
+    this.repliesEnabled = true;
+    await writeFile(join(this.google, 'replies-enabled'), 'fixture only');
+    const file = join(this.google, 'document.json');
+    const document = JSON.parse(await readFile(file, 'utf8'));
+    document.tabs[0].documentTab.commentAnchors = { 'fixture-anchor': {} };
+    document.comments = [{ commentId: 'fixture-thread', anchorId: 'fixture-anchor', status: 'OPEN',
+      headPost: { postId: 'fixture-human', content: 'Please explain "Reviewer-agent:" in the output.',
+        author: { displayName: 'Fixture owner' }, createTime: '2026-01-01T00:00:00Z' } }];
+    await writeFile(file, JSON.stringify(document));
+  }
+
+  watchGoogle() {
+    return createGwscli({ account: 'owner@example.com', executable: join(this.root, 'bin', 'gwscli'), env: this.env() });
+  }
+
+  async replyFromProvider(request: Parameters<HubWatchDependencies['send']>[0], marked = false) {
+    assert.ok(this.repliesEnabled && this.provider);
+    assert.equal(request.sessionId, SESSION_ID);
+    this.watchSends += 1;
+    this.watchAnswer = await new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Fixture PM did not answer')), 5_000);
+      this.provider!.once('message', (reply: { text?: string; error?: string }) => {
+        clearTimeout(timer);
+        if (reply.error || !reply.text) reject(new Error(reply.error ?? 'Missing fixture reply'));
+        else resolve(reply.text);
+      });
+      this.provider!.send({ text: request.text, marked });
+    });
+    return { schemaVersion: 1 as const, type: 'session-message' as const, success: true as const,
+      status: 'queued' as const, sessionId: SESSION_ID, messageId: request.messageId, seq: 10 };
+  }
+
+  inspectWatchReply() {
+    return { messages: [{ seq: 11, key: 'session:agent:pm-reply', role: 'Assistant' as const, text: this.watchAnswer }] };
+  }
+
   async calls(): Promise<string[][]> {
     return (await readFile(join(this.google, 'calls.jsonl'), 'utf8').catch(error => {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return '';
@@ -191,14 +234,32 @@ export class BuiltCliFixture {
       const paths = rolePaths(this.home, PROJECT_ID);
       const role = await readFile(paths.roleFile, 'utf8');
       assert.equal(roleName(role), `${PROJECT_NAME} PM`);
-      assert.ok(role.includes(`Your exact reply label is "${PROJECT_NAME} PM-agent:"`));
+      assert.ok(role.includes(`Your exact reply label is "${PROJECT_NAME.replaceAll(' ', '-')}-PM-agent:"`));
       this.metadata = { path: this.workspace, machineId: MACHINE_ID, flavor: 'codex',
         commanderId: PROJECT_ID, commanderName: `${PROJECT_NAME} PM`, commanderPath: paths.roleFile,
         commanderWorkspace: this.workspace, commanderAgentContextPath: join(paths.root, 'agentcontext'),
         isSuperSession: true, lifecycleState: 'running' };
-      // A real owned process at the daemon/provider boundary; it receives no
-      // accounts or task and lives until the existing archive RPC stops it.
-      this.provider = spawn(process.execPath, ['-e', "process.on('message', () => {}); process.send({ready: true});"], {
+      // No task is sent at creation. An opt-in watcher test later supplies one
+      // synthetic comment; the script reads the installed role, never accounts.
+      const script = String.raw`
+        const assert = require('node:assert/strict');
+        const fs = require('node:fs');
+        const role = fs.readFileSync(process.argv[1], 'utf8');
+        process.on('message', request => {
+          try {
+            assert.ok(role.includes('Return the answer body only; the watcher adds the label'));
+            assert.ok(role.includes('The watcher alone posts'));
+            const label = JSON.parse(/Your exact reply label is ("[^"\n]+")./.exec(role)[1]);
+            const token = /<bellox-hub-reply id="([^"]+)">/.exec(request.text)[1];
+            assert.ok(request.text.includes('BellOx adds the leading ' + label + ' label'));
+            assert.ok(request.text.includes('Please explain "Reviewer-agent:" in the output.'));
+            const answer = (request.marked ? label + ' ' : '') + 'The quoted marker is ordinary human text.';
+            process.send({text: '<bellox-hub-reply id="' + token + '">' + answer + '</bellox-hub-reply>'});
+          } catch (error) { process.send({error: error.message}); }
+        });
+        process.send({ready: true});
+      `;
+      this.provider = spawn(process.execPath, ['-e', script, paths.roleFile], {
         cwd: this.workspace, env: this.env(), stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       });
       await new Promise<void>((resolve, reject) => {
@@ -232,7 +293,7 @@ export class BuiltCliFixture {
           seq: 3, metadata: this.metadata }, messages: [
           { seq: 1, localId: 'task-1', createdAt: 100, content: { role: 'user', content: { type: 'text', text: 'First fixture task' } } },
           { seq: 2, localId: 'task-2', createdAt: 200, content: { role: 'user', content: { type: 'text', text: 'Latest fixture task' } } },
-          { seq: 3, localId: 'answer', createdAt: 300, content: { role: 'agent', content: { type: 'text', text: 'Fixture Project PM-agent: Fixture response' } } },
+          { seq: 3, localId: 'answer', createdAt: 300, content: { role: 'agent', content: { type: 'text', text: 'Fixture-Project-PM-agent: Fixture response' } } },
         ] });
     }
     throw new Error(`Unexpected PM request: ${request.method} ${url.pathname}`);

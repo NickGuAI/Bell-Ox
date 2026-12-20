@@ -18,6 +18,18 @@ export type ProjectManagerSession = {
 
 export type ProjectManagerSessionDependencies = Omit<MachineCommandDependencies, 'output' | 'setExitCode'>;
 
+// Only these launch paths consume the prepared role and memory instructions:
+// runCodex -> developerInstructions; runClaude -> appendSystemPrompt.
+// Gemini rejects Commander mode; the generic ACP providers only carry metadata.
+export const PROJECT_MANAGER_PROVIDERS = ['codex', 'claude'] as const;
+
+export function assertProjectManagerProvider(provider: string): void {
+  if (!(PROJECT_MANAGER_PROVIDERS as readonly string[]).includes(provider)) {
+    throw Object.assign(new Error(`PM provider ${JSON.stringify(provider)} cannot load the PM role and memory. Use --provider codex or --provider claude.`),
+      { code: 'unsupported-provider' });
+  }
+}
+
 /** Resolve the account's real Project before writing a role or launching an agent. */
 export async function resolveProjectManagerProject(
   projectId: string,
@@ -80,6 +92,7 @@ export async function createProjectManagerSession(
   options: ProjectManagerSessionOptions,
   dependencies: ProjectManagerSessionDependencies = {},
 ): Promise<ProjectManagerSession> {
+  assertProjectManagerProvider(options.provider ?? 'codex');
   const receipt = await sessionCommand([
     'create', '--local', '--project', options.projectId,
     '--path', options.path, '--provider', options.provider ?? 'codex',

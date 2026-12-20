@@ -18,6 +18,18 @@ if (command === 'people get_user_profile') {
 } else if (command === 'docs read_doc') {
   assert.equal(value('documentId'), 'fixture-hub');
   reply = { stdout: { content: document } };
+} else if (command === 'drive add_comment_reply' && existsSync(join(dir, 'replies-enabled'))) {
+  assert.equal(value('fileId'), 'fixture-hub');
+  const thread = document.comments.find(item => item.commentId === value('commentId'));
+  assert.ok(thread);
+  assert.equal(thread.replies?.length ?? 0, 0, 'fixture refuses a duplicate Google reply');
+  const content = value('replyContent');
+  assert.ok(content);
+  const post = { postId: 'fixture-agent-reply', content, authorName: 'Fixture owner',
+    author: { displayName: 'Fixture owner' }, createTime: '2026-01-01T00:00:02Z' };
+  thread.replies = [post];
+  writeFileSync(file, JSON.stringify(document));
+  reply = { stdout: post };
 } else if (command === 'docs update_doc') {
   assert.equal(value('documentId'), 'fixture-hub');
   const revision = value('writeControl');

@@ -190,7 +190,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd commander create` | Install a new Commander from a manifest. | `happyherd commander create --manifest <file>` | Not in BellOx: Commander personas stay in HappyHerd. |
 | `happyherd commander guide` | Write missing shared guides; keep existing files. | `happyherd commander guide [--json]` | Adapted (f): `bellox setup` writes the OldBlue and project-manager guides. |
 | `bellox pm list` | List active project managers, with their Project, session and Hub tab. | `bellox pm list [--json]` | New (f), registered. |
-| `bellox pm create` | Create or reuse a Project's persistent local session and verified Hub tab. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f), registered. |
+| `bellox pm create` | Create or reuse a Project's persistent local session and verified Hub tab; providers: codex or claude. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f), registered. |
 | `bellox pm show` | Show the saved PM, memory, session and latest task in its 100 recent messages. | `bellox pm show <pm-id> [--json]` | New (f), registered. |
 | `bellox pm remove` | Stop and archive the session and workers; disable tab routing, keeping memory and discussion. | `bellox pm remove <pm-id> [--json]` | New (f), registered. |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |

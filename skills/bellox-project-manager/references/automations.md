@@ -17,8 +17,10 @@ Load when you create, change, repair or check a schedule. Do not load for ordina
 
 - `bellox hub watch --json` ensures one Hub-wide automation that runs `bellox hub watch --once` every minute. Reuse it rather than creating a schedule for each PM. Check its definition with `bellox automation list --json` and completed passes with `bellox automation history ID --json`.
 - The active PM record supplies each tab's session, Hub and Google account. Only allowed-author comments are delivered. The first pass includes existing open comments it has not processed; a start time in the PM Doc does not filter them.
-- The PM returns a matching `bellox-hub-reply` envelope, with its answer beginning `<projectName> PM-agent:`. The watcher alone posts the answer in the original thread. Do not post to Google yourself or run `gwscli drive add_comment_reply` for that request. The watcher owns posting and retrying, preventing duplicate replies.
+- The PM returns a matching `bellox-hub-reply` envelope, containing the answer body only. The watcher adds the leading `<Project>-PM-agent: ` label (dashes between role words). The watcher alone posts the answer in the original thread. Do not post to Google yourself or run `gwscli drive add_comment_reply` for that request. The watcher owns posting and retrying, preventing duplicate replies.
 - Preserve the text a comment is anchored on, as [hub-page.md](hub-page.md#comments-on-the-page) says. If comment delivery is missing or failing and not yours to repair, tell OldBlue.
+
+The legacy per-tab Python helper is separate: it says it delivers only and expects the session to post its answer with a leading `<role-name>-agent: ` label. It retains its explicit start-time boundary. Never post a second copy of an envelope response. See [Hub watch](../../../docs/HUB-WATCH.md).
 
 ## Follow-up job
 

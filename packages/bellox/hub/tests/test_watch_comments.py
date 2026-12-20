@@ -614,6 +614,15 @@ class WatchTests(unittest.TestCase):
         self.assertNotIn("Thread agent-", self.fake.sends[0]["text"])
         self.assertEqual(self.seen()["agent-ended"], "answer")
 
+    def test_leading_role_agent_markers_are_skipped_but_body_mentions_are_human(self):
+        self.fake.add(thread("marked", "New-Reviewer-agent: done", anchor="kix.1"))
+        self.fake.add(thread("human", "Please explain New-Reviewer-agent: and -agent", anchor="kix.2"))
+        self.assertEqual(self.run_watch(), 0)
+        self.assertEqual(self.sessions(), ["pm-a"])
+        self.assertIn("Thread human,", self.fake.sends[0]["text"])
+        self.assertNotIn("Thread marked,", self.fake.sends[0]["text"])
+        self.assertEqual(self.seen()["marked"], "marked.head")
+
     def test_oldblue_label_is_skipped_without_a_send(self):
         self.fake.add(thread("oldblue-reply", "OldBlue: done", anchor="kix.oldblue"))
         self.assertEqual(self.run_watch(), 0)
@@ -714,7 +723,10 @@ class WatchTests(unittest.TestCase):
                          "From the comment watcher, a script. User wrote on your project page Project A.\n\n"
                          'Thread doco.a, on the text "The selected text"\n'
                          "  User, 2026-01-02T12:00:00Z: Please do this\n\n"
-                         'Do what the section "Comments on your page" of the bellox-project-manager skill says.\n')
+                         'Do what the section "Comments on your page" of the bellox-project-manager skill says.\n'
+                         "This legacy watcher delivers only: post the answer in this thread yourself. "
+                         "Start every agent comment or reply with <role-name>-agent: and a space; "
+                         "use dashes between role words (for example Project-A-PM-agent:).\n")
 
     # Delivery that fails or is uncertain.
 

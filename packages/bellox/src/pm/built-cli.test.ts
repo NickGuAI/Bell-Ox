@@ -1,7 +1,7 @@
 import { readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hubWatchReaders } from '../commands/hubWatch';
+import { hubWatchMethods, hubWatchReaders, runHubWatchDriver, type HubWatchDependencies } from '../commands/hubWatch';
 import { rolePaths } from '../memory/roles';
 import { readProjectManager, readProjectManagers } from './records';
 import { BuiltCliFixture, PROJECT_ID, PROJECT_NAME, SESSION_ID } from './testing/builtCliFixture';
@@ -19,11 +19,12 @@ afterEach(async () => {
   try {
     expect(fixture.unexpected).toEqual([]);
     expect(await fixture.networkAttempts()).toBe('');
-    // The stand-ins accept no task, watcher, scheduler, or comment-reply API.
-    // Keep the positive allowlist, so a newly added side effect fails here.
+    // Only the explicit watcher case can post, through its isolated stand-in.
     for (const call of await fixture.calls()) {
-      expect(['people get_user_profile', 'docs read_doc', 'docs update_doc']).toContain(call.slice(0, 2).join(' '));
-      expect(call.join(' ')).not.toMatch(/add_comment_reply|insertComment|createComment|resolveComment/);
+      expect(['people get_user_profile', 'docs read_doc', 'docs update_doc',
+        ...(fixture.repliesEnabled ? ['drive add_comment_reply'] : [])]).toContain(call.slice(0, 2).join(' '));
+      if (!fixture.repliesEnabled) expect(call.join(' ')).not.toMatch(/add_comment_reply/);
+      expect(call.join(' ')).not.toMatch(/insertComment|createComment|resolveComment/);
     }
   } finally {
     await fixture.close();
@@ -32,6 +33,48 @@ afterEach(async () => {
 });
 
 describe('built bellox pm CLI with account, daemon and Google stand-ins', () => {
+  it.each([false, true])('posts one scripted PM reply and ignores it on the next poll; already marked=%s', async (marked) => {
+    const created = await fixture.create();
+    expect(created.code, created.stdout + created.stderr).toBe(0);
+    await fixture.enableWatchReply();
+    const deps: HubWatchDependencies = {
+      readers: hubWatchReaders, google: () => fixture.watchGoogle(),
+      send: request => fixture.replyFromProvider(request, marked),
+      inspect: async () => fixture.inspectWatchReply(),
+      schedule: async () => { throw new Error('This test must never schedule a job'); },
+    };
+    const first = await runHubWatchDriver(fixture.home, true, hubWatchMethods(fixture.home, deps));
+    expect(first).toMatchObject({ sent: 1, posted: 1, pending: 0, errors: [] });
+    const documentPath = join(fixture.google, 'document.json');
+    const document = JSON.parse(await readFile(documentPath, 'utf8'));
+    const thread = document.comments[0];
+    expect(thread.headPost.content).toBe('Please explain "Reviewer-agent:" in the output.');
+    expect(thread.replies).toHaveLength(1);
+    const reply = thread.replies[0].content;
+    expect(reply).toMatch(/^Fixture-Project-PM-agent: The quoted marker is ordinary human text\./);
+    expect(reply.match(/Fixture-Project-PM-agent:/g)).toHaveLength(1);
+    // Prove the leading marker, without the trailing journal suffix, prevents a loop.
+    thread.replies[0].content = reply.split('\n\n[bellox-hub:')[0];
+    await writeFile(documentPath, JSON.stringify(document));
+    const second = await runHubWatchDriver(fixture.home, true, hubWatchMethods(fixture.home, deps));
+    expect(second).toMatchObject({ sent: 0, posted: 0, pending: 0, errors: [], ignored: expect.arrayContaining([
+      { commentId: 'fixture-thread', postId: 'fixture-agent-reply', reason: 'agent-reply' },
+    ]) });
+    expect(fixture.watchSends).toBe(1);
+    expect((await fixture.calls()).filter(call => call[1] === 'add_comment_reply')).toHaveLength(1);
+  }, 60_000);
+
+  it.each(['gemini', 'grok', 'dsh', 'agy'])('rejects unsupported %s through the built CLI before PM effects', async (provider) => {
+    const refused = await fixture.json(['create', '--project', PROJECT_ID, '--path', fixture.workspace, '--provider', provider]);
+    expect(refused.code).toBe(1);
+    expect(refused.report).toMatchObject({ code: 'unsupported-provider' });
+    expect(fixture.requests.map(request => request.path)).toEqual(['/v1/auth']);
+    expect(fixture.launches).toBe(0);
+    expect(await fixture.calls()).toEqual([]);
+    await expect(stat(join(fixture.home, 'pm'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(rolePaths(fixture.home, PROJECT_ID).root)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 30_000);
+
   it('advertises and routes create, list, show and remove; archives the session and keeps its memory', async () => {
     const help = await fixture.run(['--help']);
     expect(help.code, help.stderr).toBe(0);
@@ -56,10 +99,21 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
     expect(await hubWatchReaders.readProjectManagers(fixture.home)).toEqual([active]);
     expect((await fixture.json(['list'])).report.projectManagers).toEqual([active]);
 
+    const docRead = await fixture.watchGoogle().call('docs', 'read_doc', { documentId: 'fixture-hub' });
+    expect(docRead).toMatchObject({ ok: true, value: { content: { documentId: 'fixture-hub', tabs: [
+      { documentTab: { body: { content: [
+        { paragraph: { elements: [{ textRun: { content: 'PM: Fixture Project PM, session fixture-session.\n' } }] } },
+        { paragraph: { elements: [{ textRun: { content: 'Project: fixture-project\n' } }] } },
+        { paragraph: { elements: [{ textRun: { content: '\n' } }] } },
+        { paragraph: { elements: [{ textRun: { content: 'Add a comment here to give this project manager a task.\n' } }] } },
+        { paragraph: { elements: [{ textRun: { content: '' } }] } },
+      ] } } },
+    ] } } });
+
     const paths = rolePaths(fixture.home, PROJECT_ID);
     const instructions = await readFile(paths.roleFile, 'utf8');
     expect(instructions).toContain('  name: Fixture Project PM');
-    expect(instructions).toContain('Your exact reply label is "Fixture Project PM-agent:"');
+    expect(instructions).toContain('Your exact reply label is "Fixture-Project-PM-agent:"');
     const memory = [
       [paths.observations, '{"note":"Preserve the user decision"}\n'],
       [paths.working, 'Working memory from this Project.\n'],

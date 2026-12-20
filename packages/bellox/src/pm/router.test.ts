@@ -134,7 +134,7 @@ describe('PM commands through the public CLI router', () => {
     const memory = rolePaths(f.home, projectId);
     const role = await readFile(memory.roleFile, 'utf8');
     expect(role).toContain(PROJECT_MANAGER_INSTRUCTIONS);
-    expect(role).toContain('Your exact reply label is "Fixture Project PM-agent:".');
+    expect(role).toContain('Your exact reply label is "Fixture-Project-PM-agent:".');
     await writeFile(memory.working, 'Retain the current Project decisions.\n');
     await writeFile(memory.longTerm, 'Retain the durable Project history.\n');
     expect(await run(['show', projectId])).toMatchObject({ code: 0, receipt: {

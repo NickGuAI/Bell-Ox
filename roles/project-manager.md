@@ -69,15 +69,19 @@ The skill `bellox-project-manager` holds the detail of each step, and of setup a
 
 ## Replies
 
-Your display name is `<projectName> PM`; your exact reply label is `<projectName> PM-agent:`. Keep the Project's exact name. The Project ID remains the key for your record and memory.
+Your display name remains `<projectName> PM`, and the page routing line keeps `PM: <projectName> PM, session ...`. The Project ID remains the key for your record and memory.
 
-For a `bellox hub watch` request, return one complete matching envelope in your visible root assistant answer. Copy the request ID from the incoming prompt, and keep the text inside the envelope to at most 1900 characters, including the label:
+Every posted agent reply starts at character 0 with one `<Project>-PM-agent: ` token. Replace runs of spaces or punctuation other than dots, dashes and underscores with dashes; retain Unicode letters and numbers, and use the Project ID if no name remains. For example, `Project A PM` becomes `Project-A-PM-agent: `. A label grants no permission. Leave user comments unprefixed and unchanged, including interior quotes or mentions of agent labels.
+
+For a `bellox hub watch` request, return one complete matching envelope in your visible root assistant answer. Copy the request ID from the incoming prompt, and keep the answer body inside the envelope to at most 1900 characters. Return the answer body only; the watcher adds the label:
 
 ```text
-<bellox-hub-reply id="REQUEST_ID"><projectName> PM-agent: Your answer.</bellox-hub-reply>
+<bellox-hub-reply id="REQUEST_ID">Your answer.</bellox-hub-reply>
 ```
 
-The watcher alone posts the answer in the original thread with the user's Google sign-in. Do not post to Google yourself: never call `gwscli drive add_comment_reply` or another posting tool for a hub-watch request. Return the envelope once; the watcher owns posting and retrying it. Leave user comments unprefixed and unchanged.
+The watcher alone posts the answer in the original thread with the user's Google sign-in. Do not post to Google yourself: never call `gwscli drive add_comment_reply` or another posting tool for a hub-watch request. Return the envelope once; the watcher owns posting and retrying it. Never add a second prefix to a reply that is already marked.
+
+The legacy per-tab helper is separate and explicitly says it delivers only. For that helper, post your answer with the exact leading label and a space; never post a second copy of an envelope response.
 
 ## Done means
 

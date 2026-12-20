@@ -1,7 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEnvelope } from '@happyherd/wire';
+import { createEnvelope, HAPPYHERD_MACHINE_SESSION_PROVIDERS } from '@happyherd/wire';
 import { rolePaths } from '../memory/roles.js';
 import { handleProjectManagerCommand } from './command';
 import { readProjectManager, readProjectManagers } from './records.js';
@@ -20,6 +20,24 @@ afterEach(async () => {
 });
 
 describe('PM command handler with session and gwscli stand-ins', () => {
+  it.each([...HAPPYHERD_MACHINE_SESSION_PROVIDERS.filter(provider => !['codex', 'claude'].includes(provider)), 'not-a-provider'])(
+    'refuses %s before writing a home or calling account, provider or Google', async (provider) => {
+      const f = await fixture();
+      expect(await f.run(['create', '--project', projectId, '--path', f.workspace, '--provider', provider]))
+        .toMatchObject({ code: 1, receipt: { code: 'unsupported-provider', error: expect.stringContaining('codex or --provider claude') } });
+      await expect(stat(f.home)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(f.readHub).not.toHaveBeenCalled();
+      expect(f.createClient).not.toHaveBeenCalled();
+      expect(f.createLocalSession).not.toHaveBeenCalled();
+      expect(await f.googleCalls()).toEqual([]);
+    });
+
+  it.each(['codex', 'claude'])('preserves supported PM provider %s', async (provider) => {
+    const f = await fixture();
+    expect(await f.run(['create', '--project', projectId, '--path', f.workspace, '--provider', provider]))
+      .toMatchObject({ code: 0, receipt: { projectManager: { provider, status: 'active' } } });
+    expect(f.createLocalSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ agent: provider, commanderId: projectId }));
+  });
   async function createUsingSavedHub(f: Awaited<ReturnType<typeof fixture>>) {
     const output: string[] = [];
     const code = await handleProjectManagerCommand([
@@ -133,7 +151,7 @@ describe('PM command handler with session and gwscli stand-ins', () => {
       { id: projectId, projectName: 'Fixture Project', sessionId: 'fixture-session', hubTabId: tabId },
     ] });
     const paths = rolePaths(f.home, projectId);
-    expect(await readFile(paths.roleFile, 'utf8')).toContain('Your exact reply label is "Fixture Project PM-agent:".');
+    expect(await readFile(paths.roleFile, 'utf8')).toContain('Your exact reply label is "Fixture-Project-PM-agent:".');
     const working = Buffer.from('Working memory: retain this decision.\n');
     const longTerm = Buffer.from('Long-term memory: retained lesson.\n');
     await writeFile(paths.working, working);
@@ -227,7 +245,7 @@ describe('PM command handler with session and gwscli stand-ins', () => {
       { seq: 9, localId: 'fixture-continuation', createdAt: 9, content: { role: 'user',
         content: { type: 'text', text: 'Internal continuation.' }, meta: { providerContinuationHandoff: true } } },
       { seq: 10, localId: 'fixture-agent', createdAt: 10, content: { role: 'session',
-        content: createEnvelope('agent', { t: 'text', text: 'Fixture Project PM-agent: Reviewing.' }) } },
+        content: createEnvelope('agent', { t: 'text', text: 'Fixture-Project-PM-agent: Reviewing.' }) } },
     ] });
     expect(await f.run(['show', projectId])).toMatchObject({ code: 0, receipt: {
       lastTask: { seq: 8, createdAt: 8, text: 'Review the new plan.' },
@@ -289,7 +307,6 @@ describe('PM command handler with session and gwscli stand-ins', () => {
     for (const args of [
       ['create', '--path', f.workspace],
       ['create', '--project', projectId, '--path', 'relative/path'],
-      ['create', '--project', projectId, '--path', f.workspace, '--provider', 'not-a-provider'],
       ['create', '--project', projectId, '--project', projectId, '--path', f.workspace],
       ['list', '--project', projectId], ['show'], ['remove'], ['missing'],
     ]) expect((await f.run(args)).code).toBe(2);
