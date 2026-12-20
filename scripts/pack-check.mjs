@@ -18,10 +18,16 @@ import { parseArgs } from 'node:util';
 const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, 'Run this check through npm run pack:check');
 
-function run(command, args, options = {}) {
+function run(phase, command, args, options = {}) {
+  console.log(`[pack-check] ${phase}`);
   const result = spawnSync(command, args, { encoding: 'utf8', ...options });
-  assert.ifError(result.error);
-  assert.equal(result.status, 0, `${command} failed:\n${result.stdout}\n${result.stderr}`);
+  if (result.error) {
+    const reason = result.error.code === 'ETIMEDOUT'
+      ? `timed out after ${options.timeout / 1000} seconds`
+      : result.error.message;
+    throw new Error(`${phase} failed: ${reason}\n${result.stdout ?? ''}\n${result.stderr ?? ''}`, { cause: result.error });
+  }
+  assert.equal(result.status, 0, `${phase} failed (exit ${result.status}, signal ${result.signal}):\n${result.stdout}\n${result.stderr}`);
   return result.stdout;
 }
 
@@ -47,29 +53,30 @@ try {
     mkdirSync(destination, { recursive: true });
     assert.deepEqual(readdirSync(destination), [], `${destination} must be empty before packing.`);
     // Background scripts keep prepack output out of the JSON result.
-    pack = JSON.parse(run(process.execPath, [
+    pack = JSON.parse(run('Packing tarball', process.execPath, [
       npmCli, 'pack', '--json', '--foreground-scripts=false', '--pack-destination', destination,
-    ]));
+    ], { timeout: 5 * 60_000 }));
     assert.equal(pack.length, 1, 'Expected exactly one packed package.');
     tarball = join(destination, pack[0].filename);
   }
   const checksum = sha256(tarball);
 
   const prefix = join(temp, 'prefix');
-  run(process.execPath, [
+  run('Installing tarball into a clean prefix', process.execPath, [
     npmCli, 'install', '--global', '--prefix', prefix,
     '--ignore-scripts', '--no-audit', '--no-fund', tarball,
-  ], { cwd: temp });
+  ], { cwd: temp, timeout: 5 * 60_000 });
 
   const executable = process.platform === 'win32'
     ? join(prefix, 'bellox.cmd')
     : join(prefix, 'bin', 'bellox');
   const output = process.platform === 'win32'
-    ? run(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${executable}" --version"`], {
+    ? run('Checking installed version', process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${executable}" --version"`], {
       cwd: temp,
       windowsVerbatimArguments: true,
+      timeout: 30_000,
     })
-    : run(executable, ['--version'], { cwd: temp });
+    : run('Checking installed version', executable, ['--version'], { cwd: temp, timeout: 30_000 });
 
   // The command line tool prints "bellox version: X"; a bare version also passes.
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
