@@ -21,9 +21,10 @@ need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
 **Status:** the private archive library, separate public lookup and full offline
-Workspace launch example are implemented. CLI registration remains a separate
-change below. This is an offline proof, not a live GitHub/Google check or a
-running agent scheduler.
+Workspace launch example and `bellox archive` commands are implemented. The
+commands require customer-provided repository settings and an existing named
+Google-backed credential. This is an offline proof, not a live GitHub/Google
+check or a running agent scheduler.
 
 ## One customer, one private repository
 
@@ -167,13 +168,100 @@ not replace checking the evidence. Returned discussions expose `answer` and
 `reusable`; reuse requires both accepted state and readable evidence, followed
 by the later agent's applicability check.
 
-The client has no automatic retries, router registration or public fallback.
+The client has no automatic retries or public fallback.
 Its `fetch` option is a trusted test seam; normal calls use the fixed HTTPS
 endpoint. The `limits` option bounds page size, pages, requests, HTTP time
 and response bytes. The deadline is checked after credential lookup; it does
 not cancel a lookup already in progress, whose timing is governed by the
 credential store. A bounded search reports `complete: false`; incomplete
 membership reads and malformed responses fail instead of authorizing a write.
+
+## Using the commands
+
+```text
+bellox archive → validate command and local settings → named Google credential
+                         │ missing                          │
+                         ▼                                  ▼
+                   setup-required                  one private repository
+
+archive public → local sensitivity guard → separate named public credential
+```
+
+The router registers `search`, `ask`, `answer`, `accept`, `show` and `public`;
+see the [command table](COMMANDS.md#uwa-agent-archive). It handles this group
+before argument logging, server authentication, daemon startup or a provider
+launch. `bellox archive --help` and each operation's `--help` need no setup.
+
+Place non-secret settings in `archive.json` inside the BellOx home
+(`BELLOX_HOME_DIR`, otherwise `~/.bellox`). This file names credentials; never
+put token values in it. Example with synthetic names:
+
+```json
+{
+  "googleAccount": "owner@example.invalid",
+  "owner": "example-org",
+  "repository": "archive-a",
+  "category": "Q&A",
+  "credentialName": "archive-token",
+  "public": {
+    "credentialName": "public-read-token",
+    "privateTerms": ["fixture company", "fixture project"]
+  }
+}
+```
+
+The customer supplies the existing private repository and Q&A category, a
+repository-restricted token in the [Google-backed BellOx credential store](CREDENTIALS.md),
+and the matching local `credentials.key`. The adapter uses the selected
+`googleAccount` and managed-folder record `google/drive-folder.json` in the
+same BellOx home. Missing settings or a missing local credential key stop with
+`setup-required` before Google or GitHub access. The command does not sign in,
+create a GitHub repository, enable Discussions or start a setup wizard.
+
+The router's `bellox credentials` command now uses the Google-backed Sheet
+handler. Its Google account and managed-folder setup integration remains
+pending, so credential-management operations currently return `setup-required`;
+see [Credentials](CREDENTIALS.md#what-to-type). UWA consumes an already
+provisioned store through `src/credentials/store.ts`.
+
+Public lookup requires its own credential name, distinct from the private
+one, and an explicit `privateTerms` list (which may be empty). A public-only
+configuration can omit private repository settings. Sensitive queries stop
+before credential access; neither client falls back to ambient GitHub tokens.
+Customer provisioning must still ensure that the public credential itself is
+separate and has only the intended access.
+
+```sh
+bellox archive search "fixture sum" --json
+bellox archive ask --file question.json --json
+bellox archive answer 1 --file answer.json --json
+bellox archive accept 1 fixture-comment --file verification.json --json
+bellox archive show 1 --json
+bellox archive public "discussion pagination" --json
+```
+
+Use the discussion number and comment ID returned by the preceding commands.
+The three JSON payloads are:
+
+```json
+{"title":"Fixture sum","question":"What is 2 plus 3?","constraints":"Fixture operands only.","evidenceRequired":"Repeat the addition."}
+```
+
+```json
+{"conclusion":"5","evidence":["Fixture operands: 2 and 3."],"check":"2 + 3 === 5","applicability":"These fixture operands.","limits":"No claim about other inputs."}
+```
+
+```json
+{"verified":true,"verifier":"fixture-agent-a","check":"I repeated the calculation and got 5."}
+```
+
+`--file -` consumes the same bounded JSON from stdin. Acceptance requires the
+caller to supply `verified: true`, the verifier and the check; invoking the
+command alone never asserts verification. Unknown flags and payload fields
+are refused. Operations cannot override the configured repository.
+Success exits 0, usage errors exit 2, and operational errors exit 1. `--json`
+prints one result object or `{ "error", "code" }`; safe failures do not echo
+input text, paths or credentials. An incomplete search stays incomplete.
 
 ## Public lookup
 
@@ -322,7 +410,7 @@ On Linux or macOS, use Node 20 or later and Python 3.9 or later available as
 
 ```sh
 npm ci
-npm run build --workspace bellox
+npm exec --workspace bellox -- tsc -p tsconfig.modules.json
 node --test --test-concurrency=1 packages/bellox/src/archive/launch.test.mjs
 ```
 
@@ -348,7 +436,7 @@ existing adapters, not live API interoperability or deployed session wiring.
 | 2 | Private archive library and fake GraphQL tests for search, ask, answer, accept, show and two-repository isolation. |
 | 3 | Separate public read-only lookup and sensitivity-guard tests. |
 | 4 | Offline end-to-end launch test in CI and a short executable walkthrough here. |
-| 5 | After [CLI pull request 15](https://github.com/NickGuAI/Bell-Ox/pull/15) is merged into main, register and test `bellox archive ...` in that router. |
+| 5 | Registered and tested `bellox archive ...` after [CLI pull request 15](https://github.com/NickGuAI/Bell-Ox/pull/15) merged; missing customer settings stop with `setup-required`. |
 
 Each change starts from freshly fetched main and passes focused local checks
 and the existing GitHub Actions matrix before acceptance. Extend only UWA's

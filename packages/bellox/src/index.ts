@@ -47,6 +47,7 @@ import { handleContextFolderCommand } from './commands/contextFolder'
 import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } from './commands/setup'
 import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
+import { handleArchiveCommand } from './archive/command'
 
 
 (async () => {
@@ -62,6 +63,13 @@ import { activateCredentialAccount } from './credentialPool/activate'
   // before authentication, daemon startup, or any provider launch.
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
     console.log(`bellox version: ${configuration.currentCliVersion}`)
+    return
+  }
+
+  // Archive queries and payload paths can be private. Handle them before argv
+  // logging, account authentication, daemon startup or provider dispatch.
+  if (args[0] === 'archive') {
+    process.exitCode = await handleArchiveCommand(args.slice(1))
     return
   }
 
@@ -796,6 +804,7 @@ ${chalk.bold('Usage:')}
   bellox connect           Connect provider tokens or named local accounts
   bellox accounts          List, select, or remove named provider accounts
   bellox credentials       Add, remove, list or use encrypted Google Sheet credentials
+  bellox archive           Search and contribute to a private agent archive; public reads separately
   bellox sandbox           Configure and manage OS-level sandboxing
   bellox notify            Send push notification
   bellox daemon            Manage background service that allows

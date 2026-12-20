@@ -82,7 +82,7 @@ class Configuration {
 
     // Visual indicator on CLI startup (only if not daemon process to avoid log clutter)
     const variant = process.env.HAPPYHERD_VARIANT || 'stable'
-    if (!this.isDaemonProcess && variant === 'dev') {
+    if (!this.isDaemonProcess && variant === 'dev' && args[0] !== 'archive') {
       console.log('\x1b[33m🔧 DEV MODE\x1b[0m - Data: ' + this.happyHomeDir)
     }
 

@@ -61,7 +61,7 @@ flowchart LR
 | l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
 | n | Credentials: [details below](#n-credentials) | In progress | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
-| o | UWA, the agents' private archive: [design](docs/UWA.md) | In progress | – | Workspace input and review exist; no shared verified-answer archive yet |
+| o | UWA, the agents' private archive: [design and commands](docs/UWA.md) | Implemented; offline launch verified | [Design #20](https://github.com/NickGuAI/Bell-Ox/pull/20), [client #22](https://github.com/NickGuAI/Bell-Ox/pull/22), [public #23](https://github.com/NickGuAI/Bell-Ox/pull/23), [launch #24](https://github.com/NickGuAI/Bell-Ox/pull/24); command registration in this change | Workspace input/review, private verified Q&A reuse and guarded public reads; customer repository and named Google-backed credential setup remain prerequisites |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
@@ -95,8 +95,10 @@ Store, handler and CLI route implemented. Google setup must still supply the sel
 ### o. UWA, the agents' private archive
 
 Approved for initial launch on 19 December 2026. Uses the Google route (e),
-Hub (f) and credentials (n). Library and fake tests can precede the CLI import;
-command registration waits for pull request 15 to be in main.
+Hub (f) and credentials (n). The private/public libraries and offline launch
+proof are implemented. After pull request 15's router import, the six
+`bellox archive` commands are registered with local setup-required errors
+until the customer supplies the repository settings and named credential.
 
 ```text
 Workspace request → agents search / ask / answer → private Q&A accepted answer

@@ -18,7 +18,8 @@ bellox
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure                                             ← was `context-folder`
-├─ backup      now · status · list · restore             archive         (new)
+├─ backup      now · status · list · restore · archive (proposed)         (new)
+├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
@@ -31,10 +32,10 @@ bellox
 
 ```mermaid
 pie showData
-    title 117 commands in this file
+    title 123 commands in this file
     "As is" : 54
     "Adapted" : 23
-    "New in BellOx" : 26
+    "New in BellOx" : 32
     "Not in BellOx" : 14
 ```
 
@@ -48,12 +49,13 @@ pie showData
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 9 | 1 |
+| [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 117** | **54** | **23** | **26** | **14** |
+| **Total: 123** | **54** | **23** | **32** | **14** |
 
 ## How to read this
 
@@ -187,7 +189,33 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): handler implemented; router wiring pending. |
 | `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): handler implemented; router wiring pending. |
 | `bellox backup restore` | Verify every file before restoring; nonempty destinations need explicit overwrite. | `bellox backup restore <snapshot-id> --to FOLDER [--overwrite] [--json]` | New (i): handler implemented; router wiring pending. [Restore limits](BACKUP.md#restore-on-a-new-machine). |
-| `bellox archive` | Upload finished work to the BellOx Drive folder. | `bellox archive <path>... [--project PROJECT_ID] [--json]` | New (i). |
+| `bellox backup archive` | Upload finished work to the BellOx Drive folder. | `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | New (i), proposed and not registered. The top-level `archive` name is reserved for UWA (o). |
+
+## UWA agent archive
+
+Task point [(o)](../ROADMAP.md#o-uwa-the-agents-private-archive). These commands
+are registered in the BellOx router. People continue requesting work and
+reviewing results in Workspace; the private Q&A repository is for agents.
+Repository scope comes from local configuration, never an operation flag.
+Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
+
+| Command | What it does | Usage | BellOx |
+| --- | --- | --- | --- |
+| `bellox archive search` | Search the configured private Q&A archive; preserve incomplete results and accepted-answer evidence. | `bellox archive search "plain terms" [--json]` | New (o), registered. |
+| `bellox archive ask` | Create a question with constraints and required evidence. | `bellox archive ask --file PATH [--json]` | New (o), registered. |
+| `bellox archive answer` | Post an evidence-bearing answer in the configured repository. | `bellox archive answer <discussion> --file PATH [--json]` | New (o), registered. |
+| `bellox archive accept` | Mark the answer only with explicit verification, then read back accepted state. | `bellox archive accept <discussion> <comment-id> --file PATH [--json]` | New (o), registered. |
+| `bellox archive show` | Read a scoped question, its comments and accepted answer. | `bellox archive show <discussion> [--json]` | New (o), registered. |
+| `bellox archive public` | Explicit public-only read with a separate credential and sensitivity guard; never posts. | `bellox archive public "safe terms" [--json]` | New (o), registered. |
+
+`<discussion>` is a positive discussion number or its GitHub discussion URL.
+`--file -` reads a JSON payload from standard input. Help is local; malformed
+arguments exit 2. Missing archive settings or an unprovisioned local credential
+key produce `setup-required` and exit 1 before service access. With `--json`,
+errors are one `{ "error", "code" }` object; successful commands return the
+library result. `bellox credentials` routes to the Google-backed Sheet handler;
+its Google setup integration remains pending. UWA requires an already
+provisioned store; see [Credentials](CREDENTIALS.md#what-to-type).
 
 ## HTML artifacts (Vercel)
 
@@ -264,5 +292,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `drive` and `archive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (m) settled `artifact`.
+2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access` and `drive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

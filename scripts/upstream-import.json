@@ -724,6 +724,14 @@
         "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers."
       },
       {
+        "path": "packages/bellox/src/archive/command.test.mjs",
+        "reason": "Offline UWA command tests over real archive clients and fake GraphQL/Google services, including input, setup, verification and credential separation."
+      },
+      {
+        "path": "packages/bellox/src/archive/command.ts",
+        "reason": "BellOx UWA command handler: configured repository scope, named Google credentials, separate guarded public reads and safe local setup/usage errors."
+      },
+      {
         "path": "packages/bellox/src/archive/credentials.test.mjs",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
       },
@@ -762,6 +770,10 @@
       {
         "path": "packages/bellox/src/archive/public.ts",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/router.test.mjs",
+        "reason": "Built BellOx launcher tests for archive registration, local help/setup/usage/refusal, private argument logging and JSON under debug flags."
       },
       {
         "path": "packages/bellox/src/artifacts/command.test.mjs",
@@ -1069,7 +1081,7 @@
       },
       {
         "path": "packages/bellox/src/configuration.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document."
       },
       {
         "path": "packages/bellox/src/credentialPool/activate.test.ts",
@@ -1229,7 +1241,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1318,6 +1330,10 @@
       {
         "path": "packages/bellox/src/ui/doctor.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/ui/logger.ts",
+        "reason": "Disables optional remote debug logging and its stdout banner for archive commands, preserving private input and JSON output."
       },
       {
         "path": "packages/bellox/src/userSafeguard/userSafeguard.test.ts",
