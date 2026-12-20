@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,8 @@ let home: string;
 const savedHome = process.env.BELLOX_HOME_DIR;
 
 beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), 'bellox-oldblue-'));
+    // The role code returns resolved paths; macOS's temporary folder is a link (/var -> /private/var).
+    root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'bellox-oldblue-')));
     home = path.join(root, '.bellox');
     process.env.BELLOX_HOME_DIR = home;
 });
