@@ -19,8 +19,8 @@ status reports pending work and the last success and failure; it works offline.
 list reads candidate snapshot IDs from Drive; restore verifies every file before
 writing. Stop BellOx before restore. The destination parent must exist.
 Nonempty destinations need --overwrite; unrelated files are kept. now, list and
-restore use the Google account that bellox context-folder ensure saved; use the
-same account on a new machine.`;
+restore use the Google account that bellox drive ensure saved; use the same
+account on a new machine.`;
 
 export interface BackupCommandIO {
   /** Tests supply an adapter. Otherwise now, list and restore use the account that setup saved. */

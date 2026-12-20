@@ -57,7 +57,7 @@ describe('bellox backup', () => {
         const now = backup('now', '--json');
         expect(now.status, now.stderr).toBe(1);
         expect(JSON.parse(now.stdout)).toMatchObject({ code: 'setup-required' });
-        expect(JSON.parse(now.stdout).error).toContain('bellox context-folder ensure --account EMAIL');
+        expect(JSON.parse(now.stdout).error).toContain('bellox drive ensure --account EMAIL');
         await expect(access(path.join(root, '.bellox', 'backup'))).rejects.toMatchObject({ code: 'ENOENT' });
 
         // A damaged saved selection is named, with its fix; status stays offline.

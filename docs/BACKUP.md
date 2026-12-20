@@ -73,9 +73,8 @@ Account saved by setup → backup's Google adapter → check gwscli's signed-in 
                                        managed BellOx folder / backups
 ```
 
-`now`, `list` and `restore` use the account that `bellox context-folder ensure
---account EMAIL` saved in `google/drive-folder.json`, read without contacting
-Google. Backup has no account selector or sign-in of its own. Without a saved
+`now`, `list` and `restore` use the account that `bellox drive ensure --account
+EMAIL` saved in `google/drive-folder.json`, read without contacting Google. Backup has no account selector or sign-in of its own. Without a saved
 account these commands stop with `setup-required` and name the setup commands;
 a damaged record stops them with `selection-damaged` and names the file to fix.
 The shared authentication and account check are described in [Google](GOOGLE.md).

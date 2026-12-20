@@ -74,7 +74,7 @@ test('a failed upload stays queued and the worker uploads it later as the saved 
   const text = await run(['now'], { ...io });
   assert.match(text.stdout.join('\n'), /^Uploaded snapshot [0-9a-f-]{36} to Drive\.$/, 'the next now uploads its own snapshot');
   assert.equal((await json(['status'], io)).value.pending, 1, 'the failed snapshot waits for its retry time');
-  // The failed attempt saved the managed folder, as context-folder ensure does; the worker reads that account.
+  // The failed attempt saved the managed folder, as bellox drive ensure does; the worker reads that account.
   const accounts = [];
   const worker = startBackupWorker({
     home, intervalMs: 3_600_000, queue: { now: () => Date.now() + 61_000 },
@@ -180,7 +180,7 @@ test('remote commands use the saved Google account; missing and damaged selectio
     const result = await json(args, { home });
     assert.equal(result.code, 1);
     assert.equal(result.value.code, 'setup-required');
-    assert.match(result.value.error, /bellox context-folder ensure --account EMAIL/);
+    assert.match(result.value.error, /bellox drive ensure --account EMAIL/);
   }
   const text = await run(['now'], { home });
   assert.match(text.stderr.join('\n'), /^Error: No Google account and BellOx folder are selected for BellOx yet\. Run bellox setup google-workspace/);
