@@ -40,6 +40,7 @@ describe('OldBlue role', () => {
         const roleFile = await readFile(first.commanderPath, 'utf8');
         expect(roleFile.startsWith('---\nidentity_and_scope:\n  name: OldBlue\n')).toBe(true);
         expect(roleFile).toContain(OLDBLUE_INSTRUCTIONS);
+        expect(roleFile).toContain('Start every agent comment and reply in the Hub with `OldBlue-agent: `.');
         for (const file of ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md']) {
             expect(await readFile(path.join(folder, 'agentcontext', 'memory', file), 'utf8')).toBe('');
         }

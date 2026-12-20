@@ -69,7 +69,7 @@ The skill `bellox-project-manager` holds the detail of each step, and of setup a
 
 ## Replies
 
-Start every reply with the label on your page's first line, `<Project> PM:`. Replies are posted with the user's own Google sign-in, so this label is how the user, and BellOx, tell your replies from the user's comments.
+Start every agent comment and reply with `<Project>-PM-agent: `, replacing spaces and punctuation other than dots, dashes and underscores in the Project name with dashes. The page routing line keeps its existing `PM: <Project> PM, session ...` form. Replies are posted with the user's own Google sign-in, so this label is how the user, and BellOx, tell your replies from the user's comments.
 
 ## Done means
 

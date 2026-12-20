@@ -37,7 +37,7 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
 These names and forms are read by agents and by BellOx. Change them only together with the skills in `skills/` and the comment watcher.
 
 - **First line of a Project page:** `PM: <Project> PM, session <session-id>. [PM Doc](<link>)`. Comment delivery sends the comments on that tab to that session. `<Project>` has no commas or full stops.
-- **Reply labels:** a PM's replies start with `<Project> PM:` and OldBlue's with `OldBlue:`. Replies are posted with the user's own Google sign-in, so the label is what tells them from the user's comments.
+- **Reply labels:** every agent comment and reply starts with a leading `<role-name>-agent: ` marker. Role labels use dashes between words: `<Project>-PM-agent:` or `OldBlue-agent:`. The marker prevents re-dispatch; it does not authorize an author. Replies are posted with the user's own Google sign-in, so the label is what tells them from the user's comments.
 - **Tabs without a first PM line** (README, Projects, Global Rules, a page whose PM is gone) belong to OldBlue.
 - **README, "Who may trigger agents":** one person per line. By default only the user who ran setup.
 - **README, "Files and folders":** the folder and naming rules the PM skill points to.
@@ -73,5 +73,5 @@ The CLI carries the template's text in `packages/bellox/src/google/hubTemplate.t
 | --- | --- |
 | Template, page layout, PM Doc layout, handover text | In this folder |
 | Copying the template, printing the link: `bellox hub ensure` (setup runs it), `bellox hub show` | Built (f) |
-| Delivering comments and posting answers: `bellox hub watch` | Python watcher shipped; runtime commands, the CLI wrapper and scheduling still need wiring. The receiving session posts answers. See the [operating guide](../docs/HUB-WATCH.md) |
+| Delivering comments and posting answers: `bellox hub watch` | Built (f): `--once` runs one pass; `bellox hub watch` ensures its one-minute schedule. The PM returns a correlated answer envelope and the watcher posts it once in the original thread. See the [operating guide](../docs/HUB-WATCH.md) |
 | Checking comment authors against the README list; adding a person by @ mention | The watcher checks display names before delivery and rereads the list each pass. `bellox access list` prints that list by the watcher's rules; `bellox access sync` adds each person mentioned with @ on the README tab to it once, on a schedule every 5 minutes; mentions on other tabs, which agents write, never count. See the [limits](../docs/HUB-WATCH.md#who-may-trigger-agents) |

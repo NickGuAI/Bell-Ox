@@ -34,7 +34,7 @@ async function fixture() {
     } }],
     comments: [
       { commentId: 'thread-question', anchorId: 'anchor-question', status: 'OPEN', headPost: {
-        postId: 'post-question', content: 'Please explain the result.', author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:00Z',
+        postId: 'post-question', content: 'Please explain Reviewer-agent: in the output.', author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:00Z',
       } },
       { commentId: 'thread-denied', anchorId: 'anchor-denied', status: 'OPEN', headPost: {
         postId: 'post-denied', content: 'Forbidden instruction.', author: { displayName: 'Stranger' }, createTime: '2026-01-01T00:00:01Z',
@@ -60,7 +60,7 @@ async function fixture() {
     readers: {
       readHub: vi.fn(async () => ({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true })),
       readAllowedAuthors: vi.fn(async () => ({ ok: true, value: { authors: ['Owner'], owner: 'Owner', source: 'readme' } })),
-      readProjectManagers: vi.fn(async () => [{ id: 'pm-fixture', sessionId: 'session-fixture', hubTabId: 'tab-project',
+      readProjectManagers: vi.fn(async () => [{ id: 'pm-fixture', projectName: 'Fixture Project', sessionId: 'session-fixture', hubTabId: 'tab-project',
         hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' }]),
     },
     google: account => createGwscli({ account, executable: fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url)),
@@ -189,15 +189,26 @@ describe('Hub watch command and runtime bridge', () => {
     expect(first.ignored).toContainEqual({ commentId: 'thread-denied', postId: 'post-denied', reason: 'author-not-allowed' });
     expect(JSON.parse(audit.mock.calls.at(-1)![0]).ignored).toEqual(first.ignored);
     expect(audit.mock.calls.flat().join('')).not.toContain('Forbidden instruction.');
+    const posted = (await calls()).find(args => args[1] === 'add_comment_reply')!;
+    const replyContent = posted.find(arg => arg.startsWith('--replyContent='))!.slice('--replyContent='.length);
+    expect(replyContent).toMatch(/^Fixture-Project-PM-agent: /);
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    scenario['docs read_doc'].stdout.content.comments[0].replies = [{
+      postId: 'post-agent-answer', content: replyContent, author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:02Z',
+    }];
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
     expect(await handleHubWatchCommand(['--once', '--json'], home, run)).toBe(0);
+    expect(JSON.parse(output.mock.calls.at(-1)![0]).ignored).toContainEqual({
+      commentId: 'thread-question', postId: 'post-agent-answer', reason: 'agent-reply',
+    });
     expect(deps.send).toHaveBeenCalledTimes(1);
-    expect(deps.send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-fixture', text: expect.stringContaining('Please explain the result.') }));
+    expect(deps.send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-fixture', text: expect.stringContaining('Please explain Reviewer-agent: in the output.') }));
     expect(vi.mocked(deps.send).mock.calls[0][0].text).not.toContain('Forbidden instruction.');
     const replies = (await calls()).filter(args => args[1] === 'add_comment_reply');
     expect(replies).toHaveLength(1);
     expect(replies[0]).toContain('--fileId=hub-fixture');
     expect(replies[0]).toContain('--commentId=thread-question');
-    expect(replies[0].some(arg => arg.startsWith('--replyContent=The result is ready.'))).toBe(true);
+    expect(replies[0].some(arg => arg.startsWith('--replyContent=Fixture-Project-PM-agent: The result is ready.'))).toBe(true);
   }, 20_000); // Runs the packaged Python watcher and a real stand-in gwscli process.
 
   it('registers through the locked schedule path without reading a Hub or starting an agent', async () => {
@@ -238,8 +249,8 @@ describe('Hub watch command and runtime bridge', () => {
   it('refuses ambiguous PM tabs before Google or session calls', async () => {
     const { home, deps } = await fixture();
     deps.readers.readProjectManagers = async () => [
-      { id: 'one', sessionId: 'session-one', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
-      { id: 'two', sessionId: 'session-two', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'one', projectName: 'Fixture Project', sessionId: 'session-one', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'two', projectName: 'Fixture Project', sessionId: 'session-two', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
     ];
     const google = { account: 'owner@example.invalid', call: vi.fn() };
     deps.google = vi.fn(() => google);
@@ -251,8 +262,8 @@ describe('Hub watch command and runtime bridge', () => {
   it('uses only managers registered for the current Hub and account', async () => {
     const { home, deps } = await fixture();
     deps.readers.readProjectManagers = async () => [
-      { id: 'other-doc', sessionId: 'session-one', hubTabId: 'tab-project', hubAccount: 'owner@example.invalid', hubDocumentId: 'old-hub' },
-      { id: 'other-account', sessionId: 'session-two', hubTabId: 'tab-project', hubAccount: 'other@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'other-doc', projectName: 'Fixture Project', sessionId: 'session-one', hubTabId: 'tab-project', hubAccount: 'owner@example.invalid', hubDocumentId: 'old-hub' },
+      { id: 'other-account', projectName: 'Fixture Project', sessionId: 'session-two', hubTabId: 'tab-project', hubAccount: 'other@example.invalid', hubDocumentId: 'hub-fixture' },
     ];
     await expect(hubWatchMethods(home, deps)('snapshot', {})).resolves.toMatchObject({ projectManagers: [] });
     expect(deps.send).not.toHaveBeenCalled();

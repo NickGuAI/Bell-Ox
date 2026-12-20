@@ -5,20 +5,19 @@ Load when you create, change, repair or check a schedule. Do not load for ordina
 ```text
  every minute, no model                      a few times a working day, an agent run
  ──────────────────────                      ───────────────────────────────────────
- bellox hub watch                            follow-up job of one Project
+ bellox hub watch --once                     follow-up job of one Project
    reads new comments in the Hub               reads PM Doc, page, workers
-   page with a PM line ─► that PM              something waits ─► one reminder to the PM
-   other tabs ──────────► OldBlue              nothing waits ───► nothing
-   receiving session replies in the thread
+   tab with an active PM record ─► that PM     something waits ─► one reminder to the PM
+   other tabs ─► reported, no dispatch         nothing waits ───► nothing
+   watcher posts the correlated answer in the thread
                                              one per Project · owned by its PM
 ```
 
 ## Comment delivery
 
-- A schedule runs `bellox hub watch` every minute, as an exec schedule (`--rail exec`) that starts no agent. `--rail exec` and `--tag` are options of `automation create` in the HappyHerd command it is carried over from; `docs/COMMANDS.md` shows only its short form. `bellox hub watch` is new, task point f, and not built yet. It is the comment watcher used with HappyHerd, carried over; whether one schedule serves the whole Hub or each page has its own, and how a page's start time is passed to it, are settled when it is built.
-- It delivers each new comment on a page to the session named on that page's first line, and comments on the other tabs to OldBlue. Only comments from people on the README's list are delivered (task point g). The receiving session posts its answer in the comment's thread with `gwscli`, starting with its name and a colon (`<Project> PM:` or `OldBlue:`). Comments made before your start time, in the PM Doc, are not delivered to you.
-- Make sure that delivery covers your page: when each page has its own schedule, create yours with your start time; when one schedule serves the Hub, check that it exists. Either way, check with `bellox automation list --json`, and that it ran with `bellox automation history ID --json`. If it is missing or failing and is not yours, tell OldBlue.
-- It finds a comment's page from the comment's anchor, so the text a comment is anchored on must stay, as [hub-page.md](hub-page.md#comments-on-the-page) says.
+- `bellox hub watch` ensures one exec automation that runs `bellox hub watch --once` every minute. Each pass reads allowed authors and active PM records, then routes each allowed comment to its tab's recorded session. Tabs without an active PM are reported without dispatch.
+- The PM returns its answer in the request-specific `bellox-hub-reply` envelope, and the watcher posts it once in the original thread with a leading `<Project>-PM-agent: ` label. Do not also post that response with `gwscli`. Existing open comments are included on the first pass; the reply journal prevents duplicates.
+- The legacy per-tab Python helper is separate: it says it delivers only and expects the session to post its answer with a leading `<role-name>-agent: ` label, using dashes between role words. It retains its explicit start-time boundary. See [Hub watch](../../../docs/HUB-WATCH.md).
 
 ## Follow-up job
 

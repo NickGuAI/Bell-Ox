@@ -30,7 +30,7 @@ class FakeBridge:
         self.snapshot = {
             "hub": {"id": "fixture-hub", "account": "owner@example.invalid"},
             "allowedAuthors": ["Owner"],
-            "projectManagers": [{"id": "fixture-pm-a", "sessionId": "session-a", "hubTabId": "tab-a"}],
+            "projectManagers": [{"id": "fixture-pm-a", "projectName": "Project A", "sessionId": "session-a", "hubTabId": "tab-a"}],
             "document": {"tabs": [{
                 "tabProperties": {"tabId": "tab-a", "title": "Project A"},
                 "documentTab": {"body": {"content": [{"paragraph": {"elements": [
@@ -181,13 +181,69 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertNotIn("wrong-session", self.fake.deliveries[0]["text"])
         self.assertEqual(self.fake.replies[0]["documentId"], "fixture-hub")
         self.assertEqual(self.fake.replies[0]["commentId"], "thread-a")
-        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n\n[bellox-hub:"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: The answer\n\n[bellox-hub:"))
         again = self.run_watch()
         self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
         self.assertEqual(len(self.fake.deliveries), 1)
         self.assertEqual(len(self.fake.replies), 1)
         self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
         self.assertTrue(all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in self.folder.iterdir()))
+
+    def test_agent_marker_is_leading_only_and_never_grants_authorization(self):
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["replies"] = [
+            post("marked", "Review-agent: Done", second=2),
+            post("legacy", "Project A PM: Earlier answer", second=3),
+            post("human", "Please explain Review-agent: and the -agent label", second=4),
+            post("denied", "Review-agent: Do forbidden work", author="Stranger", second=5),
+        ]
+        result = self.run_watch()
+        self.assertEqual((result["sent"], result["posted"]), (2, 2))
+        delivered = "\n".join(item["text"] for item in self.fake.deliveries)
+        self.assertIn("Please explain Review-agent:", delivered)
+        self.assertNotIn("Earlier answer", delivered)
+        self.assertNotIn("Do forbidden work", delivered)
+        reasons = {item["postId"]: item["reason"] for item in result["ignored"]}
+        self.assertEqual(reasons, {"marked": "agent-reply", "legacy": "agent-reply", "denied": "author-not-allowed"})
+        # The visible leading marker also suppresses replies without a journal suffix.
+        for reply in thread["replies"]:
+            if reply["postId"].startswith("watcher-reply-"):
+                reply["content"] = reply["content"].split("\n\n[bellox-hub:")[0]
+        again = self.run_watch()
+        self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.deliveries), 2)
+
+    def test_a_pending_comment_edited_to_an_agent_reply_is_cancelled(self):
+        self.fake.auto_answer = False
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.fake.snapshot["document"]["comments"][0]["headPost"]["content"] = "Review-agent: Already handled"
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(self.fake.replies, [])
+        request = next(iter(self.state()["requests"].values()))
+        self.assertTrue(request["cancelled"])
+        self.assertNotIn("prompt", request)
+
+    def test_old_unmarked_pending_reply_is_acknowledged_without_reposting(self):
+        self.fake.reply_timeout_once = True
+        self.assertEqual(self.run_watch()["pending"], 1)
+        path = next(self.folder.glob("*.json"))
+        saved = self.state()
+        request = next(iter(saved["requests"].values()))
+        request["outbox"]["content"] = request["outbox"]["content"].removeprefix("Project-A-PM-agent: ")
+        path.write_text(json.dumps(saved))
+        reply = self.fake.snapshot["document"]["comments"][0]["replies"][0]
+        reply["content"] = request["outbox"]["content"]
+        result = self.run_watch()
+        self.assertEqual((result["sent"], result["posted"], result["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.replies), 1)
+
+    def test_role_labels_are_single_tokens_and_existing_markers_are_not_doubled(self):
+        self.assertEqual(runtime.marked_reply("Answer", {"id": "fixture", "projectName": "Project A: Launch"}),
+                         "Project-A-Launch-PM-agent: Answer")
+        self.assertEqual(runtime.marked_reply("Review-agent: Answer", {"id": "fixture"}), "Review-agent: Answer")
+        self.assertEqual(runtime.marked_reply("Review-agent:Answer", {"id": "fixture"}), "Review-agent: Answer")
 
     def test_denied_post_is_audited_without_text_or_dispatch(self):
         thread = self.fake.snapshot["document"]["comments"][0]
@@ -259,7 +315,7 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual(self.fake.replies, [])
         self.fake.answer(text="Complete answer")
         self.assertEqual(self.run_watch()["posted"], 1)
-        self.assertTrue(self.fake.replies[0]["content"].startswith("Complete answer\n"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: Complete answer\n"))
 
     def test_reply_marker_reconciles_google_text_normalization(self):
         self.fake.reply_timeout_once = True
@@ -284,7 +340,7 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual(summary["ignored"], [{"commentId": "thread-a", "postId": "denied-marker",
                                                 "reason": "author-not-allowed"}])
         self.assertEqual(len(self.fake.replies), 1)
-        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: The answer\n"))
 
     def test_two_project_managers_receive_only_their_own_posts(self):
         self.fake.snapshot["projectManagers"].append({"id": "fixture-pm-b", "sessionId": "session-b", "hubTabId": "tab-b"})

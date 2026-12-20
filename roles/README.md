@@ -48,7 +48,7 @@ A PM is the elephant: it keeps its memory and its record for the life of the Pro
 ## What is not here
 
 - Commander personas stay in HappyHerd: no persona names, personalities or persona files. A role has duties, not a character.
-- Each role signs its replies in the Hub with a role label, `OldBlue:` or `<Project> PM:`, because every reply is posted with the user's own Google sign-in.
+- Each role signs its replies in the Hub with a role label, `OldBlue-agent:` or `<Project>-PM-agent:`, because every reply is posted with the user's own Google sign-in.
 - A role adds no permission. Every role follows the Hub's Global Rules, and anything other people will see, or that is hard to undo, waits for the user's yes.
 
 ## The commands these guides use

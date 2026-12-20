@@ -33,6 +33,7 @@ const accessSchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(false), error: z.object({ kind: z.string().min(1), message: z.string().min(1), hint: z.string().min(1) }) }),
 ]);
 const managerSchema = z.object({
+  projectName: z.string().min(1),
   id: z.string().min(1), sessionId: z.string().min(1), hubTabId: z.string().min(1),
   hubAccount: z.string().min(1), hubDocumentId: z.string().min(1),
 });

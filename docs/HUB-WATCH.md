@@ -20,6 +20,16 @@ and post IDs plus `author-not-allowed`; their text never reaches a session.
 These audit entries also go to stderr, which automation history retains.
 Display names follow the existing Hub policy and are not unique account IDs.
 
+Every agent comment and reply begins at character 0 with `<role-name>-agent: `.
+Role labels contain letters, numbers, underscores, dots and dashes, with dashes
+between words: `Project-A-PM-agent: ` or `OldBlue-agent: `. Hub watch derives
+the PM label from the saved `projectName` and adds it when the answer has no
+marker. A leading marker suppresses re-dispatch. A human sentence mentioning
+`-agent` or `Please explain OldBlue-agent: in the output` still reaches the PM.
+Markers never authorize an author: the allowed-author check still runs first.
+The known legacy `<Project> PM:` and `OldBlue:` labels and trailing reply
+journal markers remain recognized.
+
 Each allowed post gets a stable session message ID. The prompt asks the manager
 to return its answer in a request-specific `bellox-hub-reply` envelope and to
 let the watcher post it. Only a complete matching envelope in visible root
@@ -57,7 +67,7 @@ child CLI invocation for access lookup:
 | --- | --- |
 | `readHub(home)` from `google/hub` | `undefined`, or `{ id, account, filled }`; only a filled Hub is watched |
 | `readAllowedAuthors(home, gwscli)` from `google/access` | `ok: true` with `value.authors`, or `ok: false` with an error kind, message and hint |
-| `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`; only the selected Hub/account is routed |
+| `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`, `projectName`; only the selected Hub/account is routed |
 
 The adapter validates these fields before dispatch or schedule creation. A
 missing reader, invalid result or access error sends and posts nothing, creates
@@ -73,7 +83,7 @@ must be installed before using the watcher.
 
 ## Legacy per-tab helper
 
-The unchanged `watch_comments.py` helper is still packaged for existing callers.
+The `watch_comments.py` helper is still packaged for existing callers.
 It sends batches and expects the receiving session to post its answer. Its
 flags, start boundary and separate state format below apply only to that helper;
 `bellox hub watch` uses the command behavior above.
@@ -131,9 +141,10 @@ Only new, undeleted posts in open threads trigger a send. On the first normal
 run, `--start` sets the earliest allowed creation time; without it, that run's
 time is saved, even if a later command fails. A later `--start` can move the
 boundary forward, never back. Editing an old post does not make it new.
-The commander's name followed by `:` marks an agent reply; new posts carrying
-only agent labels do not trigger another send. Use `<Project> PM:` or
-`OldBlue:` for answers, consistent with the commander roster.
+A leading `<role-name>-agent:` marks an agent reply; new posts carrying only
+agent labels do not trigger another send. Use `<Project>-PM-agent:` or
+`OldBlue-agent:` for answers. Existing commander-name-plus-colon labels remain
+recognized for compatibility; body mentions of `-agent` are ordinary text.
 
 Each pass sends at most one batch. A queued receipt advances shared seen state,
 even if the session is stopped; queued means accepted, not answered. A send
@@ -153,7 +164,9 @@ allows nobody. A missing owner name stops the run.
 Add a person with `@` and pick their name on its own list line. Native Docs
 bullets, Markdown bullets and named person mentions are accepted. Additions
 and removals take effect on the next pass; no separate access-sync command is
-needed by this helper. Pending insertions do not authorize someone; accept
+needed by this helper. Separately, `bellox access sync` ensures a five-minute
+schedule that adds each README-tab person mention once; mentions on other tabs
+never add authors. Pending insertions do not authorize someone; accept
 edits before relying on them. Suggested deletions remain until accepted.
 
 Names match exactly, including case, after trimming surrounding spaces.
@@ -189,7 +202,7 @@ successful or overlapping skipped run returns 0; invalid CLI usage returns 2.
 
 ### Verification
 
-[Hub CI jobs](CI.md#hub-jobs) run the original 84 offline Python tests on Linux and macOS,
+[Hub CI jobs](CI.md#hub-jobs) run the offline Python tests for both watchers on Linux and macOS,
 using the same Python matrix as the memory jobs. They cover author changes,
 agent-label skips, routing, state, retries, time bounds and command failures.
 Package tests on the OS/Node matrix check that npm ships the helper without

@@ -22,7 +22,7 @@ Keep the Project's work moving, and its state readable on its page without anyon
 | 2 | OldBlue | Sends you the setup job | `bellox session send` | As is |
 | 3 | You | Setup: PM Doc, first line of your page, comment delivery, follow-up job | [setup.md](references/setup.md) | Creating the PM Doc and editing the page: not built yet. `bellox automation create`: adapted (h) |
 | 4 | User | Comments on your page | | |
-| 5 | BellOx | Delivers the comment to your session | `bellox hub watch` | New (f), not built yet |
+| 5 | BellOx | Delivers the comment to your session | `bellox hub watch` | Built (f, g) |
 | 6 | You | Answer it; add its line under In Flight | [Comments on your page](#comments-on-your-page) | Page edits not built yet |
 | 7 | You | Brief and start a worker | `bellox session side-chat create … --context fresh` | Adapted (j) |
 | 8 | Worker | Does the work, writes its handoff, sends you three lines | `bellox session send` | As is |
@@ -53,9 +53,10 @@ The commands and their states come from `docs/COMMANDS.md` of the BellOx reposit
 
 ## Comments on your page
 
-- `bellox hub watch` delivers each new comment on your page to your session, when its author is on the README's list of people who may trigger agents (new, task point f, not built yet). The author check comes in task point g, which needs a way to identify an author: `docs/GOOGLE.md` notes that the adapter sees only a display name.
-- Act on it: read the thread, update the affected work, and answer. You, the receiving PM session, post the answer directly in the comment's thread with Google's official `gwscli drive add_comment_reply` ([Google commands](../../docs/GOOGLE.md#what-each-operation-runs)). The watcher only delivers comments to your session. Start the answer with your name and a colon, as on your page's first line, `<Project> PM:`, then one or two plain sentences: what you will do and the next step. When the request does not say how the result will be judged, propose acceptance criteria in this answer and delegate once the user agrees, as the `bellox-brief-and-acceptance` skill says; the user's reply in the thread reaches you like a new comment.
-- Post later replies in the same thread with `gwscli` too, and show each later stage on the item's line on your page.
+- `bellox hub watch` delivers allowed comments through the shared README author reader. Display names are not verified identities; Hub sharing controls who can comment, and edit access controls who can change the list.
+- When the request includes a `bellox-hub-reply` envelope, return your answer inside that exact request-specific envelope. Do not post it with `gwscli`: the watcher posts it once in the same thread and adds the leading `<Project>-PM-agent: ` label. Give one or two plain sentences: what you will do and the next step. If acceptance criteria are missing, propose them in this answer and delegate once the user agrees, as `bellox-brief-and-acceptance` says.
+- Every agent comment or reply posted directly to the Hub must start at character 0 with `<role-name>-agent: `, using dashes between role words (for example `Project-A-PM-agent: `). The legacy per-tab helper explicitly says it delivers only; for that helper, post the reply yourself with `gwscli drive add_comment_reply` and this label. Never post a second copy of an envelope response.
+- Later independent updates use the same thread and label; show each later stage on the item's line on your page. A marker prevents dispatch loops; it grants no permission and changes no author check.
 - Never resolve a thread; the user does. Keep the text a comment is anchored on, as [hub-page.md](references/hub-page.md#comments-on-the-page) says.
 - Send a comment about another Project to OldBlue. Do not answer it for that Project.
 

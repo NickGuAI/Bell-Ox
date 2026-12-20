@@ -12,6 +12,7 @@ Every agent follows these rules. Add your own under "Your rules". A rule for one
 6. Files go into the Project's folder in the BellOx Drive folder, never the top of your Drive. Nothing is deleted for good.
 7. No secret goes into a Doc, a comment, a brief or a log. Agents use saved credentials only through `bellox credentials run`.
 8. Plain words and short lines. Detail goes into the PM Doc or the source a line links to.
+9. Every agent comment and reply in the Hub starts with `<role-name>-agent: `, with dashes between role words, such as `OldBlue-agent: `. Human comments need no marker; the marker grants no permission.
 
 ### Your rules
 

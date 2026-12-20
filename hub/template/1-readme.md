@@ -14,7 +14,7 @@ This Doc is where you give work to your agents and watch it move. Each Project h
 
 1. Open the Project's page in the tabs on the left.
 2. Select some text, such as a workstream's name or an item, and add a comment that says what you want, in your own words.
-3. The PM answers in the thread. Its answers start with `<Project> PM:`; OldBlue's start with `OldBlue:`.
+3. The PM answers in the thread. Every agent comment and reply starts with a role marker: `<Project>-PM-agent: ` or `OldBlue-agent: `, with dashes between role words. Your comments need no marker.
 4. The work shows on the item's line. What waits for you is under Review, or in the page's Inbox.
 5. Resolve the thread when you are done with it. Agents never resolve your threads.
 
