@@ -303,6 +303,18 @@
         "reason": "Adds the shared BellOx build-artifact and private-package metadata check."
       },
       {
+        "path": "packages/bellox/src/archive/fake-watch.py",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-workspace.mjs",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/archive/launch.test.mjs",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
         "path": "packages/happyherd-control-agent/eslint-suppressions.json",
         "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules. Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
       },
