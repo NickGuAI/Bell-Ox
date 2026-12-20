@@ -5,6 +5,7 @@ import type { Gwscli } from '../google/gwscli.js';
 import { ensureManagedFolder, fileStore } from '../google/managedFolder.js';
 import { createWorkspace, FOLDER_MIME_TYPE, quote, type DriveFile } from '../google/workspace.js';
 import { packSnapshot, verifySnapshot } from './snapshot.js';
+import { findBackupFolder } from './restore.js';
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_JOB_BYTES = 128 * 1024 * 1024;
@@ -13,6 +14,8 @@ export interface BackupReceipt {
   snapshotId: string; fileId: string; folderId: string; createdAt: string; at: number;
   /** Only a successful create response proves this worker created the remote file. */
   owned: boolean;
+  /** A completed retention action; upload history remains available to status. */
+  trashed?: boolean;
 }
 export interface BackupFailure { at: number; kind: string; message: string; snapshotId?: string }
 interface Job {
@@ -21,6 +24,8 @@ interface Job {
 }
 export interface BackupQueueOptions {
   home: string; gwscli: Gwscli; now?: () => number; retryMs?: number; maxRetryMs?: number; pollMs?: number; maxPending?: number;
+  /** Successful snapshots created by this home to retain; defaults to 10. */
+  keepLast?: number;
 }
 class QueueError extends Error {
   constructor(readonly kind: string, message: string) { super(message); }
@@ -41,7 +46,8 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
 export function createBackupQueue(options: BackupQueueOptions) {
   const home = resolve(options.home), directory = join(home, 'backup', 'queue');
   const google = createWorkspace(options.gwscli), now = options.now ?? Date.now;
-  const maxPending = options.maxPending ?? 10;
+  const maxPending = options.maxPending ?? 10, keepLast = options.keepLast ?? 10;
+  if (!Number.isSafeInteger(keepLast) || keepLast < 1) throw new Error('Backup keepLast must be a positive integer.');
   const retryMs = options.retryMs ?? 60_000, maxRetryMs = options.maxRetryMs ?? 3_600_000, pollMs = options.pollMs ?? 1_000;
   if (![retryMs, maxRetryMs, pollMs, maxPending].every((n) => Number.isSafeInteger(n) && n > 0) || maxRetryMs < retryMs) {
     throw new Error('Backup retry and polling intervals must be positive integers, with maximum retry at least the initial retry.');
@@ -49,6 +55,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
   let timer: ReturnType<typeof setTimeout> | undefined, running = false, active: Promise<void> | undefined;
   let capturing: Promise<void> | undefined, volatileFailure: BackupFailure | undefined;
   let stopped = false, stopping: Promise<void> | undefined;
+  let nextRetentionAt = 0;
   let enqueueTail: Promise<void> = Promise.resolve(), requestedAgain = false;
   const account = () => options.gwscli.account?.trim().toLowerCase() ?? '';
   const jobPath = (id: string) => join(directory, `${id}.json`);
@@ -89,7 +96,8 @@ export function createBackupQueue(options: BackupQueueOptions) {
     if (job.failure && (!Number.isFinite(job.failure.at) || typeof job.failure.kind !== 'string' || typeof job.failure.message !== 'string'
       || (job.failure.snapshotId !== undefined && job.failure.snapshotId !== id))) throw new QueueError('invalid-state', 'Saved backup failure is invalid.');
     if (job.receipt && (job.receipt.snapshotId !== id || job.receipt.createdAt !== job.createdAt || typeof job.receipt.fileId !== 'string' || !job.receipt.fileId
-      || typeof job.receipt.folderId !== 'string' || !job.receipt.folderId || !Number.isFinite(job.receipt.at) || typeof job.receipt.owned !== 'boolean')) {
+      || typeof job.receipt.folderId !== 'string' || !job.receipt.folderId || !Number.isFinite(job.receipt.at) || typeof job.receipt.owned !== 'boolean'
+      || (job.receipt.trashed !== undefined && typeof job.receipt.trashed !== 'boolean'))) {
       throw new QueueError('invalid-state', 'Saved backup receipt is invalid.');
     }
     return job;
@@ -173,6 +181,51 @@ export function createBackupQueue(options: BackupQueueOptions) {
       return { snapshotId: job.id, fileId: file.id, folderId, createdAt: job.createdAt, at: now(), owned };
     } finally { await rm(temporary, { force: true }).catch(() => {}); }
   }
+  async function retain() {
+    if (now() < nextRetentionAt) return;
+    nextRetentionAt = now() + retryMs;
+    try {
+      const owned: Job[] = [];
+      for (const id of await ids(false)) {
+        try {
+          const job = await readJob(id);
+          if (job.account === account() && job.receipt?.owned && !job.receipt.trashed) owned.push(job);
+        } catch { /* work() already reports malformed jobs */ }
+      }
+      if (owned.length <= keepLast) return;
+      const folder = await findBackupFolder({ home, gwscli: options.gwscli });
+      if (!folder) return;
+      async function current(job: Job) {
+        const receipt = job.receipt!;
+        if (receipt.folderId !== folder!.id) return undefined;
+        const found = await google.drive.get(receipt.fileId);
+        if (!found.ok && found.error.kind === 'not-found') return undefined;
+        const file = result(found);
+        // Deletion needs complete metadata; name matching alone never grants ownership.
+        return file.id === receipt.fileId && file.title === `bellox-${job.id}.json.gz` && file.mimeType === MIME
+          && file.parentId === receipt.folderId && file.owner?.toLowerCase() === account() ? file : undefined;
+      }
+      async function retired(job: Job) {
+        job.receipt!.trashed = true;
+        await atomic(jobPath(job.id), job);
+      }
+      const live: Job[] = [];
+      for (const job of owned) {
+        const file = await current(job);
+        if (file?.trashed) await retired(job);
+        else if (file) live.push(job);
+      }
+      live.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
+      for (const job of live.slice(keepLast)) {
+        const file = await current(job); // Recheck immediately before the adapter mutation.
+        if (!file) continue;
+        if (!file.trashed) result(await google.drive.trash(file.id));
+        await retired(job);
+      }
+    } catch (error) {
+      await recordFailure(new QueueError('retention-failure', `Backup retention failed: ${error instanceof Error ? error.message : 'Could not remove old snapshots.'}`));
+    }
+  }
   async function work() {
     for (const id of await ids()) {
       let job: Job;
@@ -186,6 +239,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
       try {
         const receipt = await upload(job);
         await atomic(jobPath(id), { ...job, archive: undefined, receipt });
+        nextRetentionAt = 0;
       } catch (error) {
         job.attempts += 1;
         job.nextAttemptAt = now() + Math.min(maxRetryMs, retryMs * 2 ** Math.min(job.attempts - 1, 30));
@@ -194,6 +248,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
         await recordFailure(error, id);
       }
     }
+    await retain();
   }
   function runOnce(): Promise<void> {
     if (stopped) return active ?? Promise.resolve();

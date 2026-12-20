@@ -256,3 +256,106 @@ test('status reads never create state folders, before start or after stop', asyn
   assert.equal((await queue.status()).pending, 0);
   assert.deepEqual(await readdir(home), ['artifacts']);
 });
+
+async function uploadNext(fixture) {
+  fixture.advance(1);
+  const id = await fixture.queue.enqueue();
+  await fixture.queue.runOnce();
+  const job = JSON.parse(await readFile(join(fixture.home, 'backup', 'queue', `${id}.json`), 'utf8'));
+  return job.receipt;
+}
+
+test('retention defaults to ten snapshots and a changed keepLast applies after restart', async (t) => {
+  const f = await fixture(t);
+  const receipts = [];
+  for (let index = 0; index < 11; index++) receipts.push(await uploadNext(f));
+  assert.deepEqual(receipts.map((receipt) => f.drive.files.get(receipt.fileId).trashed), [true, ...Array(10).fill(false)]);
+  await f.queue.stop();
+  const resumed = f.makeQueue({ keepLast: 2 });
+  await resumed.runOnce();
+  assert.deepEqual(receipts.map((receipt) => f.drive.files.get(receipt.fileId).trashed), [...Array(9).fill(true), false, false]);
+  assert.equal((await resumed.status()).lastSuccess.snapshotId, receipts.at(-1).snapshotId);
+  const calls = f.drive.calls.length;
+  await resumed.runOnce();
+  assert.equal(f.drive.calls.length, calls, 'completed retention does not repeat remote operations');
+  for (const keepLast of [0, -1, 1.5, NaN, Infinity]) assert.throws(() => f.makeQueue({ keepLast }), /keepLast/);
+});
+
+test('retention only counts owned snapshots with unchanged metadata in this account and folder', async (t) => {
+  const f = await fixture(t, { keepLast: 100 });
+  const receipts = [];
+  for (let index = 0; index < 7; index++) receipts.push(await uploadNext(f));
+  f.drive.files.get(receipts[1].fileId).parentId = 'elsewhere';
+  f.drive.files.get(receipts[2].fileId).title = 'kept-by-user.gz';
+  f.drive.files.get(receipts[3].fileId).owner = 'other@example.com';
+  delete f.drive.files.get(receipts[4].fileId).parentId;
+  const foreignPath = join(f.home, 'backup', 'queue', `${receipts[5].snapshotId}.json`);
+  const foreign = JSON.parse(await readFile(foreignPath, 'utf8'));
+  foreign.account = 'other@example.com';
+  await writeFile(foreignPath, JSON.stringify(foreign));
+  f.drive.loseReply = true;
+  const adoptedId = await f.queue.enqueue();
+  await f.queue.runOnce();
+  f.advance(10);
+  await f.queue.runOnce();
+  const adopted = JSON.parse(await readFile(join(f.home, 'backup', 'queue', `${adoptedId}.json`), 'utf8')).receipt;
+  assert.equal(adopted.owned, false);
+  const unknown = f.drive.add('bellox-00000000-0000-0000-0000-000000000000.json.gz', receipts[0].folderId, 'application/gzip');
+  await f.queue.stop();
+  await f.makeQueue({ keepLast: 1 }).runOnce();
+  assert.deepEqual(f.drive.calls.filter((call) => call.tool === 'trash_file').map((call) => call.flags.fileId), [receipts[0].fileId]);
+  for (const receipt of [...receipts.slice(1), adopted]) assert.equal(f.drive.files.get(receipt.fileId).trashed, false);
+  assert.equal(unknown.trashed, false);
+});
+
+test('retention rechecks metadata immediately before trashing an old snapshot', async (t) => {
+  const f = await fixture(t, { keepLast: 100 });
+  const old = await uploadNext(f);
+  await uploadNext(f);
+  const call = f.drive.gwscli.call;
+  let reads = 0;
+  f.drive.gwscli.call = async (service, tool, flags) => {
+    if (tool === 'get_file_metadata' && flags.fileId === old.fileId && ++reads === 2) {
+      f.drive.files.get(old.fileId).parentId = 'moved-before-trash';
+    }
+    return call(service, tool, flags);
+  };
+  await f.queue.stop();
+  await f.makeQueue({ keepLast: 1 }).runOnce();
+  assert.equal(reads, 2);
+  assert.equal(f.drive.files.get(old.fileId).trashed, false);
+  assert.equal(f.drive.calls.some((entry) => entry.tool === 'trash_file'), false);
+});
+
+for (const failure of ['failTrash', 'loseTrashReply']) {
+  test(`retention ${failure} is recorded and retried without changing local work`, async (t) => {
+    const f = await fixture(t, { keepLast: 1 });
+    const old = await uploadNext(f);
+    f.drive[failure] = 1;
+    const latest = await uploadNext(f);
+    const status = await f.queue.status();
+    assert.equal(status.pending, 0);
+    assert.equal(status.lastSuccess.snapshotId, latest.snapshotId);
+    assert.equal(status.lastFailure.kind, 'retention-failure');
+    assert.match(status.lastFailure.message, /Trash/);
+    await writeFile(f.record, '{"version":1,"artifacts":[{"name":"local-change"}]}\n');
+    const calls = f.drive.calls.length;
+    await f.queue.runOnce();
+    assert.equal(f.drive.calls.length, calls, 'retention failure is throttled between uploads');
+    if (failure === 'failTrash') {
+      f.advance(10);
+      await f.queue.runOnce();
+      assert.equal(f.drive.files.get(old.fileId).trashed, true, 'the same worker retries when backoff expires');
+    }
+    await f.queue.stop();
+    const resumed = f.makeQueue({ keepLast: 1 });
+    await resumed.runOnce();
+    assert.equal(f.drive.files.get(old.fileId).trashed, true);
+    assert.equal(f.drive.files.get(latest.fileId).trashed, false);
+    assert.equal((await resumed.status()).lastFailure.kind, 'retention-failure', 'success preserves failure history');
+    assert.equal(f.drive.calls.filter((entry) => entry.tool === 'trash_file').length, failure === 'failTrash' ? 2 : 1);
+    const saved = JSON.parse(await readFile(join(f.home, 'backup', 'queue', `${old.snapshotId}.json`), 'utf8'));
+    assert.equal(saved.receipt.trashed, true);
+    assert.match(await readFile(f.record, 'utf8'), /local-change/);
+  });
+}
