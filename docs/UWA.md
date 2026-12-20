@@ -20,9 +20,9 @@ then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
-**Status:** design only. The archive library, public lookup, launch test and
-CLI registration arrive in separate changes below. This document does not
-claim a working launch or a live GitHub/Google check.
+**Status:** the private archive library and its offline tests are implemented.
+Public lookup, the Workspace launch test and CLI registration remain separate
+changes below. This is not yet the full launch or a live GitHub/Google check.
 
 ## One customer, one private repository
 
@@ -42,6 +42,10 @@ GitHub fine-grained tokens can select individual repositories and permissions;
 a classic token with broad repository scope does not meet this setup contract.
 See [GitHub token configuration](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
 
+GitHub also checks the acting user's right to mark an answer; token access
+alone does not grant it. The discussion author or someone with triage access
+or higher can do so. See [marking answers](https://docs.github.com/en/discussions/collaborating-with-your-community-using-discussions/participating-in-a-discussion).
+
 The library uses the existing credential store's `withValues` callback for
 the duration of a request, with injected credentials in tests. It never
 persists a decrypted token, puts it in arguments or prints it. The protection
@@ -51,7 +55,7 @@ The library scope checks and GitHub's repository permissions are both required.
 
 ## Private archive operations
 
-The TypeScript library will live under `packages/bellox/src/archive/`. It
+The TypeScript library lives under `packages/bellox/src/archive/`. It
 uses fixed GraphQL documents and variables through an injected transport;
 callers cannot provide GraphQL text, a different endpoint or repository scope
 per operation. Production uses GitHub's HTTPS GraphQL endpoint without
@@ -123,6 +127,52 @@ answer and relevant evidence in Workspace so the person can review it without
 opening GitHub. An archive citation records provenance, not a requirement for
 the person to access the archive. An agent's accepted answer never accepts a
 person's task on their behalf.
+
+## Using the private library
+
+The entry point is [`createArchive`](../packages/bellox/src/archive/index.ts).
+Pass the existing BellOx credential store as `credentials`; the client resolves
+only the named credential through `withValues`. Creating the client makes no
+service call. Operations check the configured repository and category.
+
+```ts
+const archive = createArchive({
+  owner: 'example-org',
+  repository: 'archive-a',
+  category: 'Q&A',
+  credentialName: 'archive-token',
+  credentials,
+});
+```
+
+`search(terms)` accepts letters, digits and spaces, and returns
+`{ items, complete }`. Query operators and qualifiers are refused. A caller
+may treat an empty list as a miss only when `complete` is true. `show(ref)` returns the discussion and
+its comments, including replies. References are a discussion number, a GitHub
+discussion URL, or `{ owner, repository, number }`; foreign references fail
+before credential or transport access.
+
+`ask({ title, question, constraints, evidenceRequired })` creates a question.
+`answer(ref, { conclusion, evidence, check, applicability, limits })` records
+an answer, where `evidence` is a nonempty array of references. The comment body
+contains a fixed JSON block so later clients can read these fields without a
+separate database. Ordinary comments remain readable but
+cannot qualify for reuse without this evidence format.
+
+`accept(ref, commentId, { verified: true, verifier, check })` requires the
+calling agent's explicit verification assertion, locates the comment in that
+discussion, marks it, then reads back the accepted state. This assertion does
+not replace checking the evidence. Returned discussions expose `answer` and
+`reusable`; reuse requires both accepted state and readable evidence, followed
+by the later agent's applicability check.
+
+The client has no automatic retries, router registration or public fallback.
+Its `fetch` option is a trusted test seam; normal calls use the fixed HTTPS
+endpoint. The `limits` option bounds page size, pages, requests, HTTP time
+and response bytes. The deadline is checked after credential lookup; it does
+not cancel a lookup already in progress, whose timing is governed by the
+credential store. A bounded search reports `complete: false`; incomplete
+membership reads and malformed responses fail instead of authorizing a write.
 
 ## Public lookup
 
