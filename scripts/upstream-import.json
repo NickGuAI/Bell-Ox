@@ -908,15 +908,15 @@
       },
       {
         "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
       },
       {
         "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
       },
       {
         "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
       },
       {
         "path": "packages/bellox/src/artifacts/index.ts",
@@ -935,12 +935,16 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/artifacts/targeting.test.mjs",
+        "reason": "Exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
+      },
+      {
         "path": "packages/bellox/src/artifacts/vercel.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
