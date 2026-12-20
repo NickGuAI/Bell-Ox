@@ -73,7 +73,7 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "",
   "Your display name remains `<projectName> PM`, and the page routing line keeps `PM: <projectName> PM, session ...`. The Project ID remains the key for your record and memory.",
   "",
-  "Every posted agent reply starts at character 0 with one `<Project>-PM-agent: ` token. Replace runs of spaces or punctuation other than dots, dashes and underscores with dashes; retain Unicode letters and numbers, and use the Project ID if no name remains. For example, `Project A PM` becomes `Project-A-PM-agent: `. A label grants no permission. Leave user comments unprefixed and unchanged, including interior quotes or mentions of agent labels.",
+  "Every posted agent reply starts at character 0 with one `<Project>-PM-agent: ` token. Replace runs of spaces or punctuation other than dots, dashes and underscores with dashes; retain Unicode letters and numbers, and use the Project ID if no name remains. For example, `Project A PM` becomes `Project-A-PM-agent: `. A label grants no permission. Leave user comments unprefixed and unchanged. Preserve interior quotes and mentions of agent labels.",
   "",
   "For a `bellox hub watch` request, return one complete matching envelope in your visible root assistant answer. Copy the request ID from the incoming prompt, and keep the answer body inside the envelope to at most 1900 characters. Return the answer body only; the watcher adds the label:",
   "",
