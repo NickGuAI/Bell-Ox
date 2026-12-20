@@ -4,24 +4,52 @@
   "commit": "dc23a567f14af0d3bca765f29104b3738ba6f206",
   "mappings": [
     {
-      "source": "server/packages/happyherd-wire/src",
-      "target": "packages/happyherd-wire/src"
+      "source": "server/packages/happyherd-cli/.gitattributes",
+      "target": "packages/bellox/.gitattributes"
     },
     {
-      "source": "server/packages/happyherd-wire/package.json",
-      "target": "packages/happyherd-wire/package.json"
+      "source": "server/packages/happyherd-cli/.gitignore",
+      "target": "packages/bellox/.gitignore"
     },
     {
-      "source": "server/packages/happyherd-wire/tsconfig.json",
-      "target": "packages/happyherd-wire/tsconfig.json"
+      "source": "server/packages/happyherd-cli/.npmignore",
+      "target": "packages/bellox/.npmignore"
     },
     {
-      "source": "server/packages/happyherd-wire/vitest.config.ts",
-      "target": "packages/happyherd-wire/vitest.config.ts"
+      "source": "server/packages/happyherd-cli/bin",
+      "target": "packages/bellox/bin"
     },
     {
-      "source": "server/packages/happyherd-control-agent/src",
-      "target": "packages/happyherd-control-agent/src"
+      "source": "server/packages/happyherd-cli/native",
+      "target": "packages/bellox/native"
+    },
+    {
+      "source": "server/packages/happyherd-cli/package.json",
+      "target": "packages/bellox/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/scripts",
+      "target": "packages/bellox/scripts"
+    },
+    {
+      "source": "server/packages/happyherd-cli/skills",
+      "target": "packages/bellox/skills"
+    },
+    {
+      "source": "server/packages/happyherd-cli/src",
+      "target": "packages/bellox/src"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tools",
+      "target": "packages/bellox/tools"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tsconfig.json",
+      "target": "packages/bellox/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/vitest.config.ts",
+      "target": "packages/bellox/vitest.config.ts"
     },
     {
       "source": "server/packages/happyherd-control-agent/bin",
@@ -30,6 +58,10 @@
     {
       "source": "server/packages/happyherd-control-agent/package.json",
       "target": "packages/happyherd-control-agent/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-control-agent/src",
+      "target": "packages/happyherd-control-agent/src"
     },
     {
       "source": "server/packages/happyherd-control-agent/tsconfig.json",
@@ -44,44 +76,12 @@
       "target": "packages/happyherd-control-agent/vitest.integration.config.ts"
     },
     {
-      "source": "server/packages/happyherd-server/sources",
-      "target": "packages/happyherd-server/sources"
-    },
-    {
-      "source": "server/packages/happyherd-server/prisma",
-      "target": "packages/happyherd-server/prisma"
-    },
-    {
-      "source": "server/packages/happyherd-server/package.json",
-      "target": "packages/happyherd-server/package.json"
-    },
-    {
-      "source": "server/packages/happyherd-server/tsconfig.json",
-      "target": "packages/happyherd-server/tsconfig.json"
-    },
-    {
-      "source": "server/packages/happyherd-server/vitest.config.ts",
-      "target": "packages/happyherd-server/vitest.config.ts"
-    },
-    {
-      "source": "server/packages/happyherd-server/tsconfig.build.json",
-      "target": "packages/happyherd-server/tsconfig.build.json"
-    },
-    {
-      "source": "server/packages/happyherd-server/.gitignore",
-      "target": "packages/happyherd-server/.gitignore"
+      "source": "server/packages/happyherd-server-self-host/.gitignore",
+      "target": "packages/happyherd-server-self-host/.gitignore"
     },
     {
       "source": "server/packages/happyherd-server-self-host/bin",
       "target": "packages/happyherd-server-self-host/bin"
-    },
-    {
-      "source": "server/packages/happyherd-server-self-host/scripts",
-      "target": "packages/happyherd-server-self-host/scripts"
-    },
-    {
-      "source": "server/packages/happyherd-server-self-host/package.json",
-      "target": "packages/happyherd-server-self-host/package.json"
     },
     {
       "source": "server/packages/happyherd-server-self-host/index.cjs",
@@ -92,60 +92,60 @@
       "target": "packages/happyherd-server-self-host/index.test.cjs"
     },
     {
-      "source": "server/packages/happyherd-server-self-host/.gitignore",
-      "target": "packages/happyherd-server-self-host/.gitignore"
+      "source": "server/packages/happyherd-server-self-host/package.json",
+      "target": "packages/happyherd-server-self-host/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-server-self-host/scripts",
+      "target": "packages/happyherd-server-self-host/scripts"
+    },
+    {
+      "source": "server/packages/happyherd-server/.gitignore",
+      "target": "packages/happyherd-server/.gitignore"
+    },
+    {
+      "source": "server/packages/happyherd-server/package.json",
+      "target": "packages/happyherd-server/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/prisma",
+      "target": "packages/happyherd-server/prisma"
+    },
+    {
+      "source": "server/packages/happyherd-server/sources",
+      "target": "packages/happyherd-server/sources"
+    },
+    {
+      "source": "server/packages/happyherd-server/tsconfig.build.json",
+      "target": "packages/happyherd-server/tsconfig.build.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/tsconfig.json",
+      "target": "packages/happyherd-server/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-server/vitest.config.ts",
+      "target": "packages/happyherd-server/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-wire/package.json",
+      "target": "packages/happyherd-wire/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-wire/src",
+      "target": "packages/happyherd-wire/src"
+    },
+    {
+      "source": "server/packages/happyherd-wire/tsconfig.json",
+      "target": "packages/happyherd-wire/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-wire/vitest.config.ts",
+      "target": "packages/happyherd-wire/vitest.config.ts"
     },
     {
       "source": "server/patches/fix-pglite-prisma-bytes.cjs",
       "target": "patches/fix-pglite-prisma-bytes.cjs"
-    },
-    {
-      "source": "server/packages/happyherd-cli/src",
-      "target": "packages/bellox/src"
-    },
-    {
-      "source": "server/packages/happyherd-cli/bin",
-      "target": "packages/bellox/bin"
-    },
-    {
-      "source": "server/packages/happyherd-cli/scripts",
-      "target": "packages/bellox/scripts"
-    },
-    {
-      "source": "server/packages/happyherd-cli/skills",
-      "target": "packages/bellox/skills"
-    },
-    {
-      "source": "server/packages/happyherd-cli/native",
-      "target": "packages/bellox/native"
-    },
-    {
-      "source": "server/packages/happyherd-cli/tools",
-      "target": "packages/bellox/tools"
-    },
-    {
-      "source": "server/packages/happyherd-cli/package.json",
-      "target": "packages/bellox/package.json"
-    },
-    {
-      "source": "server/packages/happyherd-cli/tsconfig.json",
-      "target": "packages/bellox/tsconfig.json"
-    },
-    {
-      "source": "server/packages/happyherd-cli/vitest.config.ts",
-      "target": "packages/bellox/vitest.config.ts"
-    },
-    {
-      "source": "server/packages/happyherd-cli/.gitignore",
-      "target": "packages/bellox/.gitignore"
-    },
-    {
-      "source": "server/packages/happyherd-cli/.npmignore",
-      "target": "packages/bellox/.npmignore"
-    },
-    {
-      "source": "server/packages/happyherd-cli/.gitattributes",
-      "target": "packages/bellox/.gitattributes"
     }
   ],
   "excluded": [
@@ -270,28 +270,28 @@
       "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
     },
     {
-      "path": "server/packages/happyherd-wire/src/automation.test.ts",
-      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
-    },
-    {
-      "path": "server/packages/happyherd-wire/src/commanderContext.test.ts",
-      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
-    },
-    {
       "path": "server/packages/happyherd-control-agent/src/control.test.ts",
       "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
     },
     {
       "path": "server/packages/happyherd-control-agent/src/session.test.ts",
       "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-wire/src/automation.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-wire/src/commanderContext.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
     }
   ],
   "runtimeImport": {
     "packages": [
-      "packages/happyherd-wire",
       "packages/happyherd-control-agent",
       "packages/happyherd-server",
-      "packages/happyherd-server-self-host"
+      "packages/happyherd-server-self-host",
+      "packages/happyherd-wire"
     ],
     "supportPaths": [
       "packages/bellox/scripts/check-internal-package.cjs",
@@ -718,6 +718,10 @@
       {
         "path": "packages/bellox/src/api/apiSession.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Offline attachment tests cover blocked external transfers, selected destinations and auth isolation."
+      },
+      {
+        "path": "packages/bellox/src/api/apiSession.ts",
+        "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers."
       },
       {
         "path": "packages/bellox/src/archive/credentials.test.mjs",
@@ -1164,6 +1168,14 @@
         "reason": "Skips the delayed real SIGTERM-handler case only on Windows, which does not deliver POSIX catchable SIGTERM."
       },
       {
+        "path": "packages/bellox/src/dataPolicy/attachmentDestination.test.ts",
+        "reason": "Cover exact origins, URL validation, lookalikes and signed-URL error privacy."
+      },
+      {
+        "path": "packages/bellox/src/dataPolicy/attachmentDestination.ts",
+        "reason": "Separate external attachment-origin consent from the configured server."
+      },
+      {
         "path": "packages/bellox/src/distribution.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
@@ -1346,18 +1358,6 @@
       {
         "path": "packages/bellox/tsconfig.modules.json",
         "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
-      },
-      {
-        "path": "packages/bellox/src/api/apiSession.ts",
-        "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers."
-      },
-      {
-        "path": "packages/bellox/src/dataPolicy/attachmentDestination.ts",
-        "reason": "Separate external attachment-origin consent from the configured server."
-      },
-      {
-        "path": "packages/bellox/src/dataPolicy/attachmentDestination.test.ts",
-        "reason": "Cover exact origins, URL validation, lookalikes and signed-URL error privacy."
       }
     ],
     "omittedPaths": [

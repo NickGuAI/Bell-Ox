@@ -4,11 +4,11 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { assertManifestOrder } from './manifest-order.mjs';
 
 // Run the shell entry point's exact Node program on every CI operating system.
 const source = readFileSync(new URL('./verify-import.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const program = source.split("<<'NODE'\n")[1].split('\nNODE\n')[0];
-const helper = new URL('./git-blob.mjs', import.meta.url);
 const binary = Buffer.concat([Buffer.from('雪 café\r\n'), Buffer.from([0, 255, 128, 1, 0, 250])]);
 const unicode = Buffer.from('Éclair 雪\r\nsecond line\n');
 
@@ -62,26 +62,28 @@ function fixture(t, headFormat, upstreamFormat) {
     ['patches/runtime.txt', 'support file\n'],
   ]) write(head, path, bytes);
   mkdirSync(join(head, 'scripts'));
-  copyFileSync(helper, join(head, 'scripts/git-blob.mjs'));
+  for (const file of ['git-blob.mjs', 'manifest-order.mjs']) {
+    copyFileSync(new URL(`./${file}`, import.meta.url), join(head, 'scripts', file));
+  }
   const manifest = {
     repository: upstream, commit,
     mappings: [
-      { source: 'server/runtime', target: 'packages/demo' },
       { source: 'server/cli', target: 'packages/cli' },
+      { source: 'server/runtime', target: 'packages/demo' },
       { source: 'server/patch.txt', target: 'patches/runtime.txt' },
     ],
     runtimeImport: {
       packages: ['packages/demo'], supportPaths: ['patches/runtime.txt'],
       changedPaths: [
-        { path: 'packages/demo/changed.txt', reason: 'Distribution adaptation.' },
         { path: 'packages/demo/added.txt', reason: 'Distribution addition.' },
+        { path: 'packages/demo/changed.txt', reason: 'Distribution adaptation.' },
       ],
     },
     cliImport: {
       target: 'packages/cli',
       changedPaths: [
-        { path: 'packages/cli/changed.txt', reason: 'CLI adaptation.' },
         { path: 'packages/cli/added.txt', reason: 'CLI addition.' },
+        { path: 'packages/cli/changed.txt', reason: 'CLI adaptation.' },
       ],
       omittedPaths: [{ path: 'packages/cli/omitted.txt', reason: 'Unshipped upstream fixture.' }],
     },
@@ -101,6 +103,58 @@ function fixture(t, headFormat, upstreamFormat) {
   };
   return { head, git, run, upstream, commit, manifest, writeManifest };
 }
+
+test('the committed import manifest has unique paths in UTF-8 byte order', () => {
+  assertManifestOrder(JSON.parse(readFileSync(new URL('./upstream-import.json', import.meta.url), 'utf8')));
+});
+
+test('every path list rejects unsorted and duplicate entries before an upstream fetch', (t) => {
+  const { head, run, manifest, writeManifest } = fixture(t, 'sha256', 'sha1');
+  manifest.repository = join(head, 'unavailable-upstream');
+  const pathEntry = path => ({ path, reason: 'Synthetic ordering fixture.' });
+  for (const [parent, field, name, entry] of [
+    [manifest, 'mappings', 'mappings (by target)', target => ({ source: 'server/runtime', target })],
+    [manifest, 'excluded', 'excluded', pathEntry],
+    [manifest.runtimeImport, 'packages', 'runtimeImport.packages', path => path],
+    [manifest.runtimeImport, 'supportPaths', 'runtimeImport.supportPaths', path => path],
+    [manifest.runtimeImport, 'changedPaths', 'runtimeImport.changedPaths', pathEntry],
+    [manifest.cliImport, 'changedPaths', 'cliImport.changedPaths', pathEntry],
+    [manifest.cliImport, 'omittedPaths', 'cliImport.omittedPaths', pathEntry],
+  ]) {
+    const original = parent[field];
+    for (const [paths, expected] of [
+      [['packages/z', 'packages/a'], `Unsorted ${name}: packages/z must follow packages/a`],
+      [['packages/a', 'packages/z', 'packages/a'], `Duplicate path in ${name}: packages/a`],
+    ]) {
+      parent[field] = paths.map(entry);
+      writeManifest();
+      const result = run();
+      assert.notEqual(result.status, 0, result.output);
+      assert.ok(result.output.includes(expected), result.output);
+      assert.ok(!result.output.includes('unavailable-upstream'), result.output);
+    }
+    if (original === undefined) delete parent[field];
+    else parent[field] = original;
+  }
+});
+
+test('path ordering uses UTF-8 bytes and permits a path classified in separate lists', (t) => {
+  const { run, manifest, writeManifest } = fixture(t, 'sha256', 'sha1');
+  // UTF-16 code-unit sorting puts the supplementary character first; UTF-8 does not.
+  manifest.excluded = ['server/fixtures/\uE000.txt', 'server/fixtures/\u{10000}.txt']
+    .map(path => ({ path, reason: 'Synthetic ordering fixture.' }));
+  manifest.cliImport.changedPaths.push(manifest.runtimeImport.changedPaths[0]);
+  writeManifest();
+  const result = run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.stdout, /4 changed or added files/);
+
+  manifest.excluded.reverse();
+  writeManifest();
+  const reversed = run();
+  assert.notEqual(reversed.status, 0, reversed.output);
+  assert.match(reversed.output, /Unsorted excluded: .*UTF-8 byte order/);
+});
 
 for (const [headFormat, upstreamFormat] of [
   ['sha1', 'sha1'], ['sha256', 'sha1'], ['sha1', 'sha256'], ['sha256', 'sha256'],
