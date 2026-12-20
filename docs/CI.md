@@ -117,7 +117,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
 | k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
-| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, and starts, registers, checks and stops the daemon. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
+| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, reads `access list`, checks two one-shot watcher polls refuse an unmarked human without a PM and an unlisted author without sending or posting, and starts, registers, checks and stops the daemon. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -378,8 +378,13 @@ TCP/UDP rejected by a Node preload and a stand-in `gwscli` on PATH. The guard
 records even caught network errors and is test instrumentation, not an OS sandbox. It uses the bundled local
 server and actual CLI processes for setup, account enrollment, Drive folder
 creation, `hub ensure` copying the template and filling its tabs, `hub show --json`
-reading the saved Hub ID/account without another Google call, and daemon
-registration, status and shutdown.
+reading the saved Hub ID/account without another Google call, `access list`
+reading the README allowlist, and two `hub watch --once` polls of unmarked human
+comments. With no PM registered, the allowed comment must report
+`no-project-manager`; an unlisted author must report `author-not-allowed`.
+Neither poll may queue a request, post a reply or start a daemon. The watcher
+must keep one private journal with the comment anchors and no requests.
+The run then checks daemon registration, status and shutdown.
 
 The run reuses the clean-install filesystem guard and the packed-home
 installation pattern. It requires every covered step, reports elapsed time and
@@ -394,12 +399,12 @@ The Hub copy uses `bellox hub ensure` after Drive ensure; bare account setup
 does not perform Google Workspace setup. The run checks the create request,
 tab updates, owner mention and private completed Hub record.
 
-PM creation, Hub comment pickup, a stand-in provider reply,
-thread posting, memory and queued backup assertions are separate follow-up
-slices as those product commands reach main. They are not skipped cases in this
-initial run and are not claimed as covered here. This harness does not invoke
-`bellox hub watch` or `bellox pm create`; their command dependencies must land
-before those steps are added.
+PM creation, delivery of an authorized comment to its intended PM, a stand-in
+provider answer, a same-thread reply beginning with the role's `-agent:` label,
+memory and queued backup assertions remain follow-up slices. The refusal checks
+above do not establish that full journey. No PM/session record is seeded to
+stand in for the missing creation command. Only `hub watch --once` is used;
+the harness does not create a schedule.
 
 ## Clean installation and first use
 

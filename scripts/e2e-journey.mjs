@@ -81,6 +81,24 @@ const tab = (tabId, title, content) => ({
     { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
 });
 const document = (...tabs) => ({ stdout: { content: { documentId: hubId, tabs } } });
+// Human comments intentionally have no agent label. Only external Google data
+// is supplied here: the harness never seeds a PM, session or watcher record.
+const humanRequest = 'Please calculate two plus three and explain the result.';
+const deniedRequest = 'Please answer this request from an unlisted visitor.';
+const comment = (id, author, content) => ({
+  commentId: `thread-${id}`, anchorId: `anchor-${id}`, status: 'OPEN', replies: [],
+  headPost: { postId: `post-${id}`, author: { displayName: author }, content,
+    createTime: '2026-01-02T00:00:01Z' },
+});
+const readme = tab('t.0', 'README', 'Who may trigger agents\n');
+readme.documentTab.body.content.push({ paragraph: { bullet: { listId: 'fixture-list' },
+  elements: [{ person: { personProperties: { name: 'Owner', email: owner } } }] } });
+const projects = tab('t.1', 'Projects', 'Projects\n');
+projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
+const hubComments = { stdout: { content: { documentId: hubId,
+  tabs: [readme, projects, tab('t.2', 'Global Rules', '\n')],
+  comments: [comment('human', 'Owner', humanRequest), comment('denied', 'Visitor', deniedRequest)],
+} } };
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
   'drive search_files': { stdout: { files: [] } },
@@ -89,7 +107,8 @@ writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
     { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
   ],
   'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
-    document(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
+    document(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
+    hubComments],
   'docs update_doc': { stdout: { replies: [] } },
 }));
 const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
@@ -357,6 +376,37 @@ try {
   });
   assert.deepEqual(googleCalls(), callsBeforeShow, 'Hub show must use the saved record without contacting Google');
 
+  assert.deepEqual(JSON.parse(await cli(['access', 'list', '--json'])), {
+    authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: hubId, link: hubLink },
+  });
+  const readsBeforeWatch = googleCalls().length;
+  assert.ok(!existsSync(join(belloxHome, 'pm')), 'No PM may be fabricated before its creation command exists');
+  assert.ok(!humanRequest.includes('-agent'), 'A simulated human must remain unmarked');
+  const noManager = { sent: 0, posted: 0, pending: 0, ignored: [
+    { commentId: 'thread-human', postId: 'post-human', reason: 'no-project-manager' },
+    { commentId: 'thread-denied', postId: 'post-denied', reason: 'author-not-allowed' },
+  ], errors: [] };
+  // --once never installs a schedule. A second poll is a behavior assertion,
+  // not a retry: the first command must succeed with the exact same refusal.
+  for (let pass = 0; pass < 2; pass++) {
+    assert.deepEqual(JSON.parse(await cli(['hub', 'watch', '--once', '--json'])), noManager);
+  }
+  const watched = googleCalls().slice(readsBeforeWatch);
+  assert.ok(watched.some(call => call[0] === 'docs' && call[1] === 'read_doc'
+    && call.includes('--commentsIncluded')), 'The installed watcher must read actual stand-in comments');
+  assert.ok(watched.every(call => (call[0] === 'people' && call[1] === 'get_user_profile')
+    || (call[0] === 'docs' && call[1] === 'read_doc')), 'Refused requests must not write to Google');
+  const watchFolder = join(belloxHome, 'hub/watch');
+  const journals = readdirSync(watchFolder).filter(name => name.endsWith('.json'));
+  assert.equal(journals.length, 1, 'The real watcher must persist one Hub journal');
+  const journal = readJson(join(watchFolder, journals[0]));
+  assert.deepEqual(journal.requests, {}, 'Neither refused comment may queue a session request');
+  assert.deepEqual(journal.places, { 'thread-human': 't.1', 'thread-denied': 't.1' });
+  assert.equal(statSync(watchFolder).mode & 0o777, 0o700);
+  assert.equal(statSync(join(watchFolder, journals[0])).mode & 0o777, 0o600);
+  assert.ok(!existsSync(join(belloxHome, 'pm')), 'Watching must not invent a PM');
+  assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Refused requests must not start a daemon');
+
   await cli(['daemon', 'start']);
   const stateFile = join(belloxHome, 'daemon.state.json');
   assert.ok(existsSync(stateFile), 'Successful daemon start must persist state');
@@ -398,4 +448,4 @@ if (failure || cleanupErrors.length) {
   console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
   throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
 }
-console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure → Hub copy/show (stand-in) → daemon registration/status/stop; all children stopped.`);
+console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure → Hub copy/show → access list → one-shot watch refusal (unmarked human without PM, denied author, repeated poll) → daemon registration/status/stop; all children stopped. PM creation, provider answer, thread reply, memory and queued backup remain uncovered.`);
