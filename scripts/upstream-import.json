@@ -1088,6 +1088,14 @@
         "reason": "Uses native runtime-auth path separators while preserving account-selection assertions."
       },
       {
+        "path": "packages/bellox/src/credentialPool/codexAuth.test.ts",
+        "reason": "Adds a deterministic fixed-clock regression for timeout while queued, preserving all existing tests unchanged."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/codexAuth.ts",
+        "reason": "Latches callback expiry so queued managed Codex refresh work cannot read credentials, fetch tokens or write after the caller has timed out, even before its wall-clock deadline."
+      },
+      {
         "path": "packages/bellox/src/credentialPool/grokAuth.test.ts",
         "reason": "Limits POSIX mode-bit assertions to non-Windows systems while preserving auth-byte and session-history checks."
       },
