@@ -587,7 +587,7 @@
       },
       {
         "path": "scripts/e2e-journey.mjs",
-        "reason": "Runs the packed BellOx install, terminal setup, Drive ensure and daemon as real isolated processes."
+        "reason": "Runs the packed BellOx install, terminal setup, Drive ensure, Hub copy/show and daemon as real isolated processes."
       },
       {
         "path": "scripts/e2e-network-guard.cjs",

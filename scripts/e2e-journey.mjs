@@ -71,10 +71,26 @@ copyFileSync(join(repository, 'packages/bellox/src/google/testing/fake-gwscli.mj
 writeFileSync(join(paths.bin, 'gwscli'), '#!/bin/sh\nexec node "$(dirname "$0")/fake-gwscli.mjs" "$@"\n', { mode: 0o755 });
 const owner = 'owner@example.com';
 const folderType = 'application/vnd.google-apps.folder';
+const hubId = 'fixture-hub';
+const hubLink = `https://docs.google.com/document/d/${hubId}/edit`;
+// The same Docs conversion responses used by commands/hub.test.ts. The call
+// assertions below require the product to create the Doc and fill its tabs.
+const tab = (tabId, title, content) => ({
+  tabProperties: { tabId, title },
+  documentTab: { body: { content: [{ sectionBreak: {} },
+    { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
+});
+const document = (...tabs) => ({ stdout: { content: { documentId: hubId, tabs } } });
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
   'drive search_files': { stdout: { files: [] } },
-  'drive create_file': { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
+  'drive create_file': [
+    { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
+    { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
+  ],
+  'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
+    document(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
+  'docs update_doc': { stdout: { replies: [] } },
 }));
 const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
 const networkGuard = join(repository, 'scripts/e2e-network-guard.cjs');
@@ -99,6 +115,7 @@ process.on('SIGTERM', onTerminate);
 const journeyDeadline = setTimeout(() => cancellation.abort(new Error('Journey exceeded its 12 minute deadline')), 12 * 60_000);
 let daemonPid;
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+const googleCalls = () => readFileSync(join(paths.google, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
 const validPid = pid => Number.isInteger(pid) && pid > 0;
 function alive(pid) {
   assert.ok(Number.isInteger(pid) && pid !== 0, 'A process or process-group ID is required');
@@ -291,11 +308,55 @@ try {
   assert.deepEqual(receipt, { name: 'BellOx', id: 'fixture-folder',
     link: 'https://drive.google.com/drive/folders/fixture-folder', account: owner, created: true });
   assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
-  assert.deepEqual(readFileSync(join(paths.google, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse), [
+  assert.deepEqual(googleCalls(), [
     ['people', 'get_user_profile'],
     ['drive', 'search_files', `--query=title = 'BellOx' and mimeType = '${folderType}' and parentId = 'root' and owner = 'me' and trashed = false`, '--excludeContentSnippets'],
     ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`],
   ]);
+  const hubRecord = join(belloxHome, 'google/hub.json');
+  assert.ok(!existsSync(hubRecord), 'The Hub must start absent');
+  assert.deepEqual(JSON.parse(await cli(['hub', 'ensure', '--json'])), {
+    state: 'created', id: hubId, account: owner, link: hubLink,
+  });
+  assert.deepEqual(readJson(hubRecord), { account: owner, id: hubId, filled: true });
+  assert.equal(statSync(hubRecord).mode & 0o777, 0o600, 'The Hub record must be private');
+  const hubCalls = googleCalls().slice(3);
+  assert.deepEqual(hubCalls.map(call => call.slice(0, 2)), [
+    ['people', 'get_user_profile'], ['drive', 'search_files'], ['drive', 'create_file'],
+    ['docs', 'read_doc'], ['people', 'get_user_profile'], ['docs', 'update_doc'],
+    ['docs', 'read_doc'], ['docs', 'update_doc'],
+  ]);
+  assert.deepEqual(hubCalls[1], ['drive', 'search_files',
+    "--query=parentId = 'fixture-folder' and title = 'BellOx Hub' and mimeType = 'application/vnd.google-apps.document' and trashed = false", '--excludeContentSnippets']);
+  assert.deepEqual(hubCalls[2], ['drive', 'create_file', '--title=BellOx Hub', '--parentId=fixture-folder',
+    `--textContent=${readFileSync(join(repository, 'hub/template/1-readme.md'), 'utf8')}`, '--contentMimeType=text/markdown']);
+  for (const index of [3, 6]) assert.deepEqual(hubCalls[index], ['docs', 'read_doc', `--documentId=${hubId}`]);
+  const updates = [5, 7].map(index => {
+    assert.deepEqual(hubCalls[index].slice(0, 3), ['docs', 'update_doc', `--documentId=${hubId}`]);
+    return hubCalls[index].slice(3).map(argument => {
+      assert.ok(argument.startsWith('--requests='));
+      return JSON.parse(argument.slice('--requests='.length));
+    });
+  });
+  assert.deepEqual(updates[0], [
+    { updateDocumentTabProperties: { tabProperties: { tabId: 't.0', title: 'README' }, fields: 'title' } },
+    { addDocumentTab: { tabProperties: { title: 'Projects', index: 1 } } },
+    { addDocumentTab: { tabProperties: { title: 'Global Rules', index: 2 } } },
+    { deleteContentRange: { range: { startIndex: 1, endIndex: 10, tabId: 't.0' } } },
+    { insertPerson: { personProperties: { email: owner, name: 'Owner' }, location: { index: 1, tabId: 't.0' } } },
+  ]);
+  const inserted = updates[1].filter(request => request.insertText).map(request => request.insertText);
+  assert.deepEqual(inserted.map(request => request.location), [{ index: 1, tabId: 't.1' }, { index: 1, tabId: 't.2' }]);
+  assert.match(inserted[0].text, /^Projects\nOne line per Project\./);
+  assert.match(inserted[0].text, /Inbox\nNone\.\nMessage to post\nNone\.$/);
+  assert.match(inserted[1].text, /^Global Rules\nEvery agent follows these rules\./);
+  assert.match(inserted[1].text, /No secret goes into a Doc, a comment, a brief or a log\./);
+  const callsBeforeShow = googleCalls();
+  assert.deepEqual(JSON.parse(await cli(['hub', 'show', '--json'])), {
+    id: hubId, account: owner, link: hubLink, filled: true,
+  });
+  assert.deepEqual(googleCalls(), callsBeforeShow, 'Hub show must use the saved record without contacting Google');
+
   await cli(['daemon', 'start']);
   const stateFile = join(belloxHome, 'daemon.state.json');
   assert.ok(existsSync(stateFile), 'Successful daemon start must persist state');
@@ -337,4 +398,4 @@ if (failure || cleanupErrors.length) {
   console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
   throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
 }
-console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure (stand-in) → daemon registration/status/stop; all children stopped.`);
+console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure → Hub copy/show (stand-in) → daemon registration/status/stop; all children stopped.`);
