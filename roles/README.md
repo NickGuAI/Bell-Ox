@@ -4,7 +4,7 @@ BellOx runs three kinds of agent session. Two of them remember; the third starts
 
 ```text
                  You
-                  │  comments in the Hub
+                  │  Projects-tab onboarding
                   ▼
  ┌────────────────────────────┐   creates, routes,    ┌────────────────────────────┐
  │ OldBlue                    │   gives jobs, accepts │ Project manager (PM)       │
@@ -22,7 +22,7 @@ BellOx runs three kinds of agent session. Two of them remember; the third starts
 
 | Role | Lives | Memory | Owns | Started with | Guide |
 | --- | --- | --- | --- | --- | --- |
-| OldBlue | As long as the installation | Yes | The Hub's shared tabs, the list of Projects, creating PMs, routing between Projects | `bellox setup`, then `bellox oldblue ensure` | [oldblue.md](oldblue.md) |
+| OldBlue | As long as the installation | Yes | The Hub's shared tabs, the list of Projects, creating PMs, routing between Projects | `bellox oldblue ensure`, after account and daemon setup | [oldblue.md](oldblue.md) |
 | Project manager | As long as its Project | Yes | One Project: its Hub page, its record, its briefs, reviews and acceptance | `bellox pm create` | [project-manager.md](project-manager.md) |
 | Worker | One task | No | The work its brief describes, nothing else | `bellox session side-chat create … --context fresh`, by the PM | Its brief |
 | Reviewer | One check | No | An independent check of one result against its brief | The same command, by the PM | Its brief |
@@ -49,6 +49,7 @@ A PM is the elephant: it keeps its memory and its record for the life of the Pro
 
 - Commander personas stay in HappyHerd: no persona names, personalities or persona files. A role has duties, not a character.
 - Each posted Hub reply has one leading role label, `OldBlue-agent: ` or `<Project>-PM-agent: `. For watcher-delivered requests, the role returns a matching body-only `bellox-hub-reply` envelope; the watcher alone posts it and adds the label. Roles must not also post directly. Human text stays unmarked, including interior mentions of agent labels.
+- The OldBlue watcher route uses only the actual unique top-level Projects tab and an existing OldBlue session. Delivery uses `hub-<token>` as its message ID; the envelope uses the exact supplied token alone and at most 1900 body characters, with no label. The watcher adds `OldBlue-agent: ` and handles deduplication. Other shared tabs and unowned pages are future routing coverage.
 - A role adds no permission. Every role follows the Hub's Global Rules and the user's authorized scope. A start-Project request permits its Project/PM handover, not unrelated tasks, schedules or permission changes.
 
 ## The commands these guides use
@@ -57,9 +58,10 @@ Command details belong to [docs/COMMANDS.md](../docs/COMMANDS.md). Available com
 
 | Command | Used for | State |
 | --- | --- | --- |
-| `bellox setup` | First run: sign-in, Google, the BellOx Drive folder and Hub | Built; automatic OldBlue handover is a separate integration |
+| `bellox setup` | Terminal account setup | Built; bare setup alone does not copy the Hub or prove automatic OldBlue handover |
+| `bellox setup google-workspace` | Google setup and BellOx Drive folder selection, then Hub copy | Built; runs Hub ensure after the folder is selected |
 | `bellox oldblue ensure` | Start OldBlue, or reuse its session | Built; requires the local daemon and a ready provider |
-| `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | New (f), built; `bellox setup` runs ensure once the BellOx Drive folder is chosen |
+| `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | Built; `bellox setup google-workspace` runs ensure after folder selection |
 | `bellox hub watch --once --json` | Check authors, deliver one poll and post matching answer bodies in their threads | Built for PM tabs; Projects-to-OldBlue routing is a separate dependency |
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |
 | `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create/reuse, list, show and retire PMs | Built; IDs are Project IDs, list returns active `projectManagers`, create returns `projectManager.hubTabUrl` and sends no task |
