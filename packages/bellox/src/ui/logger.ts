@@ -53,7 +53,9 @@ class Logger {
     public readonly logFilePath = getSessionLogPath()
   ) {
     // Remote logging enabled only when explicitly set with server URL
-    if (process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING 
+    // Archive input stays local to its selected service; keep diagnostics from
+    // forwarding it or preceding the command's single JSON result.
+    if (process.argv[2] !== 'archive' && process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING
       && process.env.HAPPYHERD_SERVER_URL) {
       this.dangerouslyUnencryptedServerLoggingUrl = process.env.HAPPYHERD_SERVER_URL
       console.log(chalk.yellow('[REMOTE LOGGING] Sending logs to server for AI debugging'))
