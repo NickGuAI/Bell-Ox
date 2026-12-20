@@ -184,15 +184,23 @@ export interface MemoryJobPlan {
   env: NodeJS.ProcessEnv;
 }
 
+/**
+ * The two jobs need Linux or macOS. On Windows they refuse before reading
+ * anything; sessions there still load their memory (docs/MEMORY.md).
+ */
+export function refuseUnsupportedPlatform(platform: NodeJS.Platform = process.platform): void {
+  if (platform === 'win32') {
+    throw new MemoryJobError(
+      'unsupported-platform',
+      'The memory jobs, `bellox memory observe` and `reflect`, need Linux or macOS: the reflector stops its agents through POSIX process groups. Sessions on Windows still load their memory.',
+    );
+  }
+}
+
 /** Check everything a job needs and return the exact command to run. */
 export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
   const env = context.env ?? process.env;
-  if ((context.platform ?? process.platform) === 'win32') {
-    throw new MemoryJobError(
-      'unsupported-platform',
-      'The memory jobs run on Linux and macOS: the reflector stops its agents through POSIX process groups. Sessions on Windows still load their memory.',
-    );
-  }
+  refuseUnsupportedPlatform(context.platform ?? process.platform);
   const args = job === 'observe' ? observeArguments(input) : reflectArguments(input);
   const harness = MEMORY_HARNESSES[memoryHarness(env)];
   const python = findPython(env);

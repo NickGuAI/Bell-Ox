@@ -90,7 +90,7 @@ In HappyHerd a side chat keeps its parent's Commander and so loads that Commande
 | --- | --- |
 | Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the reflector are HappyHerd's Python scripts, shipped unchanged. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
 | A harness for the memory agents, installed and signed in. First supported: Codex (`codex`, or `CODEX_BIN`) | Each job's semantic work is done by an agent. The harness is one setting, `BELLOX_MEMORY_HARNESS`, read in one place; today it can only be `codex`, because the scripts start their agents with `codex exec`. |
-| Linux or macOS | The reflector stops its agents through POSIX process groups. On Windows, sessions still load memory, but the two jobs do not run. |
+| Linux or macOS | The reflector stops its agents through POSIX process groups. On Windows, sessions still load memory, but `bellox memory observe` and `reflect` refuse with this reason before running anything, and exit with an error. |
 
 Loading memory at session start needs none of these.
 
