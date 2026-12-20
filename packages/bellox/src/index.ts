@@ -42,11 +42,15 @@ import { sanitizeSessionEnvironment } from './daemon/sessionEnvironment'
 import { handleAutomationCommand } from './commands/automation'
 import { handleCommanderCommand } from './commands/commander'
 import { handleMemoryCommand } from './commands/memory'
+import { handleHubWatchCommand } from './commands/hubWatch'
+import { handleOldBlueCommand } from './commands/oldblue'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
 import { handleDriveCommand } from './commands/drive'
+import { handleHubCommand } from './commands/hub'
 import { handleArtifactCommand } from './artifacts/index.js'
-import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } from './commands/setup'
+import { handleIntegrationCommand, handleTrackerCommand } from './commands/setup'
+import { handleSetupCommand } from './terminalSetup/dispatch'
 import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
 import { handleArchiveCommand } from './archive/command'
@@ -56,6 +60,11 @@ import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
 (async () => {
   const args = process.argv.slice(2)
+
+  if (args[0] === 'hub' && args[1] === 'watch') {
+    process.exitCode = await handleHubWatchCommand(args.slice(2));
+    return;
+  }
 
   // Credential arguments must never reach the general CLI argument logger.
   if (args[0] === 'credentials') {
@@ -192,6 +201,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       process.exit(1)
     }
     return;
+  } else if (subcommand === 'oldblue') {
+    process.exitCode = await handleOldBlueCommand(args.slice(1));
+    return;
   } else if (subcommand === 'memory') {
     try {
       process.exitCode = await handleMemoryCommand(args.slice(1));
@@ -203,6 +215,14 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'drive') {
     try {
       await handleDriveCommand(args.slice(1));
+    } catch (error) {
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
+      process.exitCode = 1;
+    }
+    return;
+  } else if (subcommand === 'hub') {
+    try {
+      process.exitCode = await handleHubCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
       process.exitCode = 1;
@@ -812,8 +832,9 @@ ${chalk.bold('Usage:')}
   bellox machine           Discover account machines
   bellox project           List existing account Projects
   bellox drive             Show or create BellOx's folder in Google Drive
+  bellox hub               Copy your Hub into that folder once, and show its link
   bellox artifact          Publish HTML as Vercel previews and read their comments
-  bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
+  bellox setup             Create or restore an account; connect optional integrations
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine
   bellox backup            Back up memory and records to Drive; list and restore snapshots
@@ -825,7 +846,9 @@ ${chalk.bold('Usage:')}
   bellox grok              Start GrokBuild through ACP
   bellox dsh               Start dsh through ACP
   bellox acp               Start a generic ACP-compatible agent
+  bellox oldblue           Make sure OldBlue, this account's assistant session, runs
   bellox memory            Show and keep what OldBlue and project managers remember
+  bellox hub watch         Relay allowed Hub comments and schedule the watcher
   bellox automation        Manage machine-local schedules and runs
   bellox server            Run a local sync server and web app
   bellox connect           Connect provider tokens or named local accounts
@@ -857,7 +880,11 @@ ${chalk.bold('Examples:')}
   bellox acp opencode --verbose
                            Print raw ACP backend/envelope events
   bellox auth login --force Authenticate
-  bellox machine auth login Link account-wide machine control in the HappyHerd app
+  bellox setup             Start the bundled server and create an account
+  bellox machine auth login Request account control from an existing terminal
+  bellox machine auth approve PUBLIC_KEY
+  bellox machine pair check CODE --json
+  bellox machine pair confirm CODE --machine ID --host HOST --request-id ID --json
   bellox machine list --json
   bellox session create --machine workstation --path /srv/project --provider codex --json
   bellox doctor             Run diagnostics

@@ -140,6 +140,9 @@ export function createWorkspace(gwscli: Gwscli) {
       },
       copy: async (fileId: string, to: { title?: string; parentId?: string } = {}) => fileResult(
         await gwscli.call('drive', 'copy_file', { fileId, title: to.title, parentId: to.parentId }), 'drive copy_file'),
+      /** Creates a Google Doc from Markdown text: Drive converts it, as when a user opens a .md file in Docs. */
+      createDocument: async (title: string, parentId: string, markdown: string) => fileResult(
+        await gwscli.call('drive', 'create_file', { title, parentId, textContent: markdown, contentMimeType: 'text/markdown' }), 'drive create_file'),
       /** Moves a file to Drive's trash. Google returns an empty response on success. */
       trash: async (fileId: string): Promise<GoogleResult<{ id: string }>> => {
         const result = await gwscli.call('drive', 'trash_file', { fileId });
@@ -164,6 +167,10 @@ export function createWorkspace(gwscli: Gwscli) {
       },
       reply: async (documentId: string, commentId: string, content: string) => shape(
         await gwscli.call('drive', 'add_comment_reply', { fileId: documentId, commentId, replyContent: content }), 'drive add_comment_reply', toPost),
+      /** Applies documents.batchUpdate requests in order, one --requests flag each; when one is invalid, none applies. */
+      update: async (documentId: string, requests: readonly object[]) => shape(
+        await gwscli.call('docs', 'update_doc', { documentId, requests: requests.map((request) => JSON.stringify(request)) }), 'docs update_doc',
+        (value) => (isRecord(value) ? value : undefined)),
     },
     sheets: {
       read: async (spreadsheetId: string, range: string) => shape(

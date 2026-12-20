@@ -608,8 +608,16 @@
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
       },
       {
+        "path": "packages/bellox/hub/scripts/watch_runtime.py",
+        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode."
+      },
+      {
         "path": "packages/bellox/hub/tests/test_watch_comments.py",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/hub/tests/test_watch_runtime.py",
+        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later."
       },
       {
         "path": "packages/bellox/memory/.npmignore",
@@ -653,7 +661,7 @@
       },
       {
         "path": "packages/bellox/package.json",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Ship the Hub watch runtime Python helper in the installed CLI."
       },
       {
         "path": "packages/bellox/scripts/assemble-server.cjs",
@@ -740,6 +748,14 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/agentContext/oldBlue.test.ts",
+        "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f)."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/oldBlue.ts",
+        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md)."
+      },
+      {
         "path": "packages/bellox/src/agentContext/roleMemoryScope.test.ts",
         "reason": "New BellOx test: the unchanged session loader loads only the session's own role memory, and none without a role (task point h)."
       },
@@ -824,6 +840,14 @@
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
+        "path": "packages/bellox/src/archive/github.test.mjs",
+        "reason": "Offline private repository selection tests using the existing GitHub stand-in."
+      },
+      {
+        "path": "packages/bellox/src/archive/github.ts",
+        "reason": "Share bounded GitHub transport and private repository validation with backup selection."
+      },
+      {
         "path": "packages/bellox/src/archive/index.test.mjs",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
       },
@@ -905,7 +929,7 @@
       },
       {
         "path": "packages/bellox/src/automations/store.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Seeds legacy migration fixtures directly, drains the complete migration check before teardown even after a test timeout, and bounds removal retries for Windows deletion contention."
       },
       {
         "path": "packages/bellox/src/backup/command.test.mjs",
@@ -930,6 +954,14 @@
       {
         "path": "packages/bellox/src/backup/restore.ts",
         "reason": "BellOx checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
+      },
+      {
+        "path": "packages/bellox/src/backup/selection.test.mjs",
+        "reason": "Offline backup destination selection, refusal and Drive resume tests."
+      },
+      {
+        "path": "packages/bellox/src/backup/selection.ts",
+        "reason": "Persist optional backup destination selection while retaining Drive defaults."
       },
       {
         "path": "packages/bellox/src/backup/snapshot.test.mjs",
@@ -1112,8 +1144,32 @@
         "reason": "bellox drive, renamed from context-folder: shows or ensures the managed BellOx folder in Google Drive through the Google adapter over gwscli."
       },
       {
+        "path": "packages/bellox/src/commands/hub.test.ts",
+        "reason": "Runs bellox hub ensure and show through the built CLI's router with a fake gwscli on PATH and a temporary BellOx home, with no Google call: one copy, its link, an unfinished copy and a damaged record."
+      },
+      {
+        "path": "packages/bellox/src/commands/hub.ts",
+        "reason": "bellox hub ensure and show: copy the Hub template into the BellOx Drive folder once, through the Google adapter, and print the recorded Hub's link; bellox setup runs the same ensure."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatch.test.ts",
+        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatch.ts",
+        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration. Consume readHub(home) directly; absent or incomplete Hubs are reported without calls or schedule creation."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatchRuntime.test.ts",
+        "reason": "Prove visible answer selection, stable send identity, bounded requests and idempotent automation registration."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatchRuntime.ts",
+        "reason": "Reuse session send/inspect and daemon automation APIs for marked Hub answers and one minute schedule."
+      },
+      {
         "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Tests check/confirm routing through the account catalog without creating or cancelling a local code."
       },
       {
         "path": "packages/bellox/src/commands/machine.resourceGuard.test.ts",
@@ -1121,11 +1177,11 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Tests terminal account-approval dispatch and refusal of missing or extra request keys."
       },
       {
         "path": "packages/bellox/src/commands/machine.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. B123: ensure-assistant's help names OldBlue's role and bellox oldblue ensure. Routes terminal account approval and pairing check/confirm through the existing owners, replacing app-only approval guidance."
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
@@ -1134,6 +1190,14 @@
       {
         "path": "packages/bellox/src/commands/memory.ts",
         "reason": "New BellOx command: `bellox memory list|show|observe|reflect` (task point h, docs/MEMORY.md)."
+      },
+      {
+        "path": "packages/bellox/src/commands/oldblue.test.ts",
+        "reason": "New BellOx test of `bellox oldblue` with a stand-in daemon call (task point f)."
+      },
+      {
+        "path": "packages/bellox/src/commands/oldblue.ts",
+        "reason": "New BellOx command: `bellox oldblue ensure`, adapted from `session ensure-assistant` (task point f)."
       },
       {
         "path": "packages/bellox/src/commands/project.test.ts",
@@ -1177,11 +1241,11 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Keep integration checks explicit through --all with BellOx fixtures. Retains gwscli adapter, OAuth-client and Windows launcher coverage with explicit all-integration selection."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Keep integration checks explicit through --all with BellOx fixtures. Retains gwscli adapter, OAuth-client and Windows launcher coverage with explicit all-integration selection. Checks combined account/integration help and terminal account-control guidance while preserving explicit integration behavior."
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal."
       },
       {
         "path": "packages/bellox/src/commands/sideChat.test.ts",
@@ -1190,6 +1254,14 @@
       {
         "path": "packages/bellox/src/commands/sideChat.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChatContext.test.ts",
+        "reason": "Verify Hub response grouping excludes thinking, tools, handoffs, users and subagents without truncating answers."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChatContext.ts",
+        "reason": "Expose untruncated visible root-assistant turns for correlated Hub replies while preserving bounded handoff behavior."
       },
       {
         "path": "packages/bellox/src/configuration.dataPolicy.test.ts",
@@ -1217,11 +1289,15 @@
       },
       {
         "path": "packages/bellox/src/credentialPool/loginManager.test.ts",
-        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home."
+        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home. Awaits Grok close-triggered finalization before assertions, drains every fixture manager before removal even after assertion failure, releases held test operations in finally blocks, and bounds Windows cleanup retries."
       },
       {
         "path": "packages/bellox/src/credentialPool/store.test.ts",
-        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems."
+        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems. Injects lock-open errors to prove Windows EPERM and EBUSY retry, non-Windows and unrelated errors propagate, and tryOnce remains nonblocking."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/store.ts",
+        "reason": "Treats Windows EPERM and EBUSY from exclusive lock creation as contention within the existing retry limit and stale-lock rule; other errors still propagate."
       },
       {
         "path": "packages/bellox/src/credentials/command.test.mjs",
@@ -1296,6 +1372,14 @@
         "reason": "B124: correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
       },
       {
+        "path": "packages/bellox/src/daemon/localSessionClient.test.ts",
+        "reason": "Verify supplied send/inspect signals reach fetch and the existing default deadline remains unchanged."
+      },
+      {
+        "path": "packages/bellox/src/daemon/localSessionClient.ts",
+        "reason": "Accept an optional caller AbortSignal so bounded Hub passes reuse the existing transport without changing its default deadline."
+      },
+      {
         "path": "packages/bellox/src/daemon/mac/install.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
@@ -1321,11 +1405,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state. B123: the Assistant tests stub OldBlue's role, which the daemon now ensures."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations. B123: the Assistant bootstrap ensures OldBlue's generic role folder instead of a Commander."
       },
       {
         "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
@@ -1376,6 +1460,18 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/google/hub.test.mjs",
+        "reason": "Tests the Hub copy against a fake gwscli in a temporary BellOx home, with no Google call: one copy kept on later runs, a Hub already in the folder, two Hubs, a damaged record, a Hub in the trash, and a copy finished after it stopped part-way."
+      },
+      {
+        "path": "packages/bellox/src/google/hub.ts",
+        "reason": "Copies the Hub template into the BellOx Drive folder once, at setup, through the Google adapter over gwscli as the checked account, and records the Hub in the BellOx home so later runs reuse it and never copy it again."
+      },
+      {
+        "path": "packages/bellox/src/google/hubTemplate.ts",
+        "reason": "The Hub template's first three tabs, as hub/template/1-3 hold them, carried in the CLI because the package ships without that folder; hub.test.mjs checks that both stay the same."
+      },
+      {
         "path": "packages/bellox/src/google/managedFolder.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
@@ -1408,12 +1504,20 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/src/index.hubWatch.test.ts",
+        "reason": "Prove built Hub watch help is local and needs no provider, Python or Google startup."
+      },
+      {
+        "path": "packages/bellox/src/index.oldblue.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
         "path": "packages/bellox/src/index.sharedGuideHelp.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1464,6 +1568,14 @@
         "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
+        "path": "packages/bellox/src/pm/records.test.ts",
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+      },
+      {
+        "path": "packages/bellox/src/pm/records.ts",
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+      },
+      {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main. B124: enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
@@ -1508,12 +1620,28 @@
         "reason": "Coordinates endpoint selection, bundled local-server readiness, recovery and terminal-approved account linking using existing identity and server owners."
       },
       {
+        "path": "packages/bellox/src/terminalSetup/dispatch.test.ts",
+        "reason": "Proves account and explicit integration routes remain separate and combined help reaches both existing handlers."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/dispatch.ts",
+        "reason": "Routes bare and account-option setup to onboarding while preserving explicit integration and tracker setup commands."
+      },
+      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },
       {
         "path": "packages/bellox/src/terminalSetup/identity.ts",
         "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/launcher.test.ts",
+        "reason": "Invokes the public launcher with bare setup in a fresh home and proves local-server migration, readiness, signed account enrollment and credential persistence using process and HTTP stand-ins."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/routing.test.ts",
+        "reason": "Exercises built setup, Drive and terminal approval/pairing help in isolated homes and checks every guide command against top-level help using a fake provider."
       },
       {
         "path": "packages/bellox/src/terminalSetup/server.test.ts",
@@ -1585,7 +1713,7 @@
       },
       {
         "path": "packages/bellox/test/hub-package.test.mjs",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Verify the package includes the runtime watcher without Python tests or caches."
       },
       {
         "path": "packages/bellox/test/memory-package.test.mjs",
@@ -1593,7 +1721,7 @@
       },
       {
         "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests."
       }
     ],
     "omittedPaths": [

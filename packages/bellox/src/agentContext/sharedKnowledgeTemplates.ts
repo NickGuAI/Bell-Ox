@@ -64,6 +64,7 @@ bellox session set-project --help
 bellox session set-settings --help
 bellox project --help
 bellox drive --help
+bellox hub --help
 bellox setup --help
 bellox integration --help
 bellox tracker --help

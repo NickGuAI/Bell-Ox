@@ -2,7 +2,7 @@
 
 OldBlue gives the user this text, with the placeholders filled in, at the end of the first run, once the Hub is copied. It is printed in the terminal where `bellox setup` ran.
 
-- While the copy step is not built, OldBlue says so instead of giving a link.
+- `bellox hub ensure`, which setup runs, copies the Hub once the BellOx Drive folder is chosen, and `bellox hub show` gives its link. While there is no Hub yet, OldBlue says so instead of giving a link.
 - While the author check of task point (g) is not built, OldBlue replaces the paragraph that starts "Only you can give work" with: "Do not share the Hub with anyone yet: BellOx does not check yet who wrote a comment."
 
 ---

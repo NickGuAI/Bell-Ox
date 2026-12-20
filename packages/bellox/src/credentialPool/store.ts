@@ -51,7 +51,10 @@ async function withCredentialPoolFileLock<T>(
       lock = await open(lockFile, 'wx', 0o600);
       break;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const code = (error as NodeJS.ErrnoException).code;
+      // Windows can report a delete-pending lock as EPERM or EBUSY.
+      const windowsBusy = process.platform === 'win32' && (code === 'EPERM' || code === 'EBUSY');
+      if (code !== 'EEXIST' && !windowsBusy) throw error;
       if (tryOnce) throw new Error('Credential pool lock is busy');
       await new Promise((resolveDelay) => setTimeout(resolveDelay, LOCK_RETRY_INTERVAL_MS));
       try {

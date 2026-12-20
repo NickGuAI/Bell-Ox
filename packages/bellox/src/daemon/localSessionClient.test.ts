@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { readDaemonState } = vi.hoisted(() => ({ readDaemonState: vi.fn() }));
 vi.mock('@/persistence', () => ({ readDaemonState }));
-import { inspectLocalSession, sendLocalSessionMessage } from './localSessionClient';
+import { inspectLocalSession, sendLocalSessionMessage, type LocalSessionRequestOptions } from './localSessionClient';
 
 const request = { sessionId: 'session-one', messageId: 'task-one', text: 'Do the task.' };
 const queued = { schemaVersion: 1, type: 'session-message', success: true, status: 'queued', sessionId: 'session-one', messageId: 'task-one', seq: 3 };
@@ -15,7 +15,34 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function respond(body: unknown, status = 200) { fetchMock.mockResolvedValue(new Response(JSON.stringify(body), { status })); }
 
+function callSessionTransport(operation: 'send' | 'inspect', options?: LocalSessionRequestOptions) {
+  if (operation === 'send') {
+    respond(queued);
+    return sendLocalSessionMessage(request, options);
+  }
+  respond({ schemaVersion: 1, type: 'session-inspection', recent: true, limit: 20,
+    session: { id: 'session-one', seq: 3, active: false, providerRunning: false, metadata: { path: '/project' } },
+    messages: [] });
+  return inspectLocalSession({ sessionId: 'session-one', limit: 20 }, options);
+}
+
 describe('local daemon session transport', () => {
+  it.each(['send', 'inspect'] as const)('uses the supplied %s abort signal without replacing it', async (operation) => {
+    const signal = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await callSessionTransport(operation, { signal });
+    expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal }));
+    expect(timeout).not.toHaveBeenCalled();
+  });
+
+  it.each(['send', 'inspect'] as const)('keeps the existing four-minute %s timeout by default', async (operation) => {
+    const signal = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(signal);
+    await callSessionTransport(operation);
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(240_000);
+    expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal }));
+  });
+
   it('validates before daemon lookup and sends no account-control material', async () => {
     await expect(sendLocalSessionMessage({ ...request, messageId: '' })).rejects.toThrow();
     expect(readDaemonState).not.toHaveBeenCalled(); expect(fetchMock).not.toHaveBeenCalled();

@@ -29,9 +29,21 @@ describe('bellox machine pair', () => {
     const dependencies = fixture();
     await handleMachineCommand(['pair'], dependencies);
     const output = dependencies.output.mock.calls.flat().join('\n');
-    for (const value of ['0012-3456', receipt.host, receipt.machineId, receipt.serverUrl, '1970-01-01T00:02:01.000Z', 'same HappyHerd account and server']) {
+    for (const value of ['0012-3456', receipt.host, receipt.machineId, receipt.serverUrl, '1970-01-01T00:02:01.000Z', 'same account and server']) {
       expect(output).toContain(value);
     }
+  });
+
+  it('routes check and confirm to account machines without creating a new local code', async () => {
+    const dependencies = fixture(); const setExitCode = vi.fn();
+    dependencies.createClient.mockResolvedValue({ listMachines: async () => [] });
+    await handleMachineCommand(['pair', 'check', '00123456', '--json'], { ...dependencies, setExitCode });
+    expect(JSON.parse(dependencies.output.mock.calls.at(-1)![0])).toEqual({ status: 'unavailable' });
+    await handleMachineCommand(['pair', 'confirm', '00123456', '--machine', 'fixture-machine', '--host', 'fixture-host', '--request-id', 'attempt-1', '--json'], { ...dependencies, setExitCode });
+    expect(JSON.parse(dependencies.output.mock.calls.at(-1)![0])).toEqual({ status: 'unavailable' });
+    expect(dependencies.createDevicePairing).not.toHaveBeenCalled();
+    expect(dependencies.cancelDevicePairing).not.toHaveBeenCalled();
+    expect(setExitCode).toHaveBeenCalledWith(1);
   });
 
   it('cancels only through the local daemon and never creates another code', async () => {

@@ -27,6 +27,7 @@ export const BELLOX_COMMANDS = [
   'drive read_file_content',
   'drive add_comment_reply',
   'docs read_doc',
+  'docs update_doc',
   'sheets get_values',
   'sheets update_values',
 ] as const;

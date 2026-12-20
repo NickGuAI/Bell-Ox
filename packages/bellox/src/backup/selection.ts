@@ -1,0 +1,78 @@
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join, resolve } from 'node:path';
+
+export type BackupSelection = { version: 1; store: 'drive' } | {
+  version: 1; store: 'github'; repository: string; repositoryId: string;
+  credentialName: string; googleAccount: string;
+};
+export const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/;
+const DEFAULT: BackupSelection = { version: 1, store: 'drive' };
+export class BackupSelectionError extends Error {
+  constructor() { super('Backup store settings are invalid or unsafe. Fix backup/store.json in the BellOx home.'); }
+  readonly code = 'selection-damaged';
+}
+const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+function validate(value: unknown): BackupSelection {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BackupSelectionError();
+  const item = value as Record<string, unknown>;
+  const fields = item.store === 'drive' ? ['version', 'store'] : ['version', 'store', 'repository', 'repositoryId', 'credentialName', 'googleAccount'];
+  if (item.version !== 1 || Object.keys(item).length !== fields.length || !fields.every((key) => Object.hasOwn(item, key))) throw new BackupSelectionError();
+  if (item.store === 'drive') return { ...DEFAULT };
+  if (item.store !== 'github' || typeof item.repository !== 'string' || !REPOSITORY.test(item.repository)
+    || ['.', '..'].includes(item.repository.split('/')[1]!)
+    || typeof item.repositoryId !== 'string' || !/^[A-Za-z0-9_=-]{1,256}$/.test(item.repositoryId)
+    || typeof item.credentialName !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(item.credentialName)
+    || typeof item.googleAccount !== 'string' || !/^[^\s@\p{C}]{1,128}@[^\s@\p{C}]{1,125}$/u.test(item.googleAccount)) throw new BackupSelectionError();
+  return item as BackupSelection;
+}
+async function directories(home: string, create: boolean) {
+  for (const path of [resolve(home), join(resolve(home), 'backup')]) {
+    if (create) await mkdir(path, { recursive: path === resolve(home), mode: 0o700 }).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    });
+    if (!(await lstat(path)).isDirectory()) throw new BackupSelectionError();
+  }
+}
+async function regular(path: string) {
+  const info = await lstat(path);
+  if (!info.isFile() || info.nlink !== 1 || info.size > 4096) throw new BackupSelectionError();
+  return info;
+}
+/** Missing settings retain Drive; malformed or linked settings never silently select it. */
+export async function readBackupSelection(home: string): Promise<BackupSelection> {
+  let handle;
+  try {
+    await directories(home, false);
+    const path = join(home, 'backup', 'store.json'), before = await regular(path);
+    handle = await open(path, constants.O_RDONLY | (process.platform === 'win32' ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK));
+    const current = await handle.stat();
+    if (current.ino !== before.ino || current.dev !== before.dev || !current.isFile()) throw new BackupSelectionError();
+    const bytes = Buffer.alloc(4097);
+    let size = 0;
+    while (size < bytes.length) {
+      const result = await handle.read(bytes, size, bytes.length - size, null);
+      if (!result.bytesRead) break;
+      size += result.bytesRead;
+    }
+    if (size > 4096) throw new BackupSelectionError();
+    return validate(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size))));
+  } catch (error) {
+    if (missing(error)) return { ...DEFAULT };
+    throw new BackupSelectionError();
+  } finally { await handle?.close(); }
+}
+/** Only nonsecret selectors are persisted, atomically, without changing queued jobs. */
+export async function writeBackupSelection(home: string, selection: BackupSelection): Promise<void> {
+  const value = validate(selection);
+  const path = join(home, 'backup', 'store.json'), temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await directories(home, true);
+    try { await regular(path); } catch (error) { if (!missing(error)) throw error; }
+    const handle = await open(temporary, 'wx', 0o600);
+    try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); } finally { await handle.close(); }
+    await rename(temporary, path);
+  } catch { throw new BackupSelectionError(); }
+  finally { await rm(temporary, { force: true }).catch(() => {}); }
+}

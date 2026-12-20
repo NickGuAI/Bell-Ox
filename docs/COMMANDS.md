@@ -6,9 +6,9 @@ Every command of the HappyHerd command line tool that BellOx is built from, and 
 
 ```text
 bellox
-├─ setup                       first run: server, sign-in, coding agents, Google, Drive folder, OldBlue, Hub
+├─ setup                       server/account onboarding; explicit integration and tracker setup
 ├─ auth        login · logout · status
-├─ machine     list · pair · pair cancel · pair confirm (new) · auth login|status|logout
+├─ machine     list · pair · pair cancel|check|confirm · auth login|approve|status|logout
 ├─ project     list · create · rename
 ├─ session     create · send · inspect · set-settings · set-project · archive
 │  └─ side-chat   create · list · status · stop · close · reopen        ← how a project manager starts a worker
@@ -17,26 +17,26 @@ bellox
 ├─ hub         show · ensure · watch                                     (new)
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
-├─ drive       show · ensure                                             ← was `context-folder`
-├─ backup      now · status · list · restore · archive (proposed)         (new)
+├─ drive       show · ensure
+├─ backup      store · now · status · list · restore · archive (proposed)         (new)
 ├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
 ├─ credentials list · run · add (new) · remove (new)                     encrypted secrets; run injects them into a child environment
 ├─ automation  list · create · update · pause · resume · run-now · delete · history · stop-run · abandon-run
-├─ server · daemon · doctor · sandbox · integration
+├─ server · daemon · doctor · sandbox · integration · tracker
 ```
 
 ## Count
 
 ```mermaid
 pie showData
-    title 123 commands in this file
-    "As is" : 54
+    title 123 command rows in this file
+    "As is" : 55
     "Adapted" : 23
-    "New in BellOx" : 32
-    "Not in BellOx" : 14
+    "New in BellOx" : 33
+    "Not in BellOx" : 12
 ```
 
 | Group | As is | Adapted | New | Not in BellOx |
@@ -48,14 +48,14 @@ pie showData
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
-| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 9 | 1 |
+| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
 | [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
-| [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
+| [Setup and integrations](#setup-and-integrations) | 1 | 4 | | |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 123** | **54** | **23** | **32** | **14** |
+| **Total: 123** | **55** | **23** | **33** | **12** |
 
 ## How to read this
 
@@ -67,9 +67,9 @@ pie showData
 
 Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206).
 
-- **79 `happyherd` rows, before the last table.** These are every command that this version's help prints: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
+- **73 `happyherd` rows, before the last table.** These retain their source names for comparison with the source help: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **26 `bellox` rows.** These are new.
+- **37 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -115,6 +115,22 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and man
 
 ## Machines and pairing
 
+These terminal commands use the same account and server on both machines:
+
+```sh
+bellox machine auth login
+bellox machine auth approve PUBLIC_KEY
+bellox machine pair
+bellox machine pair check CODE --json
+bellox machine pair confirm CODE --machine ID --host HOST --request-id ID --json
+```
+
+Run approval and check/confirm on an existing account terminal. Use the exact
+machine ID and host returned by check; reuse the request ID only to recover the
+same receipt after a lost response. Pairing identifies an already enrolled
+machine and does not transfer credentials. See [the complete terminal
+workflow](terminal-first-run.md#existing-or-second-machine).
+
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
 | `happyherd machine list` | List the account's machines, whether each is online, and its CPU and memory use. | `happyherd machine list [--json]` | As is. (j) reads the same numbers. |
@@ -123,7 +139,7 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and man
 | `happyherd machine auth login` | Link account-wide machine control; approved by QR code in the app. | `happyherd machine auth login` | Adapted (c): approved from a terminal that is already signed in. |
 | `happyherd machine auth status` | Show the account-control link. | `happyherd machine auth status` | As is. |
 | `happyherd machine auth logout` | Remove the account-control link. | `happyherd machine auth logout` | As is. |
-| `bellox machine pair confirm` | On a machine with account control, confirm another machine's code. | `bellox machine pair confirm <code> [--json]` | New (c). |
+| `bellox machine pair confirm` | On a machine with account control, confirm the exact identity shown by check. | `bellox machine pair confirm CODE --machine ID --host HOST --request-id ID [--json]` | New (c), registered. |
 
 ## Projects and sessions
 
@@ -139,7 +155,7 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and man
 | `happyherd session set-commander` | Attach a Commander to a session, or detach it. | `happyherd session set-commander <session-id> <commander-id\|none> [--json]` | Not in BellOx: Commanders stay in HappyHerd. |
 | `happyherd session set-project` | Put a session in a Project, or take it out. | `happyherd session set-project <session-id> <project-id\|none> [--json]` | As is. |
 | `happyherd session archive` | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
-| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): becomes `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role and no Commander. |
+| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): runs as `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role in `commanders/oldblue` and no Commander; `bellox session ensure-assistant` does the same. |
 
 Resource refusal exits 1 and prints the reason and measured CPU/RAM against
 their limits. `--json` returns `type: "session-refused"`, `success: false`,
@@ -177,13 +193,16 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox pm create` | Create a project manager for a Project: its long-lived session and its Hub tab. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f). |
 | `bellox pm show` | Show one project manager: session, memory, last task. | `bellox pm show <pm-id> [--json]` | New (f). |
 | `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
-| `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f). |
-| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f). |
-| `bellox hub watch` | Read new Docs comments, pass each one from an allowed person to its project manager, and post the session's answer back in the thread. A schedule runs it. | `bellox hub watch [--once] [--json]` | New (f). The author check comes in (g). |
+| `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
+| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
+| `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | New (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
 | `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |
 
 ## Memory, Drive and backup
+
+The Drive commands manage BellOx's own folder; selecting an arbitrary folder by
+ID is not exposed.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
@@ -191,9 +210,9 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory, with the file paths. | `bellox memory show <oldblue\|project-id> [--json]` | New (h). |
 | `bellox memory observe` | Record the evidence of the previous day's Claude and Codex sessions on this machine in each role's observations. A daily schedule runs it. | `bellox memory observe [DATE \| --since DATE --until DATE]` | New (h). Runs HappyHerd's observer script as it is. |
 | `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. A weekly schedule runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script as it is; it always takes every role. |
-| `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
-| `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
-| `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
+| `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
+| `bellox drive ensure` | Find or create the managed BellOx folder. | `bellox drive ensure [--account EMAIL] [--json]` | Adapted (e): through gwscli ([GOOGLE.md](GOOGLE.md)). |
+| `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): selection implemented. GitHub must be private and uses a named credential in the existing Google credential store. GitHub transfers remain pending; while selected, remote backup commands stop and new worker passes pause. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |
 | `bellox backup now` | Queue memory and the allowed local records for Drive. | `bellox backup now [--json]` | New (i): runs in `bellox` as the Google account that setup saved, and uploads right away; the daemon retries failed uploads. [Backup guide](BACKUP.md). |
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): runs in `bellox`, offline. |
 | `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): runs in `bellox` as the Google account that setup saved. |
@@ -240,13 +259,46 @@ Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML a
 
 ## Setup and integrations
 
+The public command shapes are:
+
+```text
+bellox setup
+bellox setup --server URL
+bellox setup [--server URL] --recovery-file FILE
+bellox setup --server URL --link-account
+bellox setup google-workspace [--credentials FILE]
+bellox setup github
+bellox setup ticktick
+bellox setup --all [--json]
+bellox setup --tracker github|ticktick [--json]
+bellox setup --project PROJECT_ID --place PLACE [--json]
+bellox setup --json
+bellox setup --help
+```
+
+Bare `bellox setup` selects or starts the bundled local server and creates or
+restores the account in this BellOx home. `--server` selects an existing server,
+`--recovery-file` restores its account identity, and `--link-account` waits for
+approval from another terminal holding that account; recovery and linking are
+alternative modes. Leave a setup-owned server terminal open and use a second
+terminal for other commands. The [first-run guide](terminal-first-run.md) covers
+the full Project/session workflow, second-machine linking, pairing and recovery.
+
+Explicit integration names and `--all` keep their existing setup flows.
+`--tracker` and `--project`/`--place` keep the account's tracker settings without
+selecting an integration. `bellox setup --json` alone lists integration choices
+and exits 2 without starting account onboarding or probing a tool. `setup --help`
+shows both account and integration options; `setup google-workspace --help`
+shows integration help. Account setup does not install or sign in a coding
+agent, select Google, or choose a tracker automatically.
+
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gwscli, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
+| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c): bare `bellox setup` runs server/account onboarding. Explicit integration names, `--all`, tracker and Project-place flags retain integration setup as described above. |
 | `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gwscli; the user runs its sign-in ([GOOGLE.md](GOOGLE.md)). One sign-in serves the Hub, comments and Drive. |
 | `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gwscli instead of gog, gh and TickTick, with no task tracker or account link. Checking the coding agents is still to come. |
 | `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. By name it also checks `github` and `ticktick`, which `bellox setup` still connects. |
-| `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | Not in BellOx: work arrives as Docs comments. |
+| `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | As is: `bellox tracker show` remains available for explicit tracker setup. |
 
 ## Service, schedules and server
 
@@ -301,5 +353,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`, the renamed `context-folder`; (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
+2. **Names of new commands.** `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

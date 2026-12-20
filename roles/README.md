@@ -59,7 +59,7 @@ State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command wor
 | --- | --- | --- |
 | `bellox setup` | First run: sign-in, Google, the BellOx Drive folder, OldBlue, the Hub | Adapted (c, e, f) |
 | `bellox oldblue ensure` | Start OldBlue, or reuse its session | Adapted (f) |
-| `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | New (f), not built yet |
+| `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | New (f), built; `bellox setup` runs ensure once the BellOx Drive folder is chosen |
 | `bellox hub watch` | Deliver comments to the PM that owns the page, post answers in the thread | New (f), not built yet; the author check comes in (g) |
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |
 | `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create, list, show and retire PMs | New (f), not built yet |

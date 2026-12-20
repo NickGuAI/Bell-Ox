@@ -340,7 +340,7 @@ import {
 import { prepareCommanderContext } from '@/agentContext/commanderContext';
 import { resolveEffectiveSessionSettings } from '@/capabilities/sessionLaunchSettings';
 import { DefaultAssistantApi } from '@/api/defaultAssistant';
-import * as defaultAssistantCommander from '@/agentContext/defaultAssistant';
+import * as oldBlueRole from '@/agentContext/oldBlue';
 import { logger } from '@/ui/logger';
 
 type CapturedRpcHandlers = {
@@ -2024,7 +2024,7 @@ describe('daemon session continuity', () => {
       encryptionKey: new Uint8Array(32).fill(5), encryptionVariant: 'dataKey', seq: 0, metadataVersion: 0, agentStateVersion: 0,
     };
     let prepared: import('@/api/types').Session | undefined;
-    vi.spyOn(defaultAssistantCommander, 'ensureDefaultAssistantCommander').mockResolvedValue(commander);
+    vi.spyOn(oldBlueRole, 'ensureOldBlueRole').mockResolvedValue(commander);
     vi.spyOn(DefaultAssistantApi.prototype, 'get').mockResolvedValue(null);
     vi.spyOn(DefaultAssistantApi.prototype, 'prepare').mockImplementation((metadata) => {
       prepared = { id: sessionId, ...encryption, metadata, agentState: null };
@@ -2083,7 +2083,7 @@ describe('daemon session continuity', () => {
       id: 'default-commander', name: 'Current Assistant', workspace: process.cwd(),
       commanderPath: '/context/COMMANDER.md', agentContextPath: '/context/agentcontext',
     };
-    vi.spyOn(defaultAssistantCommander, 'ensureDefaultAssistantCommander').mockResolvedValue(commander);
+    vi.spyOn(oldBlueRole, 'ensureOldBlueRole').mockResolvedValue(commander);
     let winner: { id: string } | null = { id: oldId };
     vi.spyOn(DefaultAssistantApi.prototype, 'get').mockImplementation(async () => winner as any);
     const retire = vi.spyOn(DefaultAssistantApi.prototype, 'retire').mockImplementation(async () => {
