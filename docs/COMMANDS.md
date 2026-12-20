@@ -32,7 +32,7 @@ bellox
 
 ```mermaid
 pie showData
-    title 122 command rows in this file
+    title 123 command rows in this file
     "As is" : 55
     "Adapted" : 23
     "New in BellOx" : 33
@@ -48,14 +48,14 @@ pie showData
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
-| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 9 | |
+| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
 | [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | 1 | 4 | | |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 122** | **55** | **23** | **32** | **12** |
+| **Total: 123** | **55** | **23** | **33** | **12** |
 
 ## How to read this
 
@@ -195,7 +195,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
-| `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | BellOx (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
+| `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | New (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
 | `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |
 
