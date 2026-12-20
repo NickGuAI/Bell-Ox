@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { documents } from '../../dist/archive/documents.js';
 
@@ -6,7 +7,7 @@ import { documents } from '../../dist/archive/documents.js';
 export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 100 } = {}) {
   const repositories = ['a', 'b'].map((suffix) => ({
     id: `fixture-repo-${suffix}`, nameWithOwner: `example-org/archive-${suffix}`, isPrivate: true, visibility: 'PRIVATE',
-    categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
+    default_branch: 'main', files: new Map(), categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
   }));
   const state = { repositories, calls: [], unexpected: [], response: undefined, transform: undefined, count: 0 };
   const scope = (repo, discussion) => ({ id: discussion.id, number: discussion.number, url: discussion.url,
@@ -107,17 +108,64 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     }
     throw new Error('Unexpected fixture GraphQL operation');
   }
+  const fileMetadata = (path, file) => ({ type: 'file', path, name: path.split('/').at(-1), sha: file.sha, size: file.bytes.length });
+  function contentRequest(req, body) {
+    const url = new URL(req.url, 'http://fixture.invalid');
+    const match = /^\/repos\/([^/]+)\/([^/]+)(?:\/contents\/(.+))?$/.exec(url.pathname);
+    assert.ok(match);
+    const name = `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}`;
+    const repo = repositories.find((item) => item.nameWithOwner.toLowerCase() === name.toLowerCase());
+    const path = match[3]?.split('/').map(decodeURIComponent).join('/');
+    const raw = req.headers.accept === 'application/vnd.github.raw+json';
+    const operationName = !path ? 'BackupGetRepository' : req.method === 'PUT' ? 'BackupPutContent'
+      : req.method === 'DELETE' ? 'BackupDeleteContent' : raw ? 'BackupRawContent' : 'BackupGetContent';
+    const request = { operationName, variables: { repository: name, path, ref: url.searchParams.get('ref'), ...body } };
+    state.calls.push(request);
+    const allowed = req.headers.authorization === 'Bearer fixture-token-broad' || (req.headers.authorization === 'Bearer fixture-token-a' && repo === repositories[0]);
+    if (!repo || !allowed) return { request, status: 404, data: {} };
+    if (!path) {
+      assert.equal(req.method, 'GET');
+      return { request, data: { node_id: repo.id, full_name: repo.nameWithOwner, private: repo.isPrivate,
+        visibility: repo.visibility.toLowerCase(), default_branch: repo.default_branch } };
+    }
+    assert.ok(path.startsWith('.bellox/'));
+    const file = repo.files.get(path);
+    if (req.method === 'GET') {
+      assert.equal(url.searchParams.get('ref'), repo.default_branch);
+      if (file) return { request, data: fileMetadata(path, file), ...(raw ? { raw: file.bytes } : {}) };
+      const entries = [...repo.files].filter(([name]) => name.startsWith(`${path}/`) && !name.slice(path.length + 1).includes('/')).map(([name, value]) => fileMetadata(name, value));
+      return { request, ...(entries.length ? { data: { entries } } : { status: 404, data: {} }) };
+    }
+    assert.equal(body.branch, repo.default_branch);
+    if (req.method === 'PUT') {
+      keys(body, ['message', 'branch', 'content']);
+      if (file) return { request, status: 409, data: {} };
+      const bytes = Buffer.from(body.content, 'base64');
+      const created = { bytes, sha: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') };
+      repo.files.set(path, created);
+      return { request, status: 201, data: { content: fileMetadata(path, created) } };
+    }
+    assert.equal(req.method, 'DELETE'); keys(body, ['message', 'branch', 'sha']);
+    if (!file || body.sha !== file.sha) return { request, status: 409, data: {} };
+    repo.files.delete(path);
+    return { request, data: { content: null } };
+  }
   const timers = new Set();
   const server = createServer(async (req, res) => {
     try {
-      assert.equal(req.method, 'POST'); assert.equal(req.url, '/graphql');
       let body = '';
-      for await (const chunk of req) { body += chunk; assert.ok(body.length < 100000); }
-      const request = JSON.parse(body);
-      keys(request, ['operationName', 'query', 'variables']);
-      let data = execute(request, req.headers.authorization);
+      for await (const chunk of req) { body += chunk; assert.ok(body.length < 150_000_000); }
+      let request, data, defaults = {};
+      if (req.url === '/graphql') {
+        assert.equal(req.method, 'POST');
+        request = JSON.parse(body); keys(request, ['operationName', 'query', 'variables']);
+        data = execute(request, req.headers.authorization);
+      } else {
+        const result = contentRequest(req, body ? JSON.parse(body) : {});
+        request = result.request; data = result.data; defaults = { status: result.status, raw: result.raw };
+      }
       if (state.transform) data = state.transform(data, request) ?? data;
-      const response = state.response?.(request, data) ?? {};
+      const response = { ...defaults, ...state.response?.(request, data) };
       if (response.disconnect) { req.socket.destroy(); return; }
       const finish = () => {
         res.writeHead(response.status ?? 200, { 'content-type': 'application/json', ...response.headers });
@@ -139,11 +187,11 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     assert.deepEqual(state.unexpected, []);
   });
-  const endpoint = `http://127.0.0.1:${server.address().port}/graphql`;
+  const endpoint = `http://127.0.0.1:${server.address().port}`;
   const fetch = (url, init) => {
-    assert.equal(url, 'https://api.github.com/graphql');
+    assert.ok(url.startsWith('https://api.github.com/'));
     assert.equal(init.redirect, 'error');
-    return globalThis.fetch(endpoint, init);
+    return globalThis.fetch(endpoint + url.slice('https://api.github.com'.length), init);
   };
   const credentials = { async withValues(mapping, use) {
     assert.deepEqual([...mapping], [['BELLOX_ARCHIVE_TOKEN', 'archive-token']]);
