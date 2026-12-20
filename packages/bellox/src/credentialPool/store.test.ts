@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,6 +16,7 @@ import {
   renameCredentialAccount,
   resolveCredentialAccountEnvironment,
   selectCredentialAccount,
+  serializeCredentialPoolState,
   upsertCredentialAccount,
   useCredentialAccount,
   type CredentialPoolPaths,
@@ -23,12 +24,13 @@ import {
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...actual, rename: vi.fn(actual.rename) };
+  return { ...actual, open: vi.fn(actual.open), rename: vi.fn(actual.rename) };
 });
 
 const require = createRequire(import.meta.url);
 const tsxCli = require.resolve('tsx/cli');
 const concurrentWriterFixture = fileURLToPath(new URL('./fixtures/concurrentUpsert.ts', import.meta.url));
+const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 
 function runConcurrentWriter(
   paths: CredentialPoolPaths,
@@ -70,9 +72,54 @@ describe('credential pool storage and selection', () => {
   });
 
   afterEach(async () => {
+    Object.defineProperty(process, 'platform', originalPlatform);
     const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+    vi.mocked(open).mockReset().mockImplementation(actual.open);
     vi.mocked(rename).mockReset().mockImplementation(actual.rename);
     await rm(root, { recursive: true, force: true });
+  });
+
+  describe('lock-open errors', () => {
+    it.each(['EPERM', 'EBUSY'])('retries a Windows %s and runs the protected operation once', async (code) => {
+      Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'win32' });
+      vi.mocked(open).mockRejectedValueOnce(Object.assign(new Error('fixture lock is busy'), { code }));
+      const operation = vi.fn(async () => 'updated');
+
+      await expect(serializeCredentialPoolState(paths, operation)).resolves.toBe('updated');
+
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenNthCalledWith(1, `${paths.stateFile}.lock`, 'wx', 0o600);
+      expect(open).toHaveBeenNthCalledWith(2, `${paths.stateFile}.lock`, 'wx', 0o600);
+      expect(operation).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['linux', 'EPERM'], ['linux', 'EBUSY'],
+      ['darwin', 'EPERM'], ['darwin', 'EBUSY'],
+      ['win32', 'EACCES'], ['win32', 'EIO'],
+    ])('rethrows %s %s without retrying or entering the protected operation', async (platform, code) => {
+      Object.defineProperty(process, 'platform', { ...originalPlatform, value: platform });
+      const error = Object.assign(new Error('fixture open failed'), { code });
+      vi.mocked(open).mockRejectedValueOnce(error);
+      const operation = vi.fn(async () => 'updated');
+
+      await expect(serializeCredentialPoolState(paths, operation)).rejects.toBe(error);
+
+      expect(open).toHaveBeenCalledOnce();
+      expect(operation).not.toHaveBeenCalled();
+    });
+
+    it.each(['EPERM', 'EBUSY'])('keeps tryOnce nonblocking for Windows %s', async (code) => {
+      Object.defineProperty(process, 'platform', { ...originalPlatform, value: 'win32' });
+      vi.mocked(open).mockRejectedValueOnce(Object.assign(new Error('fixture lock is busy'), { code }));
+      const operation = vi.fn(async () => 'updated');
+
+      await expect(serializeCredentialPoolState(paths, operation, { tryOnce: true }))
+        .rejects.toThrow('Credential pool lock is busy');
+
+      expect(open).toHaveBeenCalledOnce();
+      expect(operation).not.toHaveBeenCalled();
+    });
   });
 
   it('persists accounts, current selection, and limited-until state', async () => {

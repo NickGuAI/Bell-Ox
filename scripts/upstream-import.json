@@ -1221,7 +1221,11 @@
       },
       {
         "path": "packages/bellox/src/credentialPool/store.test.ts",
-        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems."
+        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems. Injects lock-open errors to prove Windows EPERM and EBUSY retry, non-Windows and unrelated errors propagate, and tryOnce remains nonblocking."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/store.ts",
+        "reason": "Treats Windows EPERM and EBUSY from exclusive lock creation as contention within the existing retry limit and stale-lock rule; other errors still propagate."
       },
       {
         "path": "packages/bellox/src/credentials/command.test.mjs",
