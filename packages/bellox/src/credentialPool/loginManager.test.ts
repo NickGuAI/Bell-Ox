@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@/ui/logger';
 
 import { readCredentialPoolState, upsertCredentialAccount, type CredentialPoolPaths } from './store';
-import { CredentialLoginManager } from './loginManager';
+import { CredentialLoginManager, type CredentialLoginManagerDependencies } from './loginManager';
 import { LoginTerminal } from './loginTerminal';
 import { spawnPtyLoginProcess } from './ptyLoginProcess';
 import { activateGrokCredential } from './grokAuth';
@@ -36,6 +36,13 @@ function fakeChild() {
 describe('credential provider login manager', () => {
   let root: string;
   let paths: CredentialPoolPaths;
+  const managers: CredentialLoginManager[] = [];
+
+  function createManager(dependencies: CredentialLoginManagerDependencies) {
+    const manager = new CredentialLoginManager(dependencies);
+    managers.push(manager);
+    return manager;
+  }
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), 'happyherd-credential-login-'));
@@ -44,9 +51,15 @@ describe('credential provider login manager', () => {
 
   afterEach(async () => {
     vi.useRealTimers();
-    vi.unstubAllEnvs();
-    vi.restoreAllMocks();
-    await rm(root, { recursive: true, force: true });
+    try {
+      // Drain native processes and pending filesystem work even after an assertion fails.
+      await Promise.all(managers.splice(0).map((manager) => manager.dispose()));
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+    // Windows may briefly retain a directory entry after its handles have closed.
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
 
   it('uses Codex device auth and commits only after a valid staged artifact', async () => {
@@ -56,7 +69,7 @@ describe('credential provider login manager', () => {
       stagedHome = options.env.CODEX_HOME;
       return child;
     });
-    const manager = new CredentialLoginManager({ paths, spawn: spawn as any });
+    const manager = createManager({ paths, spawn: spawn as any });
 
     const started = await manager.start('codex', 'personal');
     child.stdout.write(
@@ -91,7 +104,7 @@ describe('credential provider login manager', () => {
   it('submits a Claude one-time code without exposing the resulting token', async () => {
     const child = fakeChild();
     const spawn = vi.fn(() => child);
-    const manager = new CredentialLoginManager({ paths, spawnPty: spawn as any });
+    const manager = createManager({ paths, spawnPty: spawn as any });
     const started = await manager.start('claude', 'work');
     child.stdout.write(`Sign in at ${CLAUDE_AUTH_URL}\r\nPaste code here if prompted > `);
     await vi.waitFor(() => expect(manager.status(started.id)).toMatchObject({ state: 'waiting-user', requiresCodeEntry: true }));
@@ -111,7 +124,7 @@ describe('credential provider login manager', () => {
 
   it('saves the displayed token when a redraw skips shared prompt cells across chunks', async () => {
     const child = fakeChild();
-    const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any });
+    const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any });
     const started = await manager.start('claude', 'fixture');
     const token = ['sk-ant-oat01', 'FIXTURE', 'om', 'FIXTURE'].join('-');
     // At indentation 2 the prompt and token share "o" (column 10) and "m"
@@ -132,7 +145,7 @@ describe('credential provider login manager', () => {
 
   it('publishes the screen link and rejects a successful exit with no displayed token', async () => {
     const child = fakeChild();
-    const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any });
+    const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any });
     const started = await manager.start('claude', 'fixture');
     for (const byte of Buffer.from(claudeScreen.prompt)) child.stdout.write(Buffer.from([byte]));
     await vi.waitFor(() => expect(manager.status(started.id)).toMatchObject({
@@ -171,7 +184,7 @@ describe('credential provider login manager', () => {
       closed = new Promise((resolve) => child.once('close', resolve));
       return child;
     });
-    const manager = new CredentialLoginManager({ paths, spawnPty });
+    const manager = createManager({ paths, spawnPty });
 
     try {
       const started = await manager.start('claude', 'terminal');
@@ -215,7 +228,7 @@ describe('credential provider login manager', () => {
       ['silent', ''],
     ]) {
       const child = fakeChild();
-      const manager = new CredentialLoginManager({
+      const manager = createManager({
         paths,
         spawnPty: vi.fn(() => child) as any,
         claudeStartupTtlMs: 10,
@@ -241,16 +254,19 @@ describe('credential provider login manager', () => {
     });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const ready = fakeChild();
-    const readyManager = new CredentialLoginManager({
+    const readyManager = createManager({
       paths,
       spawnPty: vi.fn(() => ready) as any,
       claudeStartupTtlMs: 10,
     });
     const readyFlow = await readyManager.start('claude', 'ready');
-    ready.stdout.write(CLAUDE_AUTH_URL);
-    vi.advanceTimersByTime(10);
-    expect(ready.kill).not.toHaveBeenCalled();
-    releaseRead();
+    try {
+      ready.stdout.write(CLAUDE_AUTH_URL);
+      vi.advanceTimersByTime(10);
+      expect(ready.kill).not.toHaveBeenCalled();
+    } finally {
+      releaseRead();
+    }
     vi.useRealTimers();
     await vi.waitFor(() => expect(readyManager.status(readyFlow.id)).toMatchObject({
       state: 'waiting-user',
@@ -266,7 +282,7 @@ describe('credential provider login manager', () => {
     try {
       vi.spyOn(LoginTerminal.prototype, 'read').mockRejectedValueOnce(new Error('read failed'));
       const child = fakeChild();
-      const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
+      const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
       const flow = await manager.start('claude', 'read-fails');
       await vi.waitFor(() => expect(manager.status(flow.id)).toMatchObject({
         state: 'failed', error: 'The provider login did not provide an authorization link.',
@@ -287,7 +303,7 @@ describe('credential provider login manager', () => {
       const pendingRead = new Promise<string>((_resolve, reject) => { rejectRead = reject; });
       const read = vi.spyOn(LoginTerminal.prototype, 'read').mockReturnValueOnce(pendingRead);
       const child = fakeChild();
-      const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
+      const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
       const flow = await manager.start('claude', 'canceled-read');
       await vi.waitFor(() => expect(read).toHaveBeenCalled());
       await manager.cancel(flow.id);
@@ -307,7 +323,7 @@ describe('credential provider login manager', () => {
     try {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       const child = fakeChild();
-      const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
+      const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: 10 });
       const flow = await manager.start('claude', 'screen-error');
       if (scenario === 'missing terminal') {
         const attempt = (manager as any).attempts.get(flow.id);
@@ -341,7 +357,7 @@ describe('credential provider login manager', () => {
       vi.spyOn(LoginTerminal.prototype, 'write').mockRejectedValueOnce(new Error('write failed'));
       vi.spyOn(LoginTerminal.prototype, 'read').mockRejectedValueOnce(new Error('read failed'));
       const child = fakeChild();
-      const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any });
+      const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any });
       const flow = await manager.start('claude', 'capture-fails');
       child.stdout.write('initial output');
       await vi.waitFor(() => expect(debug).toHaveBeenCalledTimes(2));
@@ -372,7 +388,7 @@ describe('credential provider login manager', () => {
         return pending;
       });
       const child = fakeChild();
-      const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: ending === 'deadline' ? 10 : 60_000 });
+      const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any, claudeStartupTtlMs: ending === 'deadline' ? 10 : 60_000 });
       const flow = await manager.start('claude', 'write-fails');
       child.stdout.write('initial output');
       if (ending === 'deadline') {
@@ -397,7 +413,7 @@ describe('credential provider login manager', () => {
       credential: { type: 'oauth-token', token: 'existing-token' },
     }, { paths, now: 1 });
     const child = fakeChild();
-    const manager = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => child) as any });
+    const manager = createManager({ paths, spawnPty: vi.fn(() => child) as any });
     const started = await manager.start('claude', 'work');
 
     await expect(manager.cancel(started.id)).resolves.toMatchObject({ state: 'canceled' });
@@ -408,7 +424,7 @@ describe('credential provider login manager', () => {
 
   it('reports a bounded failure and never stores provider output', async () => {
     const child = fakeChild();
-    const manager = new CredentialLoginManager({ paths, spawn: vi.fn(() => child) as any });
+    const manager = createManager({ paths, spawn: vi.fn(() => child) as any });
     const started = await manager.start('grok', 'failed');
     child.stderr.write('provider failed with secret=do-not-return');
     child.emit('close', 7);
@@ -443,7 +459,7 @@ describe('credential provider login manager', () => {
       expect(options.env.CODEX_HOME).toContain(`${sep}.pending${sep}`);
       return child;
     });
-    const manager = new CredentialLoginManager({ paths, spawn: spawn as any });
+    const manager = createManager({ paths, spawn: spawn as any });
     const started = await manager.start('codex', 'safe');
     child.stdout.write(
       'Open https://evil.test/?next=https://auth.openai.com/codex/device), then '
@@ -461,7 +477,7 @@ describe('credential provider login manager', () => {
     vi.stubEnv('CLAUDE_CODE_OAUTH_REFRESH_TOKEN', 'ambient-refresh');
     const child = fakeChild();
     let stagingHome = '';
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       spawnPty: vi.fn((_command, _args, options) => {
         stagingHome = options.env.CLAUDE_CONFIG_DIR;
@@ -480,7 +496,7 @@ describe('credential provider login manager', () => {
     const children = Array.from({ length: 2 }, () => fakeChild());
     const spawn = vi.fn(() => children.shift()!);
     const spawnPty = vi.fn(() => claudeChild);
-    const manager = new CredentialLoginManager({ paths, spawn: spawn as any, spawnPty: spawnPty as any });
+    const manager = createManager({ paths, spawn: spawn as any, spawnPty: spawnPty as any });
     const [first, duplicate] = await Promise.allSettled([
       manager.start('claude', 'same'),
       manager.start('claude', 'same'),
@@ -499,7 +515,7 @@ describe('credential provider login manager', () => {
     const spawn = vi.fn()
       .mockImplementationOnce(() => { throw new Error('spawn details'); })
       .mockReturnValueOnce(child);
-    const manager = new CredentialLoginManager({ paths, spawn: spawn as any });
+    const manager = createManager({ paths, spawn: spawn as any });
     await expect(manager.start('grok', 'retry')).rejects.toThrow('could not be started');
     const started = await manager.start('grok', 'retry');
     await manager.cancel(started.id);
@@ -509,7 +525,7 @@ describe('credential provider login manager', () => {
   it('rejects empty or metadata-only auth artifacts and multiline Claude codes', async () => {
     const codexChild = fakeChild();
     let stagedHome = '';
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       spawn: vi.fn((_command, _args, options) => {
         stagedHome = options.env.CODEX_HOME;
@@ -524,7 +540,7 @@ describe('credential provider login manager', () => {
 
     const metadataChild = fakeChild();
     let metadataHome = '';
-    const metadataManager = new CredentialLoginManager({
+    const metadataManager = createManager({
       paths,
       spawn: vi.fn((_command, _args, options) => {
         metadataHome = options.env.CODEX_HOME;
@@ -538,7 +554,7 @@ describe('credential provider login manager', () => {
     await vi.waitFor(() => expect(metadataManager.status(metadataStarted.id).state).toBe('failed'));
 
     const claudeChild = fakeChild();
-    const claude = new CredentialLoginManager({ paths, spawnPty: vi.fn(() => claudeChild) as any });
+    const claude = createManager({ paths, spawnPty: vi.fn(() => claudeChild) as any });
     const claudeStarted = await claude.start('claude', 'code');
     claudeChild.stdout.write(`${CLAUDE_AUTH_URL}\r\nPaste code here if prompted > `);
     await vi.waitFor(() => expect(claude.status(claudeStarted.id).state).toBe('waiting-user'));
@@ -558,7 +574,7 @@ describe('credential provider login manager', () => {
       await commitBarrier;
       return {} as any;
     });
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       commitLogin,
       spawn: vi.fn((_command, _args, options) => {
@@ -566,23 +582,27 @@ describe('credential provider login manager', () => {
         return child;
       }) as any,
     });
-    const started = await manager.start('codex', 'reserved');
-    await writeFile(join(stagedHome, 'auth.json'), '{"tokens":{"access_token":"private"}}');
-    child.exitCode = 0;
-    child.emit('close', 0);
-    await commitStarted;
-
-    await expect(manager.start('codex', 'reserved')).rejects.toThrow('already in progress');
-    await expect(manager.withTargetReservations(
-      [{ provider: 'codex', name: 'reserved' }],
-      async () => undefined,
-    )).rejects.toThrow('Cancel the active login');
-
     let disposed = false;
-    const disposal = manager.dispose().then(() => { disposed = true; });
-    await Promise.resolve();
-    expect(disposed).toBe(false);
-    releaseCommit();
+    let disposal: Promise<void> | undefined;
+    try {
+      const started = await manager.start('codex', 'reserved');
+      await writeFile(join(stagedHome, 'auth.json'), '{"tokens":{"access_token":"private"}}');
+      child.exitCode = 0;
+      child.emit('close', 0);
+      await commitStarted;
+
+      await expect(manager.start('codex', 'reserved')).rejects.toThrow('already in progress');
+      await expect(manager.withTargetReservations(
+        [{ provider: 'codex', name: 'reserved' }],
+        async () => undefined,
+      )).rejects.toThrow('Cancel the active login');
+
+      disposal = manager.dispose().then(() => { disposed = true; });
+      await Promise.resolve();
+      expect(disposed).toBe(false);
+    } finally {
+      releaseCommit();
+    }
     await disposal;
     expect(commitLogin).toHaveBeenCalledTimes(1);
   });
@@ -594,7 +614,7 @@ describe('credential provider login manager', () => {
   ])('commits and activates the Grok credential scope %s without rewriting it', async (scope) => {
     const child = fakeChild();
     let stagedHome = '';
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       spawn: vi.fn((_command, _args, options) => {
         stagedHome = options.env.GROK_HOME;
@@ -614,7 +634,13 @@ describe('credential provider login manager', () => {
     await writeFile(join(stagedHome, 'auth.json'), bytes);
     child.exitCode = 0;
     child.emit('close', 0);
-    await vi.waitFor(() => expect(manager.status(started.id).state).toBe('succeeded'));
+    // Close starts an asynchronous credential commit and staging cleanup.
+    const attempt = (manager as unknown as {
+      attempts: Map<string, { finalization?: Promise<void> }>;
+    }).attempts.get(started.id);
+    expect(attempt?.finalization).toBeDefined();
+    await attempt!.finalization;
+    expect(manager.status(started.id).state).toBe('succeeded');
     const state = await readCredentialPoolState(paths);
     expect(state.current.grok).toBe('work');
     expect(state.accounts).toHaveLength(1);
@@ -659,7 +685,7 @@ describe('credential provider login manager', () => {
   ])('rejects malformed Grok auth (%s) without registering an account', async (_name, bytes) => {
     const child = fakeChild();
     let stagedHome = '';
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       spawn: vi.fn((_command, _args, options) => {
         stagedHome = options.env.GROK_HOME;
@@ -685,7 +711,7 @@ describe('credential provider login manager', () => {
     const preparationStarted = new Promise<void>((resolve) => { signalPreparation = resolve; });
     const preparationBarrier = new Promise<void>((resolve) => { releasePreparation = resolve; });
     const spawn = vi.fn(() => fakeChild());
-    const manager = new CredentialLoginManager({
+    const manager = createManager({
       paths,
       spawn: spawn as any,
       prepareStagingHome: async (home) => {
@@ -696,12 +722,16 @@ describe('credential provider login manager', () => {
     });
 
     const starting = manager.start('codex', 'preparing');
-    await preparationStarted;
     let disposed = false;
-    const disposal = manager.dispose().then(() => { disposed = true; });
-    await Promise.resolve();
-    expect(disposed).toBe(false);
-    releasePreparation();
+    let disposal: Promise<void> | undefined;
+    try {
+      await preparationStarted;
+      disposal = manager.dispose().then(() => { disposed = true; });
+      await Promise.resolve();
+      expect(disposed).toBe(false);
+    } finally {
+      releasePreparation();
+    }
 
     await expect(starting).rejects.toThrow('could not be started');
     await disposal;
@@ -718,7 +748,7 @@ describe('credential provider login manager', () => {
     let signalMutation!: () => void;
     const mutationStarted = new Promise<void>((resolve) => { signalMutation = resolve; });
     const mutationBarrier = new Promise<void>((resolve) => { releaseMutation = resolve; });
-    const manager = new CredentialLoginManager({ paths });
+    const manager = createManager({ paths });
     const mutation = manager.withTargetReservations(
       [{ provider: 'grok', name: 'work' }],
       async () => {
@@ -727,13 +757,16 @@ describe('credential provider login manager', () => {
         return 'done';
       },
     );
-    await mutationStarted;
-
     let disposed = false;
-    const disposal = manager.dispose().then(() => { disposed = true; });
-    await Promise.resolve();
-    expect(disposed).toBe(false);
-    releaseMutation();
+    let disposal: Promise<void> | undefined;
+    try {
+      await mutationStarted;
+      disposal = manager.dispose().then(() => { disposed = true; });
+      await Promise.resolve();
+      expect(disposed).toBe(false);
+    } finally {
+      releaseMutation();
+    }
 
     await expect(mutation).resolves.toBe('done');
     await disposal;

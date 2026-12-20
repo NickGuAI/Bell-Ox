@@ -929,7 +929,7 @@
       },
       {
         "path": "packages/bellox/src/automations/store.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Seeds legacy migration fixtures directly, drains the complete migration check before teardown even after a test timeout, and bounds removal retries for Windows deletion contention."
       },
       {
         "path": "packages/bellox/src/backup/command.test.mjs",
@@ -1289,7 +1289,7 @@
       },
       {
         "path": "packages/bellox/src/credentialPool/loginManager.test.ts",
-        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home."
+        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home. Awaits Grok close-triggered finalization before assertions, drains every fixture manager before removal even after assertion failure, releases held test operations in finally blocks, and bounds Windows cleanup retries."
       },
       {
         "path": "packages/bellox/src/credentialPool/store.test.ts",

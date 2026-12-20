@@ -7,6 +7,7 @@ import { HappyHerdAutomationStore } from './store';
 
 let root: string;
 let originalRoot: string | undefined;
+let legacyCheck: Promise<void> | undefined;
 
 beforeAll(() => { originalRoot = process.env.BELLOX_HOME_DIR; });
 afterAll(() => {
@@ -20,7 +21,12 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  // A Vitest timeout does not cancel the legacy check's writes. Drain them
+  // before deletion or the next test changes this suite's home.
+  await Promise.allSettled(legacyCheck ? [legacyCheck] : []);
+  legacyCheck = undefined;
+  // Windows can briefly retain deletion locks after the work has completed.
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 function input() {
@@ -343,47 +349,44 @@ describe('HappyHerdAutomationStore', () => {
     });
   });
 
-  it('loads all 23 legacy definitions and clears their removed timeout field', async () => {
-    const store = new HappyHerdAutomationStore();
-    const automations = [];
-    for (let index = 0; index < 23; index += 1) {
-      automations.push(await store.create('machine-one', {
-        ...input(),
+  it('loads all 23 legacy definitions and clears their removed timeout field', () => {
+    legacyCheck = (async () => {
+      const store = new HappyHerdAutomationStore();
+      const template = await store.create('machine-one', input());
+      const automations = Array.from({ length: 23 }, (_, index) => ({
+        ...template,
+        id: index === 0 ? template.id : crypto.randomUUID(),
         name: `Legacy automation ${index + 1}`,
       }));
-    }
 
-    for (const [index, automation] of automations.entries()) {
-      const manifest = path.join(
-        root,
-        '.happyherd',
-        'agentcontext',
-        'automations',
-        'happyherd',
-        automation.id,
-        'manifest.json',
-      );
-      const definition = JSON.parse(await readFile(manifest, 'utf8'));
-      await writeFile(manifest, JSON.stringify({
-        ...definition,
-        timeoutMinutes: index % 2 === 0 ? 60 : null,
-      }));
-    }
+      // Seed the legacy files directly: this case tests loading/migration,
+      // while creation and its atomic writes are covered above.
+      for (const [index, automation] of automations.entries()) {
+        const directory = path.join(root, '.happyherd', 'agentcontext', 'automations', 'happyherd', automation.id);
+        await mkdir(directory, { recursive: true });
+        await writeFile(path.join(directory, 'manifest.json'), JSON.stringify({
+          ...automation,
+          timeoutMinutes: index % 2 === 0 ? 60 : null,
+        }));
+        await writeFile(path.join(directory, 'runs.json'), '[]');
+      }
 
-    const listed = await store.list('machine-one');
-    expect(listed.automations).toHaveLength(23);
-    for (const automation of automations) {
-      const manifest = path.join(
-        root,
-        '.happyherd',
-        'agentcontext',
-        'automations',
-        'happyherd',
-        automation.id,
-        'manifest.json',
-      );
-      expect(JSON.parse(await readFile(manifest, 'utf8'))).not.toHaveProperty('timeoutMinutes');
-    }
+      const listed = await store.list('machine-one');
+      expect(listed.automations).toHaveLength(23);
+      for (const automation of automations) {
+        const manifest = path.join(
+          root,
+          '.happyherd',
+          'agentcontext',
+          'automations',
+          'happyherd',
+          automation.id,
+          'manifest.json',
+        );
+        expect(JSON.parse(await readFile(manifest, 'utf8'))).not.toHaveProperty('timeoutMinutes');
+      }
+    })();
+    return legacyCheck;
   });
 
   it('rejects tags that collide after trimming', async () => {
