@@ -70,6 +70,30 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: npm run test:clean-install
 
+  e2e-journey:
+    name: End-to-end journey (Linux, Node 24)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_THREADPOOL_SIZE: '4'
+      GOMAXPROCS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run the installed product journey
+        env:
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
+        run: npm run test:e2e
+
   memory-jobs:
     name: Memory jobs (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
@@ -162,7 +186,7 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [checks, clean-install, memory-jobs, hub-jobs, workflow-lint]
+    needs: [checks, clean-install, e2e-journey, memory-jobs, hub-jobs, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -170,7 +194,8 @@ jobs:
         env:
           CHECKS_RESULT: ${{ needs.checks.result }}
           INSTALL_RESULT: ${{ needs.clean-install.result }}
+          JOURNEY_RESULT: ${{ needs.e2e-journey.result }}
           MEMORY_RESULT: ${{ needs.memory-jobs.result }}
           HUB_RESULT: ${{ needs.hub-jobs.result }}
           LINT_RESULT: ${{ needs.workflow-lint.result }}
-        run: test "$CHECKS_RESULT" = success && test "$INSTALL_RESULT" = success && test "$MEMORY_RESULT" = success && test "$HUB_RESULT" = success && test "$LINT_RESULT" = success
+        run: test "$CHECKS_RESULT" = success && test "$INSTALL_RESULT" = success && test "$JOURNEY_RESULT" = success && test "$MEMORY_RESULT" = success && test "$HUB_RESULT" = success && test "$LINT_RESULT" = success

@@ -1,0 +1,340 @@
+// Installed product journey. Preparation downloads npm dependencies; from setup
+// onward every Node child inherits the write and loopback-only network guards.
+// Reuses clean-install's guard/isolation and google/testing's process stand-in.
+// Unlike packed-home-check, only the product creates account and machine state.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { performance } from 'node:perf_hooks';
+import { delimiter, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+
+const repository = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
+assert.equal(Number(process.versions.node.split('.')[0]), 24, 'The journey requires Node 24');
+assert.ok(['linux', 'darwin'].includes(process.platform), 'The journey supports Linux and macOS');
+const npmCli = process.env.npm_execpath;
+assert.ok(npmCli, 'Run through npm run test:e2e');
+const startedAt = performance.now();
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-e2e-')));
+const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google']
+  .map(name => [name, join(root, name)]));
+for (const directory of Object.values(paths)) mkdirSync(directory);
+const belloxHome = join(paths.home, '.bellox');
+const writeLog = join(root, 'writes.log');
+const networkLog = join(paths.tmp, 'network.log');
+const processLog = join(paths.tmp, 'processes.jsonl');
+const processTracker = join(paths.config, 'process-tracker.cjs');
+// Record process lifetimes before product initialization, including detached
+// children which may fail before they persist daemon.state.json. Native async
+// children are recorded by their Node parent; ordinary descendants also remain
+// in their launcher's owned process group. Never record arguments or secrets.
+writeFileSync(processTracker, String.raw`
+const fs = require('node:fs');
+const childProcess = require('node:child_process');
+const { syncBuiltinESMExports } = require('node:module');
+const append = fs.appendFileSync;
+const record = event => append(${JSON.stringify(processLog)}, JSON.stringify(event) + '\n');
+record({ event: 'start', pid: process.pid });
+process.on('exit', () => record({ event: 'exit', pid: process.pid }));
+for (const method of ['spawn', 'execFile']) {
+  const original = childProcess[method];
+  const wrapped = function (...args) {
+    const child = original.apply(this, args);
+    if (Number.isInteger(child.pid) && child.pid > 0) {
+      const options = args.find(value => value && typeof value === 'object' && !Array.isArray(value));
+      record({ event: 'start', pid: child.pid, detached: options?.detached === true });
+      child.once('exit', () => record({ event: 'exit', pid: child.pid }));
+    }
+    return child;
+  };
+  // Preserve Node's custom promisify contract, especially execFile's result.
+  for (const key of Reflect.ownKeys(original)) {
+    if (['length', 'name', 'prototype', 'arguments', 'caller'].includes(key)) continue;
+    Object.defineProperty(wrapped, key, Object.getOwnPropertyDescriptor(original, key));
+  }
+  childProcess[method] = wrapped;
+}
+syncBuiltinESMExports();
+`);
+for (const file of [writeLog, networkLog, processLog]) writeFileSync(file, '');
+for (const file of ['npmrc', 'global-npmrc']) writeFileSync(join(paths.config, file), '');
+// Prisma uses Library on macOS even with XDG_CONFIG_HOME set (clean-install).
+if (process.platform === 'darwin') {
+  mkdirSync(join(paths.config, 'Library'));
+  symlinkSync(join(paths.config, 'Library'), join(paths.home, 'Library'));
+}
+symlinkSync(process.execPath, join(paths.bin, 'node'));
+copyFileSync(join(repository, 'packages/bellox/src/google/testing/fake-gwscli.mjs'), join(paths.bin, 'fake-gwscli.mjs'));
+writeFileSync(join(paths.bin, 'gwscli'), '#!/bin/sh\nexec node "$(dirname "$0")/fake-gwscli.mjs" "$@"\n', { mode: 0o755 });
+const owner = 'owner@example.com';
+const folderType = 'application/vnd.google-apps.folder';
+writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
+  'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
+  'drive search_files': { stdout: { files: [] } },
+  'drive create_file': { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
+}));
+const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
+const networkGuard = join(repository, 'scripts/e2e-network-guard.cjs');
+const env = {
+  PATH: [join(paths.prefix, 'bin'), paths.bin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
+  HOME: paths.home, USERPROFILE: paths.home, XDG_CONFIG_HOME: paths.config, XDG_CACHE_HOME: paths.cache,
+  TMPDIR: paths.tmp, TMP: paths.tmp, TEMP: paths.tmp,
+  npm_config_cache: paths.cache, npm_config_userconfig: join(paths.config, 'npmrc'),
+  npm_config_globalconfig: join(paths.config, 'global-npmrc'), npm_config_update_notifier: 'false',
+  npm_config_audit: 'false', npm_config_fund: 'false', CHECKPOINT_DISABLE: '1',
+  UV_THREADPOOL_SIZE: '4', GOMAXPROCS: '4', HAPPYHERD_DISABLE_CAFFEINATE: '1',
+  NODE_OPTIONS: `--require ${JSON.stringify(processTracker)} --require ${JSON.stringify(writeGuard)}`,
+  BELLOX_WRITE_ROOTS: JSON.stringify(Object.entries(paths).filter(([key]) => key !== 'home').map(([, value]) => value)),
+  BELLOX_WRITE_LOG: writeLog, BELLOX_NETWORK_LOG: networkLog, FAKE_GWSCLI_DIR: paths.google,
+};
+const children = [];
+const cancellation = new globalThis.AbortController();
+const onInterrupt = () => cancellation.abort(new Error('Journey interrupted by SIGINT'));
+const onTerminate = () => cancellation.abort(new Error('Journey interrupted by SIGTERM'));
+process.on('SIGINT', onInterrupt);
+process.on('SIGTERM', onTerminate);
+const journeyDeadline = setTimeout(() => cancellation.abort(new Error('Journey exceeded its 12 minute deadline')), 12 * 60_000);
+let daemonPid;
+const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+const validPid = pid => Number.isInteger(pid) && pid > 0;
+function alive(pid) {
+  assert.ok(Number.isInteger(pid) && pid !== 0, 'A process or process-group ID is required');
+  try { process.kill(pid, 0); return true; }
+  catch (error) { if (error.code === 'ESRCH') return false; throw error; }
+}
+function signalTarget(pid, signal) {
+  try { process.kill(pid, signal); }
+  catch (error) { if (error.code !== 'ESRCH') throw error; }
+}
+function guardsClean() {
+  assert.equal(readFileSync(writeLog, 'utf8'), '', 'A child wrote outside the fixture');
+  assert.equal(readFileSync(networkLog, 'utf8'), '', 'A child attempted external network access');
+}
+// Poll state transitions only; never repeat a failed command or swallow an assertion.
+async function until(label, check, timeout = 30_000, signal = cancellation.signal) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    const value = await check();
+    if (value) return value;
+    await delay(100, undefined, signal ? { signal } : undefined);
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+function diagnostics(text) {
+  // Synthetic account credentials are still secrets: omit them from failures.
+  for (const name of ['agent.key', 'access.key', 'account-recovery.json']) {
+    try {
+      const value = readJson(join(belloxHome, name));
+      for (const secret of [value.token, value.secret, value.encryption?.machineKey, value.encryption?.publicKey]) {
+        if (typeof secret === 'string' && secret) text = text.replaceAll(secret, '[redacted]');
+      }
+    } catch { /* A failure can precede credential creation. */ }
+  }
+  return text.replace(/("(?:token|secret|machineKey|publicKey)"\s*:\s*")[^"]+/g, '$1[redacted]').slice(-8192);
+}
+function launch(label, executable, args, options = {}) {
+  cancellation.signal.throwIfAborted();
+  const child = spawn(executable, args, { cwd: paths.work, env, ...options,
+    detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const record = { child, label, stdout: '', stderr: '', closed: false, error: undefined, code: undefined, signal: undefined };
+  children.push(record);
+  child.on('error', error => { record.error = error; });
+  child.on('close', (code, signal) => { record.closed = true; record.code = code; record.signal = signal; });
+  for (const stream of ['stdout', 'stderr']) child[stream].on('data', chunk => {
+    // A runaway child is a failure, never an unbounded in-memory log.
+    if (record[stream].length + chunk.length > 32 * 1024 * 1024) {
+      record.error ??= new Error(`${label} exceeded its output limit`);
+      return;
+    }
+    record[stream] += chunk;
+  });
+  return record;
+}
+async function run(label, executable, args, options = {}) {
+  console.log(`[e2e] ${label}`);
+  const { timeout = 120_000, ...spawnOptions } = options;
+  const record = launch(label, executable, args, spawnOptions);
+  try {
+    await until(`${label} to finish`, () => {
+      assert.ifError(record.error);
+      return record.closed;
+    }, timeout);
+    assert.equal(record.code, 0, `${label}: exit ${record.code}, signal ${record.signal}`);
+    if (validPid(record.child.pid)) await until(`${label} process group to exit`, () => !alive(-record.child.pid), 10_000);
+    guardsClean();
+    return record.stdout;
+  } catch (error) {
+    throw new Error(`${error.message}\n${diagnostics(record.stdout + '\n' + record.stderr)}`, { cause: error });
+  }
+}
+const cli = args => run(`bellox ${args.join(' ')}`, join(paths.prefix, 'bin/bellox'), args);
+async function portIsFree() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(3005, '127.0.0.1', resolve);
+  });
+  await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
+}
+async function stopSetup(record) {
+  assert.ok(validPid(record.child.pid), 'Setup must have a process ID');
+  signalTarget(-record.child.pid, 'SIGTERM');
+  await until('setup and its server to close', () => record.closed);
+  await until('setup process group to exit', () => !alive(-record.child.pid));
+}
+function registeredTargets() {
+  const live = new Set();
+  const groups = new Set(children.filter(record => validPid(record.child.pid)).map(record => -record.child.pid));
+  const text = readFileSync(processLog, 'utf8');
+  // Each record is one append. A partial final write must be read again, not
+  // mistaken for a complete process receipt during concurrent startup.
+  for (const line of text.split('\n').slice(0, -1)) {
+    const event = JSON.parse(line);
+    assert.ok(validPid(event.pid), 'Process registry contains an invalid PID');
+    if (event.event === 'start') {
+      live.add(event.pid);
+      if (event.detached) groups.add(-event.pid);
+    } else if (event.event === 'exit') live.delete(event.pid);
+    else throw new Error('Process registry contains an unknown event');
+  }
+  return [...groups, ...[...live].reverse()];
+}
+async function cleanup() {
+  const errors = [];
+  const known = new Set(children.filter(record => validPid(record.child.pid)).map(record => -record.child.pid));
+  if (validPid(daemonPid)) known.add(daemonPid);
+  const reported = new Set();
+  const report = error => {
+    if (!reported.has(error.message)) { reported.add(error.message); errors.push(error); }
+  };
+  const remaining = () => {
+    try { for (const pid of registeredTargets()) known.add(pid); }
+    catch (error) { report(error); }
+    return [...known].filter(pid => {
+      try { return alive(pid); }
+      catch (error) { report(error); return true; }
+    });
+  };
+  // Signal every resource before waiting for any one of them. Re-read receipts
+  // while draining so a late detached child cannot escape a failed startup.
+  for (const [signal, timeout] of [['SIGTERM', 10_000], ['SIGKILL', 10_000]]) {
+    const signalled = new Set();
+    try {
+      await until('all owned processes to exit', () => {
+        const targets = remaining();
+        for (const pid of targets) if (!signalled.has(pid)) {
+          signalled.add(pid);
+          try { signalTarget(pid, signal); } catch (error) { report(error); }
+        }
+        return targets.length === 0 && children.every(record => record.closed);
+      }, timeout, null);
+      break;
+    } catch (error) { if (signal === 'SIGKILL') report(error); }
+  }
+  try { guardsClean(); } catch (error) { report(error); }
+  return errors;
+}
+let failure;
+try {
+  // This is preparation, like npm ci: npm lifecycle scripts run normally.
+  const packed = JSON.parse(await run('Pack the built package', process.execPath,
+    [npmCli, 'pack', '--workspace', 'bellox', '--ignore-scripts', '--json', '--pack-destination', paths.artifacts],
+    { cwd: repository }));
+  assert.equal(packed.length, 1);
+  await run('Install packed bellox in a clean prefix (lifecycle scripts enabled)', process.execPath,
+    [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, join(paths.artifacts, packed[0].filename)],
+    { timeout: 300_000 });
+  assert.ok(!existsSync(belloxHome), 'Installation must not initialize a BellOx home');
+  assert.deepEqual(readdirSync(paths.home), process.platform === 'darwin' ? ['Library'] : []);
+  const installed = join(paths.prefix, 'lib/node_modules/bellox');
+  assert.ok(realpathSync(join(paths.prefix, 'bin/bellox')).startsWith(`${installed}/`));
+  assert.ok(existsSync(join(installed, 'vendor/server/dist/standalone.mjs')), 'Installed bundled server is required');
+  env.NODE_OPTIONS += ` --require ${JSON.stringify(networkGuard)}`;
+  env.BELLOX_WRITE_ROOTS = JSON.stringify([belloxHome, paths.tmp, paths.google]);
+  assert.equal((await cli(['--version'])).trim(), `bellox version: ${readJson(join(repository, 'packages/bellox/package.json')).version}`);
+  assert.ok(!existsSync(belloxHome), 'Version must not initialize a home');
+  // setup currently owns only the default port. Refuse any pre-existing service.
+  await portIsFree();
+  console.log('[e2e] bellox setup (bundled server and account)');
+  const setup = launch('bellox setup', join(paths.prefix, 'bin/bellox'), ['setup']);
+  await until('setup account readiness', () => {
+    assert.ifError(setup.error);
+    assert.equal(setup.closed, false, 'Setup exited before readiness');
+    assert.equal(setup.child.exitCode, null, 'Setup exited before readiness');
+    assert.equal(setup.child.signalCode, null, 'Setup was interrupted');
+    return setup.stdout.includes('Account ready on http://127.0.0.1:3005');
+  }, 90_000).catch(error => {
+    throw new Error(`${error.message}\nSetup output:\n${diagnostics(setup.stdout + '\n' + setup.stderr)}`, { cause: error });
+  });
+  assert.match(setup.stdout, /Starting the bundled local server/);
+  for (const file of ['agent.key', 'access.key', 'account-recovery.json', 'settings.json', 'server-data', 'AGENTS.md']) {
+    assert.ok(existsSync(join(belloxHome, file)), `Setup must create ${file}`);
+  }
+  for (const file of ['agent.key', 'access.key', 'account-recovery.json']) {
+    assert.equal(statSync(join(belloxHome, file)).mode & 0o777, 0o600, `${file} must be private`);
+  }
+  const settings = readJson(join(belloxHome, 'settings.json'));
+  assert.equal(settings.serverUrl, 'http://127.0.0.1:3005');
+  assert.equal(settings.webappUrl, settings.serverUrl);
+  const access = readJson(join(belloxHome, 'access.key'));
+  assert.ok(access.token && access.encryption?.machineKey, 'Setup must enroll this machine');
+  const response = await fetch(`${settings.serverUrl}/health`, { signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(5000)]) });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).service, 'happyherd-server');
+  guardsClean();
+
+  const receipt = JSON.parse(await cli(['drive', 'ensure', '--account', owner, '--json']));
+  assert.deepEqual(receipt, { name: 'BellOx', id: 'fixture-folder',
+    link: 'https://drive.google.com/drive/folders/fixture-folder', account: owner, created: true });
+  assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
+  assert.deepEqual(readFileSync(join(paths.google, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse), [
+    ['people', 'get_user_profile'],
+    ['drive', 'search_files', `--query=title = 'BellOx' and mimeType = '${folderType}' and parentId = 'root' and owner = 'me' and trashed = false`, '--excludeContentSnippets'],
+    ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`],
+  ]);
+  await cli(['daemon', 'start']);
+  const stateFile = join(belloxHome, 'daemon.state.json');
+  assert.ok(existsSync(stateFile), 'Successful daemon start must persist state');
+  daemonPid = readJson(stateFile).pid;
+  assert.ok(Number.isInteger(daemonPid) && daemonPid > 0 && alive(daemonPid));
+  const machineId = readJson(join(belloxHome, 'settings.json')).machineId;
+  assert.ok(machineId, 'Daemon must assign a machine ID');
+  await until('the enrolled machine on the real server', async () => {
+    assert.ok(alive(daemonPid), 'Daemon exited before registration');
+    const machines = await fetch(`${settings.serverUrl}/v1/machines`, {
+      headers: { Authorization: `Bearer ${access.token}` }, signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(5000)]),
+    });
+    assert.equal(machines.status, 200, 'Setup credentials must authorize the machine catalog');
+    return (await machines.json()).some(machine => machine.id === machineId);
+  });
+  assert.match(await cli(['daemon', 'status']), /✓ Daemon is running/);
+  await cli(['daemon', 'stop']);
+  await until('daemon exit', () => !alive(daemonPid));
+  await stopSetup(setup);
+  await portIsFree();
+  guardsClean();
+  assert.deepEqual(readdirSync(paths.home).sort(), process.platform === 'darwin' ? ['.bellox', 'Library'] : ['.bellox']);
+  assert.deepEqual(readdirSync(paths.work), [], 'CLI must not write into the working directory');
+  await until('every registered child to exit', () => registeredTargets().every(pid => !alive(pid)), 10_000);
+} catch (error) {
+  failure = error;
+} finally {
+  clearTimeout(journeyDeadline);
+}
+const cleanupErrors = await cleanup();
+process.off('SIGINT', onInterrupt);
+process.off('SIGTERM', onTerminate);
+if (!failure && cancellation.signal.aborted) failure = cancellation.signal.reason;
+if (cleanupErrors.length === 0) {
+  try { rmSync(root, { recursive: true, force: true }); }
+  catch (error) { cleanupErrors.push(error); }
+}
+if (failure || cleanupErrors.length) {
+  console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
+  throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
+}
+console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure (stand-in) → daemon registration/status/stop; all children stopped.`);
