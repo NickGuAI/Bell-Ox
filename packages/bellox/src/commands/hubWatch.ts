@@ -9,9 +9,9 @@ import { configuration } from '@/configuration';
 import { createGwscli, type Gwscli } from '@/google/gwscli';
 import { createWorkspace } from '@/google/workspace';
 import { packageRoot } from '@/memory/jobs';
-import { ensureHubWatchAutomation, inspectHubSession, sendHubMessage } from './hubWatchRuntime';
+import { ensureHubWatchAutomation, findHubOldBlue, inspectHubSession, sendHubMessage } from './hubWatchRuntime';
 
-export const HUB_WATCH_HELP = `bellox hub watch - Relay allowed Hub comments to their project managers
+export const HUB_WATCH_HELP = `bellox hub watch - Relay allowed Hub comments to OldBlue and project managers
 
 Usage:
   bellox hub watch [--json]
@@ -19,8 +19,9 @@ Usage:
   bellox hub watch --once [--json]
       Process new comments and pending session answers once.
 
-Requires a saved Hub, its allowed-authors list, and project managers with Hub
-tabs. Uses Python 3.9 or later and the existing comment watcher on Linux/macOS.
+Requires a saved Hub and its allowed-authors list. Projects-tab comments use
+the account's existing OldBlue; project tabs use their saved manager routes.
+Uses Python 3.9 or later and the existing comment watcher on Linux/macOS.
 If the Hub is absent or its copy is incomplete, nothing runs until it is ready.
 Only allowed authors reach agents. Answers go back to the same comment thread.
 The watcher asks each manager for a marked answer and posts it itself; the
@@ -89,13 +90,14 @@ export interface HubWatchDependencies {
   google(account: string): Gwscli;
   send: typeof sendHubMessage;
   inspect: typeof inspectHubSession;
+  oldblue?: typeof findHubOldBlue;
   schedule: typeof ensureHubWatchAutomation;
 }
 
 const dependencies: HubWatchDependencies = {
   readers: hubWatchReaders,
   google: (account) => createGwscli({ account, timeoutMs: 15_000 }),
-  send: sendHubMessage, inspect: inspectHubSession, schedule: ensureHubWatchAutomation,
+  send: sendHubMessage, inspect: inspectHubSession, oldblue: findHubOldBlue, schedule: ensureHubWatchAutomation,
 };
 
 export function hubWatchMethods(home: string, deps: HubWatchDependencies = dependencies) {
@@ -146,6 +148,10 @@ export function hubWatchMethods(home: string, deps: HubWatchDependencies = depen
       return { hub, allowedAuthors, projectManagers, document };
     }
     if (!google || !hubId) throw new Error('Read the Hub before relaying a comment.');
+    if (method === 'oldblue') {
+      if (!deps.oldblue) throw new Error('The OldBlue reader is unavailable.');
+      return z.object({ sessionId: z.string().trim().min(1) }).parse(await deps.oldblue());
+    }
     if (method === 'send') return deps.send(z.object({ sessionId: z.string(), messageId: z.string(), text: z.string() }).parse(params));
     if (method === 'inspect') return deps.inspect(z.object({ sessionId: z.string() }).parse(params).sessionId);
     if (method === 'reply') {

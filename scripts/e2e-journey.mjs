@@ -105,9 +105,13 @@ const readme = tab('t.0', 'README', 'Who may trigger agents\n');
 readme.documentTab.body.content.push({ paragraph: { bullet: { listId: 'fixture-list' },
   elements: [{ person: { personProperties: { name: 'Owner', email: owner } } }] } });
 const projects = tab('t.1', 'Projects', 'Projects\n');
-projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
+// Projects belongs to OldBlue. Exercise no-manager refusal on a separate tab
+// until the real PM command creates its own tab below.
+const unassignedTabId = 't.unassigned';
+const unassigned = tab(unassignedTabId, 'Unassigned', '\n');
+unassigned.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
 const hubComments = { stdout: { content: { documentId: hubId,
-  tabs: [readme, projects, tab('t.2', 'Global Rules', '\n')],
+  tabs: [readme, projects, tab('t.2', 'Global Rules', '\n'), unassigned],
   comments: [comment('human', 'Owner', humanRequest), comment('denied', 'Visitor', deniedRequest)],
 } } };
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
@@ -417,7 +421,7 @@ try {
   assert.equal(journals.length, 1, 'The real watcher must persist one Hub journal');
   const journal = readJson(join(watchFolder, journals[0]));
   assert.deepEqual(journal.requests, {}, 'Neither refused comment may queue a session request');
-  assert.deepEqual(journal.places, { 'thread-human': 't.1', 'thread-denied': 't.1' });
+  assert.deepEqual(journal.places, { 'thread-human': unassignedTabId, 'thread-denied': unassignedTabId });
   assert.equal(statSync(watchFolder).mode & 0o777, 0o700);
   assert.equal(statSync(join(watchFolder, journals[0])).mode & 0o777, 0o600);
   assert.ok(!existsSync(join(belloxHome, 'pm')), 'Watching must not invent a PM');
@@ -462,7 +466,7 @@ try {
   const liveDocument = readJson(documentFile);
   const pmTab = liveDocument.tabs.find(tab => tab.tabProperties.tabId === pm.hubTabId);
   assert.ok(pmTab, 'The real PM command must create its Hub tab');
-  delete liveDocument.tabs.find(tab => tab.tabProperties.tabId === 't.1').documentTab.commentAnchors;
+  delete liveDocument.tabs.find(tab => tab.tabProperties.tabId === unassignedTabId).documentTab.commentAnchors;
   pmTab.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
   writeFileSync(documentFile, JSON.stringify(liveDocument));
   const firstPoll = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
