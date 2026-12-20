@@ -56,8 +56,9 @@ export type LocalSessionSendRequest = z.infer<typeof LocalSessionSendRequestSche
 export type LocalSessionInspectRequest = z.infer<typeof LocalSessionInspectRequestSchema>;
 export type LocalSessionSendReceipt = z.infer<typeof LocalSessionSendReceiptSchema>;
 export type LocalSessionInspectReceipt = z.infer<typeof LocalSessionInspectReceiptSchema>;
+export type LocalSessionRequestOptions = { signal?: AbortSignal };
 
-async function postLocalSessionRequest(route: string, body: unknown): Promise<unknown> {
+async function postLocalSessionRequest(route: string, body: unknown, options: LocalSessionRequestOptions): Promise<unknown> {
   const state = await readDaemonState();
   if (!state?.httpPort) throw new Error('No HappyHerd daemon is running');
   try {
@@ -70,7 +71,7 @@ async function postLocalSessionRequest(route: string, body: unknown): Promise<un
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     // Send includes an authoritative read, encrypted post, and optional resume.
-    signal: AbortSignal.timeout(240_000),
+    signal: options.signal ?? AbortSignal.timeout(240_000),
   });
   const result = await response.json() as { message?: unknown; error?: unknown };
   if (!response.ok) {
@@ -81,9 +82,12 @@ async function postLocalSessionRequest(route: string, body: unknown): Promise<un
   return result;
 }
 
-export async function sendLocalSessionMessage(request: LocalSessionSendRequest): Promise<LocalSessionSendReceipt> {
+export async function sendLocalSessionMessage(
+  request: LocalSessionSendRequest,
+  options: LocalSessionRequestOptions = {},
+): Promise<LocalSessionSendReceipt> {
   const validated = LocalSessionSendRequestSchema.parse(request);
-  const receipt = LocalSessionSendReceiptSchema.parse(await postLocalSessionRequest('/session-send', validated));
+  const receipt = LocalSessionSendReceiptSchema.parse(await postLocalSessionRequest('/session-send', validated, options));
   if (receipt.sessionId !== validated.sessionId || receipt.messageId !== validated.messageId) {
     throw new Error('Daemon returned a receipt for another session or message');
   }
@@ -93,9 +97,12 @@ export async function sendLocalSessionMessage(request: LocalSessionSendRequest):
   return receipt;
 }
 
-export async function inspectLocalSession(request: LocalSessionInspectRequest): Promise<LocalSessionInspectReceipt> {
+export async function inspectLocalSession(
+  request: LocalSessionInspectRequest,
+  options: LocalSessionRequestOptions = {},
+): Promise<LocalSessionInspectReceipt> {
   const validated = LocalSessionInspectRequestSchema.parse(request);
-  const receipt = LocalSessionInspectReceiptSchema.parse(await postLocalSessionRequest('/session-inspect', validated));
+  const receipt = LocalSessionInspectReceiptSchema.parse(await postLocalSessionRequest('/session-inspect', validated, options));
   if (receipt.session.id !== validated.sessionId) throw new Error('Daemon returned another session');
   return receipt;
 }

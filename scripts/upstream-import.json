@@ -608,8 +608,16 @@
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
       },
       {
+        "path": "packages/bellox/hub/scripts/watch_runtime.py",
+        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode."
+      },
+      {
         "path": "packages/bellox/hub/tests/test_watch_comments.py",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/hub/tests/test_watch_runtime.py",
+        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later."
       },
       {
         "path": "packages/bellox/memory/.npmignore",
@@ -653,7 +661,7 @@
       },
       {
         "path": "packages/bellox/package.json",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Ship the Hub watch runtime Python helper in the installed CLI."
       },
       {
         "path": "packages/bellox/scripts/assemble-server.cjs",
@@ -1120,6 +1128,22 @@
         "reason": "bellox hub ensure and show: copy the Hub template into the BellOx Drive folder once, through the Google adapter, and print the recorded Hub's link; bellox setup runs the same ensure."
       },
       {
+        "path": "packages/bellox/src/commands/hubWatch.test.ts",
+        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatch.ts",
+        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration. Consume readHub(home) directly; absent or incomplete Hubs are reported without calls or schedule creation."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatchRuntime.test.ts",
+        "reason": "Prove visible answer selection, stable send identity, bounded requests and idempotent automation registration."
+      },
+      {
+        "path": "packages/bellox/src/commands/hubWatchRuntime.ts",
+        "reason": "Reuse session send/inspect and daemon automation APIs for marked Hub answers and one minute schedule."
+      },
+      {
         "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
@@ -1198,6 +1222,14 @@
       {
         "path": "packages/bellox/src/commands/sideChat.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChatContext.test.ts",
+        "reason": "Verify Hub response grouping excludes thinking, tools, handoffs, users and subagents without truncating answers."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChatContext.ts",
+        "reason": "Expose untruncated visible root-assistant turns for correlated Hub replies while preserving bounded handoff behavior."
       },
       {
         "path": "packages/bellox/src/configuration.dataPolicy.test.ts",
@@ -1302,6 +1334,14 @@
       {
         "path": "packages/bellox/src/daemon/hostResourceUsage.ts",
         "reason": "B124: correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
+      },
+      {
+        "path": "packages/bellox/src/daemon/localSessionClient.test.ts",
+        "reason": "Verify supplied send/inspect signals reach fetch and the existing default deadline remains unchanged."
+      },
+      {
+        "path": "packages/bellox/src/daemon/localSessionClient.ts",
+        "reason": "Accept an optional caller AbortSignal so bounded Hub passes reuse the existing transport without changing its default deadline."
       },
       {
         "path": "packages/bellox/src/daemon/mac/install.ts",
@@ -1428,12 +1468,16 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/src/index.hubWatch.test.ts",
+        "reason": "Prove built Hub watch help is local and needs no provider, Python or Google startup."
+      },
+      {
         "path": "packages/bellox/src/index.sharedGuideHelp.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1613,7 +1657,7 @@
       },
       {
         "path": "packages/bellox/test/hub-package.test.mjs",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Verify the package includes the runtime watcher without Python tests or caches."
       },
       {
         "path": "packages/bellox/test/memory-package.test.mjs",

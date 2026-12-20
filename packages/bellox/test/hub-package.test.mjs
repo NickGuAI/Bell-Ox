@@ -15,5 +15,6 @@ test('the package ships the Hub watcher without tests or Python caches', { skip:
   const [pack] = JSON.parse(result.stdout);
   assert.deepEqual(pack.files.map((file) => file.path).filter((file) => file.startsWith('hub/')), [
     'hub/scripts/watch_comments.py',
+    'hub/scripts/watch_runtime.py',
   ]);
 });

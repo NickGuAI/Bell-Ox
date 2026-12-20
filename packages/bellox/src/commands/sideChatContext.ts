@@ -17,6 +17,8 @@ type VisibleMessage = {
   text: string;
 };
 
+export type RootAssistantMessage = Omit<VisibleMessage, 'role'> & { role: 'Assistant' };
+
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
@@ -60,6 +62,27 @@ function visibleMessage(message: DecryptedSideChatMessage): VisibleMessage | nul
     };
   }
   return null;
+}
+
+/** Visible root-assistant text, without the bounded handoff's truncation. */
+export function groupRootAssistantMessages(
+  messages: readonly DecryptedSideChatMessage[],
+): RootAssistantMessage[] {
+  const grouped = new Map<string, RootAssistantMessage>();
+  for (const candidate of [...messages].sort((left, right) => left.seq - right.seq)) {
+    const content = object(candidate.content);
+    if (content.role === 'session' && object(content.content).subagent !== undefined) continue;
+    const visible = visibleMessage(candidate);
+    if (visible?.role !== 'Assistant') continue;
+    const existing = grouped.get(visible.key);
+    if (existing) {
+      existing.text += visible.text;
+      existing.seq = visible.seq;
+    } else {
+      grouped.set(visible.key, { ...visible, role: 'Assistant' });
+    }
+  }
+  return [...grouped.values()].sort((left, right) => left.seq - right.seq);
 }
 
 /** Build a small, visible-only transcript for a fresh provider process. */
