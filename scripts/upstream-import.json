@@ -1088,6 +1088,14 @@
         "reason": "Uses native resolved paths in cache-root and containment expectations."
       },
       {
+        "path": "packages/bellox/src/commands/access.test.ts",
+        "reason": "Runs bellox access list and sync through the built CLI's router with a fake gwscli on PATH and a temporary BellOx home, and the sync schedule against a stand-in daemon, with no Google call."
+      },
+      {
+        "path": "packages/bellox/src/commands/access.ts",
+        "reason": "bellox access list and sync: show who may trigger agents from the Hub README, add people mentioned with @ on that README tab to it, and keep the schedule that runs sync."
+      },
+      {
         "path": "packages/bellox/src/commands/accounts.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
@@ -1450,6 +1458,14 @@
       {
         "path": "packages/bellox/src/gemini/runGemini.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/google/access.test.mjs",
+        "reason": "Checks the allowed-authors rules case for case against the comment watcher's Python allowed_authors, and access sync against a fake gwscli in a temporary BellOx home."
+      },
+      {
+        "path": "packages/bellox/src/google/access.ts",
+        "reason": "Who may trigger agents: reads the Hub README list by the comment watcher's rules, and adds people mentioned with @ on the README tab to it once, through the Google adapter."
       },
       {
         "path": "packages/bellox/src/google/gwscli.test.mjs",

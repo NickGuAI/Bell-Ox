@@ -91,7 +91,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| g. Who may trigger | `packages/bellox/hub/` | The watcher reads the README display-name list each run, defaults to the signed-in owner, delivers allowed authors only, applies additions and removals on the next run, excludes denied posts from thread context, and preserves agent-label skipping and retry identities. Missing author names cannot dispatch. | `packages/bellox/hub/tests/test_watch_comments.py` |
+| g. Who may trigger | `packages/bellox/hub/` | The watcher reads the README display-name list each run, defaults to the signed-in owner, delivers allowed authors only, applies additions and removals on the next run, excludes denied posts from thread context, and preserves agent-label skipping and retry identities. Missing author names cannot dispatch. `bellox access list` gives that list through the router with a fake gwscli, by the same rules as the watcher's `allowed_authors`, checked case for case against it in Python. `bellox access sync` adds each person mentioned with @ on the README tab once, tables included and suggestions left out, as new lines after the list's last one; a mention on another tab adds nobody; it adds nobody to an empty list, a person removed from the list stays removed, and it keeps one schedule tagged `bellox-access-sync` against a stand-in daemon. | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/src/google/access.test.mjs`, `packages/bellox/src/commands/access.test.ts` |
 
 ### h. Memory
 

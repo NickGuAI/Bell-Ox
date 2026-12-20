@@ -48,7 +48,7 @@ BellOx matches display names exactly, including case, after trimming surrounding
 
 Pending suggestions do not add names; accept the edit first. An empty list stops all comment dispatch.
 
-To add someone, type @ and their name on a new line of this list, and pick them. BellOx adds them to its list on its next run. To remove someone, delete their line.
+To add someone, type @ and their name on a new line of this list, and pick them. BellOx adds them to its list on its next run. Someone you mention with @ elsewhere on this tab is added to the list once, within a few minutes; a mention on another tab adds nobody, since agents write those pages. To remove someone, delete their line; BellOx does not add them back.
 
 ## Tabs
 
