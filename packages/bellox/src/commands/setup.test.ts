@@ -15,6 +15,7 @@ import { BELLOX_COMMANDS } from '@/google/gwscli';
 import type { SetupDependencies } from './setup';
 
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
+const gwscliStandIn = fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url));
 const packageSkills = fileURLToPath(new URL('../../skills/', import.meta.url));
 const googleLogin = ['gwscli', 'auth', 'login', ...BELLOX_COMMANDS];
 const notSignedIn = 'gwscli: no Google sign-in is stored for the commands BellOx runs';
@@ -80,6 +81,9 @@ if (tool === 'gwscli' && key === 'people get_user_profile') {
   }
   fs.copyFileSync(path.join(process.env.FAKE_TOOLS, 'tool'), target);
   fs.chmodSync(target, 0o755);
+} else if (tool === 'gwscli' && process.env.FAKE_GWSCLI_DIR) {
+  // Drive and Docs calls answer from a scenario, through the Google adapter's own stand-in.
+  import(require('node:url').pathToFileURL(process.env.FAKE_GWSCLI_STANDIN).href);
 } else {
   process.exit(64);
 }
@@ -564,6 +568,61 @@ describe('bellox setup', () => {
     const profile = ['gwscli', 'people', 'get_user_profile'];
     expect(await calls()).toEqual([profile, profile, googleLogin, profile]);
     expect(runJson(['integration', 'check', 'google-workspace']).status).toBe(0);
+  }, 60_000);
+
+  it('copies the Hub once the BellOx Drive folder is chosen, keeps it on a second run, and stops at a damaged record', async () => {
+    await install('gwscli');
+    await signIn('gwscli');
+    const google = path.join(home, '.happyherd', 'google');
+    const record = path.join(google, 'hub.json');
+    const hubCalls = async () => (await calls()).filter(([tool, service]) => tool === 'gwscli' && (service === 'drive' || service === 'docs'))
+      .map(([, service, command]) => `${service} ${command}`);
+
+    // Before the folder is chosen, setup copies nothing and says how to go on.
+    expect(runJson(['setup', 'google-workspace'])).toMatchObject({ status: 0, report: { status: 'ready', hub: { state: 'needs-drive-folder' }, nextSteps: [] } });
+    expect(run(['setup', 'google-workspace']).stdout).toContain('BellOx Hub: not copied yet. Setup copies it once the BellOx Drive folder is chosen: run bellox drive ensure --account EMAIL, then bellox setup google-workspace again.');
+    expect(await hubCalls()).toEqual([]);
+
+    await mkdir(google, { recursive: true });
+    await writeFile(path.join(google, 'drive-folder.json'), JSON.stringify({ account: 'fixture@example.com', id: 'fixture-folder', name: 'BellOx' }));
+    const scenario = path.join(directory, 'gwscli-scenario');
+    await mkdir(scenario);
+    const file = { id: 'fixture-hub', title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false };
+    const tab = (tabId: string, title: string, content: string) => ({
+      tabProperties: { tabId, title },
+      documentTab: { body: { content: [{ sectionBreak: {} }, { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
+    });
+    const read = (...tabs: unknown[]) => ({ stdout: { content: { documentId: 'fixture-hub', tabs } } });
+    await writeFile(path.join(scenario, 'scenario.json'), JSON.stringify({
+      'drive search_files': { stdout: { files: [] } },
+      'drive create_file': { stdout: file },
+      'drive get_file_metadata': { stdout: file },
+      'docs read_doc': [read(tab('t.0', 'Tab 1', '{{OWNER}}\n')), read(tab('t.0', 'README', 'Fixture\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
+      'docs update_doc': { stdout: { replies: [] } },
+    }));
+    const withHub = { FAKE_GWSCLI_DIR: scenario, FAKE_GWSCLI_STANDIN: gwscliStandIn };
+    const link = 'https://docs.google.com/document/d/fixture-hub/edit';
+
+    const first = runJson(['setup', 'google-workspace'], withHub);
+    expect(first).toMatchObject({ status: 0, report: { status: 'ready', hub: { state: 'created', id: 'fixture-hub', link }, nextSteps: [] } });
+    const second = runJson(['setup', 'google-workspace'], withHub);
+    expect(second).toMatchObject({ status: 0, report: { status: 'ready', hub: { state: 'kept', id: 'fixture-hub', link }, nextSteps: [] } });
+    expect(run(['setup', 'google-workspace'], withHub).stdout).toContain(`BellOx Hub: ${link} (kept as it is)`);
+    // One copy: the second and third runs only check the recorded Hub.
+    expect(await hubCalls()).toEqual(['drive search_files', 'drive create_file', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc',
+      'drive get_file_metadata', 'drive get_file_metadata']);
+    const owner = (await calls()).find(([tool, , command]) => tool === 'gwscli' && command === 'update_doc');
+    expect(owner).toContain('--requests={"insertPerson":{"personProperties":{"email":"fixture@example.com","name":"Fixture"},"location":{"index":1,"tabId":"t.0"}}}');
+    expect(JSON.parse(await readFile(record, 'utf8'))).toEqual({ account: 'fixture@example.com', id: 'fixture-hub', filled: true });
+
+    // A damaged record stops setup with its path; it stays as it is, and nothing is copied.
+    await writeFile(record, '{"account": "fixture@example.com"');
+    const damaged = runJson(['setup', 'google-workspace'], withHub);
+    expect(damaged).toMatchObject({ status: 2, report: { status: 'action-required', hub: { state: 'failed' } } });
+    expect(damaged.report.nextSteps).toEqual([expect.stringMatching(/^BellOx Hub: BellOx could not read its Hub record: .* Fix or delete /)]);
+    expect(damaged.report.nextSteps[0]).toContain(`Fix or delete ${record}, then run bellox setup google-workspace again`);
+    expect(await readFile(record, 'utf8')).toBe('{"account": "fixture@example.com"');
+    expect((await hubCalls()).filter((command) => command === 'drive create_file')).toHaveLength(1);
   }, 60_000);
 
   it('reports a skills folder it cannot write and goes on', async () => {

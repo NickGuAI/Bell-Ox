@@ -69,9 +69,10 @@ names. Put new files there unless the User names another place.
 
 ## Other commands
 
-The sign-in from `bellox setup` covers the commands above. `gwscli SERVICE
+The sign-in from `bellox setup` covers the commands above and Docs edits
+(`gwscli docs update_doc`, which setup uses to fill in the Hub). `gwscli SERVICE
 --help` lists a service's commands, and `gwscli SERVICE COMMAND --help` a
-command's flags (Docs edits are `gwscli docs update_doc`). A command outside
+command's flags. A command outside
 the sign-in fails with "no valid cached token found" and names the
 `gwscli auth login …` line it needs: give that line to the User to run in
 their own terminal. Never print or copy gwscli's tokens or the OAuth client

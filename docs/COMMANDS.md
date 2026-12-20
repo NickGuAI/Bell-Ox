@@ -178,7 +178,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox pm show` | Show one project manager: session, memory, last task. | `bellox pm show <pm-id> [--json]` | New (f). |
 | `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f). |
-| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f). |
+| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f). `bellox setup` does this once the BellOx Drive folder is chosen ([the copy step](../hub/README.md#the-copy-step)); there is no separate command yet. |
 | `bellox hub watch` | Read new Docs comments, pass each one from an allowed person to its project manager, and post the session's answer back in the thread. A schedule runs it. | `bellox hub watch [--once] [--json]` | New (f). The author check comes in (g). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
 | `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |

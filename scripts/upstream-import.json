@@ -1376,6 +1376,18 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/google/hub.test.mjs",
+        "reason": "Tests the Hub copy against a fake gwscli in a temporary BellOx home, with no Google call: one copy kept on later runs, a Hub already in the folder, two Hubs, a damaged record, a Hub in the trash, and a copy finished after it stopped part-way."
+      },
+      {
+        "path": "packages/bellox/src/google/hub.ts",
+        "reason": "Copies the Hub template into the BellOx Drive folder once, at setup, through the Google adapter over gwscli as the checked account, and records the Hub in the BellOx home so later runs reuse it and never copy it again."
+      },
+      {
+        "path": "packages/bellox/src/google/hubTemplate.ts",
+        "reason": "The Hub template's first three tabs, as hub/template/1-3 hold them, carried in the CLI because the package ships without that folder; hub.test.mjs checks that both stay the same."
+      },
+      {
         "path": "packages/bellox/src/google/managedFolder.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },

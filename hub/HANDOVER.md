@@ -2,7 +2,7 @@
 
 OldBlue gives the user this text, with the placeholders filled in, at the end of the first run, once the Hub is copied. It is printed in the terminal where `bellox setup` ran.
 
-- While the copy step is not built, OldBlue says so instead of giving a link.
+- Setup copies the Hub once the BellOx Drive folder is chosen, and its report gives the link (`hub.link` with `--json`). While there is no Hub yet, OldBlue says so instead of giving a link.
 - While the author check of task point (g) is not built, OldBlue replaces the paragraph that starts "Only you can give work" with: "Do not share the Hub with anyone yet: BellOx does not check yet who wrote a comment."
 
 ---
@@ -26,5 +26,5 @@ To start, comment on the Projects tab with the first Project you want, for examp
 
 | Placeholder | Filled with |
 | --- | --- |
-| `{{HUB_LINK}}` | The Hub's link, from `bellox hub show` |
+| `{{HUB_LINK}}` | The Hub's link, from setup's report (`hub.link` in `bellox setup google-workspace --json`); later from `bellox hub show` |
 | `{{FOLDER_LINK}}` | The BellOx Drive folder's link, from `bellox drive show` |
