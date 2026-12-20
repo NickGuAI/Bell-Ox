@@ -45,6 +45,7 @@ import { handleMemoryCommand } from './commands/memory'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
 import { handleDriveCommand } from './commands/drive'
+import { handleHubCommand } from './commands/hub'
 import { handleArtifactCommand } from './artifacts/index.js'
 import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } from './commands/setup'
 import { configuration } from './configuration'
@@ -203,6 +204,14 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'drive') {
     try {
       await handleDriveCommand(args.slice(1));
+    } catch (error) {
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
+      process.exitCode = 1;
+    }
+    return;
+  } else if (subcommand === 'hub') {
+    try {
+      process.exitCode = await handleHubCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
       process.exitCode = 1;
@@ -812,6 +821,7 @@ ${chalk.bold('Usage:')}
   bellox machine           Discover account machines
   bellox project           List existing account Projects
   bellox drive             Show or create BellOx's folder in Google Drive
+  bellox hub               Copy your Hub into that folder once, and show its link
   bellox artifact          Publish HTML as Vercel previews and read their comments
   bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
   bellox integration       Show each integration's state on this machine

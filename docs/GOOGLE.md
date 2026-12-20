@@ -31,10 +31,10 @@ You do this once, in your own terminal. `bellox setup google-workspace` does ste
 3. Sign in for exactly the commands BellOx runs:
 
    ```sh
-   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive create_file" "drive download_file_content" "drive copy_file" "drive trash_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "sheets get_values" "sheets update_values"
+   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive create_file" "drive download_file_content" "drive copy_file" "drive trash_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "docs update_doc" "sheets get_values" "sheets update_values"
    ```
 
-   This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`.
+   This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`, and `documents` for `docs update_doc` (the scope its `--show-scopes` recommends besides `drive.file`), which setup uses to fill in the Hub. If you signed in before `docs update_doc` joined the list, sign in again with the line above: until you do, copying the Hub stops at a sign-in step, and the next setup run finishes it.
 
 gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all. You select it once, with `bellox drive ensure --account EMAIL`, and BellOx saves it with its folder. `bellox setup` counts Google Workspace as ready when gwscli names the signed-in account.
 
@@ -56,7 +56,9 @@ Running it again finds the saved folder by ID and changes nothing, even after yo
 
 ## What BellOx stores
 
-In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. Other BellOx commands read this selection only through `readGoogleSelection(home)` in [`managedFolder.ts`](../packages/bellox/src/google/managedFolder.ts): the account and the folder, or `not-set-up` until `bellox drive ensure --account EMAIL` has saved them, or `failed` for a damaged file, which BellOx reports and never replaces. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
+In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. Other BellOx commands read this selection only through `readGoogleSelection(home)` in [`managedFolder.ts`](../packages/bellox/src/google/managedFolder.ts): the account and the folder, or `not-set-up` until `bellox drive ensure --account EMAIL` has saved them, or `failed` for a damaged file, which BellOx reports and never replaces.
+
+In `google/hub.json`, also readable only by you: the Hub that setup copied into the BellOx folder, with its account, ID and whether its tabs are filled in, for example `{ "account": "you@example.com", "id": "1XyZ…", "filled": true }`. `bellox hub ensure`, which setup runs, reuses it on every later run, and stops with its path when it is damaged ([the copy step](../hub/README.md#the-copy-step)). Other commands read it through `readHub(home)` in [`hub.ts`](../packages/bellox/src/google/hub.ts). No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
 
 ## What each operation runs
 
@@ -68,8 +70,10 @@ In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you 
 | `drive.upload` | `drive create_file --filePath=… --disableConversionToGoogleType` | the file |
 | `drive.download` | `drive download_file_content --destinationPath=…` | the saved path |
 | `drive.copy` | `drive copy_file` | the copy |
+| `drive.createDocument` | `drive create_file --textContent=… --contentMimeType=text/markdown`: Drive converts the Markdown | the Google Doc |
 | `drive.trash` | `drive trash_file --fileId=…` | empty success, returned by the adapter as `{ id }` |
 | `docs.read` | `docs read_doc` | `content` |
+| `docs.update` | `docs update_doc`, one `--requests` per `documents.batchUpdate` request | the replies |
 | `docs.listComments` | `drive read_file_content --includeComments` | `commentThreads[]` |
 | `docs.reply` | `drive add_comment_reply` | the reply |
 | `sheets.read`, `sheets.write` | `sheets get_values`, `sheets update_values` (one `--values` per row) | `values`, the update result |
@@ -95,6 +99,8 @@ A display name is not a verified identity: someone else can choose the same name
 No sign-in and no call to Google was made to build this. The command lines and output shapes come from gwscli 1.0.24's `--help` and `--schema`, Google's reference pages, and gwscli's own error messages. A live check, which needs your consent, is still to do. It should confirm:
 
 - that `create_file` makes a folder from `--contentMimeType`, and that the folder search (`parentId = 'root'`, `owner = 'me'`) finds it;
+- that `create_file` with `--contentMimeType=text/markdown` makes a Google Doc that keeps the Hub README's headings, lists, table and code block;
+- that `update_doc` renames and adds tabs (`updateDocumentTabProperties`, `addDocumentTab`) and inserts the owner's mention (`insertPerson`) as the Hub's copy step sends them, and that `read_doc` returns every tab with its text and indexes;
 - that `update_values` takes one JSON row per `--values`;
 - that `read_file_content --includeComments` prints JSON with `commentThreads`;
 - the error text Google returns for no access, not found and rate limits;

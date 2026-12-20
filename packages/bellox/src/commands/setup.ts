@@ -20,8 +20,10 @@ import { z } from 'zod';
 import { decodeBase64, encodeBase64 } from '@/api/encryption';
 import { configuration } from '@/configuration';
 import { BELLOX_COMMANDS, findGwscli, gwscliCommand, signedInProfile } from '@/google/gwscli';
+import { HUB_TITLE } from '@/google/hub';
 import { projectPath } from '@/projectPath';
 import { readLocalHappyHerdAgentCredentials } from '@/resume/localHappyHerdAgentAuth';
+import { ensureBelloxHub, HUB_STATE_LABELS, type HubReport } from './hub';
 import { createDefaultClient } from './machine';
 
 type State = 'ready' | 'not-signed-in' | 'not-installed';
@@ -372,6 +374,14 @@ function placeStep(tracker: Tracker, project: Project): string {
     return `Choose the ${PLACES[tracker].label} for Project ${project.name}'s tasks: \`bellox setup --project ${project.id} --place ${PLACES[tracker].example}\`.`;
 }
 
+/** The Hub line of setup's report: setup runs bellox hub ensure once Google Workspace is ready. */
+function hubLine(hub: HubReport): string {
+    if ('link' in hub) return `${HUB_TITLE}: ${hub.link} (${HUB_STATE_LABELS[hub.state]}${hub.replaced ? `; it replaces ${hub.replaced}, which was deleted` : ''})`;
+    return hub.state === 'needs-drive-folder'
+        ? `${HUB_TITLE}: not copied yet. Setup copies it once the BellOx Drive folder is chosen: run bellox drive ensure --account EMAIL, then bellox setup google-workspace again.`
+        : `${HUB_TITLE}: not ready (see the next steps)`;
+}
+
 /** Prints the result and returns the exit status: 0 ready, 2 the User must act. */
 function report(results: Result[], options: {
     json: boolean;
@@ -383,10 +393,16 @@ function report(results: Result[], options: {
     installAttempted: boolean;
     skillProviders?: string[];
     moreSteps?: string[];
+    /** Left out when Google Workspace was not set up in this run. */
+    hub?: HubReport;
 }): number {
     const steps = results.flatMap((result) => nextSteps(result, options.installAttempted));
+    if (options.hub?.state === 'failed') steps.push(`${HUB_TITLE}: ${options.hub.error} ${options.hub.hint}`);
     if (options.trackerStep && !options.tracker) steps.push(TRACKER_STEP);
     steps.push(...options.moreSteps ?? []);
+    const hub = options.hub && ('link' in options.hub
+        ? { state: options.hub.state, id: options.hub.id, account: options.hub.account, link: options.hub.link, ...(options.hub.replaced ? { replaced: options.hub.replaced } : {}) }
+        : { state: options.hub.state });
     if (options.json) {
         console.log(JSON.stringify({
             status: steps.length ? 'action-required' : 'ready',
@@ -400,6 +416,7 @@ function report(results: Result[], options: {
                 ...(skillError ? { skillError } : {}),
             })),
             ...(options.tracker === undefined ? {} : { tracker: options.tracker }),
+            ...(hub ? { hub } : {}),
             ...(options.skillProviders ? { skillProviders: options.skillProviders } : {}),
             nextSteps: steps,
         }));
@@ -408,6 +425,7 @@ function report(results: Result[], options: {
             `${'Integration'.padEnd(18)}${'Tool'.padEnd(10)}State`,
             ...results.map(({ integration, check }) => `${integration.name.padEnd(18)}${integration.tool.padEnd(10)}${STATE_LABELS[check.state]}`),
         ];
+        if (options.hub) lines.push('', hubLine(options.hub));
         if (options.tracker !== undefined) {
             lines.push('', `Task tracker: ${options.tracker ?? (options.trackerKnown === false ? 'unknown' : 'not chosen')}`);
         }
@@ -455,6 +473,13 @@ it starts each tool's own sign-in in your browser; each question says how to
 skip it. Google Workspace is ready when gwscli, Google's Workspace CLI, names
 the signed-in account. Its one sign-in covers every Drive, Docs, Sheets and
 profile command BellOx runs.
+
+Once Google Workspace is ready and the BellOx Drive folder is chosen
+(bellox drive ensure --account EMAIL), setup runs bellox hub ensure: it copies
+the Hub template into that folder, one Google Doc named "BellOx Hub" with the
+tabs README, Projects and Global Rules, where you give work by comment. Its ID
+is kept in the BellOx home, so later runs reuse it and never copy the template
+again. A Hub already in the folder is recorded and kept as it is.
 
 A run with --all in a terminal ends by asking for the task tracker, then for the
 place of each account Project's tasks in it: a TickTick list, or a GitHub
@@ -589,6 +614,8 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
             }
             results.push({ integration, check, skillInstalled: check.state !== 'not-installed' && !skillError, skillError });
         }
+        const googleReady = results.some(({ integration, check }) => integration.name === 'google-workspace' && check.state === 'ready');
+        const hub = googleReady ? await ensureBelloxHub(configuration.happyHomeDir) : undefined;
 
         if (!account) ({ settings: account, reason: accountReason } = await tryAccountSettings());
         const saved = trackerOf(account);
@@ -669,6 +696,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
             installAttempted: true,
             skillProviders: folders.map((folder) => folder.provider),
             moreSteps: placeSteps,
+            hub,
         });
     });
 }

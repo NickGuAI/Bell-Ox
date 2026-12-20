@@ -104,6 +104,20 @@ const cases = [
     value: { range: 'Tasks!A1:B2', values: [['a', 1], [true]] },
   },
   {
+    name: 'drive.createDocument has Drive convert Markdown into a Google Doc in the folder',
+    scenario: { 'drive create_file': { stdout: { id: 'D1', title: 'Notes', mimeType: 'application/vnd.google-apps.document', parentId: 'F1' } } },
+    run: (google) => google.drive.createDocument('Notes', 'F1', '# Notes\n\n- `one`\n'),
+    args: [['drive', 'create_file', '--title=Notes', '--parentId=F1', '--textContent=# Notes\n\n- `one`\n', '--contentMimeType=text/markdown']],
+    value: { id: 'D1', title: 'Notes', mimeType: 'application/vnd.google-apps.document', parentId: 'F1', owner: undefined, trashed: false, viewUrl: undefined },
+  },
+  {
+    name: 'docs.update sends one JSON request per --requests flag, in order',
+    scenario: { 'docs update_doc': { stdout: { replies: [{}, {}] } } },
+    run: (google) => google.docs.update('D1', [{ insertText: { text: 'a, b', location: { index: 1 } } }, { deleteTab: { tabId: 't.1' } }]),
+    args: [['docs', 'update_doc', '--documentId=D1', '--requests={"insertText":{"text":"a, b","location":{"index":1}}}', '--requests={"deleteTab":{"tabId":"t.1"}}']],
+    value: { replies: [{}, {}] },
+  },
+  {
     name: 'sheets.write sends one JSON row per --values flag',
     scenario: { 'sheets update_values': { stdout: { content: { updatedCells: 4, status: 'OK' } } } },
     run: (google) => google.sheets.write('S1', 'Tasks!A1:B2', [['a', 1], [true, 'b, c']]),
@@ -113,9 +127,11 @@ const cases = [
 ];
 
 describe('operations', () => {
-  it('includes trash in the shared sign-in command list', () => {
-    assert.ok(BELLOX_COMMANDS.includes('drive trash_file'));
-    assert.ok(SIGN_IN.includes('"drive trash_file"'));
+  it('includes trash and Docs edits in the shared sign-in command list', () => {
+    for (const command of ['drive trash_file', 'docs update_doc']) {
+      assert.ok(BELLOX_COMMANDS.includes(command));
+      assert.ok(SIGN_IN.includes(`"${command}"`));
+    }
   });
   for (const { name, scenario, run, args, value } of cases) {
     it(`${name}, as the checked account`, async () => {

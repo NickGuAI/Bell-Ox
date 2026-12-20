@@ -177,8 +177,8 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox pm create` | Create a project manager for a Project: its long-lived session and its Hub tab. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f). |
 | `bellox pm show` | Show one project manager: session, memory, last task. | `bellox pm show <pm-id> [--json]` | New (f). |
 | `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
-| `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f). |
-| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f). |
+| `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
+| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
 | `bellox hub watch` | Read new Docs comments, pass each one from an allowed person to its project manager, and post the session's answer back in the thread. A schedule runs it. | `bellox hub watch [--once] [--json]` | New (f). The author check comes in (g). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
 | `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |
