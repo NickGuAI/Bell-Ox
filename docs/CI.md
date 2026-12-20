@@ -2,6 +2,7 @@
 
 ```text
 Pull request / main push → install lockfile → lint → types → tests → build → install tarball
+Pull request / main push → Linux / Node 24 → packed end-to-end journey (stand-ins, local server)
 Pull request / main push → hygiene scan of the change (Guard workflow, under a minute)
 Pull request            → sync guard: tests and this file keep up with the code
 Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
@@ -116,6 +117,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
 | k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
+| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, and starts, registers, checks and stops the daemon. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -366,6 +368,39 @@ Node 20 is end-of-life. Use a maintained LTS line for development and deployment
 the Node 20 matrix entry does not imply upstream security support. See the
 [Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
 
+## Installed end-to-end journey
+
+The required `e2e-journey` job runs on Linux with Node 24. After `npm ci` and
+sequential workspace builds, `npm run test:e2e` packs BellOx and installs it in
+a clean global prefix with a temporary home. Package preparation may download
+npm dependencies and build tools; the installed product runs with external
+TCP/UDP rejected by a Node preload and a stand-in `gwscli` on PATH. The guard
+records even caught network errors and is test instrumentation, not an OS sandbox. It uses the bundled local
+server and actual CLI processes for setup, account enrollment, Drive folder
+creation, `hub ensure` copying the template and filling its tabs, `hub show --json`
+reading the saved Hub ID/account without another Google call, and daemon
+registration, status and shutdown.
+
+The run reuses the clean-install filesystem guard and the packed-home
+installation pattern. It requires every covered step, reports elapsed time and
+coverage, and tears down its processes. The CI job is bounded to 15 minutes;
+Node and Go worker pools are limited to four, and workspace builds run in order.
+Run locally on Linux or macOS with Node 24 after `npm ci && npm run build`
+with `npm run test:e2e`. Port 3005 must be free: this is the port the product
+currently starts during bare setup. A pre-existing listener fails the run.
+The job packs the completed build once; installation lifecycle scripts remain enabled.
+
+The Hub copy uses `bellox hub ensure` after Drive ensure; bare account setup
+does not perform Google Workspace setup. The run checks the create request,
+tab updates, owner mention and private completed Hub record.
+
+PM creation, Hub comment pickup, a stand-in provider reply,
+thread posting, memory and queued backup assertions are separate follow-up
+slices as those product commands reach main. They are not skipped cases in this
+initial run and are not claimed as covered here. This harness does not invoke
+`bellox hub watch` or `bellox pm create`; their command dependencies must land
+before those steps are added.
+
 ## Clean installation and first use
 
 ```text
@@ -556,7 +591,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations, the 3 clean-install jobs, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations, the 3 clean-install jobs, the Linux/Node 24 end-to-end journey, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |

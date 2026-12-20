@@ -295,7 +295,10 @@
     ],
     "supportPaths": [
       "packages/bellox/scripts/check-internal-package.cjs",
-      "patches/fix-pglite-prisma-bytes.cjs"
+      "patches/fix-pglite-prisma-bytes.cjs",
+      "scripts/e2e-journey.mjs",
+      "scripts/e2e-network-guard.cjs",
+      "scripts/e2e-network-guard.test.mjs"
     ],
     "changedPaths": [
       {
@@ -581,6 +584,18 @@
       {
         "path": "packages/happyherd-wire/src/resourceGuard.ts",
         "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "scripts/e2e-journey.mjs",
+        "reason": "Runs the packed BellOx install, terminal setup, Drive ensure, Hub copy/show and daemon as real isolated processes."
+      },
+      {
+        "path": "scripts/e2e-network-guard.cjs",
+        "reason": "Rejects and records non-loopback Node network attempts during the installed journey."
+      },
+      {
+        "path": "scripts/e2e-network-guard.test.mjs",
+        "reason": "Proves the journey network guard permits loopback and fails before external connections."
       }
     ]
   },
