@@ -26,7 +26,7 @@ if (command === 'people get_user_profile') {
   const content = value('replyContent');
   assert.ok(content);
   const post = { postId: 'fixture-agent-reply', content, authorName: 'Fixture owner',
-    author: { displayName: 'Fixture owner' }, createTime: '2026-01-01T00:00:02Z' };
+    author: { displayName: 'Fixture owner', me: true }, createTime: '2026-01-01T00:00:02Z' };
   thread.replies = [post];
   writeFileSync(file, JSON.stringify(document));
   reply = { stdout: post };
