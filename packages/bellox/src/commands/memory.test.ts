@@ -114,8 +114,9 @@ describe('bellox memory', () => {
   it('refuses unknown commands, options and extra arguments before running anything', async () => {
     await expect(handleMemoryCommand(['forget'])).rejects.toMatchObject({ code: 'bad-arguments' });
     await expect(handleMemoryCommand(['list', '--all'])).rejects.toMatchObject({ code: 'bad-arguments', message: expect.stringContaining("'--all'") });
-    await expect(handleMemoryCommand(['observe', '2026-12-17', '2026-12-18'])).rejects.toMatchObject({ code: 'bad-arguments' });
-    await expect(handleMemoryCommand(['reflect', '--model'])).rejects.toMatchObject({ code: 'bad-arguments' });
+    // The jobs' argument checks, on a system where the jobs run: on Windows the platform refusal comes first (tested below).
+    await expect(handleMemoryCommand(['observe', '2026-12-17', '2026-12-18'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['reflect', '--model'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
   });
 
   describe.skipIf(process.platform === 'win32')('observe and reflect', () => {
@@ -140,7 +141,16 @@ describe('bellox memory', () => {
     });
   });
 
-  it.runIf(process.platform === 'win32')('refuses the jobs on Windows with the reason', async () => {
-    await expect(handleMemoryCommand(['observe'])).rejects.toMatchObject({ code: 'unsupported-platform' });
+  // docs/MEMORY.md: on Windows, sessions still load memory, but `observe` and `reflect` refuse before running anything.
+  it.each(['observe', 'reflect'] as const)('%s refuses on Windows before reading its arguments or starting Python', async (job) => {
+    const runs = await fakeTools(0);
+    const refusal = {
+      code: 'unsupported-platform',
+      message: expect.stringMatching(/^The memory jobs, `bellox memory observe` and `reflect`, need Linux or macOS: .+ Sessions on Windows still load their memory\.$/),
+    };
+    await expect(handleMemoryCommand([job, '--not-an-option'], 'win32')).rejects.toMatchObject(refusal);
+    // A Windows machine also refuses through its own platform, as the router calls the command.
+    if (process.platform === 'win32') await expect(handleMemoryCommand([job])).rejects.toMatchObject(refusal);
+    expect(runs()).toEqual([]);
   });
 });

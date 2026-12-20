@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { agentContextRoot } from '@/agentContext/commanderContext';
-import { findExecutable, MemoryJobError, packageRoot, planMemoryJob, runMemoryJob, type MemoryJob } from '@/memory/jobs';
+import { findExecutable, MemoryJobError, packageRoot, planMemoryJob, refuseUnsupportedPlatform, runMemoryJob, type MemoryJob } from '@/memory/jobs';
 import { listRoleMemory, MEMORY_LOAD_LIMIT_BYTES, readRoleMemory, type RoleMemorySummary } from '@/memory/roles';
 
 export const MEMORY_USAGE = `bellox memory: what OldBlue and each project manager remember
@@ -67,7 +67,9 @@ function listText(roles: RoleMemorySummary[]): string {
   return rows.map((row) => row.map((cell, column) => cell.padEnd(widths[column]!)).join('  ').trimEnd()).join('\n');
 }
 
-async function runJob(job: MemoryJob, args: string[]): Promise<number> {
+async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform): Promise<number> {
+  // On Windows, refuse before reading the arguments or looking for Python (docs/MEMORY.md).
+  refuseUnsupportedPlatform(platform);
   const input = job === 'observe'
     ? (() => {
       const { values, positionals } = parse(args, { since: { type: 'string' }, until: { type: 'string' } });
@@ -90,12 +92,12 @@ async function runJob(job: MemoryJob, args: string[]): Promise<number> {
     })();
   // The reflector reads its roster through this same installation's command.
   const ownCommand = findExecutable(join(packageRoot(), 'bin', 'bellox.mjs'), process.env) ?? undefined;
-  const plan = planMemoryJob(job, input, { belloxHome: agentContextRoot(), belloxCommand: ownCommand });
+  const plan = planMemoryJob(job, input, { belloxHome: agentContextRoot(), belloxCommand: ownCommand, platform });
   return runMemoryJob(plan);
 }
 
-/** Runs one `bellox memory` command; resolves with the exit code. */
-export async function handleMemoryCommand(args: string[]): Promise<number> {
+/** Runs one `bellox memory` command; resolves with the exit code. `platform` is this system's unless a test names one. */
+export async function handleMemoryCommand(args: string[], platform: NodeJS.Platform = process.platform): Promise<number> {
   const [action, ...rest] = args;
   if (action === undefined || action === 'help' || action === '--help' || action === '-h' || rest.includes('--help') || rest.includes('-h')) {
     console.log(MEMORY_USAGE);
@@ -123,6 +125,6 @@ export async function handleMemoryCommand(args: string[]): Promise<number> {
     }
     return 0;
   }
-  if (action === 'observe' || action === 'reflect') return runJob(action, rest);
+  if (action === 'observe' || action === 'reflect') return runJob(action, rest, platform);
   throw new MemoryJobError('bad-arguments', `Unknown memory command "${action}". See \`bellox memory --help\`.`);
 }

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import {
   packageRoot,
   planMemoryJob,
   reflectArguments,
+  refuseUnsupportedPlatform,
   runMemoryJob,
 } from '../../dist/memory/jobs.js';
 
@@ -83,6 +85,29 @@ test('reflect runs the weekly mode with the reflector\'s own options', () => {
 
 test('Windows is refused with the reason', () => {
   rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: '' }, { platform: 'win32' })), 'unsupported-platform');
+  rejectsCode(() => planMemoryJob('reflect', {}, context({ PATH: '' }, { platform: 'win32' })), 'unsupported-platform');
+  rejectsCode(() => refuseUnsupportedPlatform('win32'), 'unsupported-platform');
+  for (const platform of ['linux', 'darwin']) assert.doesNotThrow(() => refuseUnsupportedPlatform(platform));
+});
+
+test('on Windows, bellox memory observe and reflect print the reason and exit 1', { skip: process.platform !== 'win32' && 'the refusal is for Windows' }, () => {
+  const root = folder();
+  const entry = join(packageRoot(), 'bin', 'bellox.mjs');
+  for (const job of ['observe', 'reflect']) {
+    // A wrong option and no Python on PATH: the platform is still the reason given.
+    const result = spawnSync(process.execPath, [entry, 'memory', job, '--not-an-option'], {
+      cwd: root, encoding: 'utf8', timeout: 15000,
+      env: {
+        SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec,
+        HOME: join(root, 'home'), USERPROFILE: join(root, 'home'), BELLOX_HOME_DIR: join(root, 'bellox'),
+        PATH: join(root, 'no-tools'), CI: '1', HAPPYHERD_VARIANT: 'stable',
+        HAPPYHERD_SERVER_URL: 'http://127.0.0.1:9', HAPPYHERD_WEBAPP_URL: 'http://127.0.0.1:9',
+      },
+    });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /need Linux or macOS: .+ Sessions on Windows still load their memory\./);
+  }
 });
 
 test('the harness is one setting; Codex is the first supported', () => {
