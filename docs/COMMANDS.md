@@ -104,7 +104,7 @@ Builds of HappyHerd made before this commit can lack some of these commands.
 
 ## Credentials
 
-Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and managed folder saved by `bellox context-folder ensure --account EMAIL` and uses that folder ID for the encrypted Sheet. Missing selection returns `setup-required` with setup instructions; a damaged record returns `failed` and is preserved. Both stop before any Google call or value input; help remains available. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
+Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and managed folder saved by `bellox drive ensure --account EMAIL` and uses that folder ID for the encrypted Sheet. Missing selection returns `setup-required` with setup instructions; a damaged record returns `failed` and is preserved. Both stop before any Google call or value input; help remains available. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
