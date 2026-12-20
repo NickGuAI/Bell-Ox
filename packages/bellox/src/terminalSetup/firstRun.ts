@@ -1,0 +1,187 @@
+/**
+ * The rest of the first run of bare `bellox setup`, once the account is ready
+ * (docs/ONBOARDING.md, steps 6 to 8): the BellOx folder in Google Drive, the
+ * Hub copied into it and OldBlue, then the handover text of hub/HANDOVER.md
+ * with the real links. Each step runs only when the step before it is done,
+ * and running setup again keeps what is done.
+ *
+ * Setup uses the Google account BellOx already uses, or, in a terminal, the
+ * account gwscli is signed in as once the user says yes. It never picks an
+ * account by itself, never switches the saved one and never starts a sign-in,
+ * which could ask Google for more access. OldBlue runs in the BellOx daemon,
+ * which setup starts only when the user says yes in a terminal. Whatever is
+ * missing becomes a next step.
+ */
+import { ensureBelloxHub, HUB_STATE_LABELS } from '@/commands/hub';
+import { checkIfDaemonRunningAndCleanupStaleState, ensureDaemonAssistant } from '@/daemon/controlClient';
+import type { DefaultAssistantReceipt } from '@/daemon/defaultAssistant';
+import { ensureDaemonRunning } from '@/daemon/ensureDaemonRunning';
+import { createGwscli, signedInProfile } from '@/google/gwscli';
+import { HUB_TITLE } from '@/google/hub';
+import { ensureManagedFolder, folderLink, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
+
+/** hub/HANDOVER.md between its two rules. Its test keeps them the same: change both together. */
+export const HANDOVER = `Your BellOx Hub is ready: {{HUB_LINK}}
+
+It is a Google Doc in the BellOx folder of your Google Drive ({{FOLDER_LINK}}). Everything BellOx makes goes into that folder.
+
+How it works:
+
+1. Each Project gets a page in the Hub, kept by its own project manager (PM).
+2. To give work, select some text on the Project's page and add a comment that says what you want.
+3. The PM answers in the comment thread, starts the work, and shows it on the page: In Flight while it runs, Review when it waits for you, Completed with a link when it is done.
+4. When you are done with a thread, resolve it. Agents never resolve your threads.
+
+Only you can give work by comment. The README tab lists who may; to add someone, type @ and their name in that list.
+
+To start, comment on the Projects tab with the first Project you want, for example "Start a Project for the spring newsletter". I will create it and its PM, and add its page to the Hub.`;
+
+/** The handover text with the Hub's link and the BellOx Drive folder's link filled in. */
+export function handover(links: { hub: string; folder: string }): string {
+  return HANDOVER.replace('{{HUB_LINK}}', () => links.hub).replace('{{FOLDER_LINK}}', () => links.folder);
+}
+
+/** The local BellOx daemon, which runs OldBlue. Tests replace it. */
+export interface FirstRunDaemon {
+  running(): Promise<boolean>;
+  /** Starts the daemon in the background. */
+  start(): Promise<void>;
+  /** Starts OldBlue, or reuses it; never a fresh one. */
+  ensureOldBlue(): Promise<DefaultAssistantReceipt>;
+}
+
+export interface FirstRunOptions {
+  homeDir: string;
+  /** Receives the whole report in one call, after the last step. */
+  output: (text: string) => void;
+  /** True when a person can answer questions in this terminal. */
+  interactive: boolean;
+  /** Asks one question; Ctrl+C or the end of input gives undefined. */
+  ask: (question: string) => Promise<string | undefined>;
+  daemon?: FirstRunDaemon;
+}
+
+const LOCAL_DAEMON: FirstRunDaemon = {
+  running: () => checkIfDaemonRunningAndCleanupStaleState(),
+  start: () => ensureDaemonRunning(),
+  ensureOldBlue: () => ensureDaemonAssistant(false),
+};
+
+const PROFILE_TIMEOUT_MS = 60_000;
+const NO_DAEMON = /no daemon running|daemon is not running/i;
+const START_DAEMON = 'Start the BellOx daemon: bellox daemon start.';
+const SIGN_IN_STEP = 'Sign in to Google for the commands BellOx runs: bellox setup google-workspace. It installs gwscli when it is missing and asks before it opens your browser.';
+
+type Report = { lines: string[]; steps: string[] };
+
+/** Enter takes the default; Ctrl+C or the end of input is always no. */
+function agreed(answer: string | undefined, byDefault: boolean): boolean {
+  if (answer === undefined) return false;
+  const word = answer.trim().toLowerCase();
+  return word === '' ? byDefault : word === 'y' || word === 'yes';
+}
+
+/** The Google account BellOx uses: the saved one, or the signed-in one that the user accepts here. */
+async function googleAccount(options: FirstRunOptions, report: Report): Promise<{ account: string; saved: boolean } | undefined> {
+  const selection = await readGoogleSelection(options.homeDir);
+  if (selection.ok) return { account: selection.value.account, saved: true };
+  if (selection.error.kind === 'failed') {
+    report.lines.push(`Google account: ${selection.error.message}`);
+    report.steps.push(selection.error.hint);
+    return undefined;
+  }
+  const profile = await signedInProfile({ timeoutMs: PROFILE_TIMEOUT_MS });
+  if (!profile.ok) {
+    const { kind, message, hint } = profile.error;
+    const missing = kind === 'not-installed' ? 'gwscli, Google\'s Workspace CLI, is not installed'
+      : kind === 'not-signed-in' ? 'gwscli holds no Google sign-in for the commands BellOx runs' : message;
+    report.lines.push(`Google account: ${missing}`);
+    report.steps.push(['not-installed', 'not-signed-in', 'no-access'].includes(kind) ? SIGN_IN_STEP : hint);
+    return undefined;
+  }
+  const email = profile.value.emailAddress;
+  const question = `Use the Google account ${email} for BellOx? BellOx keeps its Drive folder and Hub there. (y/N) `;
+  if (options.interactive && agreed(await options.ask(question), false)) return { account: email, saved: false };
+  report.lines.push(`Google account: not chosen yet (gwscli is signed in as ${email})`);
+  report.steps.push(`Choose the Google account BellOx uses: bellox drive ensure --account EMAIL. gwscli must be signed in as that account; it is signed in as ${email} now.`);
+  return undefined;
+}
+
+/** The BellOx Drive folder, then the Hub in it. Returns their links once both are ready. */
+async function driveAndHub(options: FirstRunOptions, report: Report): Promise<{ hub: string; folder: string } | undefined> {
+  const chosen = await googleAccount(options, report);
+  if (!chosen) return undefined;
+  report.lines.push(`Google account: ${chosen.account}`);
+
+  const ensured = await ensureManagedFolder(createGwscli({ account: chosen.account }), managedFolderStore(options.homeDir));
+  if (!ensured.ok) {
+    report.lines.push(`${MANAGED_FOLDER_NAME} Drive folder: ${ensured.error.message}`,
+      ...('matches' in ensured ? ensured.matches.map((match) => `  ${folderLink(match.id)}`) : []));
+    report.steps.push(ensured.error.hint);
+    return undefined;
+  }
+  const { folder, created, replaced } = ensured.value;
+  const state = created ? 'created now' : chosen.saved && !replaced ? 'kept' : 'found in your My Drive';
+  report.lines.push(`${MANAGED_FOLDER_NAME} Drive folder: ${folderLink(folder.id)} (${state}${replaced ? `; it replaces ${replaced}, which is gone` : ''})`);
+
+  const hub = await ensureBelloxHub(options.homeDir);
+  if (!('link' in hub)) {
+    report.lines.push(`${HUB_TITLE}: ${hub.error}`);
+    report.steps.push(hub.hint);
+    return undefined;
+  }
+  report.lines.push(`${HUB_TITLE}: ${hub.link} (${HUB_STATE_LABELS[hub.state]}${hub.replaced ? `; it replaces ${hub.replaced}, which was deleted` : ''})`);
+  return { hub: hub.link, folder: folderLink(folder.id) };
+}
+
+/** Starts OldBlue, or reuses it, through the daemon. */
+async function oldBlue(options: FirstRunOptions, report: Report): Promise<void> {
+  const daemon = options.daemon ?? LOCAL_DAEMON;
+  let receipt: DefaultAssistantReceipt;
+  try {
+    let running = await daemon.running();
+    const question = 'Start the BellOx daemon, which runs OldBlue? It keeps running in the background until bellox daemon stop. (Y/n) ';
+    if (!running && options.interactive && agreed(await options.ask(question), true)) {
+      await daemon.start();
+      running = true;
+    }
+    if (!running) {
+      report.lines.push('OldBlue: not started; the BellOx daemon, which runs it, is not running');
+      report.steps.push(START_DAEMON);
+      return;
+    }
+    receipt = await daemon.ensureOldBlue();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    report.lines.push(`OldBlue: not started: ${reason}`);
+    report.steps.push(NO_DAEMON.test(reason) ? START_DAEMON : 'Check the BellOx daemon: bellox daemon status.');
+    return;
+  }
+  if (receipt.status === 'waiting-for-provider' || !receipt.sessionId) {
+    report.lines.push('OldBlue: waiting for a coding agent on this machine');
+    report.steps.push('Install a coding agent, such as Codex or Claude Code, and sign in to it.');
+    return;
+  }
+  report.lines.push(`OldBlue: ${receipt.status} (session ${receipt.sessionId})`);
+}
+
+/**
+ * Runs the steps that follow the account and prints one report: a line for
+ * each step, the handover once the Hub is ready, and the next steps.
+ * Returns the exit status: 0 done, 2 the user must act.
+ */
+export async function runFirstRun(options: FirstRunOptions): Promise<0 | 2> {
+  const report: Report = { lines: [], steps: [] };
+  const links = await driveAndHub(options, report);
+  if (links) await oldBlue(options, report);
+  else report.lines.push('OldBlue: starts once the Hub is ready');
+
+  const text = ['', ...report.lines];
+  if (links) text.push('', handover(links));
+  if (report.steps.length > 0) {
+    text.push('', 'Next steps:', ...report.steps.map((step) => `- ${step}`),
+      '', 'Then run bellox setup again: it keeps what is done and goes on.');
+  }
+  options.output(text.join('\n'));
+  return report.steps.length > 0 ? 2 : 0;
+}

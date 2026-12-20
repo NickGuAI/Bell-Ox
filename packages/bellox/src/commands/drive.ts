@@ -6,7 +6,7 @@
 import { parseArgs } from 'node:util';
 import { configuration } from '@/configuration';
 import { createGwscli, type GoogleErrorKind } from '@/google/gwscli';
-import { ensureManagedFolder, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
+import { ensureManagedFolder, folderLink, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
 
 const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
 const nextSteps: Partial<Record<GoogleErrorKind, string>> = {
@@ -19,7 +19,7 @@ function folderReceipt(folder: { name: string; id?: string; account?: string }) 
   return {
     name: folder.name,
     id: folder.id ?? null,
-    link: folder.id ? `https://drive.google.com/drive/folders/${folder.id}` : null,
+    link: folder.id ? folderLink(folder.id) : null,
     account: folder.account ?? null,
   };
 }

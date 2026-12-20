@@ -3,10 +3,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { handleTerminalSetupCommand } from './command';
+import { runFirstRun } from './firstRun';
 vi.mock('@/commands/server', () => ({ handleServerCommand: vi.fn() }));
+// The steps after the account have their own tests (firstRun.test.ts); here they only report.
+vi.mock('./firstRun', () => ({ runFirstRun: vi.fn(async () => 0) }));
 const homes: string[] = [];
 async function home() { const dir = await mkdtemp(join(tmpdir(), 'terminal-setup-')); homes.push(dir); return dir; }
-beforeEach(() => { vi.stubEnv('HAPPYHERD_SERVER_URL', undefined); });
+beforeEach(() => { vi.stubEnv('HAPPYHERD_SERVER_URL', undefined); vi.mocked(runFirstRun).mockClear(); });
 afterEach(async () => {
     vi.unstubAllEnvs();
     await Promise.all(homes.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
@@ -75,11 +78,31 @@ describe('terminal first-run command', () => {
         await expect(handleTerminalSetupCommand(['--link-account'], { homeDir, login })).rejects.toThrow('fresh home');
         expect(login).toHaveBeenCalledTimes(1);
     });
+    it('finishes the first run in the same home once the account is ready, and exits with its status', async () => {
+        const homeDir = await home(); const order: string[] = [];
+        const identity = vi.fn(async (opts) => { order.push('identity'); return { serverUrl: opts.serverUrl, recoveryFile: 'recovery.json' }; });
+        const output = vi.fn((line: string) => { order.push(line); });
+        vi.mocked(runFirstRun).mockImplementationOnce(async (options) => { order.push('first run'); options.output('report'); return 2; });
+        const ask = vi.fn(); const setExitCode = vi.fn();
+        await handleTerminalSetupCommand([], { homeDir, identity, ready: async () => true, server: vi.fn(), output, interactive: true, ask, setExitCode });
+        expect(order).toEqual(['identity', 'Account ready on http://127.0.0.1:3005',
+            'Recovery file: recovery.json. Copy it to a safe private location; it grants full account access.', 'first run', 'report']);
+        expect(runFirstRun).toHaveBeenCalledExactlyOnceWith({ homeDir, output, interactive: true, ask });
+        expect(setExitCode).toHaveBeenCalledExactlyOnceWith(2);
+    });
+    it('starts no first run when the account step fails', async () => {
+        const identity = vi.fn(async () => { throw new Error('Account authentication failed. Check the selected server and retry setup.'); });
+        const setExitCode = vi.fn();
+        await expect(handleTerminalSetupCommand([], { homeDir: await home(), identity, ready: async () => true, output: vi.fn(), setExitCode })).rejects.toThrow('Account authentication failed');
+        expect(runFirstRun).not.toHaveBeenCalled();
+        expect(setExitCode).not.toHaveBeenCalled();
+    });
     it('help and invalid arguments have no server or identity side effects', async () => {
         const identity = vi.fn(); const server = vi.fn(); const output = vi.fn();
         await handleTerminalSetupCommand(['--help'], { identity, server, output });
+        expect(output.mock.calls[0][0]).toContain('the Hub copied into that folder (bellox hub ensure)');
         await expect(handleTerminalSetupCommand(['--unknown'], { identity, server })).rejects.toThrow();
         await expect(handleTerminalSetupCommand(['--link-account', '--recovery-file', 'backup.json'], { identity, server })).rejects.toThrow('Choose --link-account or --recovery-file');
-        expect(identity).not.toHaveBeenCalled(); expect(server).not.toHaveBeenCalled();
+        expect(identity).not.toHaveBeenCalled(); expect(server).not.toHaveBeenCalled(); expect(runFirstRun).not.toHaveBeenCalled();
     });
 });

@@ -73,6 +73,9 @@ const owner = 'owner@example.com';
 const folderType = 'application/vnd.google-apps.folder';
 const hubId = 'fixture-hub';
 const hubLink = `https://docs.google.com/document/d/${hubId}/edit`;
+const folderLink = 'https://drive.google.com/drive/folders/fixture-folder';
+const folderFile = { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false };
+const hubFile = { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false };
 // The same Docs conversion responses used by commands/hub.test.ts. The call
 // assertions below require the product to create the Doc and fill its tabs.
 const tab = (tabId, title, content) => ({
@@ -102,10 +105,9 @@ const hubComments = { stdout: { content: { documentId: hubId,
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
   'drive search_files': { stdout: { files: [] } },
-  'drive create_file': [
-    { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
-    { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
-  ],
+  'drive create_file': [{ stdout: folderFile }, { stdout: hubFile }],
+  // In order: the second setup checks the folder, hub ensure the Hub, the third setup both.
+  'drive get_file_metadata': [{ stdout: folderFile }, { stdout: hubFile }, { stdout: folderFile }, { stdout: hubFile }],
   'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
     document(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
     hubComments],
@@ -192,14 +194,14 @@ function launch(label, executable, args, options = {}) {
 }
 async function run(label, executable, args, options = {}) {
   console.log(`[e2e] ${label}`);
-  const { timeout = 120_000, ...spawnOptions } = options;
+  const { timeout = 120_000, code = 0, ...spawnOptions } = options;
   const record = launch(label, executable, args, spawnOptions);
   try {
     await until(`${label} to finish`, () => {
       assert.ifError(record.error);
       return record.closed;
     }, timeout);
-    assert.equal(record.code, 0, `${label}: exit ${record.code}, signal ${record.signal}`);
+    assert.equal(record.code, code, `${label}: exit ${record.code}, signal ${record.signal}`);
     if (validPid(record.child.pid)) await until(`${label} process group to exit`, () => !alive(-record.child.pid), 10_000);
     guardsClean();
     return record.stdout;
@@ -207,7 +209,7 @@ async function run(label, executable, args, options = {}) {
     throw new Error(`${error.message}\n${diagnostics(record.stdout + '\n' + record.stderr)}`, { cause: error });
   }
 }
-const cli = args => run(`bellox ${args.join(' ')}`, join(paths.prefix, 'bin/bellox'), args);
+const cli = (args, options) => run(`bellox ${args.join(' ')}`, join(paths.prefix, 'bin/bellox'), args, options);
 async function portIsFree() {
   const probe = createServer();
   await new Promise((resolve, reject) => {
@@ -295,18 +297,34 @@ try {
   assert.ok(!existsSync(belloxHome), 'Version must not initialize a home');
   // setup currently owns only the default port. Refuse any pre-existing service.
   await portIsFree();
-  console.log('[e2e] bellox setup (bundled server and account)');
+  console.log('[e2e] bellox setup (bundled server, account and first-run report)');
   const setup = launch('bellox setup', join(paths.prefix, 'bin/bellox'), ['setup']);
-  await until('setup account readiness', () => {
+  const firstRunDone = 'Then run bellox setup again: it keeps what is done and goes on.';
+  await until('setup account readiness and its first-run report', () => {
     assert.ifError(setup.error);
     assert.equal(setup.closed, false, 'Setup exited before readiness');
     assert.equal(setup.child.exitCode, null, 'Setup exited before readiness');
     assert.equal(setup.child.signalCode, null, 'Setup was interrupted');
-    return setup.stdout.includes('Account ready on http://127.0.0.1:3005');
+    return setup.stdout.includes(firstRunDone);
   }, 90_000).catch(error => {
     throw new Error(`${error.message}\nSetup output:\n${diagnostics(setup.stdout + '\n' + setup.stderr)}`, { cause: error });
   });
   assert.match(setup.stdout, /Starting the bundled local server/);
+  assert.ok(setup.stdout.includes('Account ready on http://127.0.0.1:3005'));
+  // Without a terminal, setup names the account to choose: it does not take
+  // the signed-in Google account, start a sign-in or start the daemon.
+  assert.ok(setup.stdout.includes([
+    `Google account: not chosen yet (gwscli is signed in as ${owner})`,
+    'OldBlue: starts once the Hub is ready',
+    '',
+    'Next steps:',
+    `- Choose the Google account BellOx uses: bellox drive ensure --account EMAIL. gwscli must be signed in as that account; it is signed in as ${owner} now.`,
+    '',
+    firstRunDone,
+  ].join('\n')), 'Setup must name the Google account step');
+  assert.deepEqual(googleCalls(), [['people', 'get_user_profile']], 'Setup may only ask gwscli who is signed in');
+  assert.ok(!existsSync(join(belloxHome, 'google')), 'Setup must not choose a Google account by itself');
+  assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Setup without a terminal must not start the daemon');
   for (const file of ['agent.key', 'access.key', 'account-recovery.json', 'settings.json', 'server-data', 'AGENTS.md']) {
     assert.ok(existsSync(join(belloxHome, file)), `Setup must create ${file}`);
   }
@@ -327,19 +345,33 @@ try {
   assert.deepEqual(receipt, { name: 'BellOx', id: 'fixture-folder',
     link: 'https://drive.google.com/drive/folders/fixture-folder', account: owner, created: true });
   assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
-  assert.deepEqual(googleCalls(), [
+  assert.deepEqual(googleCalls().slice(1), [
     ['people', 'get_user_profile'],
     ['drive', 'search_files', `--query=title = 'BellOx' and mimeType = '${folderType}' and parentId = 'root' and owner = 'me' and trashed = false`, '--excludeContentSnippets'],
     ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`],
   ]);
   const hubRecord = join(belloxHome, 'google/hub.json');
   assert.ok(!existsSync(hubRecord), 'The Hub must start absent');
-  assert.deepEqual(JSON.parse(await cli(['hub', 'ensure', '--json'])), {
-    state: 'created', id: hubId, account: owner, link: hubLink,
-  });
+  // Bare setup again, now that the account is chosen: it keeps the folder,
+  // copies the Hub and hands over both links. It exits 2: OldBlue needs the daemon.
+  const secondSetup = await cli(['setup'], { code: 2 });
+  for (const line of [
+    'Account ready on http://127.0.0.1:3005',
+    `Google account: ${owner}`,
+    `BellOx Drive folder: ${folderLink} (kept)`,
+    `BellOx Hub: ${hubLink} (copied from the template now)`,
+    'OldBlue: not started; the BellOx daemon, which runs it, is not running',
+    `Your BellOx Hub is ready: ${hubLink}`,
+    `It is a Google Doc in the BellOx folder of your Google Drive (${folderLink}).`,
+    '- Start the BellOx daemon: bellox daemon start.',
+  ]) assert.ok(secondSetup.includes(line), `The second setup must print: ${line}`);
+  assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Setup without a terminal must not start the daemon');
   assert.deepEqual(readJson(hubRecord), { account: owner, id: hubId, filled: true });
   assert.equal(statSync(hubRecord).mode & 0o777, 0o600, 'The Hub record must be private');
-  const hubCalls = googleCalls().slice(3);
+  const setupCalls = googleCalls().slice(4);
+  assert.deepEqual(setupCalls.slice(0, 2), [['people', 'get_user_profile'],
+    ['drive', 'get_file_metadata', '--fileId=fixture-folder', '--excludeContentSnippets']]);
+  const hubCalls = setupCalls.slice(2);
   assert.deepEqual(hubCalls.map(call => call.slice(0, 2)), [
     ['people', 'get_user_profile'], ['drive', 'search_files'], ['drive', 'create_file'],
     ['docs', 'read_doc'], ['people', 'get_user_profile'], ['docs', 'update_doc'],
@@ -370,6 +402,13 @@ try {
   assert.match(inserted[0].text, /Inbox\nNone\.\nMessage to post\nNone\.$/);
   assert.match(inserted[1].text, /^Global Rules\nEvery agent follows these rules\./);
   assert.match(inserted[1].text, /No secret goes into a Doc, a comment, a brief or a log\./);
+  // A repeat keeps the Hub: hub ensure checks it and copies nothing.
+  const callsBeforeKeep = googleCalls().length;
+  assert.deepEqual(JSON.parse(await cli(['hub', 'ensure', '--json'])), {
+    state: 'kept', id: hubId, account: owner, link: hubLink,
+  });
+  assert.deepEqual(googleCalls().slice(callsBeforeKeep), [['people', 'get_user_profile'],
+    ['drive', 'get_file_metadata', `--fileId=${hubId}`, '--excludeContentSnippets']]);
   const callsBeforeShow = googleCalls();
   assert.deepEqual(JSON.parse(await cli(['hub', 'show', '--json'])), {
     id: hubId, account: owner, link: hubLink, filled: true,
@@ -422,6 +461,21 @@ try {
     assert.equal(machines.status, 200, 'Setup credentials must authorize the machine catalog');
     return (await machines.json()).some(machine => machine.id === machineId);
   });
+  // Bare setup a third time, with the daemon running: it keeps the folder and
+  // the Hub, only reads Google, reuses the daemon, and OldBlue waits for a coding agent.
+  const callsBeforeThird = googleCalls().length;
+  const thirdSetup = await cli(['setup'], { code: 2 });
+  for (const line of [
+    `BellOx Drive folder: ${folderLink} (kept)`,
+    `BellOx Hub: ${hubLink} (kept as it is)`,
+    'OldBlue: waiting for a coding agent on this machine',
+    `Your BellOx Hub is ready: ${hubLink}`,
+    '- Install a coding agent, such as Codex or Claude Code, and sign in to it.',
+  ]) assert.ok(thirdSetup.includes(line), `The third setup must print: ${line}`);
+  assert.deepEqual(googleCalls().slice(callsBeforeThird).map(call => call.slice(0, 2)), [
+    ['people', 'get_user_profile'], ['drive', 'get_file_metadata'], ['people', 'get_user_profile'], ['drive', 'get_file_metadata'],
+  ], 'A repeated setup only reads Google');
+  assert.equal(readJson(stateFile).pid, daemonPid, 'Setup must reuse the running daemon');
   assert.match(await cli(['daemon', 'status']), /✓ Daemon is running/);
   await cli(['daemon', 'stop']);
   await until('daemon exit', () => !alive(daemonPid));
@@ -448,4 +502,4 @@ if (failure || cleanupErrors.length) {
   console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
   throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
 }
-console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account → Drive ensure → Hub copy/show → access list → one-shot watch refusal (unmarked human without PM, denied author, repeated poll) → daemon registration/status/stop; all children stopped. PM creation, provider answer, thread reply, memory and queued backup remain uncovered.`);
+console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account, naming the Google account it may not choose → Drive ensure → setup again: Hub copy and handover links, OldBlue needing the daemon → Hub kept/show → access list → one-shot watch refusal (unmarked human without PM, denied author, repeated poll) → daemon registration → setup a third time: Drive and Hub kept, OldBlue waiting for a coding agent → daemon status/stop; all children stopped. PM creation, provider answer, thread reply, memory and queued backup remain uncovered.`);

@@ -1,9 +1,10 @@
 # Handover text
 
-OldBlue gives the user this text, with the placeholders filled in, at the end of the first run, once the Hub is copied. It is printed in the terminal where `bellox setup` ran.
+Bare `bellox setup` prints this text in its terminal at the end of the first run, once the Hub is copied, with the placeholders filled in. It is OldBlue's handover, and OldBlue gives the same text when the user asks for it.
 
-- `bellox hub ensure`, which setup runs, copies the Hub once the BellOx Drive folder is chosen, and `bellox hub show` gives its link. While there is no Hub yet, OldBlue says so instead of giving a link.
-- While the author check of task point (g) is not built, OldBlue replaces the paragraph that starts "Only you can give work" with: "Do not share the Hub with anyone yet: BellOx does not check yet who wrote a comment."
+- Setup prints it after one line for each step: the Google account, the BellOx Drive folder, the Hub and OldBlue. While there is no Hub, setup prints no handover and names the next steps instead.
+- The text is the same while OldBlue cannot run yet, for example before a coding agent is ready; setup's next steps then say what OldBlue needs.
+- The CLI carries this text in `packages/bellox/src/terminalSetup/firstRun.ts`, and its test checks that it matches the text between the two rules below: change both together.
 
 ---
 
@@ -26,5 +27,5 @@ To start, comment on the Projects tab with the first Project you want, for examp
 
 | Placeholder | Filled with |
 | --- | --- |
-| `{{HUB_LINK}}` | The Hub's link, from `bellox hub show` |
-| `{{FOLDER_LINK}}` | The BellOx Drive folder's link, from `bellox drive show` |
+| `{{HUB_LINK}}` | The Hub's link, as `bellox hub show` prints it |
+| `{{FOLDER_LINK}}` | The BellOx Drive folder's link, as `bellox drive show` prints it |

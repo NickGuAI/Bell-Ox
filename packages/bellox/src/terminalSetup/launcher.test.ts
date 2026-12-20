@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,7 +23,8 @@ let serving = false;
 let reportedReady = false;
 const originalWrite = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...args) => {
-    if (String(chunk).includes('Account ready on http://127.0.0.1:3005')) reportedReady = true;
+    // Setup prints its first-run report in one write, after the account is ready.
+    if (String(chunk).includes('Next steps:')) reportedReady = true;
     return originalWrite(chunk, ...args);
 };
 const server = http.createServer((request, response) => {
@@ -95,13 +96,16 @@ syncBuiltinESMExports();
 `;
 
 describe('public setup launcher', () => {
-    it('runs bare setup through local-server readiness and account enrollment in a fresh home', () => {
+    it('runs bare setup through local-server readiness, account enrollment and the first-run report in a fresh home', () => {
         const home = mkdtempSync(join(tmpdir(), 'terminal-launcher-'));
         try {
             const fixture = join(home, 'setup-preload.mjs');
             writeFileSync(fixture, preload);
+            // A PATH without gwscli: the first run must name the Google sign-in and change nothing.
+            const noTools = join(home, 'no-tools');
+            mkdirSync(noTools);
             const env: NodeJS.ProcessEnv = {
-                ...process.env, BELLOX_HOME_DIR: home, HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY: '*',
+                ...process.env, BELLOX_HOME_DIR: home, PATH: noTools, HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY: '*',
                 NODE_OPTIONS: `--import=${pathToFileURL(fixture).href}`,
             };
             for (const name of ['HAPPYHERD_SERVER_URL', 'HAPPY_SERVER_URL', 'http_proxy', 'https_proxy', 'all_proxy']) delete env[name];
@@ -113,6 +117,9 @@ describe('public setup launcher', () => {
             expect(result.stdout).toContain('Starting the bundled local server');
             expect(result.stdout).toContain('Account ready on http://127.0.0.1:3005');
             expect(result.stdout).not.toContain('Choose an integration');
+            expect(result.stdout).toContain("Google account: gwscli, Google's Workspace CLI, is not installed\nOldBlue: starts once the Hub is ready\n");
+            expect(result.stdout).toContain('- Sign in to Google for the commands BellOx runs: bellox setup google-workspace.');
+            expect(result.stdout).not.toContain('Your BellOx Hub is ready');
             const events = readFileSync(join(home, 'trace.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
             expect(events).toEqual(['health-unavailable', 'migrate', 'serve', 'health-ready', 'account-request', 'enrolled']);
             const read = (file: string) => JSON.parse(readFileSync(join(home, file), 'utf8'));

@@ -11,6 +11,11 @@ import { createWorkspace, FOLDER_MIME_TYPE, quote, type DriveFile } from './work
 
 export const MANAGED_FOLDER_NAME = 'BellOx';
 
+/** The link to a Drive folder, as `bellox drive show` prints it. */
+export function folderLink(id: string): string {
+  return `https://drive.google.com/drive/folders/${id}`;
+}
+
 /** What BellOx keeps about the folder in its local config. */
 export interface SavedFolder {
   account: string;
