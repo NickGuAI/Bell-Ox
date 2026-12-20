@@ -10,8 +10,9 @@ Your terminal ──value──► BellOx ──encrypted row──► BellOx / 
 ```
 
 The Sheet contains names and encrypted values. BellOx creates it on first use,
-including `list`, inside its managed Drive folder. It requires the folder and
-Sheet to have only the signed-in user as owner; shared or unrecognized
+including `list`, inside the managed Drive folder saved by Google setup. It
+uses that folder ID without searching for or adopting another folder. It
+requires the folder and Sheet to have only the signed-in user as owner; shared or unrecognized
 permissions stop the operation. BellOx does not change sharing settings.
 
 ## Where things live
@@ -40,16 +41,19 @@ not an isolation boundary against that agent.
 
 ## What to type
 
-**Availability:** the CLI routes these commands to the encrypted Sheet handler.
-Google setup must still supply the selected account and managed-folder store;
-until that integration lands, operations return `setup-required` with an
-instruction to run `bellox setup google-workspace`. Help works without setup.
+The CLI uses the Google account and managed BellOx folder selected by
+`bellox context-folder ensure --account EMAIL`. Without that selection,
+operations return `setup-required` before any Google call or value input. A
+damaged selection returns `failed` with a recovery instruction and leaves the
+record in place. Help works without setup.
 
 Follow [Google setup](GOOGLE.md); include `"drive get_file_permissions"` in its
 `gwscli auth login` command's argument list along with the normal Google
 commands. The credentials handler never starts a sign-in flow itself.
 
 ```sh
+bellox setup google-workspace
+bellox context-folder ensure --account you@example.com
 bellox credentials add service-token
 bellox credentials list
 bellox credentials list --json

@@ -117,15 +117,16 @@ test('wrong/missing keys, raw failures and usage never include the supplied valu
   }
 });
 
-test('help works before setup; commands require router-provided Google dependencies', async () => {
+test('help works before setup; commands require a Google selection', async (t) => {
+  const { home } = await fixture(t);
   for (const args of [[], ['help'], ['--help'], ['-h']]) assertOutput(await invoke(args), { code: 0, stdout: CREDENTIALS_HELP, stderr: '' });
-  assert.ok(hasCode(await invoke(['list', '--json']), 'setup-required'));
+  assert.ok(hasCode(await invoke(['list', '--json'], { home }), 'setup-required'));
 });
 
 test('every operation without Google selection stops before Google calls or value input', async (t) => {
   const io = await fixture(t);
   let reads = 0;
-  const message = 'Google account and managed-folder setup are required. Run: bellox setup google-workspace';
+  const message = 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL';
   for (const selection of [
     {},
     { gwscli: io.gwscli },

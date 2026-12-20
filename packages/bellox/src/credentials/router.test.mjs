@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -90,10 +90,28 @@ test('all four CLI actions require Google setup rather than sync-server credenti
     assert.equal(result.status, 1);
     assert.equal(result.stderr, '');
     assert.deepEqual(JSON.parse(result.stdout), {
-      error: 'Google account and managed-folder setup are required. Run: bellox setup google-workspace',
+      error: 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL',
       code: 'setup-required',
     });
     assert.equal(result.stdout.trimEnd().split('\n').length, 1);
   }
   await assertSafeHome(home);
+});
+
+test('the CLI reports a damaged Google selection without printing or replacing it', async (t) => {
+  const { invoke, home } = await fixture(t);
+  const raw = randomBytes(32).toString('hex');
+  const record = join(home, 'google', 'drive-folder.json');
+  await mkdir(join(home, 'google'), { recursive: true });
+  await writeFile(record, raw);
+  const result = invoke(['list', '--json']);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout.includes(raw), false);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    error: 'The saved Google selection could not be read or is damaged. Repair the Google selection record in the BellOx home, then run: bellox context-folder ensure --account EMAIL',
+    code: 'failed',
+  });
+  assert.ok(await readFile(record, 'utf8') === raw);
+  await assertSafeHome(home, raw);
 });

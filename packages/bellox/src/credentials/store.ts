@@ -3,8 +3,8 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, unlink, type FileHandle } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Gwscli } from '../google/gwscli.js';
-import { ensureManagedFolder, type FolderStore } from '../google/managedFolder.js';
-import { createWorkspace, quote } from '../google/workspace.js';
+import { ensureManagedFolder, type FolderStore, type GoogleSelection } from '../google/managedFolder.js';
+import { createWorkspace, FOLDER_MIME_TYPE, quote } from '../google/workspace.js';
 
 const SHEET_TYPE = 'application/vnd.google-apps.spreadsheet';
 const HEADER = '__bellox_credentials_v1__';
@@ -91,7 +91,13 @@ function unseal(value: string, key: Buffer, context: string): string {
   } catch { throw new CredentialError('decrypt-failed'); }
 }
 
-export interface CredentialStoreOptions { gwscli: Gwscli; folderStore: FolderStore; keyPath: string }
+export interface CredentialStoreOptions {
+  gwscli: Gwscli;
+  folderStore: FolderStore;
+  keyPath: string;
+  /** The CLI's shared selection; never discover or replace this folder. */
+  selectedFolder?: GoogleSelection['folder'];
+}
 
 async function releaseLock(lock: FileHandle, path: string, alreadyFailed: boolean) {
   try { await lock.close(); await unlink(path); }
@@ -99,7 +105,7 @@ async function releaseLock(lock: FileHandle, path: string, alreadyFailed: boolea
 }
 
 /** Only withValues exposes decrypted values to callers; this is not an OS security boundary. */
-export function createCredentialStore({ gwscli, folderStore, keyPath }: CredentialStoreOptions) {
+export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFolder }: CredentialStoreOptions) {
   const google = createWorkspace(gwscli);
   const account = gwscli.account?.toLowerCase();
 
@@ -127,7 +133,11 @@ export function createCredentialStore({ gwscli, folderStore, keyPath }: Credenti
         (process.platform !== 'win32' && (parent.mode & 0o022) !== 0)) throw new CredentialError('invalid-key');
       try { lock = await open(`${keyPath}.lock`, 'wx', 0o600); }
       catch (error) { throw new CredentialError((error as NodeJS.ErrnoException).code === 'EEXIST' ? 'busy' : 'key-io'); }
-      const folder = result(await ensureManagedFolder(gwscli, folderStore)).folder;
+      const folder = selectedFolder ?? result(await ensureManagedFolder(gwscli, folderStore)).folder;
+      if (selectedFolder) {
+        const current = result(await google.drive.get(folder.id));
+        if (current.mimeType !== FOLDER_MIME_TYPE || current.trashed) throw new CredentialError('google-failed');
+      }
       await privateFile(folder.id);
       const files = result(await google.drive.find(`parentId = ${quote(folder.id)} and title = 'credentials' and mimeType = ${quote(SHEET_TYPE)} and trashed = false`));
       if (files.length > 1) throw new CredentialError('duplicate-sheet');

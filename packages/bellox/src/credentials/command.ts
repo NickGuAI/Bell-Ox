@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { Readable } from 'node:stream';
 import { belloxHome } from '../artifacts/record.js';
-import type { Gwscli } from '../google/gwscli.js';
-import type { FolderStore } from '../google/managedFolder.js';
+import { createGwscli, type Gwscli } from '../google/gwscli.js';
+import { readGoogleSelection, type FolderStore, type GoogleSelection } from '../google/managedFolder.js';
 import { CredentialError, createCredentialStore, validateCredentialName } from './store.js';
 
 export const CREDENTIALS_HELP = `bellox credentials - encrypted values in your private Google Sheet
@@ -86,9 +86,10 @@ export async function readCredentialInput(input: Input = process.stdin, prompt: 
 }
 
 export interface CredentialsCommandIO {
-  /** The router supplies the already-selected Google account and managed-folder store. */
+  /** Explicit dependencies for embedded callers; the CLI reads the shared Google selection. */
   gwscli?: Gwscli;
   folderStore?: FolderStore;
+  createGwscli?: typeof createGwscli;
   home?: string;
   env?: NodeJS.ProcessEnv;
   print?: (text: string) => void;
@@ -149,7 +150,7 @@ function run(command: string, args: readonly string[], base: NodeJS.ProcessEnv, 
   });
 }
 
-/** Standalone handler; the router supplies Google dependencies. BellOx never prints values; child output is inherited. */
+/** BellOx never prints values; child output is inherited. */
 export async function handleCredentialsCommand(args: readonly string[], io: CredentialsCommandIO = {}): Promise<number> {
   const print = io.print ?? ((text: string) => console.log(text));
   const error = io.error ?? ((text: string) => console.error(text));
@@ -169,9 +170,26 @@ export async function handleCredentialsCommand(args: readonly string[], io: Cred
     if (!execution && (rest.filter((item) => item === '--json').length > 1
       || positionals.length !== (action === 'list' ? 0 : 1)
       || positionals.some((item) => item.startsWith('-')))) throw usage();
-    if (!io.gwscli?.account?.trim() || !io.folderStore) throw new CommandError('setup-required', 'Google account and managed-folder setup are required. Run: bellox setup google-workspace');
     const env = io.env ?? process.env;
-    const store = createCredentialStore({ gwscli: io.gwscli, folderStore: io.folderStore, keyPath: join(io.home ?? belloxHome(env), 'credentials.key') });
+    const home = io.home ?? belloxHome(env);
+    const setupMessage = 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL';
+    const damagedSelection = () => new CommandError('failed', 'The saved Google selection could not be read or is damaged. Repair the Google selection record in the BellOx home, then run: bellox context-folder ensure --account EMAIL');
+    let { gwscli, folderStore } = io;
+    let selectedFolder: GoogleSelection['folder'] | undefined;
+    if (!gwscli && !folderStore) {
+      const selection = await readGoogleSelection(home);
+      if (!selection.ok) {
+        if (selection.error.kind === 'not-set-up') throw new CommandError('setup-required', setupMessage);
+        // The reader's raw error can include record contents or local paths.
+        throw damagedSelection();
+      }
+      if (!selection.value.account.trim() || !selection.value.folder.id.trim()) throw damagedSelection();
+      gwscli = (io.createGwscli ?? createGwscli)({ account: selection.value.account, env });
+      folderStore = selection.value.store;
+      selectedFolder = selection.value.folder;
+    }
+    if (!gwscli?.account?.trim() || !folderStore) throw new CommandError('setup-required', setupMessage);
+    const store = createCredentialStore({ gwscli, folderStore, selectedFolder, keyPath: join(home, 'credentials.key') });
     if (execution) {
       const exitCode = await store.withValues(execution.mappings, (values) => run(execution.command, execution.args, env, values));
       if (json) print(JSON.stringify({ exitCode }));
