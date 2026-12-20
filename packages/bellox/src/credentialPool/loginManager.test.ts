@@ -158,32 +158,55 @@ describe('credential provider login manager', () => {
       "process.stdout.write('Paste code here if prompted > ');",
       "process.stdin.on('data', (value) => {",
       "  input += String(value);",
-      "  if (!input.includes('fixture-code')) return;",
-      "  process.stdout.write('\\r\\nLong-lived authentication token created\\r\\nsk-ant-neutral-fixture\\r\\n');",
-      "  setTimeout(() => process.exit(0), 10);",
+      "  if (!input.includes('fixture-code\\r')) return;",
+      "  process.stdin.pause();",
+      "  process.stdout.write('\\r\\nLong-lived authentication token created\\r\\nsk-ant-neutral-fixture\\r\\n', () => process.exit(0));",
       "});",
     ].join('\n'));
-    const spawnPty = vi.fn((_command, _args, options) => (
-      spawnPtyLoginProcess(process.execPath, [fixture], options)
-    ));
+    let closed: Promise<number | null> | undefined;
+    const spawnPty = vi.fn((_command, _args, options) => {
+      const child = spawnPtyLoginProcess(process.execPath, [fixture], options);
+      // Register before returning the native child to the manager; no close
+      // event can be missed while submitCode sends code and then Enter.
+      closed = new Promise((resolve) => child.once('close', resolve));
+      return child;
+    });
     const manager = new CredentialLoginManager({ paths, spawnPty });
 
-    const started = await manager.start('claude', 'terminal');
-    await vi.waitFor(() => expect(manager.status(started.id)).toMatchObject({
-      state: 'waiting-user',
-      verificationUrl: CLAUDE_AUTH_URL,
-      requiresCodeEntry: true,
-    }));
-    await manager.submitCode(started.id, 'fixture-code');
-    await vi.waitFor(() => expect(manager.status(started.id).state).toBe('succeeded'));
+    try {
+      const started = await manager.start('claude', 'terminal');
+      await vi.waitFor(() => expect(manager.status(started.id)).toMatchObject({
+        state: 'waiting-user',
+        verificationUrl: CLAUDE_AUTH_URL,
+        requiresCodeEntry: true,
+      }));
+      await manager.submitCode(started.id, 'fixture-code');
+      expect(await closed).toBe(0);
+      // Native close starts asynchronous screen reading, the real credential
+      // commit and staging cleanup. Await that work before asserting its result.
+      const attempt = (manager as unknown as {
+        attempts: Map<string, { finalization?: Promise<void> }>;
+      }).attempts.get(started.id);
+      expect(attempt?.finalization).toBeDefined();
+      await attempt!.finalization;
+      expect(manager.status(started.id).state).toBe('succeeded');
 
-    expect(spawnPty).toHaveBeenCalledWith('claude', ['setup-token'], expect.objectContaining({
-      env: expect.objectContaining({ CLAUDE_CONFIG_DIR: expect.stringContaining(`${sep}.pending${sep}`) }),
-    }));
-    expect((await readCredentialPoolState(paths)).accounts).toEqual([
-      expect.objectContaining({ provider: 'claude', name: 'terminal' }),
-    ]);
-    expect(JSON.stringify(manager.status(started.id))).not.toContain('sk-ant-neutral-fixture');
+      expect(spawnPty).toHaveBeenCalledWith('claude', ['setup-token'], expect.objectContaining({
+        env: expect.objectContaining({ CLAUDE_CONFIG_DIR: expect.stringContaining(`${sep}.pending${sep}`) }),
+      }));
+      expect((await readCredentialPoolState(paths)).accounts).toEqual([
+        expect.objectContaining({ provider: 'claude', name: 'terminal' }),
+      ]);
+      expect(JSON.stringify(manager.status(started.id))).not.toContain('sk-ant-neutral-fixture');
+    } finally {
+      // Even a failed readiness or result assertion must finish native process
+      // and credential writes before afterEach removes this fixture's home.
+      try {
+        await manager.dispose();
+      } finally {
+        await closed;
+      }
+    }
   });
 
   it('waits for a complete Claude authorization URL and fails a silent startup promptly', async () => {

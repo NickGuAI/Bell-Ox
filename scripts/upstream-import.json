@@ -711,7 +711,7 @@
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses the POSIX wire-contract workspace for the injected exec fixture, preserving history and admission checks on every host."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses the POSIX wire-contract workspace for the injected exec fixture, preserving history and admission checks on every host. Awaits real exec-completion promises before terminal history reads and observes executor start after running-row persistence, retaining running-state and admission assertions without fixture polling during atomic replacement."
       },
       {
         "path": "packages/bellox/src/automations/sessionBootstrap.test.ts",
@@ -975,7 +975,7 @@
       },
       {
         "path": "packages/bellox/src/credentialPool/loginManager.test.ts",
-        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems."
+        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home."
       },
       {
         "path": "packages/bellox/src/credentialPool/store.test.ts",
@@ -1043,7 +1043,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
-        "reason": "Awaits each real scheduled execute promise before checking history, registers the fake child after spawn, and drains deferred reconciliation reads before resetting the fixture home; preserves all spawn, rejection and recovery assertions without Windows polling races."
+        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it."
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",

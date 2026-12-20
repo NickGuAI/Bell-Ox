@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { HappyHerdAutomationService, runHappyHerdExecCommand, type HappyHerdExecCommandResult } from './service';
 import type { HappyHerdAutomationStore } from './store';
-import type { HappyHerdAutomationRun } from '@happyherd/wire';
+import type { HappyHerdAutomationRun, HappyHerdExecAutomation } from '@happyherd/wire';
 import type { Session } from '@/api/types';
 
 let root: string;
@@ -72,6 +72,21 @@ function execInput() {
     executable: '/opt/happyherd/bin/data-sink',
     arguments: [] as string[],
     status: 'paused' as const,
+  };
+}
+
+function observeExecCompletion(target: HappyHerdAutomationService) {
+  // Manual runs acknowledge before terminal persistence. Observe the real
+  // completion promise rather than reading runs.json during its replacement.
+  const completion = vi.spyOn(target as unknown as {
+    completeExecRun: (automation: HappyHerdExecAutomation, run: HappyHerdAutomationRun) => Promise<HappyHerdAutomationRun>;
+  }, 'completeExecRun');
+  return (runId: string) => {
+    const index = completion.mock.calls.findIndex(([, run]) => run.id === runId);
+    expect(index).toBeGreaterThanOrEqual(0);
+    const result = completion.mock.results[index];
+    expect(result.type).toBe('return');
+    return result.value as Promise<HappyHerdAutomationRun>;
   };
 }
 
@@ -371,6 +386,7 @@ describe('HappyHerdAutomationService', () => {
       undefined,
       execCommand,
     );
+    const completedRun = observeExecCompletion(service);
     await service.start();
     const created = await service.create(execInput());
 
@@ -387,14 +403,13 @@ describe('HappyHerdAutomationService', () => {
       sessionId: null,
       finishedAt: null,
     });
-    await vi.waitFor(async () => {
-      expect((await service!.history(created.id)).runs[0]).toMatchObject({
-        id: acceptedCompleted.id,
-        status: 'completed',
-        message: 'Command exited with code 0.',
-      });
-    });
+    await completedRun(acceptedCompleted.id);
     const completed = (await service.history(created.id)).runs[0];
+    expect(completed).toMatchObject({
+      id: acceptedCompleted.id,
+      status: 'completed',
+      message: 'Command exited with code 0.',
+    });
 
     const acceptedFailed = await service.runNow(created.id);
     expect(acceptedFailed).toMatchObject({
@@ -403,14 +418,13 @@ describe('HappyHerdAutomationService', () => {
       sessionId: null,
       finishedAt: null,
     });
-    await vi.waitFor(async () => {
-      expect((await service!.history(created.id)).runs[0]).toMatchObject({
-        id: acceptedFailed.id,
-        status: 'failed',
-        message: 'Command exited with code 2. Command stderr: collector failed',
-      });
-    });
+    await completedRun(acceptedFailed.id);
     const failed = (await service.history(created.id)).runs[0];
+    expect(failed).toMatchObject({
+      id: acceptedFailed.id,
+      status: 'failed',
+      message: 'Command exited with code 2. Command stderr: collector failed',
+    });
     expect(execCommand).toHaveBeenCalledTimes(2);
     expect(execCommand).toHaveBeenCalledWith({
       executable: '/opt/happyherd/bin/data-sink',
@@ -439,6 +453,7 @@ describe('HappyHerdAutomationService', () => {
         return { type: 'success', sessionId: 'next-session' };
       });
     service = new HappyHerdAutomationService('machine-one', spawnSession, undefined, undefined, execCommand);
+    const completedRun = observeExecCompletion(service);
     const created = await service.create(execution === 'exec' ? execInput() : input());
     const internals = service as unknown as {
       store: HappyHerdAutomationStore;
@@ -493,15 +508,18 @@ describe('HappyHerdAutomationService', () => {
       const accepted = await next;
       expect(accepted.status).toBe(execution === 'agent' ? 'started' : source === 'manual' ? 'running' : 'completed');
       if (execution === 'exec') {
-        await vi.waitFor(async () => {
-          expect((await service!.history(created.id)).runs.find((run) => run.id === accepted.id)?.status).toBe('completed');
-        });
+        await completedRun(accepted.id);
+        expect((await service.history(created.id)).runs.find((run) => run.id === accepted.id)?.status).toBe('completed');
       }
     } finally {
       releaseCompletion();
       releaseAdmission();
       finishNextWork();
-      await Promise.all([first, next]);
+      const [firstRun, nextRun] = await Promise.all([first, next]);
+      if (execution === 'exec') {
+        await completedRun(firstRun.id);
+        if (nextRun && nextRun.status !== 'skipped') await completedRun(nextRun.id);
+      }
       await new Promise((resolve) => setImmediate(resolve));
     }
   });
@@ -531,6 +549,7 @@ describe('HappyHerdAutomationService', () => {
         undefined,
         execCommand,
       );
+      const completedRun = observeExecCompletion(service);
       const created = await service.create(execInput());
 
       const accepted = await service.runNow(created.id);
@@ -550,14 +569,13 @@ describe('HappyHerdAutomationService', () => {
       });
 
       finishCommand({ exitCode: 0, signal: null, stderr: '', stderrTruncated: false });
-      await vi.waitFor(async () => {
-        expect((await service!.history(created.id)).runs[0]).toMatchObject({
-          id: accepted.id,
-          status: 'completed',
-          execution: 'exec',
-          sessionId: null,
-          message: 'Command exited with code 0.',
-        });
+      await completedRun(accepted.id);
+      expect((await service.history(created.id)).runs[0]).toMatchObject({
+        id: accepted.id,
+        status: 'completed',
+        execution: 'exec',
+        sessionId: null,
+        message: 'Command exited with code 0.',
       });
     } finally {
       vi.useRealTimers();
@@ -826,15 +844,22 @@ describe('HappyHerdAutomationService', () => {
     const scheduled = (target: HappyHerdAutomationService, id: string) => (target as unknown as {
       execute: (automationId: string, source: 'schedule', at: Date) => Promise<HappyHerdAutomationRun>;
     }).execute(id, 'schedule', new Date());
+    let signalCommandStarted!: () => void;
+    const commandStarted = new Promise<void>((resolve) => { signalCommandStarted = resolve; });
     const earlier = new HappyHerdAutomationService(
-      'machine-one', vi.fn(), undefined, undefined, vi.fn(() => new Promise<never>(() => {})),
+      'machine-one', vi.fn(), undefined, undefined, vi.fn(() => {
+        signalCommandStarted();
+        return new Promise<never>(() => {});
+      }),
     );
     service = earlier;
     await earlier.start();
     const created = await earlier.create(execInput());
-    void scheduled(earlier, created.id);
-    await vi.waitFor(async () => expect(await earlier.listActiveRuns()).toHaveLength(1));
-    const [interrupted] = await earlier.listActiveRuns();
+    const interruptedExecution = scheduled(earlier, created.id);
+    await Promise.race([commandStarted, interruptedExecution]);
+    const activeRuns = await earlier.listActiveRuns();
+    expect(activeRuns).toHaveLength(1);
+    const [interrupted] = activeRuns;
     for (let skip = 0; skip < 3; skip++) {
       await expect(scheduled(earlier, created.id)).resolves.toMatchObject({ status: 'skipped' });
     }
@@ -865,6 +890,7 @@ describe('HappyHerdAutomationService', () => {
     let finishCommand!: (result: HappyHerdExecCommandResult) => void;
     const execCommand = vi.fn(() => new Promise<HappyHerdExecCommandResult>((resolve) => { finishCommand = resolve; }));
     service = new HappyHerdAutomationService('machine-one', vi.fn(), undefined, undefined, execCommand);
+    const completedRun = observeExecCompletion(service);
     await service.start();
     const created = await service.create(execInput());
     const inFlight = await service.runNow(created.id);
@@ -873,12 +899,11 @@ describe('HappyHerdAutomationService', () => {
     expect((await service.history(created.id)).runs[0]).toEqual(inFlight);
 
     finishCommand({ exitCode: 0, signal: null, stderr: '', stderrTruncated: false });
-    await vi.waitFor(async () => {
-      expect((await service!.history(created.id)).runs[0]).toMatchObject({
-        id: inFlight.id,
-        status: 'completed',
-        message: 'Command exited with code 0.',
-      });
+    await completedRun(inFlight.id);
+    expect((await service.history(created.id)).runs[0]).toMatchObject({
+      id: inFlight.id,
+      status: 'completed',
+      message: 'Command exited with code 0.',
     });
   });
 
