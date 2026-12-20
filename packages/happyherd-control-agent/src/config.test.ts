@@ -13,7 +13,7 @@ describe('BellOx account-control config', () => {
     afterEach(() => { process.env = { ...originalEnv }; });
 
     it('retains the default server URL', () => {
-        expect(loadConfig().serverUrl).toBe('https://api.cluster-fluster.com');
+        expect(loadConfig().serverUrl).toBe('http://127.0.0.1:3005');
     });
     it('uses its own default home and credential path', () => {
         expect(loadConfig()).toMatchObject({ homeDir: join(homedir(), '.bellox'), credentialPath: join(homedir(), '.bellox', 'agent.key') });

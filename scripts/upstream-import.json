@@ -340,7 +340,11 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
-        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged. B124: asserts the intentional bundled loopback default in the full control-client smoke suite."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.dataPolicy.test.ts",
+        "reason": "Proves the local control endpoint default and explicit selected-server override."
       },
       {
         "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
@@ -348,11 +352,11 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/config.test.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system. Updates the existing default endpoint assertion for the local server."
       },
       {
         "path": "packages/happyherd-control-agent/src/config.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system. Defaults the control client endpoint to the bundled loopback server; existing BellOx home isolation and explicit endpoint settings are retained."
       },
       {
         "path": "packages/happyherd-control-agent/src/control.test.ts",
@@ -361,6 +365,10 @@
       {
         "path": "packages/happyherd-control-agent/src/control.ts",
         "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/credentials.test.ts",
+        "reason": "B124: uses an explicit synthetic server in the credentials fixture instead of an unrelated historical production endpoint."
       },
       {
         "path": "packages/happyherd-control-agent/src/index.test.ts",
@@ -585,7 +593,7 @@
       },
       {
         "path": "packages/bellox/README.md",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. B124: documents the bundled loopback server as the default and links the explicit endpoint override settings."
       },
       {
         "path": "packages/bellox/bin/bellox.mjs",
@@ -1129,7 +1137,7 @@
       },
       {
         "path": "packages/bellox/src/commands/server.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: corrects the sign-in destination comment to describe the selected server rather than a removed hosted default."
       },
       {
         "path": "packages/bellox/src/commands/sessionArchive.test.ts",
@@ -1164,8 +1172,12 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
+        "path": "packages/bellox/src/configuration.dataPolicy.test.ts",
+        "reason": "Proves fresh and malformed-settings homes use local endpoints, with saved and environment choices preserved in an isolated BellOx home."
+      },
+      {
         "path": "packages/bellox/src/configuration.ts",
-        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document."
+        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document. BellOx executable, home isolation, process identity or user-facing command guidance. Defaults the API to the bundled loopback server and the web endpoint to the selected API server while preserving explicit environment/settings choices. B124: documents API-to-auth URL fallback after switching the default to loopback."
       },
       {
         "path": "packages/bellox/src/credentialPool/activate.test.ts",

@@ -80,7 +80,7 @@ export class PushNotificationClient {
     private readonly baseUrl: string
     private expo: Expo | null = null
 
-    constructor(token: string, baseUrl: string = 'https://api.cluster-fluster.com') {
+    constructor(token: string, baseUrl: string = configuration.serverUrl) {
         this.token = token
         this.baseUrl = baseUrl
     }

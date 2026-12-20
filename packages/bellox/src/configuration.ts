@@ -56,18 +56,17 @@ class Configuration {
     this.credentialPoolFile = join(this.happyHomeDir, 'credential-pools.json')
     this.credentialPoolDir = join(this.happyHomeDir, 'credential-pools')
 
-    // URL precedence (both): HAPPYHERD_*_URL env > settings.<key> > default.
+    // API URL precedence: HAPPYHERD_SERVER_URL > settings.serverUrl > loopback.
     // Settings are read sync here (avoid circular import with persistence.ts).
-    // webappUrl must follow the same chain as serverUrl, otherwise `bellox server`
-    // self-host points the API at localhost but auth still opens the prod webapp.
+    // An explicit web URL wins; otherwise authentication follows the selected API.
     this.serverUrl =
       process.env.HAPPYHERD_SERVER_URL ||
       readSettingsStringSync(this.settingsFile, 'serverUrl') ||
-      'https://api.cluster-fluster.com'
+      'http://127.0.0.1:3005'
     this.webappUrl =
       process.env.HAPPYHERD_WEBAPP_URL ||
       readSettingsStringSync(this.settingsFile, 'webappUrl') ||
-      'https://app.happy.engineering'
+      this.serverUrl
 
     this.isExperimentalEnabled = ['true', '1', 'yes'].includes(process.env.HAPPYHERD_EXPERIMENTAL?.toLowerCase() || '');
     this.disableCaffeinate = ['true', '1', 'yes'].includes(process.env.HAPPYHERD_DISABLE_CAFFEINATE?.toLowerCase() || '');

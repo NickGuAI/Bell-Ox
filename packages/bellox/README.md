@@ -16,9 +16,10 @@ says what was imported and how to verify it.
 
 - **Home folder.** `~/.bellox`, or the folder in `BELLOX_HOME_DIR`. BellOx never
   reads, adopts or migrates `~/.happyherd` or older homes.
-- **Service defaults.** Sign-in and sync still default to HappyHerd's hosted
-  services until the data policy task point changes them. `bellox server` runs
-  the sync server on this machine instead.
+- **Service defaults.** Sign-in and sync default to `http://127.0.0.1:3005`.
+  `bellox server` runs the sync server on this machine. An explicitly selected
+  server or web authentication URL takes precedence; see
+  [endpoint settings](../../docs/DATA.md#endpoint-defaults).
 - **Pre-release.** Only install a published package when a release in the
   [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links to it.
 
