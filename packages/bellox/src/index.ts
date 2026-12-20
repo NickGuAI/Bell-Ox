@@ -44,7 +44,7 @@ import { handleCommanderCommand } from './commands/commander'
 import { handleMemoryCommand } from './commands/memory'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
-import { handleContextFolderCommand } from './commands/contextFolder'
+import { handleDriveCommand } from './commands/drive'
 import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } from './commands/setup'
 import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
@@ -190,9 +190,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       process.exit(1)
     }
     return;
-  } else if (subcommand === 'context-folder') {
+  } else if (subcommand === 'drive') {
     try {
-      await handleContextFolderCommand(args.slice(1));
+      await handleDriveCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
       process.exitCode = 1;
@@ -795,7 +795,7 @@ ${chalk.bold('Usage:')}
   bellox auth              Manage authentication
   bellox machine           Discover account machines
   bellox project           List existing account Projects
-  bellox context-folder    Show or create BellOx's folder in Google Drive
+  bellox drive             Show or create BellOx's folder in Google Drive
   bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine

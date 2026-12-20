@@ -129,9 +129,9 @@ export function fileStore(path: string): FolderStore {
 
 /**
  * The record of this BellOx home's Google selection: the account and the
- * managed folder, in google/drive-folder.json. `bellox context-folder ensure`
- * writes it through ensureManagedFolder; commands read it with
- * readGoogleSelection instead of opening the file.
+ * managed folder, in google/drive-folder.json. `bellox drive ensure` writes it
+ * through ensureManagedFolder; commands read it with readGoogleSelection
+ * instead of opening the file.
  */
 export function managedFolderStore(home: string): FolderStore {
   return fileStore(join(home, 'google', 'drive-folder.json'));
@@ -153,9 +153,9 @@ export type GoogleSelectionResult =
 
 /**
  * Reads the Google selection of a BellOx home without contacting Google: the
- * account and the managed folder that `bellox context-folder ensure --account
- * EMAIL` saved. `not-set-up` until that has succeeded once; `failed` when the
- * record is damaged (it is reported, never replaced).
+ * account and the managed folder that `bellox drive ensure --account EMAIL`
+ * saved. `not-set-up` until that has succeeded once; `failed` when the record
+ * is damaged (it is reported, never replaced).
  */
 export async function readGoogleSelection(home: string): Promise<GoogleSelectionResult> {
   const store = managedFolderStore(home);
@@ -168,7 +168,7 @@ export async function readGoogleSelection(home: string): Promise<GoogleSelection
       error: {
         kind: 'failed',
         message: `BellOx could not read its Google selection: ${(error as Error).message}`,
-        hint: `Fix or delete ${join(home, 'google', 'drive-folder.json')}, then run: bellox context-folder ensure --account EMAIL`,
+        hint: `Fix or delete ${join(home, 'google', 'drive-folder.json')}, then run: bellox drive ensure --account EMAIL`,
       },
     };
   }
@@ -178,7 +178,7 @@ export async function readGoogleSelection(home: string): Promise<GoogleSelection
       error: {
         kind: 'not-set-up',
         message: 'No Google account and BellOx folder are selected for BellOx yet.',
-        hint: 'Run bellox setup google-workspace, then: bellox context-folder ensure --account EMAIL',
+        hint: 'Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL',
       },
     };
   }

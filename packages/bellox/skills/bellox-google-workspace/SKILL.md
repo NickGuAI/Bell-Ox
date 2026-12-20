@@ -16,7 +16,7 @@ BellOx stores no Google token.
    output. The sign-in runs in the User's own terminal and browser, never in
    this conversation.
 3. gwscli is signed in as one Google account. `gwscli people get_user_profile`
-   prints it as `emailAddress`; `bellox context-folder show --json` prints the
+   prints it as `emailAddress`; `bellox drive show --json` prints the
    `account` BellOx uses. When they differ, stop and tell the User.
 4. Give every flag as `--name=value`, and run each call with its input closed
    (for example `< /dev/null`), so a confirmation prompt fails instead of
@@ -51,7 +51,7 @@ people see or that is hard to undo: replying, sharing, trashing or overwriting.
 | Reply to a comment | `gwscli drive add_comment_reply --fileId=DOC_ID --commentId=COMMENT_ID --replyContent='Text'` |
 | Move a file to the trash | `gwscli drive trash_file --fileId=FILE_ID` |
 
-BellOx keeps its files in the folder that `bellox context-folder show --json`
+BellOx keeps its files in the folder that `bellox drive show --json`
 names. Put new files there unless the User names another place.
 
 ### Comments

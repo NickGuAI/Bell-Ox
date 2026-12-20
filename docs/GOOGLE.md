@@ -36,11 +36,11 @@ You do this once, in your own terminal. `bellox setup google-workspace` does ste
 
    This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`.
 
-gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all. You select it once, with `bellox context-folder ensure --account EMAIL`, and BellOx saves it with its folder. `bellox setup` counts Google Workspace as ready when gwscli names the signed-in account.
+gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all. You select it once, with `bellox drive ensure --account EMAIL`, and BellOx saves it with its folder. `bellox setup` counts Google Workspace as ready when gwscli names the signed-in account.
 
 ## The BellOx folder
 
-BellOx keeps its files in one folder named `BellOx` at the top of your My Drive. You do not choose it. `bellox context-folder ensure --account EMAIL` finds or creates it and saves it; `bellox context-folder show` prints the saved folder without calling Google.
+BellOx keeps its files in one folder named `BellOx` at the top of your My Drive. You do not choose it. `bellox drive ensure --account EMAIL` finds or creates it and saves it; `bellox drive show` prints the saved folder without calling Google.
 
 ```text
 saved folder for this account? ──yes──► still a folder, not in the trash? ──yes──► use it (no search)
@@ -56,7 +56,7 @@ Running it again finds the saved folder by ID and changes nothing, even after yo
 
 ## What BellOx stores
 
-In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. Other BellOx commands read this selection only through `readGoogleSelection(home)` in [`managedFolder.ts`](../packages/bellox/src/google/managedFolder.ts): the account and the folder, or `not-set-up` until `bellox context-folder ensure --account EMAIL` has saved them, or `failed` for a damaged file, which BellOx reports and never replaces. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
+In `google/drive-folder.json` in the BellOx home (`~/.bellox`), a file only you can read: the Google account BellOx uses and the BellOx folder's ID and name, for example `{ "account": "you@example.com", "id": "1AbC…", "name": "BellOx" }`. Other BellOx commands read this selection only through `readGoogleSelection(home)` in [`managedFolder.ts`](../packages/bellox/src/google/managedFolder.ts): the account and the folder, or `not-set-up` until `bellox drive ensure --account EMAIL` has saved them, or `failed` for a damaged file, which BellOx reports and never replaces. No Google token or password: gwscli keeps the sign-in. BellOx does not change gwscli's own settings, including its usage reports to Google, which are on by default (`gwscli logging off` turns them off).
 
 ## What each operation runs
 
