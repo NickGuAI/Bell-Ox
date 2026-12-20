@@ -36,6 +36,20 @@ vi.mock('./command', async (importOriginal) => {
   } };
 });
 
+// Observe completion while keeping the real reader of the newly seeded role.
+vi.mock('../commands/commander', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../commands/commander')>();
+  return { ...original, handleCommanderCommand: async (args: string[]) => {
+    try {
+      await original.handleCommanderCommand(args);
+      route.complete?.(0);
+    } catch (error) {
+      route.fail?.(error);
+      throw error;
+    }
+  } };
+});
+
 vi.mock('../claude/runClaude', () => ({ runClaude: (...args: unknown[]) => {
   route.providerLaunch(...args);
   route.fail?.(new Error('pm fell through to the default provider route'));
@@ -74,20 +88,20 @@ describe('PM commands through the public CLI router', () => {
   it('creates, lists, shows and removes a PM with the same record that Hub watch reads', async () => {
     const f = await fixture();
     vi.stubEnv('BELLOX_HOME_DIR', f.home);
-    const run = async (args: string[]) => {
+    const run = async (args: string[], command = 'pm') => {
       const output: string[] = [];
       route.io = f.io;
       vi.spyOn(console, 'log').mockImplementation(text => output.push(String(text)));
       vi.spyOn(console, 'error').mockImplementation(text => output.push(String(text)));
       const finished = new Promise<number>((resolve, reject) => { route.complete = resolve; route.fail = reject; });
-      process.argv = [process.execPath, 'fixture-bellox', 'pm', ...args, '--json'];
+      process.argv = [process.execPath, 'fixture-bellox', command, ...args, '--json'];
       process.exitCode = undefined;
       vi.resetModules();
       await import('../index');
       const code = await finished;
       // Let the router assign the handler's returned exit code before restoring argv.
       await Promise.resolve();
-      expect(process.exitCode).toBe(code);
+      expect(process.exitCode ?? 0).toBe(code);
       expect(output).toHaveLength(1);
       return { code, receipt: JSON.parse(output[0]) as Record<string, unknown> };
     };
@@ -99,6 +113,9 @@ describe('PM commands through the public CLI router', () => {
       directory: f.workspace, agent: 'codex', approvedNewDirectoryCreation: false,
       commanderId: projectId, isSuperSession: true,
     });
+    expect(await run(['list'], 'commander')).toMatchObject({ code: 0, receipt: {
+      commanders: [{ id: projectId, name: 'Fixture Project PM', workspace: f.workspace }],
+    } });
     const roster = await readProjectManagers(f.home);
     expect(roster).toHaveLength(1);
     expect(await run(['list'])).toEqual({ code: 0, receipt: {
@@ -106,7 +123,9 @@ describe('PM commands through the public CLI router', () => {
     } });
 
     const memory = rolePaths(f.home, projectId);
-    expect(await readFile(memory.roleFile, 'utf8')).toContain(PROJECT_MANAGER_INSTRUCTIONS);
+    const role = await readFile(memory.roleFile, 'utf8');
+    expect(role).toContain(PROJECT_MANAGER_INSTRUCTIONS);
+    expect(role).toContain('Your exact reply label is "Fixture Project PM:".');
     await writeFile(memory.working, 'Retain the current Project decisions.\n');
     await writeFile(memory.longTerm, 'Retain the durable Project history.\n');
     expect(await run(['show', projectId])).toMatchObject({ code: 0, receipt: {

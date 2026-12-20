@@ -14,13 +14,13 @@ const options = {
   sessionId: 'fixture-session',
   tabId: 't.fixture-pm',
 };
-const header = 'PM: Example Project, session fixture-session.';
+const header = 'PM: Example Project PM, session fixture-session.';
 
 function document(line?: string, extra: Record<string, unknown> = {}) {
   return { content: {
     revisionId: 'fixture-revision',
     tabs: line ? [{
-      tabProperties: { tabId: options.tabId, title: options.projectName },
+      tabProperties: { tabId: options.tabId, title: `${options.projectName} PM` },
       documentTab: { body: { content: [{ paragraph: { elements: [{ textRun: { content: `${line}\n` } }] } }] } },
     }] : [],
     ...extra,
@@ -65,7 +65,7 @@ describe('project-manager Hub tabs through gwscli', () => {
     ]);
     const requests = calls[2].filter((arg) => arg.startsWith('--requests=')).map((arg) => JSON.parse(arg.slice('--requests='.length)));
     expect(requests).toEqual([
-      { addDocumentTab: { tabProperties: { tabId: options.tabId, title: options.projectName } } },
+      { addDocumentTab: { tabProperties: { tabId: options.tabId, title: `${options.projectName} PM` } } },
       { insertText: { location: { tabId: options.tabId, index: 1 }, text: `${header}\nProject: fixture-project\n\nAdd a comment here to give this project manager a task.\n` } },
     ]);
     expect(requests[1].insertText.text.split('\n')[0]).toMatch(/^PM: ([^,]+), session ([\w-]+)\.(?:\s|$)/);
@@ -122,7 +122,7 @@ describe('project-manager Hub tabs through gwscli', () => {
     expect(update).toContain('--writeControl={"requiredRevisionId":"fixture-revision"}');
     expect(update.filter((arg) => arg.startsWith('--requests=')).map((arg) => JSON.parse(arg.slice('--requests='.length)))).toEqual([
       { insertText: { location: { tabId: options.tabId, index: 1 }, text: 'Archived ' } },
-      { updateDocumentTabProperties: { tabProperties: { tabId: options.tabId, title: 'Archived: Example Project' }, fields: 'title' } },
+      { updateDocumentTabProperties: { tabProperties: { tabId: options.tabId, title: 'Archived: Example Project PM' }, fields: 'title' } },
     ]);
     expect(`Archived ${header}`).not.toMatch(/^PM: ([^,]+), session ([\w-]+)\.(?:\s|$)/);
   });
@@ -142,12 +142,22 @@ describe('project-manager Hub tabs through gwscli', () => {
     expect((await missingRevision.calls()).length).toBe(2);
   });
 
-  it('normalizes commas and newlines in the display name without changing the session ID', async () => {
-    const normalized = 'PM: Example  Project, session fixture-session.';
+  it('keeps punctuation in the Project name so the roster and reply label agree', async () => {
+    const exact = 'PM: Example, Project PM, session fixture-session.';
     const fake = await fixture({
-      'docs read_doc': [{ stdout: document() }, { stdout: document(normalized) }],
+      'docs read_doc': [{ stdout: document() }, { stdout: document(exact) }],
       'docs update_doc': { stdout: { replies: [{}, {}] } },
     });
-    await createProjectManagerTab({ ...options, projectName: 'Example,\n Project' }, fake);
+    await createProjectManagerTab({ ...options, projectName: 'Example, Project' }, fake);
+    const update = (await fake.calls()).find(call => call[1] === 'update_doc')!;
+    const requests = update.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice('--requests='.length)));
+    expect(requests[0].addDocumentTab.tabProperties.title).toBe('Example, Project PM');
+    expect(requests[1].insertText.text.split('\n')[0]).toBe(exact);
+  });
+
+  it('refuses a multiline name before writing a misleading header', async () => {
+    const fake = await fixture({});
+    await expect(createProjectManagerTab({ ...options, projectName: 'Example\nProject' }, fake)).rejects.toThrow();
+    await expect(fake.calls()).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });

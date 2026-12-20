@@ -1,4 +1,5 @@
-import { handleSessionCommand, type MachineCommandDependencies } from '../commands/machine';
+import { createDefaultClient, handleSessionCommand, type MachineCommandDependencies } from '../commands/machine';
+import { projectManagerName } from '../agentContext/projectManager';
 import { LocalSessionInspectReceiptSchema, type LocalSessionInspectReceipt } from '../daemon/localSessionClient';
 
 export type ProjectManagerSessionOptions = {
@@ -6,6 +7,8 @@ export type ProjectManagerSessionOptions = {
   path: string;
   provider?: string;
   roleId?: string;
+  /** The Project name used to prepare the role before the provider is started. */
+  expectedProjectName?: string;
 };
 
 export type ProjectManagerSession = {
@@ -14,6 +17,18 @@ export type ProjectManagerSession = {
 };
 
 export type ProjectManagerSessionDependencies = Omit<MachineCommandDependencies, 'output' | 'setExitCode'>;
+
+/** Resolve the account's real Project before writing a role or launching an agent. */
+export async function resolveProjectManagerProject(
+  projectId: string,
+  dependencies: Pick<ProjectManagerSessionDependencies, 'createClient'> = {},
+): Promise<{ id: string; name: string }> {
+  const client = await (dependencies.createClient ?? createDefaultClient)();
+  const project = await client.resolveProject(projectId);
+  if (project.id !== projectId) throw new Error('The account returned a different Project. Use its exact Project ID.');
+  projectManagerName(project.name);
+  return { id: project.id, name: project.name };
+}
 
 /** A partial create can leave a real session; callers must retain its identity. */
 export class ProjectManagerSessionError extends Error {
@@ -76,6 +91,18 @@ export async function createProjectManagerSession(
     throw new ProjectManagerSessionError(
       'The created session did not confirm the requested Project.', receipt,
       typeof receipt.sessionId === 'string' ? receipt.sessionId : undefined,
+    );
+  }
+  if (options.expectedProjectName !== undefined && project.name !== options.expectedProjectName) {
+    throw new ProjectManagerSessionError(
+      'The Project name changed during PM creation. Remove the incomplete PM, then create it with the current Project name.',
+      receipt, receipt.sessionId,
+    );
+  }
+  if (record(receipt.commander)?.name !== projectManagerName(project.name)) {
+    throw new ProjectManagerSessionError(
+      'The session did not confirm the canonical Project PM name. Remove the incomplete PM and check its preserved role file.',
+      receipt, receipt.sessionId,
     );
   }
   return { sessionId: receipt.sessionId, projectName: project.name };

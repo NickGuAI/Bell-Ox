@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { projectManagerName } from '../agentContext/projectManager';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { createWorkspace } from '../google/workspace.js';
 
@@ -25,16 +26,9 @@ export interface ProjectManagerTab {
 type Raw = Record<string, unknown>;
 const record = (value: unknown): value is Raw => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function titleFor(name: string): string {
-  const title = name.replace(/[\r\n,]+/g, ' ').trim();
-  if (!title) throw new Error('The Project needs a name for its Hub tab.');
-  return title;
-}
-
 function headerFor(name: string, sessionId: string): string {
   if (!/^[\w-]+$/.test(sessionId)) throw new Error('Invalid project-manager session ID.');
-  // This is the routing line read by hub/scripts/watch_comments.py (PM_LINE).
-  return `PM: ${titleFor(name)}, session ${sessionId}.`;
+  return `PM: ${projectManagerName(name)}, session ${sessionId}.`;
 }
 
 function findTab(tabs: unknown, tabId: string): Raw | undefined {
@@ -95,7 +89,7 @@ export async function createProjectManagerTab(
     if (firstLine(existing) !== header) throw new Error(`Hub tab ${tabId} belongs to a different session; it was not changed.`);
   } else {
     await update(gwscli, hub.documentId, [
-      { addDocumentTab: { tabProperties: { tabId, title: titleFor(projectName) } } },
+      { addDocumentTab: { tabProperties: { tabId, title: projectManagerName(projectName) } } },
       { insertText: { location: { tabId, index: 1 }, text: `${header}\nProject: ${projectId}\n\nAdd a comment here to give this project manager a task.\n` } },
     ]);
     const after = await readDocument(gwscli, hub.documentId);
@@ -127,7 +121,7 @@ export async function archiveProjectManagerTab(
   }
   await update(gwscli, hub.documentId, [
     { insertText: { location: { tabId, index: 1 }, text: 'Archived ' } },
-    { updateDocumentTabProperties: { tabProperties: { tabId, title: `Archived: ${titleFor(projectName)}` }, fields: 'title' } },
+    { updateDocumentTabProperties: { tabProperties: { tabId, title: `Archived: ${projectManagerName(projectName)}` }, fields: 'title' } },
   ], before.revisionId);
   const after = await readDocument(gwscli, hub.documentId);
   const changed = findTab(after.tabs, tabId);

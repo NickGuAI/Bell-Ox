@@ -81,19 +81,28 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "- Your follow-up job, and the comment delivery that covers your page, show completed runs in `bellox automation history ID --json`. A schedule in the list is not proof that it works.",
 ].join('\n');
 
+/** One exact display name and reply-label stem for the role and Hub tab. */
+export function projectManagerName(projectName: string): string {
+  if (!projectName.trim() || projectName !== projectName.trim() || /[\r\n\0]/.test(projectName)) {
+    throw new RoleMemoryError('invalid-role', 'The Project name must be one non-empty line without surrounding whitespace.');
+  }
+  return `${projectName} PM`;
+}
+
 /** Seed one Project's role and memory without changing any existing file. */
 export async function ensureProjectManagerRole(
   home: string,
-  options: { projectId: string; workspace: string },
+  options: { projectId: string; projectName: string; workspace: string },
 ): Promise<RolePaths> {
   if (!isRoleId(options.projectId) || options.projectId === OLDBLUE_ROLE_ID) {
     throw new RoleMemoryError('invalid-role', 'A project manager needs a Project ID (letters, digits, dot, dash or underscore), not oldblue.');
   }
+  const name = projectManagerName(options.projectName);
   return ensureRoleFolder(home, {
     id: options.projectId,
-    name: `${options.projectId} PM`,
+    name,
     workspace: options.workspace,
     role: 'Project manager',
-    instructions: PROJECT_MANAGER_INSTRUCTIONS,
+    instructions: `${PROJECT_MANAGER_INSTRUCTIONS}\n\nYour exact reply label is ${JSON.stringify(`${name}:`)}. Start every reply with this label.`,
   });
 }

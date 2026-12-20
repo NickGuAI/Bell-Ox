@@ -93,6 +93,7 @@ describe('PM command handler with session and gwscli stand-ins', () => {
       { id: projectId, projectName: 'Fixture Project', sessionId: 'fixture-session', hubTabId: tabId },
     ] });
     const paths = rolePaths(f.home, projectId);
+    expect(await readFile(paths.roleFile, 'utf8')).toContain('Your exact reply label is "Fixture Project PM:".');
     const working = Buffer.from('Working memory: retain this decision.\n');
     const longTerm = Buffer.from('Long-term memory: retained lesson.\n');
     await writeFile(paths.working, working);

@@ -12,7 +12,7 @@ import { handleProjectManagerCommand } from './command';
 const directories: string[] = [];
 export const projectId = 'fixture-project';
 export const tabId = 't.pm_00000000000040008000000000000000';
-export const header = 'PM: Fixture Project, session fixture-session.';
+export const header = 'PM: Fixture Project PM, session fixture-session.';
 
 export function hubDocument(line?: string) {
   return { content: { revisionId: 'fixture-revision', tabs: line ? [{
@@ -32,7 +32,7 @@ export async function fixture(scenario: Record<string, unknown> = {}) {
   let session = {
     id: 'fixture-session', active: true, projectId,
     metadata: { machineId: 'fixture-machine', path: workspace, commanderId: projectId,
-      commanderName: `${projectId} PM`, commanderPath: role.roleFile,
+      commanderName: 'Fixture Project PM', commanderPath: role.roleFile,
       commanderWorkspace: workspace, commanderAgentContextPath: join(role.root, 'agentcontext'),
       lifecycleState: 'running', isSuperSession: true },
   };

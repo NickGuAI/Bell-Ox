@@ -7,6 +7,7 @@ import {
   archiveProjectManagerSession,
   createProjectManagerSession,
   inspectProjectManagerSession,
+  resolveProjectManagerProject,
   ProjectManagerSessionError,
 } from './sessions';
 
@@ -16,7 +17,7 @@ function fixture() {
     id: 'fixture-session', active: true, projectId: project.id,
     metadata: {
       machineId: 'fixture-machine', path: '/work/fixture-project',
-      commanderId: project.id, commanderName: project.name,
+      commanderId: project.id, commanderName: `${project.name} PM`,
       commanderPath: '/work/bellox/commanders/fixture-project/COMMANDER.md',
       commanderWorkspace: '/work/fixture-project',
       commanderAgentContextPath: '/work/bellox/commanders/fixture-project/agentcontext',
@@ -64,6 +65,45 @@ function fixture() {
 }
 
 describe('project manager session lifecycle adapter', () => {
+  it('resolves the exact account Project name without launching a provider', async () => {
+    const f = fixture();
+    await expect(resolveProjectManagerProject(f.project.id, f.dependencies))
+      .resolves.toEqual({ id: f.project.id, name: f.project.name });
+    expect(f.client.resolveProject).toHaveBeenCalledExactlyOnceWith(f.project.id);
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+    expect(f.client.setSessionProject).not.toHaveBeenCalled();
+  });
+
+  it('rejects a different account Project before preparing its role', async () => {
+    const f = fixture();
+    f.client.resolveProject.mockResolvedValueOnce({ ...f.project, id: 'another-project' });
+    await expect(resolveProjectManagerProject(f.project.id, f.dependencies)).rejects.toThrow('different Project');
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+  });
+
+  it.each(['', ' Project', 'Project ', 'Project\nName', 'Project\0Name'])(
+    'rejects a Project name that cannot be used as its exact role name: %j', async (name) => {
+      const f = fixture();
+      f.client.resolveProject.mockResolvedValueOnce({ ...f.project, name });
+      await expect(resolveProjectManagerProject(f.project.id, f.dependencies)).rejects.toThrow();
+      expect(f.createLocalSession).not.toHaveBeenCalled();
+    },
+  );
+
+  it('preserves a valid Project name with commas during preflight', async () => {
+    const f = fixture();
+    f.client.resolveProject.mockResolvedValueOnce({ ...f.project, name: 'Docs, Sheets and Drive' });
+    await expect(resolveProjectManagerProject(f.project.id, f.dependencies))
+      .resolves.toEqual({ id: f.project.id, name: 'Docs, Sheets and Drive' });
+  });
+
+  it('reports a Project lookup failure without preparing or launching a session', async () => {
+    const f = fixture();
+    f.client.resolveProject.mockRejectedValueOnce(new Error('Project not found'));
+    await expect(resolveProjectManagerProject(f.project.id, f.dependencies)).rejects.toThrow('Project not found');
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+  });
+
   it('creates a pinned local session with its Project and memory role through the existing command', async () => {
     const f = fixture();
     await expect(createProjectManagerSession({ projectId: f.project.id, path: '/work/fixture-project' }, f.dependencies))
@@ -74,6 +114,27 @@ describe('project manager session lifecycle adapter', () => {
       approvedNewDirectoryCreation: false, commanderId: f.project.id, isSuperSession: true,
     });
     expect(f.client.setSessionProject).toHaveBeenCalledExactlyOnceWith('fixture-session', f.project.id);
+  });
+
+  it('retains the created session ID if the Project name changed after role preflight', async () => {
+    const f = fixture();
+    const selected = await resolveProjectManagerProject(f.project.id, f.dependencies);
+    f.client.resolveProject.mockResolvedValueOnce({ ...f.project, name: 'Renamed Project' });
+    const failure = await createProjectManagerSession({ projectId: selected.id, path: '/work/fixture-project',
+      expectedProjectName: selected.name }, f.dependencies).catch(error => error);
+    expect(failure).toBeInstanceOf(ProjectManagerSessionError);
+    expect(failure).toMatchObject({ sessionId: 'fixture-session', message: expect.stringContaining('name changed'),
+      receipt: { type: 'session-created', project: { name: 'Renamed Project' } } });
+    expect(f.createLocalSession).toHaveBeenCalledOnce();
+  });
+
+  it('retains the session ID when the persisted role name is not the canonical PM name', async () => {
+    const f = fixture();
+    f.session().metadata.commanderName = 'Custom manager';
+    const failure = await createProjectManagerSession({ projectId: f.project.id, path: '/work/fixture-project' }, f.dependencies)
+      .catch(error => error);
+    expect(failure).toBeInstanceOf(ProjectManagerSessionError);
+    expect(failure).toMatchObject({ sessionId: 'fixture-session', message: expect.stringContaining('canonical Project PM name') });
   });
 
   it('passes the requested provider without launching a second session', async () => {

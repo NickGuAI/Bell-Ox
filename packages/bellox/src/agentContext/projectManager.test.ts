@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseCommanderIdentity } from './commanderContext';
-import { ensureProjectManagerRole, PROJECT_MANAGER_INSTRUCTIONS } from './projectManager';
+import { ensureProjectManagerRole, projectManagerName, PROJECT_MANAGER_INSTRUCTIONS } from './projectManager';
 
 describe('generic Project manager role', () => {
   let home: string;
@@ -17,16 +17,22 @@ describe('generic Project manager role', () => {
     expect(PROJECT_MANAGER_INSTRUCTIONS).toBe(markdown.slice(markdown.indexOf('\n') + 1).trim());
   });
 
+  it('derives the exact PM name without stripping commas or changing whitespace', () => {
+    expect(projectManagerName('Research, Launch')).toBe('Research, Launch PM');
+    expect(projectManagerName('Fixture  Project')).toBe('Fixture  Project PM');
+  });
+
   it('creates a separate role and memory for each Project without reading Hub or PM records', async () => {
-    const first = await ensureProjectManagerRole(home, { projectId: 'fixture-alpha', workspace: join(home, 'work-alpha') });
-    const second = await ensureProjectManagerRole(home, { projectId: 'fixture-beta', workspace: join(home, 'work-beta') });
+    const first = await ensureProjectManagerRole(home, { projectId: 'fixture-alpha', projectName: 'Fixture Alpha', workspace: join(home, 'work-alpha') });
+    const second = await ensureProjectManagerRole(home, { projectId: 'fixture-beta', projectName: 'Fixture Beta', workspace: join(home, 'work-beta') });
     const markdown = await readFile(first.roleFile, 'utf8');
     expect(parseCommanderIdentity(markdown)).toEqual({
-      name: 'fixture-alpha PM', workspace: join(home, 'work-alpha'), role: 'Project manager',
+      name: 'Fixture Alpha PM', workspace: join(home, 'work-alpha'), role: 'Project manager',
     });
     expect(markdown).toContain(PROJECT_MANAGER_INSTRUCTIONS);
+    expect(markdown).toContain('Your exact reply label is "Fixture Alpha PM:".');
     expect(parseCommanderIdentity(await readFile(second.roleFile, 'utf8'))).toEqual({
-      name: 'fixture-beta PM', workspace: join(home, 'work-beta'), role: 'Project manager',
+      name: 'Fixture Beta PM', workspace: join(home, 'work-beta'), role: 'Project manager',
     });
     expect(first.root).not.toBe(second.root);
     for (const paths of [first, second]) {
@@ -41,7 +47,7 @@ describe('generic Project manager role', () => {
   });
 
   it('preserves custom role instructions and all three memory files on repeated ensure', async () => {
-    const options = { projectId: 'fixture-alpha', workspace: join(home, 'work-alpha') };
+    const options = { projectId: 'fixture-alpha', projectName: 'Fixture Alpha', workspace: join(home, 'work-alpha') };
     const paths = await ensureProjectManagerRole(home, options);
     const contents = new Map([
       [paths.roleFile, `${await readFile(paths.roleFile, 'utf8')}\nCustom Project rules remain.\n`],
@@ -56,7 +62,14 @@ describe('generic Project manager role', () => {
 
   it.each(['oldblue', '', '../outside', '/outside', 'fixture/child', 'fixture\\child'])(
     'rejects invalid or reserved Project ID %j before writing files', async (projectId) => {
-      await expect(ensureProjectManagerRole(home, { projectId, workspace: join(home, 'work') }))
+      await expect(ensureProjectManagerRole(home, { projectId, projectName: 'Fixture Project', workspace: join(home, 'work') }))
+        .rejects.toMatchObject({ code: 'invalid-role' });
+      expect(await readdir(home)).toEqual([]);
+    });
+
+  it.each(['', '   ', ' Leading', 'Trailing ', 'First\nSecond', 'First\rSecond', 'First\0Second'])(
+    'rejects invalid Project name %j before writing files', async (projectName) => {
+      await expect(ensureProjectManagerRole(home, { projectId: 'fixture-project', projectName, workspace: join(home, 'work') }))
         .rejects.toMatchObject({ code: 'invalid-role' });
       expect(await readdir(home)).toEqual([]);
     });

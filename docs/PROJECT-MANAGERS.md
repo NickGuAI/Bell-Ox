@@ -25,7 +25,11 @@ bellox pm remove PROJECT_ID --json
 ```
 
 There is one active PM per Project on this machine. Its PM ID and memory role
-ID are the Project ID. `create` uses the existing session command with a local,
+ID are the Project ID. The role's display name, Hub tab title and first-line
+label all use `<projectName> PM`. Replies start with `<projectName> PM:` so the
+watcher recognizes them as agent replies. The Project name is resolved before
+starting the session; the record keeps the original `projectName` field.
+`create` uses the existing session command with a local,
 persistent session and that role. The role embeds the checked-in
 `roles/project-manager.md` guide; a drift test keeps the shipped text equal to
 the guide. It creates the Hub tab through `gwscli docs
@@ -38,7 +42,11 @@ Repeating `create` with the same active PM, workspace and provider reuses its
 record. Different settings require removal first. The role file and memory
 are preserved, including on recreation. To change the workspace, update the
 workspace field in the retained role file before recreating; BellOx refuses
-to launch with a workspace that disagrees with that file.
+to launch with a workspace that disagrees with that file. The retained role's
+name must also match `<projectName> PM`; a mismatch is reported before launch
+so a custom or renamed role cannot cause the watcher to echo agent replies.
+After a Project rename, update the retained role's reply label as well as its
+name before recreating the PM; BellOx keeps user-edited instructions unchanged.
 
 `show` returns the saved record, working and long-term memory, and live session
 details when the local daemon is available. The last task is the latest user

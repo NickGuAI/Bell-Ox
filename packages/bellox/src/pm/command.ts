@@ -5,12 +5,12 @@ import { parseArgs } from 'node:util';
 import { HAPPYHERD_MACHINE_SESSION_PROVIDERS } from '@happyherd/wire';
 import { belloxHome } from '../artifacts/record.js';
 import { parseCommanderIdentity } from '../agentContext/commanderContext';
-import { ensureProjectManagerRole } from '../agentContext/projectManager';
+import { ensureProjectManagerRole, projectManagerName } from '../agentContext/projectManager';
 import { readRoleMemory } from '../memory/roles.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { archiveProjectManagerTab, createProjectManagerTab, type ProjectManagerHub } from './hub.js';
 import { projectManagerPath, readProjectManager, readProjectManagers, withProjectManagerLock, writeProjectManager, type ProjectManagerRecord } from './records.js';
-import { archiveProjectManagerSession, createProjectManagerSession, inspectProjectManagerSession, ProjectManagerSessionError, type ProjectManagerSessionDependencies } from './sessions';
+import { archiveProjectManagerSession, createProjectManagerSession, inspectProjectManagerSession, resolveProjectManagerProject, ProjectManagerSessionError, type ProjectManagerSessionDependencies } from './sessions';
 
 export const PM_HELP = `bellox pm - Project managers, their sessions, Hub tabs and memory
 
@@ -30,8 +30,9 @@ among the session's 100 most recent messages when the daemon is available.
 Remove stops and archives the session and its workers, disables its Hub tab's
 routing, and keeps the tab's discussion, PM record and all memory. If create or
 remove is interrupted, run remove again before creating a replacement. Existing
-role instructions and memory are preserved; use their saved workspace when
-recreating a PM, or update the role's workspace before creating it.`;
+role instructions and memory are preserved. The role name must be <Project name> PM
+and its workspace must match. Update those retained fields before recreating
+a PM after a Project rename or workspace change.`;
 
 export interface ProjectManagerCommandIO {
   home?: string;
@@ -70,6 +71,18 @@ function lastTask(messages: Awaited<ReturnType<typeof inspectProjectManagerSessi
   return null;
 }
 
+async function ensureMatchingRole(home: string, projectId: string, projectName: string, workspace: string): Promise<void> {
+  const role = await ensureProjectManagerRole(home, { projectId, projectName, workspace });
+  const identity = parseCommanderIdentity(await readFile(role.roleFile, 'utf8'));
+  if (identity.workspace !== workspace) {
+    throw new CommandError('workspace-mismatch', `The preserved role at ${role.roleFile} names a different workspace. Use that workspace or update its workspace field, then remove the incomplete PM record and create again. Its memory has not changed.`);
+  }
+  const name = projectManagerName(projectName);
+  if (identity.name !== name) {
+    throw new CommandError('name-mismatch', `The preserved role at ${role.roleFile} must be named "${name}". Update its name field, then remove the incomplete PM record and create again. Its instructions and memory have not changed.`);
+  }
+}
+
 /** Router handler: usage exits 2, operational errors 1, one JSON receipt per call. */
 export async function handleProjectManagerCommand(args: readonly string[], io: ProjectManagerCommandIO = {}): Promise<number> {
   const print = io.print ?? console.log;
@@ -91,8 +104,8 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
     if (action === 'list') {
       const projectManagers = await readProjectManagers(home);
       receipt({ schemaVersion: 1, type: 'pm-list', projectManagers }, [
-        'ID\tPROJECT\tSESSION\tHUB TAB',
-        ...projectManagers.map(pm => `${pm.id}\t${pm.projectName}\t${pm.sessionId}\t${pm.hubTabUrl}`),
+        'ID\tPM\tPROJECT\tSESSION\tHUB TAB',
+        ...projectManagers.map(pm => `${pm.id}\t${projectManagerName(pm.projectName)}\t${pm.projectName}\t${pm.sessionId}\t${pm.hubTabUrl}`),
       ].join('\n'));
       return 0;
     }
@@ -115,7 +128,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
         }
       }
       receipt({ schemaVersion: 1, type: 'pm-show', projectManager: pm, session, memory, lastTask: task, lastTaskWindow: 100 },
-        `${pm.id}: ${pm.projectName} (${pm.status})\nSession: ${pm.sessionId ?? 'not created'}\nHub tab: ${pm.hubTabUrl ?? 'not created'}\nMemory: ${memory ? `${memory.working.path}\n${memory.longTerm.path}` : 'not created'}\nLast task (latest 100 messages): ${task?.text ?? 'unavailable or none in this window'}`);
+        `${projectManagerName(pm.projectName)} (${pm.id}; ${pm.status})\nSession: ${pm.sessionId ?? 'not created'}\nHub tab: ${pm.hubTabUrl ?? 'not created'}\nMemory: ${memory ? `${memory.working.path}\n${memory.longTerm.path}` : 'not created'}\nLast task (latest 100 messages): ${task?.text ?? 'unavailable or none in this window'}`);
       return 0;
     }
     const pmId = action === 'create' ? values.project : id;
@@ -137,7 +150,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
           pm = { ...pm, status: 'removed', updatedAt: new Date().toISOString() };
           await writeProjectManager(home, pm);
         }
-        receipt({ schemaVersion: 1, type: 'pm-removed', projectManager: pm, memoryKept: true }, `Removed ${pm.id}. Its session is archived; its memory and Hub discussion are kept.`);
+        receipt({ schemaVersion: 1, type: 'pm-removed', projectManager: pm, memoryKept: true }, `Removed ${projectManagerName(pm.projectName)} (${pm.id}). Its session is archived; its memory and Hub discussion are kept.`);
       });
       return 0;
     }
@@ -150,25 +163,26 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
       const saved = await readProjectManager(home, pmId);
       if (saved?.status === 'active') {
         if (saved.path !== path || saved.provider !== provider) throw new CommandError('exists', 'This Project already has a PM with different settings. Remove it before creating a replacement.');
-        receipt({ schemaVersion: 1, type: 'pm-created', projectManager: saved, created: false }, `Reused ${saved.id}: ${saved.hubTabUrl}`);
+        const project = await resolveProjectManagerProject(pmId, io.sessions);
+        if (project.name !== saved.projectName) throw new CommandError('name-mismatch', 'This Project was renamed. Remove its PM and update the retained role name before creating a replacement.');
+        await ensureMatchingRole(home, pmId, project.name, path);
+        receipt({ schemaVersion: 1, type: 'pm-created', projectManager: saved, created: false }, `Reused ${projectManagerName(saved.projectName)} (${saved.id}): ${saved.hubTabUrl}`);
         return;
       }
       if (saved && saved.status !== 'removed') throw new CommandError('incomplete', `PM ${pmId} has an incomplete operation. Run bellox pm remove ${pmId} before creating a replacement.`);
       const hub = await io.readHub?.(home);
       if (!hub) throw new CommandError('setup-required', 'No Hub is selected. Run bellox hub ensure first.');
+      const project = await resolveProjectManagerProject(pmId, io.sessions);
       const at = new Date().toISOString();
-      let pm: ProjectManagerRecord = { schemaVersion: 1, id: pmId, projectId: pmId, projectName: pmId,
+      let pm: ProjectManagerRecord = { schemaVersion: 1, id: pmId, projectId: pmId, projectName: project.name,
         path, provider, memoryRoleId: pmId, status: 'creating', sessionId: null,
         hubAccount: hub.account, hubDocumentId: hub.documentId, hubTabId: null, hubTabUrl: null,
         createdAt: at, updatedAt: at };
       await writeProjectManager(home, pm);
-      const role = await ensureProjectManagerRole(home, { projectId: pmId, workspace: path });
-      if (parseCommanderIdentity(await readFile(role.roleFile, 'utf8')).workspace !== path) {
-        throw new CommandError('workspace-mismatch', `The preserved role at ${role.roleFile} names a different workspace. Use that workspace or update its workspace field, then remove the incomplete PM record and create again. Its memory has not changed.`);
-      }
+      await ensureMatchingRole(home, pmId, project.name, path);
       try {
-        const created = await createProjectManagerSession({ projectId: pmId, path, provider, roleId: pmId }, io.sessions);
-        pm = { ...pm, sessionId: created.sessionId, projectName: created.projectName,
+        const created = await createProjectManagerSession({ projectId: pmId, path, provider, roleId: pmId, expectedProjectName: project.name }, io.sessions);
+        pm = { ...pm, sessionId: created.sessionId,
           hubTabId: `t.pm_${randomUUID().replace(/-/g, '')}`, updatedAt: new Date().toISOString() };
         await writeProjectManager(home, pm);
         const tab = await createProjectManagerTab({ hub, projectId: pmId, projectName: pm.projectName,
@@ -187,7 +201,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
         }
         throw new CommandError('incomplete', `${cause instanceof Error ? cause.message : 'PM creation failed.'} Saved PM ${pmId}; run bellox pm remove ${pmId} before creating a replacement.`);
       }
-      receipt({ schemaVersion: 1, type: 'pm-created', projectManager: pm, created: true }, `Created ${pm.id}: session ${pm.sessionId}\n${pm.hubTabUrl}`);
+      receipt({ schemaVersion: 1, type: 'pm-created', projectManager: pm, created: true }, `Created ${projectManagerName(pm.projectName)} (${pm.id}): session ${pm.sessionId}\n${pm.hubTabUrl}`);
     });
     return 0;
   } catch (cause) {
