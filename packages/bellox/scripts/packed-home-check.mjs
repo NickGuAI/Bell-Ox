@@ -25,10 +25,36 @@ const isWindows = process.platform === 'win32';
 const guardSource = `'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const childProcess = require('node:child_process');
+const { syncBuiltinESMExports } = require('node:module');
 const { fileURLToPath } = require('node:url');
 const forbidden = JSON.parse(process.env.BELLOX_GUARD_PATHS || '[]').map((entry) => path.resolve(entry).toLowerCase());
 const log = process.env.BELLOX_GUARD_LOG;
+const traceLog = process.env.BELLOX_SUBPROCESS_TRACE;
 const append = fs.appendFileSync;
+function traceProbe(event) {
+  try { append(traceLog, JSON.stringify({ pid: process.pid, at: Date.now(), ...event }) + '\\n'); }
+  catch { /* Diagnostics must not alter the command's result. */ }
+}
+const originalExecSync = childProcess.execSync;
+childProcess.execSync = function tracedExecSync(...args) {
+  const command = args[0];
+  if (!traceLog || typeof command !== 'string' || !/^powershell(?:\\.exe)?\\s/i.test(command)) {
+    return originalExecSync.apply(this, args);
+  }
+  const started = Date.now();
+  traceProbe({ event: 'start', command });
+  try {
+    const result = originalExecSync.apply(this, args);
+    traceProbe({ event: 'end', command, elapsedMs: Date.now() - started, status: 0 });
+    return result;
+  } catch (error) {
+    traceProbe({ event: 'end', command, elapsedMs: Date.now() - started, status: error.status ?? null, signal: error.signal ?? null, code: error.code ?? null });
+    throw error;
+  }
+};
+// Named ESM imports must observe the same forwarding wrapper as require().
+syncBuiltinESMExports();
 function check(value) {
   let text;
   if (typeof value === 'string') text = value;
@@ -105,6 +131,25 @@ function isAlive(pid) {
   }
 }
 
+function fixtureLogDiagnostics(belloxHome, traceLog) {
+  const sections = [];
+  try {
+    const logs = join(belloxHome, 'logs');
+    const files = readdirSync(logs).filter((file) => file.endsWith('.log')).sort().slice(-4);
+    if (files.length === 0) sections.push('No fixture CLI or daemon logs were written.');
+    // Only this test's synthetic home, with bounded output before cleanup.
+    sections.push(...files.map((file) => `Fixture log ${file} (last 8192 characters):\n${readFileSync(join(logs, file), 'utf8').slice(-8192)}`));
+  } catch (error) {
+    sections.push(`Could not read fixture CLI diagnostics: ${error.message}`);
+  }
+  try {
+    sections.push(`Fixture PowerShell trace (last 8192 characters):\n${readFileSync(traceLog, 'utf8').slice(-8192)}`);
+  } catch (error) {
+    sections.push(`Could not read fixture PowerShell trace: ${error.message}`);
+  }
+  return sections.join('\n');
+}
+
 // Stop a command and everything it started, as Ctrl-C does in a terminal.
 function stopTree(child) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -127,10 +172,12 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
   const forbidden = [join(home, '.happyherd'), join(home, '.happy'), ...decoys];
   const guard = join(root, 'guard.cjs');
   const guardLog = join(root, 'guard.log');
+  const traceLog = join(home, 'subprocess-trace.log');
   const belloxHome = join(home, '.bellox');
   mkdirSync(home);
   writeFileSync(guard, guardSource);
   writeFileSync(guardLog, '');
+  writeFileSync(traceLog, '');
   const children = [];
   t.after(() => {
     for (const child of children) stopTree(child);
@@ -146,11 +193,13 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
 
   let tarball = process.env.BELLOX_TARBALL && resolve(process.env.BELLOX_TARBALL);
   if (!tarball) {
+    console.log('[packed-home] Packing tarball');
     const packed = spawnSync(process.execPath, [npmCli, 'pack', '--json', '--foreground-scripts=false', '--pack-destination', root], {
       cwd: packageRoot, encoding: 'utf8', maxBuffer: 1 << 26,
     });
     assert.equal(packed.status, 0, packed.stderr);
     tarball = join(root, JSON.parse(packed.stdout)[0].filename);
+    console.log('[packed-home] Tarball packed');
   }
 
   // A minimal environment: no inherited provider, HappyHerd or BellOx settings.
@@ -180,12 +229,15 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     NODE_OPTIONS: `--require ${JSON.stringify(guard)}`,
     BELLOX_GUARD_PATHS: JSON.stringify(forbidden),
     BELLOX_GUARD_LOG: guardLog,
+    BELLOX_SUBPROCESS_TRACE: traceLog,
   });
 
+  console.log('[packed-home] Installing tarball with lifecycle scripts and filesystem guard');
   const install = spawnSync(process.execPath, [npmCli, 'install', '--global', '--prefix', prefix, tarball], {
     cwd: root, env, encoding: 'utf8', maxBuffer: 1 << 26,
   });
   assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
+  console.log('[packed-home] Tarball installed');
 
   const bellox = (args, options = {}) => {
     const command = isWindows ? (process.env.ComSpec ?? 'cmd.exe') : join(binDirectory, 'bellox');
@@ -193,9 +245,15 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     return { command, args: commandArgs, options: { cwd: root, env, windowsVerbatimArguments: isWindows, ...options } };
   };
   const run = (...args) => {
+    const phase = `bellox ${args.join(' ')}`;
+    console.log(`[packed-home] Running ${phase}`);
     const { command, args: commandArgs, options } = bellox(args);
     const result = spawnSync(command, commandArgs, { ...options, encoding: 'utf8', timeout: 120_000, maxBuffer: 1 << 26 });
+    if (result.error || result.status !== 0) {
+      console.error(`[packed-home] ${phase} failed: ${result.error?.message ?? `exit ${result.status}, signal ${result.signal}`}\nstdout (last 8192 characters):\n${(result.stdout ?? '').slice(-8192)}\nstderr (last 8192 characters):\n${(result.stderr ?? '').slice(-8192)}\n${fixtureLogDiagnostics(belloxHome, traceLog)}`);
+    }
     assert.ifError(result.error);
+    console.log(`[packed-home] ${phase} exited ${result.status}`);
     return result;
   };
 
@@ -222,6 +280,7 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
   // The bundled local sync server runs from the installed package.
   const port = await freePort();
   const serverUrl = `http://127.0.0.1:${port}`;
+  console.log('[packed-home] Starting bundled local server');
   const serverCommand = bellox(['server', '--port', String(port), '--host', '127.0.0.1', '--no-persist']);
   const server = spawn(serverCommand.command, serverCommand.args, {
     ...serverCommand.options, detached: !isWindows, stdio: ['ignore', 'pipe', 'pipe'],
@@ -234,6 +293,7 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     assert.equal(server.exitCode, null, `bellox server exited:\n${serverOutput}`);
     return (await fetch(`${serverUrl}/`)).ok;
   }, 180_000);
+  console.log('[packed-home] Bundled local server is ready');
   assert.ok(existsSync(join(belloxHome, 'server-data')), 'server data must live in ~/.bellox');
 
   // Create an account on the local server and save it as this machine's sign-in.

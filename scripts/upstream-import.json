@@ -601,7 +601,7 @@
       },
       {
         "path": "packages/bellox/scripts/packed-home-check.mjs",
-        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive."
+        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines."
       },
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",
