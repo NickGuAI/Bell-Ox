@@ -48,21 +48,21 @@ A PM is the elephant: it keeps its memory and its record for the life of the Pro
 ## What is not here
 
 - Commander personas stay in HappyHerd: no persona names, personalities or persona files. A role has duties, not a character.
-- Each role signs its replies in the Hub with a role label, `OldBlue-agent:` or `<Project>-PM-agent:`, because every reply is posted with the user's own Google sign-in.
-- A role adds no permission. Every role follows the Hub's Global Rules, and anything other people will see, or that is hard to undo, waits for the user's yes.
+- Each posted Hub reply has one leading role label, `OldBlue-agent: ` or `<Project>-PM-agent: `. For watcher-delivered requests, the role returns a matching body-only `bellox-hub-reply` envelope; the watcher alone posts it and adds the label. Roles must not also post directly. Human text stays unmarked, including interior mentions of agent labels.
+- A role adds no permission. Every role follows the Hub's Global Rules and the user's authorized scope. A start-Project request permits its Project/PM handover, not unrelated tasks, schedules or permission changes.
 
 ## The commands these guides use
 
-State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command works yet: the runtime import, task point (b) in the [roadmap](../ROADMAP.md), brings the commands marked "As is" and the HappyHerd form of those marked "Adapted"; an "Adapted" command takes its BellOx form in the task point its row names, and the commands marked "New" are not built yet.
+Command details belong to [docs/COMMANDS.md](../docs/COMMANDS.md). Available commands do not by themselves prove automatic onboarding: OldBlue's Projects-tab route and setup handover must also be connected and tested. The role's bounded Project/PM handover is described in [oldblue.md](oldblue.md#create-a-project-and-its-pm).
 
 | Command | Used for | State |
 | --- | --- | --- |
-| `bellox setup` | First run: sign-in, Google, the BellOx Drive folder, OldBlue, the Hub | Adapted (c, e, f) |
-| `bellox oldblue ensure` | Start OldBlue, or reuse its session | Adapted (f) |
+| `bellox setup` | First run: sign-in, Google, the BellOx Drive folder and Hub | Built; automatic OldBlue handover is a separate integration |
+| `bellox oldblue ensure` | Start OldBlue, or reuse its session | Built; requires the local daemon and a ready provider |
 | `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | New (f), built; `bellox setup` runs ensure once the BellOx Drive folder is chosen |
-| `bellox hub watch` | Deliver comments to the PM that owns the page, post answers in the thread | New (f), not built yet; the author check comes in (g) |
+| `bellox hub watch --once --json` | Check authors, deliver one poll and post matching answer bodies in their threads | Built for PM tabs; Projects-to-OldBlue routing is a separate dependency |
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |
-| `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create, list, show and retire PMs | New (f), not built yet |
+| `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create/reuse, list, show and retire PMs | Built; IDs are Project IDs, list returns active `projectManagers`, create returns `projectManager.hubTabUrl` and sends no task |
 | `bellox session send`, `bellox session inspect` | Send a job from a file; read a session's recent messages | As is |
 | `bellox session side-chat create` | Start a worker or reviewer from the PM's session | Adapted (j): a CPU and memory check runs before the start |
 | `bellox session side-chat status`, `close` | Follow a worker or reviewer; close it | As is |

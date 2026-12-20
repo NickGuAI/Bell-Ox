@@ -763,12 +763,16 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/agentContext/oldBlue.onboarding.test.ts",
+        "reason": "Bounded scripted-provider proof of OldBlue Project/PM handover through real built CLI processes with synthetic account, daemon and Google boundaries; checks reuse, refusals and no direct posting."
+      },
+      {
         "path": "packages/bellox/src/agentContext/oldBlue.test.ts",
-        "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f). Verify the seeded OldBlue guide carries the agent reply marker rule."
+        "reason": "Checks OldBlue role seeding, guide parity and preservation, bootstrap reuse, authorized Project/PM handover and watcher-only body-envelope instructions."
       },
       {
         "path": "packages/bellox/src/agentContext/oldBlue.ts",
-        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md). Seed the OldBlue role with the leading OldBlue-agent marker rule for every Hub comment and reply."
+        "reason": "Embeds the OldBlue guide in its preserved role folder, including real Project/PM command receipts, reuse and refusal boundaries, and watcher-only body-envelope replies."
       },
       {
         "path": "packages/bellox/src/agentContext/projectManager.test.ts",
