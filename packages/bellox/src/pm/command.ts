@@ -38,8 +38,8 @@ export interface ProjectManagerCommandIO {
   home?: string;
   print?: (text: string) => void;
   error?: (text: string) => void;
-  /** Supplied by the router from the shared Hub record owner. */
-  readHub?: (home: string) => Promise<ProjectManagerHub | undefined>;
+  /** The shared Hub owner's SavedHub contract; this command never reads its file. */
+  readHub?: (home: string) => Promise<{ account: string; id: string; filled: boolean } | undefined>;
   gwscli?: Gwscli;
   sessions?: ProjectManagerSessionDependencies;
 }
@@ -170,8 +170,9 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
         return;
       }
       if (saved && saved.status !== 'removed') throw new CommandError('incomplete', `PM ${pmId} has an incomplete operation. Run bellox pm remove ${pmId} before creating a replacement.`);
-      const hub = await io.readHub?.(home);
-      if (!hub) throw new CommandError('setup-required', 'No Hub is selected. Run bellox hub ensure first.');
+      const savedHub = await io.readHub?.(home);
+      if (!savedHub?.filled) throw new CommandError('setup-required', 'No completed Hub is selected. Run bellox hub ensure first.');
+      const hub: ProjectManagerHub = { documentId: savedHub.id, account: savedHub.account };
       const project = await resolveProjectManagerProject(pmId, io.sessions);
       const at = new Date().toISOString();
       let pm: ProjectManagerRecord = { schemaVersion: 1, id: pmId, projectId: pmId, projectName: project.name,
@@ -205,9 +206,15 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
     });
     return 0;
   } catch (cause) {
-    const code = cause instanceof CommandError ? cause.code : (cause as { code?: string })?.code ?? 'failed';
-    const message = cause instanceof Error ? cause.message : 'The project manager operation failed.';
-    (json ? print : error)(json ? JSON.stringify({ error: message, code }) : message);
+    const details = cause as { code?: string; kind?: string; message?: unknown; hint?: unknown } | null;
+    const code = cause instanceof CommandError ? cause.code
+      : details?.kind === 'damaged-record' ? details.kind : details?.code ?? 'failed';
+    const message = cause instanceof Error ? cause.message
+      : details?.kind === 'damaged-record' && typeof details.message === 'string' ? details.message
+        : 'The project manager operation failed.';
+    const hint = typeof details?.hint === 'string' ? details.hint : undefined;
+    (json ? print : error)(json ? JSON.stringify({ error: message, code, ...(hint ? { hint } : {}) })
+      : [message, hint].filter(Boolean).join('\n'));
     return code === 'usage' ? 2 : 1;
   }
 }

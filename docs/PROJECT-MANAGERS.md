@@ -77,6 +77,12 @@ be null in incomplete or removed records. Active records require all fields.
 The Hub account and document are retained so removal targets the original tab
 even if the home's current Hub selection changes.
 
+The shared Hub owner supplies `readHub(home)` with `{ account, id, filled }`.
+PM creation maps `id` to `hubDocumentId` and `account` to `hubAccount`.
+A missing record or `filled: false` refuses creation before any session or
+Google call. A damaged record keeps its `damaged-record` error and recovery
+hint; the PM command never repairs or replaces the Hub owner's file.
+
 Creation saves the session and planned tab ID before attempting the Google
 write. A failed operation stays visible through `show`; run `remove` to clean
 it up before creating a replacement. Removal errors retain the `removing`

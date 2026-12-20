@@ -71,7 +71,9 @@ export async function fixture(scenario: Record<string, unknown> = {}) {
     ],
   }));
   const createClient = vi.fn(async () => client as unknown as MachineControlClient);
-  const readHub = vi.fn(async () => ({ documentId: 'fixture-hub', account: 'owner@example.com' }));
+  const readHub = vi.fn(async (): Promise<{ account: string; id: string; filled: boolean } | undefined> => (
+    { id: 'fixture-hub', account: 'owner@example.com', filled: true }
+  ));
   await writeFile(join(dir, 'scenario.json'), JSON.stringify({
     'people get_user_profile': { stdout: { emailAddress: 'owner@example.com', name: 'Owner' } },
     'docs read_doc': [

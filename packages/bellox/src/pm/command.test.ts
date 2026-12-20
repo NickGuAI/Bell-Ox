@@ -76,11 +76,49 @@ describe('PM command handler with session and gwscli stand-ins', () => {
     expect(await readProjectManager(f.home, projectId)).toBeUndefined();
   });
 
+  it.each(['missing', 'incomplete'])('rejects the owner reader\'s %s Hub result before external effects', async (state) => {
+    const f = await fixture();
+    f.readHub.mockResolvedValueOnce(state === 'missing' ? undefined
+      : { account: 'owner@example.com', id: 'fixture-hub', filled: false });
+    expect(await f.run(['create', '--project', projectId, '--path', f.workspace]))
+      .toMatchObject({ code: 1, receipt: { code: 'setup-required' } });
+    expect(f.readHub).toHaveBeenCalledExactlyOnceWith(f.home);
+    expect(f.createClient).not.toHaveBeenCalled();
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+    expect(await f.googleCalls()).toEqual([]);
+    expect(await readProjectManager(f.home, projectId)).toBeUndefined();
+  });
+
+  it('keeps the owner reader\'s damaged-record code and repair hint in JSON and text', async () => {
+    const f = await fixture();
+    const message = 'The saved Hub record is damaged.';
+    const hint = 'Repair the saved Hub record before creating a project manager.';
+    f.readHub.mockRejectedValue(Object.assign(new Error(message), { kind: 'damaged-record', hint }));
+    const args = ['create', '--project', projectId, '--path', f.workspace];
+    expect(await f.run(args)).toMatchObject({ code: 1, receipt: {
+      code: 'damaged-record', error: expect.stringContaining(message), hint,
+    } });
+    const output: string[] = [];
+    const errors: string[] = [];
+    expect(await handleProjectManagerCommand(args, { ...f.io,
+      print: text => output.push(text), error: text => errors.push(text),
+    })).toBe(1);
+    expect(output).toEqual([]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(message);
+    expect(errors[0]).toContain(hint);
+    expect(f.createClient).not.toHaveBeenCalled();
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+    expect(await f.googleCalls()).toEqual([]);
+    expect(await readProjectManager(f.home, projectId)).toBeUndefined();
+  });
+
   it('creates, lists, shows and removes one PM, preserving memory bytes and the shared roster contract', async () => {
     const f = await fixture();
     const created = await f.run(['create', '--project', projectId, '--path', f.workspace]);
     expect(created).toMatchObject({ code: 0, receipt: { type: 'pm-created', created: true,
-      projectManager: { id: projectId, projectId, status: 'active', sessionId: 'fixture-session', hubTabId: tabId } } });
+      projectManager: { id: projectId, projectId, status: 'active', sessionId: 'fixture-session',
+        hubAccount: 'owner@example.com', hubDocumentId: 'fixture-hub', hubTabId: tabId } } });
     expect(f.createLocalSession).toHaveBeenCalledExactlyOnceWith({
       directory: f.workspace, agent: 'codex', approvedNewDirectoryCreation: false,
       commanderId: projectId, isSuperSession: true,
