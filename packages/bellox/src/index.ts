@@ -847,7 +847,7 @@ ${chalk.bold('Usage:')}
   bellox setup             Create or restore an account; connect optional integrations
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine
-  bellox backup            Back up memory and records to Drive; list and restore snapshots
+  bellox backup            Back up memory and records; archive finished work; list and restore snapshots
   bellox session           Create, inspect, send to, and manage sessions/side chats
   bellox resume            Resume a previous BellOx session by BellOx session ID
   bellox codex             Start Codex mode

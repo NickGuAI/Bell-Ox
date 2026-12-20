@@ -18,7 +18,7 @@ bellox
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
-├─ backup      store · now · status · list · restore · archive (proposed)         (new)
+├─ backup      store · now · status · list · restore · archive         (new)
 ├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
@@ -217,7 +217,7 @@ ID is not exposed.
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): runs in `bellox`, offline. |
 | `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): runs in `bellox` as the Google account that setup saved. |
 | `bellox backup restore` | Verify every file before restoring; nonempty destinations need explicit overwrite. | `bellox backup restore <snapshot-id> --to FOLDER [--overwrite] [--json]` | New (i): runs in `bellox` as the Google account that setup saved. [Restore limits](BACKUP.md#restore-on-a-new-machine). |
-| `bellox backup archive` | Upload finished work to the BellOx Drive folder. | `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | New (i), proposed and not registered. The top-level `archive` name is reserved for UWA (o). |
+| `bellox backup archive` | Upload only named files and folders to the BellOx archive area, optionally grouped by Project. | `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | New (i): registered; unchanged work is reused and failed uploads stay in the backup queue for retry. With GitHub selected, it returns `store-unavailable` before capture. [Archive format and receipts](BACKUP.md#archive-finished-work). The top-level `archive` name remains UWA (o). |
 
 ## UWA agent archive
 
@@ -353,5 +353,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
+2. **Names of new commands.** `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `store`, `restore` and `archive`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. Finished-work uploads use `backup archive`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

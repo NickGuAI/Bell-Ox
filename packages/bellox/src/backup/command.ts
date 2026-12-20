@@ -9,8 +9,9 @@ import { fileStore, readGoogleSelection } from '../google/managedFolder.js';
 import { createBackupQueue } from './queue.js';
 import { listSnapshots, restoreSnapshot } from './restore.js';
 import { readBackupSelection, writeBackupSelection, REPOSITORY, type BackupSelection } from './selection.js';
+import { prepareArchives } from './archive.js';
 
-export const BACKUP_HELP = `bellox backup - local snapshots backed up to your managed Google Drive folder
+export const BACKUP_HELP = `bellox backup - snapshots and finished work in your BellOx store
 
 Usage:
   bellox backup store [--json]
@@ -20,23 +21,27 @@ Usage:
   bellox backup list [--json]
   bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]
   bellox backup status [--json]
+  bellox backup archive <path>... [--project PROJECT_ID] [--json]
 
 store shows or selects the destination. Drive is the default. GitHub selection
 checks a private repository using a named credential from the existing encrypted
-Google store. GitHub transfers are not available yet: while selected, now, list
-and restore stop and new worker passes pause. Select drive to resume Drive work.
+Google store. GitHub transfers are not available yet: while selected, now, archive,
+list and restore stop and new worker passes pause. Select drive to resume Drive work.
 
 now saves a snapshot to the local queue and uploads it right away. A failed
 upload stays queued: the BellOx daemon retries it, and so does the next now.
 status reports pending work and the last success and failure; it works offline.
 list reads candidate snapshot IDs from Drive; restore verifies every file before
 writing. Stop BellOx before restore. The destination parent must exist.
-Nonempty destinations need --overwrite; unrelated files are kept. now, list and
-restore use the Google account that bellox drive ensure saved; use the same
-account on a new machine.`;
+Nonempty destinations need --overwrite; unrelated files are kept. now, archive,
+list and restore use the Google account that bellox drive ensure saved; use the same
+account on a new machine.
+archive uploads only named files or folders to BellOx/archive, optionally under
+a Project ID. Files keep their bytes; folders become tar.gz bundles. Unchanged
+work is reused, failures stay queued, and source files are never changed.`;
 
 export interface BackupCommandIO {
-  /** Tests supply an adapter. Otherwise now, list and restore use the account that setup saved. */
+  /** Tests supply an adapter. Otherwise now, archive, list and restore use the account that setup saved. */
   gwscli?: Gwscli;
   credentials?: Pick<ReturnType<typeof createCredentialStore>, 'withValues'>;
   fetch?: typeof globalThis.fetch;
@@ -55,6 +60,7 @@ function parse(args: readonly string[]) {
     const parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
       repository: { type: 'string' }, credential: { type: 'string' },
       json: { type: 'boolean' }, to: { type: 'string' }, overwrite: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      project: { type: 'string' },
     } });
     const names = parsed.tokens.filter((token) => token.kind === 'option').map((token) => token.name);
     if (new Set(names).size !== names.length) throw usage();
@@ -71,15 +77,15 @@ export async function handleBackupCommand(args: readonly string[], io: BackupCom
   try {
     const { positionals, values } = parse(args);
     const [action, id] = positionals;
-    const actions = ['now', 'list', 'restore', 'status', 'store'];
+    const actions = ['now', 'list', 'restore', 'status', 'store', 'archive'];
     if (!action || action === 'help' || values.help) {
-      if (positionals.length > 1 || (action && action !== 'help' && !actions.includes(action)) || values.to !== undefined || values.overwrite || values.repository !== undefined || values.credential !== undefined) throw usage();
+      if (positionals.length > 1 || (action && action !== 'help' && !actions.includes(action)) || values.to !== undefined || values.overwrite || values.repository !== undefined || values.credential !== undefined || values.project !== undefined) throw usage();
       print(json ? JSON.stringify({ help: BACKUP_HELP }) : BACKUP_HELP);
       return 0;
     }
     const home = io.home ?? belloxHome(io.env);
     if (action === 'store') {
-      if (positionals.length > 2 || values.to !== undefined || values.overwrite
+      if (positionals.length > 2 || values.to !== undefined || values.overwrite || values.project !== undefined
         || (id !== undefined && id !== 'drive' && id !== 'github')
         || (id === 'github' ? !values.repository || !REPOSITORY.test(values.repository)
           || ['.', '..'].includes(values.repository.split('/')[1]!) || !values.credential
@@ -119,7 +125,8 @@ export async function handleBackupCommand(args: readonly string[], io: BackupCom
       return 0;
     }
     if (values.repository !== undefined || values.credential !== undefined) throw usage();
-    if (!actions.includes(action) || positionals.length !== (action === 'restore' ? 2 : 1)
+    if (!actions.includes(action) || (action === 'archive' ? positionals.length < 2 : positionals.length !== (action === 'restore' ? 2 : 1))
+      || (values.project !== undefined && (action !== 'archive' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(values.project)))
       || (action === 'restore' ? !values.to?.trim() : values.to !== undefined || values.overwrite)) throw usage();
     const store = await readBackupSelection(home);
     if (action !== 'status' && store.store === 'github') throw new CommandError('store-unavailable',
@@ -138,7 +145,26 @@ export async function handleBackupCommand(args: readonly string[], io: BackupCom
     }
     gwscli ??= createGwscli({ account: undefined, env: io.env });
     let data: unknown, text: string;
-    if (action === 'now' || action === 'status') {
+    if (action === 'archive') {
+      // Validate and capture every named path before accepting any job or contacting the store.
+      const paths = positionals.slice(1), prepared = await prepareArchives(paths, values.project);
+      queue = createBackupQueue({ home, gwscli });
+      const ids = await queue.enqueueArchives(prepared);
+      await queue.runOnce();
+      const archives = await Promise.all(prepared.map(async (item, index) => {
+        const archiveId = ids[index]!, state = await queue!.snapshot(archiveId);
+        return { path: paths[index], name: item.name, kind: item.kind, ...(item.project ? { project: item.project } : {}),
+          archiveId, queued: true, uploaded: state.uploaded,
+          destination: { path: ['archive', item.project, item.title].filter(Boolean).join('/'), name: item.title,
+            ...(state.receipt ? { fileId: state.receipt.fileId, folderId: state.receipt.folderId,
+              url: `https://drive.google.com/file/d/${encodeURIComponent(state.receipt.fileId)}/view` } : {}) },
+          ...(state.failure ? { failure: { kind: state.failure.kind, message: state.failure.message } } : {}) };
+      }));
+      data = { archives };
+      text = archives.map((item) => item.uploaded
+        ? `Archived ${item.path} to ${item.destination.path} (${item.destination.url}).`
+        : `Queued ${item.path} for ${item.destination.path}.${item.failure ? ` Upload failed (${item.failure.kind}): ${item.failure.message}` : ''} BellOx retries it.`).join('\n');
+    } else if (action === 'now' || action === 'status') {
       queue = createBackupQueue({ home, gwscli });
       if (action === 'now') {
         const snapshotId = await queue.enqueue();
