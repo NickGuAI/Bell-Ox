@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rolePaths } from '../memory/roles.js';
+import { handleProjectManagerCommand } from './command';
 import { readProjectManager, readProjectManagers } from './records.js';
 import * as pmRecords from './records.js';
 import { cleanupFixtures, fixture, hubDocument, projectId, tabId } from './testing';
@@ -18,6 +19,63 @@ afterEach(async () => {
 });
 
 describe('PM command handler with session and gwscli stand-ins', () => {
+  async function createUsingSavedHub(f: Awaited<ReturnType<typeof fixture>>) {
+    const output: string[] = [];
+    const code = await handleProjectManagerCommand([
+      'create', '--project', projectId, '--path', f.workspace, '--json',
+    ], { ...f.io, readHub: undefined, print: text => output.push(text), error: text => output.push(text) });
+    expect(output).toHaveLength(1);
+    expect(f.readHub).not.toHaveBeenCalled();
+    return { code, receipt: JSON.parse(output[0]) as Record<string, unknown> };
+  }
+
+  it('creates from the real saved Hub record without an injected reader', async () => {
+    const f = await fixture();
+    const google = join(f.home, 'google');
+    await mkdir(google, { recursive: true });
+    const file = join(google, 'hub.json');
+    const saved = `${JSON.stringify({ account: 'owner@example.com', id: 'fixture-hub', filled: true })}\n`;
+    await writeFile(file, saved);
+    expect(await createUsingSavedHub(f)).toMatchObject({ code: 0, receipt: {
+      type: 'pm-created', created: true,
+      projectManager: { status: 'active', hubAccount: 'owner@example.com', hubDocumentId: 'fixture-hub', hubTabId: tabId },
+    } });
+    expect(f.createLocalSession).toHaveBeenCalledOnce();
+    expect(await readFile(file, 'utf8')).toBe(saved);
+    expect((await f.googleCalls()).some(args => args.includes('--documentId=fixture-hub'))).toBe(true);
+  });
+
+  it.each(['missing', 'incomplete'])('refuses a %s saved Hub before launching a session or calling Google', async (state) => {
+    const f = await fixture();
+    if (state === 'incomplete') {
+      const google = join(f.home, 'google');
+      await mkdir(google, { recursive: true });
+      await writeFile(join(google, 'hub.json'), JSON.stringify({ account: 'owner@example.com', id: 'fixture-hub', filled: false }));
+    }
+    expect(await createUsingSavedHub(f)).toMatchObject({ code: 1, receipt: { code: 'setup-required' } });
+    expect(f.createClient).not.toHaveBeenCalled();
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+    expect(await f.googleCalls()).toEqual([]);
+    expect(await readProjectManager(f.home, projectId)).toBeUndefined();
+  });
+
+  it('reports damaged saved Hub JSON without replacing it or launching anything', async () => {
+    const f = await fixture();
+    const google = join(f.home, 'google');
+    await mkdir(google, { recursive: true });
+    const file = join(google, 'hub.json');
+    const damaged = '{"account":';
+    await writeFile(file, damaged);
+    const result = await createUsingSavedHub(f);
+    expect(result).toMatchObject({ code: 1, receipt: { error: expect.any(String) } });
+    expect(result.receipt.code).not.toBe('setup-required');
+    expect(await readFile(file, 'utf8')).toBe(damaged);
+    expect(f.createClient).not.toHaveBeenCalled();
+    expect(f.createLocalSession).not.toHaveBeenCalled();
+    expect(await f.googleCalls()).toEqual([]);
+    expect(await readProjectManager(f.home, projectId)).toBeUndefined();
+  });
+
   it('creates, lists, shows and removes one PM, preserving memory bytes and the shared roster contract', async () => {
     const f = await fixture();
     const created = await f.run(['create', '--project', projectId, '--path', f.workspace]);
