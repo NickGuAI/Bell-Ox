@@ -343,7 +343,7 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
-        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged. B124: asserts the intentional bundled loopback default in the full control-client smoke suite."
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged. Asserts the intentional bundled loopback default in the full control-client smoke suite."
       },
       {
         "path": "packages/happyherd-control-agent/src/config.dataPolicy.test.ts",
@@ -363,15 +363,15 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/control.test.ts",
-        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-control-agent/src/control.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-control-agent/src/credentials.test.ts",
-        "reason": "B124: uses an explicit synthetic server in the credentials fixture instead of an unrelated historical production endpoint."
+        "reason": "Uses an explicit synthetic server in the credentials fixture instead of an unrelated historical production endpoint."
       },
       {
         "path": "packages/happyherd-control-agent/src/index.test.ts",
@@ -379,11 +379,11 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/machineRpc.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-control-agent/src/machineRpc.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-control-agent/src/session.test.ts",
@@ -575,15 +575,15 @@
       },
       {
         "path": "packages/happyherd-wire/src/index.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-wire/src/resourceGuard.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/happyherd-wire/src/resourceGuard.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "scripts/e2e-journey.mjs",
@@ -608,7 +608,7 @@
       },
       {
         "path": "packages/bellox/README.md",
-        "reason": "BellOx npm package, launcher, build, installation or test integration. B124: documents the bundled loopback server as the default and links the explicit endpoint override settings."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Documents the bundled loopback server as the default and links the explicit endpoint override settings."
       },
       {
         "path": "packages/bellox/bin/bellox.mjs",
@@ -820,11 +820,11 @@
       },
       {
         "path": "packages/bellox/src/api/apiMachine.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/api/apiMachine.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/api/apiSession.test.ts",
@@ -908,15 +908,15 @@
       },
       {
         "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
+        "reason": "Existing BellOx module or memory helper retained from main. Require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
       },
       {
         "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
+        "reason": "Existing BellOx module or memory helper retained from main. Isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
       },
       {
         "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
+        "reason": "Existing BellOx module or memory helper retained from main. Model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
       },
       {
         "path": "packages/bellox/src/artifacts/index.ts",
@@ -936,7 +936,7 @@
       },
       {
         "path": "packages/bellox/src/artifacts/targeting.test.mjs",
-        "reason": "B125: exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
+        "reason": "Exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.test.mjs",
@@ -944,7 +944,7 @@
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
+        "reason": "Existing BellOx module or memory helper retained from main. Carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
@@ -1244,7 +1244,7 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.resourceGuard.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/commands/machine.test.ts",
@@ -1252,7 +1252,7 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. B123: ensure-assistant's help names OldBlue's role and bellox oldblue ensure. Routes terminal account approval and pairing check/confirm through the existing owners, replacing app-only approval guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Ensure-assistant's help names OldBlue's role and bellox oldblue ensure. Routes terminal account approval and pairing check/confirm through the existing owners, replacing app-only approval guidance."
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
@@ -1288,7 +1288,7 @@
       },
       {
         "path": "packages/bellox/src/commands/server.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: corrects the sign-in destination comment to describe the selected server rather than a removed hosted default. Adds a startup callback for terminal enrollment while keeping the local server attached, stopping it on setup failure and removing signal handlers on shutdown."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Corrects the sign-in destination comment to describe the selected server rather than a removed hosted default. Adds a startup callback for terminal enrollment while keeping the local server attached, stopping it on setup failure and removing signal handlers on shutdown."
       },
       {
         "path": "packages/bellox/src/commands/sessionArchive.test.ts",
@@ -1324,7 +1324,7 @@
       },
       {
         "path": "packages/bellox/src/commands/sideChat.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/commands/sideChatContext.test.ts",
@@ -1340,7 +1340,7 @@
       },
       {
         "path": "packages/bellox/src/configuration.ts",
-        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document. BellOx executable, home isolation, process identity or user-facing command guidance. Defaults the API to the bundled loopback server and the web endpoint to the selected API server while preserving explicit environment/settings choices. B124: documents API-to-auth URL fallback after switching the default to loopback."
+        "reason": "BellOx home and environment isolation; omits the import-time development banner for archive commands so JSON stays a single document. BellOx executable, home isolation, process identity or user-facing command guidance. Defaults the API to the bundled loopback server and the web endpoint to the selected API server while preserving explicit environment/settings choices. Documents API-to-auth URL fallback after switching the default to loopback."
       },
       {
         "path": "packages/bellox/src/credentialPool/activate.test.ts",
@@ -1408,15 +1408,15 @@
       },
       {
         "path": "packages/bellox/src/daemon/controlClient.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/controlServer.resourceGuard.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/controlServer.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/doctor.test.ts",
@@ -1436,11 +1436,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/hostResourceUsage.test.ts",
-        "reason": "B124: correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
+        "reason": "Correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
       },
       {
         "path": "packages/bellox/src/daemon/hostResourceUsage.ts",
-        "reason": "B124: correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
+        "reason": "Correct macOS cached-memory accounting in the existing sampler and test idle/overloaded Macs, failures, Windows, and live CI memory."
       },
       {
         "path": "packages/bellox/src/daemon/localSessionClient.test.ts",
@@ -1464,23 +1464,23 @@
       },
       {
         "path": "packages/bellox/src/daemon/resourceGuard.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/resourceGuard.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
-        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it. B124: supplies default settings and an under-limit host sample to keep unrelated pre-spawn tests deterministic through real resource admission; asserts both fixture dependencies are used."
+        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it. Supplies default settings and an under-limit host sample to keep unrelated pre-spawn tests deterministic through real resource admission; asserts both fixture dependencies are used."
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state. B123: the Assistant tests stub OldBlue's role, which the daemon now ensures."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. Injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state. The Assistant tests stub OldBlue's role, which the daemon now ensures."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations. B123: the Assistant bootstrap ensures OldBlue's generic role folder instead of a Commander."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). Start and stop the Drive backup worker beside the automations. The Assistant bootstrap ensures OldBlue's generic role folder instead of a Commander."
       },
       {
         "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
@@ -1488,11 +1488,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/sideChatLifecycle.test.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/daemon/sideChatLifecycle.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/dataPolicy/attachmentDestination.test.ts",
@@ -1596,7 +1596,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1632,7 +1632,7 @@
       },
       {
         "path": "packages/bellox/src/modules/common/registerCommonHandlers.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
       },
       {
         "path": "packages/bellox/src/modules/ripgrep/index.test.ts",
@@ -1644,7 +1644,7 @@
       },
       {
         "path": "packages/bellox/src/persistence.ts",
-        "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
+        "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
         "path": "packages/bellox/src/pm/built-cli.test.ts",
@@ -1700,11 +1700,11 @@
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. B124: enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
+        "reason": "Existing BellOx module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. B124: enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
+        "reason": "Existing BellOx module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
       {
         "path": "packages/bellox/src/resume/handleResumeCommand.test.ts",

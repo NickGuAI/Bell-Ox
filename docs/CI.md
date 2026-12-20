@@ -630,6 +630,11 @@ pushed range. It fails on any of these private literals:
 | Session or document identifier | UUIDs, session and message IDs, Google Docs, Notion, Slack and chat links | synthetic values: all zeros, counting characters, or words such as `fixture`, `example`, `test` |
 | Private network address | `10.x`, `172.16–31.x`, `192.168.x`, `100.64–127.x`, `fd…` addresses; machine names (with a hyphen or a digit) under `.local`, `.internal` or `.lan`, and `.ts.net` names | `127.0.0.1`, `192.0.2.x`, `203.0.113.x`, range boundaries, code such as `flags.local` |
 | Secret | private keys and GitHub, AWS, Slack, npm, Google and API tokens | obvious fakes such as `ghp_xxxx…` |
+| Worker label, in an `upstream-import.json` only | `B` and digits as a word, such as `B<n>: adds a check`, or a worker's agent label, `B<n>-agent:` in any case | the reason alone; other agents' labels such as `OldBlue-agent:`; `SHA-256`, `B2B`, `B-tree`, `B64-encoded`; the same token in any other file |
+
+A classification reason says why a file differs from upstream, not who changed
+it. `scripts/hygiene.test.mjs` also checks the committed manifest, so a worker
+label that reaches `main` fails the script tests until it is removed.
 
 CI logs of this public repository show only the first and last characters of a
 finding; the job summary lists where each one is. Run
