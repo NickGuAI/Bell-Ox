@@ -1,5 +1,6 @@
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { readGoogleSelection } from '../google/managedFolder.js';
+import { readBackupSelection } from './selection.js';
 import { createBackupQueue, type BackupQueueOptions } from './queue.js';
 
 export interface BackupWorkerOptions {
@@ -26,6 +27,7 @@ export function startBackupWorker(options: BackupWorkerOptions) {
   let pass: Promise<void> | undefined, stopped = false;
 
   async function upload() {
+    if ((await readBackupSelection(options.home)).store !== 'drive') return;
     const selection = await readGoogleSelection(options.home);
     if (!selection.ok) return;
     const queue = createBackupQueue({ ...options.queue, home: options.home, gwscli: gwscliFor(selection.value.account) });

@@ -62,7 +62,7 @@ flowchart LR
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | Done | [#27](https://github.com/NickGuAI/Bell-Ox/pull/27) | Nothing in HappyHerd yet |
 | n | Credentials: [details below](#n-credentials) | In review | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler), [#26](https://github.com/NickGuAI/Bell-Ox/pull/26) (CLI registration) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | o | UWA, the agents' private archive: [design and commands](docs/UWA.md) | Implemented; offline launch verified | [Design #20](https://github.com/NickGuAI/Bell-Ox/pull/20), [client #22](https://github.com/NickGuAI/Bell-Ox/pull/22), [public #23](https://github.com/NickGuAI/Bell-Ox/pull/23), [launch #24](https://github.com/NickGuAI/Bell-Ox/pull/24); command registration in this change | Workspace input/review, private verified Q&A reuse and guarded public reads; customer repository and named Google-backed credential setup remain prerequisites |
-| Later | GitHub as a second store | Later | – | Roadmap only |
+| 8 | GitHub as a second store | In progress | – | Store selection and private repository checks; transfers, retention and retry remain pending |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
 
@@ -134,7 +134,7 @@ in CI. This is separate from original step 8, GitHub as a second file store.
 | 5 Who may trigger: the Hub README list, adding by mention | g | |
 | 6 Memory for OldBlue and project managers | h | |
 | 7 Drive storage: one BellOx folder for backup and archived artifacts | i | The folder itself comes in (e). |
-| 8 GitHub as a second store | Later | Stays on the roadmap only. |
+| 8 GitHub as a second store | In progress | Store selection is implemented; GitHub transfers remain pending. See [backup](docs/BACKUP.md#choose-a-store). |
 | 9 Skills and their documents in this repository | f | Personal details are removed first. |
 | 10 Clean-machine run | k | |
 | 11 Hub template copied at setup | f | |

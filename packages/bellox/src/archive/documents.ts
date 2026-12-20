@@ -7,6 +7,9 @@ const discussion = `${scope} title body answer { ${comment} }`;
 const page = 'pageInfo { hasNextPage endCursor }';
 
 export const documents = {
+  GitHubRepository: `query GitHubRepository($owner: String!, $name: String!) {
+    repository(owner: $owner, name: $name) { ${repository} }
+  }`,
   ArchiveScope: `query ArchiveScope($owner: String!, $name: String!, $first: Int!, $after: String) {
     repository(owner: $owner, name: $name) { ${repository}
       discussionCategories(first: $first, after: $after) { nodes { ${category} } ${page} }

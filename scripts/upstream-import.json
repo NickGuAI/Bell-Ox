@@ -824,6 +824,14 @@
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
+        "path": "packages/bellox/src/archive/github.test.mjs",
+        "reason": "Offline private repository selection tests using the existing GitHub stand-in."
+      },
+      {
+        "path": "packages/bellox/src/archive/github.ts",
+        "reason": "Share bounded GitHub transport and private repository validation with backup selection."
+      },
+      {
         "path": "packages/bellox/src/archive/index.test.mjs",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
       },
@@ -930,6 +938,14 @@
       {
         "path": "packages/bellox/src/backup/restore.ts",
         "reason": "BellOx checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
+      },
+      {
+        "path": "packages/bellox/src/backup/selection.test.mjs",
+        "reason": "Offline backup destination selection, refusal and Drive resume tests."
+      },
+      {
+        "path": "packages/bellox/src/backup/selection.ts",
+        "reason": "Persist optional backup destination selection while retaining Drive defaults."
       },
       {
         "path": "packages/bellox/src/backup/snapshot.test.mjs",

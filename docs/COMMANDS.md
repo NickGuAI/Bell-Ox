@@ -18,7 +18,7 @@ bellox
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure                                             ← was `context-folder`
-├─ backup      now · status · list · restore · archive (proposed)         (new)
+├─ backup      store · now · status · list · restore · archive (proposed)         (new)
 ├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
@@ -32,10 +32,10 @@ bellox
 
 ```mermaid
 pie showData
-    title 123 commands in this file
+    title 124 commands in this file
     "As is" : 54
     "Adapted" : 23
-    "New in BellOx" : 32
+    "New in BellOx" : 33
     "Not in BellOx" : 14
 ```
 
@@ -48,14 +48,14 @@ pie showData
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
-| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 9 | 1 |
+| [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | 1 |
 | [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | | 4 | | 1 |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 123** | **54** | **23** | **32** | **14** |
+| **Total: 124** | **54** | **23** | **33** | **14** |
 
 ## How to read this
 
@@ -194,6 +194,7 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
 | `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
+| `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): selection implemented. GitHub must be private and uses a named credential in the existing Google credential store. GitHub transfers remain pending; while selected, remote backup commands stop and new worker passes pause. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |
 | `bellox backup now` | Queue memory and the allowed local records for Drive. | `bellox backup now [--json]` | New (i): runs in `bellox` as the Google account that setup saved, and uploads right away; the daemon retries failed uploads. [Backup guide](BACKUP.md). |
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): runs in `bellox`, offline. |
 | `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): runs in `bellox` as the Google account that setup saved. |
