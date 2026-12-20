@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DefaultAssistantReceipt } from '@/daemon/defaultAssistant';
-import { HANDOVER, handover, runFirstRun, type FirstRunDaemon } from './firstRun';
+import { HANDOVER, handover, LATER, runFirstRun, type FirstRunDaemon } from './firstRun';
 
 // The steps after the account run in process against Google's stand-in
 // (google/testing/fake-gwscli.mjs, found on PATH as gwscli) and a stand-in
@@ -60,8 +60,11 @@ function fixture(scenario: Record<string, unknown> | false) {
   return { home, calls, record, read, save };
 }
 
-/** A daemon that answers as told; start makes it run. */
-function daemon(state: { running?: boolean; receipt?: Partial<DefaultAssistantReceipt>; error?: string } = {}) {
+/**
+ * A daemon that answers as told; start makes it run. By default it runs the
+ * OldBlue session it reports; `runningHere` lists the sessions it runs instead.
+ */
+function daemon(state: { running?: boolean; receipt?: Partial<DefaultAssistantReceipt>; error?: string; runningHere?: string[] } = {}) {
   let running = state.running ?? false;
   return {
     running: vi.fn(async () => running),
@@ -70,6 +73,7 @@ function daemon(state: { running?: boolean; receipt?: Partial<DefaultAssistantRe
       if (state.error) throw new Error(state.error);
       return { schemaVersion: 1, type: 'default-assistant', sessionId: 'fixture-oldblue', status: 'created', ...state.receipt };
     }),
+    sessions: vi.fn(async () => state.runningHere ?? ['fixture-oldblue']),
   } satisfies FirstRunDaemon;
 }
 
@@ -142,9 +146,9 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
       `Google account: ${OWNER}`,
       `BellOx Drive folder: ${FOLDER_LINK} (created now)`,
       `BellOx Hub: ${HUB_LINK} (copied from the template now)`,
-      'OldBlue: created (session fixture-oldblue)',
+      'OldBlue: created, running on this machine (session fixture-oldblue)',
       '',
-      handover(LINKS),
+      handover(LINKS, true),
     ].join('\n'));
     expect(first.status).toBe(0);
     expect(standIn.start).toHaveBeenCalledTimes(1);
@@ -165,9 +169,9 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
       `Google account: ${OWNER}`,
       `BellOx Drive folder: ${FOLDER_LINK} (kept)`,
       `BellOx Hub: ${HUB_LINK} (kept as it is)`,
-      'OldBlue: existing (session fixture-oldblue)',
+      'OldBlue: existing, running on this machine (session fixture-oldblue)',
       '',
-      handover(LINKS),
+      handover(LINKS, true),
     ].join('\n'));
     expect(again.status).toBe(0);
     expect(again.questions).toEqual([]);
@@ -197,7 +201,7 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
     const finished = await run(home, { daemon: standIn });
     expect(finished.status).toBe(0);
     expect(finished.text).toContain(`BellOx Hub: ${HUB_LINK} (its tabs filled in now)`);
-    expect(finished.text).toContain(handover(LINKS));
+    expect(finished.text).toContain(handover(LINKS, true));
     expect(read('hub.json')).toEqual({ account: OWNER, id: HUB.id, filled: true });
     expect(calls().filter((call) => call === 'drive create_file')).toHaveLength(1);
     expect(calls().some((call) => call.startsWith('auth'))).toBe(false);
@@ -247,8 +251,8 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
     expect(existsSync(join(home, 'google'))).toBe(false);
   });
 
-  it('starts OldBlue only once its daemon runs and a coding agent is ready, and hands over the Hub meanwhile', async () => {
-    const { home, save } = fixture({ 'drive get_file_metadata': Array(5).fill([{ stdout: FOLDER }, { stdout: HUB }]).flat() });
+  it('invites the first comment only while OldBlue runs here, and still gives the links meanwhile', async () => {
+    const { home, save } = fixture({ 'drive get_file_metadata': Array(7).fill([{ stdout: FOLDER }, { stdout: HUB }]).flat() });
     save('drive-folder.json', { account: OWNER, id: FOLDER.id, name: 'BellOx' });
     save('hub.json', { account: OWNER, id: HUB.id, filled: true });
     const cases: { daemon: ReturnType<typeof daemon>; interactive?: boolean; answers?: string[]; line: string; step: string }[] = [
@@ -257,6 +261,9 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
       { daemon: daemon({ running: true, receipt: { status: 'waiting-for-provider', sessionId: null } }), line: 'OldBlue: waiting for a coding agent on this machine', step: '- Install a coding agent, such as Codex or Claude Code, and sign in to it.' },
       { daemon: daemon({ running: true, error: 'No daemon running, no state file found' }), line: 'OldBlue: not started: No daemon running, no state file found', step: START_DAEMON },
       { daemon: daemon({ running: true, error: 'Daemon returned an invalid default Assistant receipt' }), line: 'OldBlue: not started: Daemon returned an invalid default Assistant receipt', step: '- Check the BellOx daemon: bellox daemon status.' },
+      // Another machine's OldBlue (no machine ID here) and a stopped one both report a session ID that this daemon does not run.
+      { daemon: daemon({ running: true, receipt: { status: 'existing' }, runningHere: [] }), line: 'OldBlue: session fixture-oldblue does not run on this machine', step: '- OldBlue must run on this machine before it takes work by comment here. Check it: bellox oldblue ensure --json.' },
+      { daemon: daemon({ running: true, receipt: { status: 'existing', machineId: 'fixture-machine' }, runningHere: ['fixture-other'] }), line: 'OldBlue: session fixture-oldblue does not run on this machine', step: '- OldBlue must run on this machine before it takes work by comment here. Check it: bellox oldblue ensure --json.' },
     ];
     for (const { daemon: standIn, interactive, answers, line, step } of cases) {
       const result = await run(home, { daemon: standIn, interactive, answers });
@@ -273,10 +280,14 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
         '',
         AGAIN,
         '',
-        handover(LINKS),
+        handover(LINKS, false),
       ].join('\n'));
-      // What remains comes before the handover's request for a comment.
-      expect(result.text.indexOf('Next steps:')).toBeLessThan(result.text.indexOf('To start, comment on the Projects tab'));
+      // The links, but no watcher step and no request for a comment.
+      expect(result.text).toContain(`Your BellOx Hub is ready: ${HUB_LINK}`);
+      expect(result.text).toContain(`(${FOLDER_LINK})`);
+      expect(result.text).not.toContain('bellox hub watch --json');
+      expect(result.text).not.toContain('comment on the Projects tab');
+      expect(result.text.endsWith(LATER)).toBe(true);
       expect(standIn.start).not.toHaveBeenCalled();
       expect(result.questions).toHaveLength(interactive ? 1 : 0);
     }
@@ -286,10 +297,12 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
 describe('handover text', () => {
   it('gives the watcher step itself, before the first comment, and claims no schedule or lasting sole author', () => {
     const lines = HANDOVER.split('\n');
-    // The user turns the watcher on, once the daemon and OldBlue run; nothing says it runs already.
-    expect(HANDOVER).toContain('Comments get answers only while the comment watcher runs, and you turn it on yourself. Once the BellOx daemon and OldBlue are running, run this in a terminal on this machine:');
+    // The user turns the watcher on, with OldBlue running here, and keeps it on; nothing says it runs already.
+    expect(HANDOVER).toContain('Comments get answers only while the comment watcher runs, and you turn it on yourself. With the BellOx daemon and OldBlue running on this machine, run this in a terminal here:');
     expect(lines).toContain('    bellox hub watch --json');
-    expect(HANDOVER.indexOf('bellox hub watch --json')).toBeLessThan(HANDOVER.indexOf('To start, comment on the Projects tab'));
+    expect(HANDOVER).toContain('It runs only while the BellOx daemon runs on this machine, so keep the daemon running.');
+    expect(HANDOVER).toContain('To start, once the watcher runs, comment on the Projects tab');
+    expect(HANDOVER.indexOf('bellox hub watch --json')).toBeLessThan(HANDOVER.indexOf('comment on the Projects tab'));
     expect(HANDOVER).not.toMatch(/watcher (?:is|now) (?:running|on)|already (?:runs|running|watches)|BellOx (?:reads|watches) (?:the Hub|your comments)/i);
     // Still true after the user adds people to the list.
     expect(HANDOVER).toContain('At first the list holds only you; to add someone, type @ and their name in that list.');
@@ -300,11 +313,18 @@ describe('handover text', () => {
   });
 
   it('is the text of hub/HANDOVER.md between its rules, with both links filled in', () => {
-    const [, text] = readFileSync(HANDOVER_FILE, 'utf8').split('\n---\n');
+    const [intro, text] = readFileSync(HANDOVER_FILE, 'utf8').split('\n---\n');
     expect(HANDOVER).toBe(text.trim());
-    const filled = handover({ hub: 'https://example.com/$&hub', folder: FOLDER_LINK });
-    expect(filled).toContain('Your BellOx Hub is ready: https://example.com/$&hub\n');
-    expect(filled).toContain(`Google Drive (${FOLDER_LINK}).`);
-    expect(filled).not.toContain('{{');
+    expect(intro).toContain(`"${LATER}"`);
+    for (const ready of [true, false]) {
+      const filled = handover({ hub: 'https://example.com/$&hub', folder: FOLDER_LINK }, ready);
+      expect(filled).toContain('Your BellOx Hub is ready: https://example.com/$&hub\n');
+      expect(filled).toContain(`Google Drive (${FOLDER_LINK}).`);
+      expect(filled).not.toContain('{{');
+    }
+    // Without OldBlue here: everything before the watcher step, then the closing line.
+    const early = handover(LINKS, false);
+    expect(early).toBe(`${handover(LINKS, true).split('\n\nComments get answers only while')[0]}\n\n${LATER}`);
+    expect(early).toContain('At first the list holds only you');
   });
 });

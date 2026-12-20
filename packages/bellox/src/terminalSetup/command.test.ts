@@ -122,6 +122,20 @@ describe('terminal first-run command', () => {
         expect(server).toHaveBeenCalledTimes(1);
         expect(exitCode.get()).toBe(expected);
     });
+    it.each([
+        { args: ['--recovery-file', 'backup.json'] },
+        { args: ['--server', 'https://server.example', '--link-account'] },
+    ])('runs the same first run, with the same questions, after $args', async ({ args }) => {
+        const homeDir = await home(); const order: string[] = [];
+        const login = vi.fn(async () => { order.push('approval'); });
+        const identity = vi.fn(async (opts) => { order.push('identity'); return { serverUrl: opts.serverUrl, recoveryFile: 'recovery.json' }; });
+        vi.mocked(runFirstRun).mockImplementationOnce(async () => { order.push('first run'); return 2; });
+        const ask = vi.fn(); const output = vi.fn(); const exitCode = exitStatus();
+        await handleTerminalSetupCommand(args, { homeDir, login, identity, ready: async () => true, output, interactive: true, ask, exitCode });
+        expect(order).toEqual([...args.includes('--link-account') ? ['approval'] : [], 'identity', 'first run']);
+        expect(runFirstRun).toHaveBeenCalledExactlyOnceWith({ homeDir, output, interactive: true, ask });
+        expect(exitCode.get()).toBe(2);
+    });
     it('starts no first run when the account step fails, with either server', async () => {
         const identity = vi.fn(async () => { throw new Error('Account authentication failed. Check the selected server and retry setup.'); });
         const exitCode = exitStatus();

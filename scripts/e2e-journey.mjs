@@ -377,12 +377,14 @@ try {
     `Your BellOx Hub is ready: ${hubLink}`,
     `It is a Google Doc in the BellOx folder of your Google Drive (${folderLink}).`,
     '- Start the BellOx daemon: bellox daemon start.',
-    '    bellox hub watch --json',
+    'Once OldBlue runs on this machine, setup also gives you the comment watcher step and how to start your first Project.',
   ]) assert.ok(secondSetup.includes(line), `The second setup must print: ${line}`);
-  // What remains comes before the handover asks for a comment, and the handover
-  // gives the watcher step itself before that request.
+  // What remains comes first; the links follow, but without OldBlue running
+  // here there is no watcher step and no request for a comment.
   assert.ok(secondSetup.indexOf('Next steps:') < secondSetup.indexOf('Your BellOx Hub is ready'));
-  assert.ok(secondSetup.indexOf('bellox hub watch --json') < secondSetup.indexOf('To start, comment on the Projects tab'));
+  for (const text of ['bellox hub watch --json', 'comment on the Projects tab']) {
+    assert.ok(!secondSetup.includes(text), `The second setup must not print: ${text}`);
+  }
   assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Setup without a terminal must not start the daemon');
   assert.deepEqual(readJson(hubRecord), { account: owner, id: hubId, filled: true });
   assert.equal(statSync(hubRecord).mode & 0o777, 0o600, 'The Hub record must be private');
@@ -498,7 +500,11 @@ try {
     'OldBlue: waiting for a coding agent on this machine',
     `Your BellOx Hub is ready: ${hubLink}`,
     '- Install a coding agent, such as Codex or Claude Code, and sign in to it.',
+    'Once OldBlue runs on this machine, setup also gives you the comment watcher step and how to start your first Project.',
   ]) assert.ok(thirdSetup.includes(line), `The third setup must print: ${line}`);
+  for (const text of ['bellox hub watch --json', 'comment on the Projects tab']) {
+    assert.ok(!thirdSetup.includes(text), `The third setup must not print: ${text}`);
+  }
   assert.deepEqual(googleCalls().slice(callsBeforeThird).map(call => call.slice(0, 2)), [
     ['people', 'get_user_profile'], ['drive', 'get_file_metadata'], ['people', 'get_user_profile'], ['drive', 'get_file_metadata'],
   ], 'A repeated setup only reads Google');

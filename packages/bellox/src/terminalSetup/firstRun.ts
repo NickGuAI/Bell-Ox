@@ -9,12 +9,15 @@
  * account gwscli is signed in as once the user says yes. It never picks an
  * account by itself, never switches the saved one and never starts a sign-in,
  * which could ask Google for more access. OldBlue runs in the BellOx daemon,
- * which setup starts only when the user says yes in a terminal. Setup turns on
- * no comment watcher and installs no schedule: the handover gives the user
- * that step. Whatever is missing becomes a next step.
+ * which setup starts only when the user says yes in a terminal. OldBlue is
+ * ready only when this machine's daemon runs its session: a session ID alone,
+ * from another machine or of a stopped session, is not enough. Setup turns on
+ * no comment watcher and installs no schedule. Its handover gives the links
+ * whenever the Hub is ready, and the watcher step and the first request only
+ * once OldBlue is ready. Whatever is missing becomes a next step.
  */
 import { ensureBelloxHub, HUB_STATE_LABELS } from '@/commands/hub';
-import { checkIfDaemonRunningAndCleanupStaleState, ensureDaemonAssistant } from '@/daemon/controlClient';
+import { checkIfDaemonRunningAndCleanupStaleState, ensureDaemonAssistant, listDaemonSessions } from '@/daemon/controlClient';
 import type { DefaultAssistantReceipt } from '@/daemon/defaultAssistant';
 import { ensureDaemonRunning } from '@/daemon/ensureDaemonRunning';
 import { createGwscli, signedInProfile } from '@/google/gwscli';
@@ -35,17 +38,28 @@ How it works:
 
 The README tab lists who may give work by comment. At first the list holds only you; to add someone, type @ and their name in that list.
 
-Comments get answers only while the comment watcher runs, and you turn it on yourself. Once the BellOx daemon and OldBlue are running, run this in a terminal on this machine:
+Comments get answers only while the comment watcher runs, and you turn it on yourself. With the BellOx daemon and OldBlue running on this machine, run this in a terminal here:
 
     bellox hub watch --json
 
-It sets up one automation that, every minute, reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. Comments you leave before that wait for its first pass.
+It sets up one automation that, every minute, reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. It runs only while the BellOx daemon runs on this machine, so keep the daemon running. Comments you leave before that wait for its first pass.
 
-To start, comment on the Projects tab with the first Project you want and the folder on this machine for its work, as the absolute path of a folder that exists, for example "Start a Project for the spring newsletter in /path/to/newsletter". If the path is missing, or the folder does not exist, I ask you for it before I create anything. Then I create the Project and its PM, and add its page to the Hub.`;
+To start, once the watcher runs, comment on the Projects tab with the first Project you want and the folder on this machine for its work, as the absolute path of a folder that exists, for example "Start a Project for the spring newsletter in /path/to/newsletter". If the path is missing, or the folder does not exist, I ask you for it before I create anything. Then I create the Project and its PM, and add its page to the Hub.`;
 
-/** The handover text with the Hub's link and the BellOx Drive folder's link filled in. */
-export function handover(links: { hub: string; folder: string }): string {
-  return HANDOVER.replace('{{HUB_LINK}}', () => links.hub).replace('{{FOLDER_LINK}}', () => links.folder);
+/** Where the handover's second part starts: the watcher step, then the request to start a Project. */
+const WATCHER_STEP = '\n\nComments get answers only while the comment watcher runs';
+
+/** Ends the handover's first part while OldBlue does not run on this machine. */
+export const LATER = 'Once OldBlue runs on this machine, setup also gives you the comment watcher step and how to start your first Project.';
+
+/**
+ * The handover text with the Hub's link and the BellOx Drive folder's link
+ * filled in. Only while OldBlue runs on this machine does it go on to the
+ * watcher step and the request to start a Project.
+ */
+export function handover(links: { hub: string; folder: string }, oldBlueReady: boolean): string {
+  const text = oldBlueReady ? HANDOVER : `${HANDOVER.slice(0, HANDOVER.indexOf(WATCHER_STEP))}\n\n${LATER}`;
+  return text.replace('{{HUB_LINK}}', () => links.hub).replace('{{FOLDER_LINK}}', () => links.folder);
 }
 
 /** The local BellOx daemon, which runs OldBlue. Tests replace it. */
@@ -55,6 +69,8 @@ export interface FirstRunDaemon {
   start(): Promise<void>;
   /** Starts OldBlue, or reuses it; never a fresh one. */
   ensureOldBlue(): Promise<DefaultAssistantReceipt>;
+  /** The IDs of the sessions this daemon runs now. */
+  sessions(): Promise<string[]>;
 }
 
 export interface FirstRunOptions {
@@ -72,6 +88,7 @@ const LOCAL_DAEMON: FirstRunDaemon = {
   running: () => checkIfDaemonRunningAndCleanupStaleState(),
   start: () => ensureDaemonRunning(),
   ensureOldBlue: () => ensureDaemonAssistant(false),
+  sessions: async () => (await listDaemonSessions()).map((session) => session.happySessionId),
 };
 
 const PROFILE_TIMEOUT_MS = 60_000;
@@ -141,10 +158,11 @@ async function driveAndHub(options: FirstRunOptions, report: Report): Promise<{ 
   return { hub: hub.link, folder: folderLink(folder.id) };
 }
 
-/** Starts OldBlue, or reuses it, through the daemon. */
-async function oldBlue(options: FirstRunOptions, report: Report): Promise<void> {
+/** Starts OldBlue, or reuses it, through the daemon. True only when this machine's daemon runs it. */
+async function oldBlue(options: FirstRunOptions, report: Report): Promise<boolean> {
   const daemon = options.daemon ?? LOCAL_DAEMON;
   let receipt: DefaultAssistantReceipt;
+  let runningHere: string[];
   try {
     let running = await daemon.running();
     const question = 'Start the BellOx daemon, which runs OldBlue? It keeps running in the background until bellox daemon stop. (Y/n) ';
@@ -155,34 +173,42 @@ async function oldBlue(options: FirstRunOptions, report: Report): Promise<void> 
     if (!running) {
       report.lines.push('OldBlue: not started; the BellOx daemon, which runs it, is not running');
       report.steps.push(START_DAEMON);
-      return;
+      return false;
     }
     receipt = await daemon.ensureOldBlue();
+    runningHere = receipt.sessionId ? await daemon.sessions() : [];
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     report.lines.push(`OldBlue: not started: ${reason}`);
     report.steps.push(NO_DAEMON.test(reason) ? START_DAEMON : 'Check the BellOx daemon: bellox daemon status.');
-    return;
+    return false;
   }
   if (receipt.status === 'waiting-for-provider' || !receipt.sessionId) {
     report.lines.push('OldBlue: waiting for a coding agent on this machine');
     report.steps.push('Install a coding agent, such as Codex or Claude Code, and sign in to it.');
-    return;
+    return false;
   }
-  report.lines.push(`OldBlue: ${receipt.status} (session ${receipt.sessionId})`);
+  // A session ID alone, from another machine or of a stopped session, does not deliver comments here.
+  if (!runningHere.includes(receipt.sessionId)) {
+    report.lines.push(`OldBlue: session ${receipt.sessionId} does not run on this machine`);
+    report.steps.push('OldBlue must run on this machine before it takes work by comment here. Check it: bellox oldblue ensure --json.');
+    return false;
+  }
+  report.lines.push(`OldBlue: ${receipt.status}, running on this machine (session ${receipt.sessionId})`);
+  return true;
 }
 
 /**
  * Runs the steps that follow the account and prints one report: a line for
  * each step, then the next steps while some remain, then the handover once
- * the Hub is ready. Setup turns on no comment watcher; the handover tells the
- * user how. Returns the exit status: 0 done, 2 the user must act.
+ * the Hub is ready, whole only while OldBlue runs on this machine. Returns the
+ * exit status: 0 done, 2 the user must act.
  */
 export async function runFirstRun(options: FirstRunOptions): Promise<0 | 2> {
   const report: Report = { lines: [], steps: [] };
   const links = await driveAndHub(options, report);
-  if (links) await oldBlue(options, report);
-  else report.lines.push('OldBlue: starts once the Hub is ready');
+  const ready = links ? await oldBlue(options, report) : false;
+  if (!links) report.lines.push('OldBlue: starts once the Hub is ready');
 
   // What remains comes before the handover, which asks for a comment.
   const text = ['', ...report.lines];
@@ -190,7 +216,7 @@ export async function runFirstRun(options: FirstRunOptions): Promise<0 | 2> {
     text.push('', 'Next steps:', ...report.steps.map((step) => `- ${step}`),
       '', 'Then run bellox setup again: it keeps what is done and goes on.');
   }
-  if (links) text.push('', handover(links));
+  if (links) text.push('', handover(links, ready));
   options.output(text.join('\n'));
   return report.steps.length > 0 ? 2 : 0;
 }

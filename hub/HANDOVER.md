@@ -2,8 +2,9 @@
 
 Bare `bellox setup` prints this text in its terminal at the end of the first run, once the Hub is copied, with the placeholders filled in. It is OldBlue's handover, and OldBlue gives the same text when the user asks for it.
 
-- Setup prints one line for each step first: the Google account, the BellOx Drive folder, the Hub and OldBlue. When steps remain, for example while OldBlue cannot run before a coding agent is ready, setup lists them next, so the user sees what remains before this text asks for a comment. While there is no Hub, setup prints no handover.
-- Setup turns on no comment watcher and installs no schedule. The text gives the user that step: `bellox hub watch --json`, once the BellOx daemon and OldBlue run ([HUB-WATCH.md](../docs/HUB-WATCH.md)).
+- Setup prints one line for each step first: the Google account, the BellOx Drive folder, the Hub and OldBlue. When steps remain, setup lists them next. While there is no Hub, setup prints no handover.
+- The whole text, with the comment watcher step and the request to start a Project, comes only while OldBlue runs on this machine, as this machine's daemon reports it. A session ID alone, from another machine or of a stopped session, is not enough. Until then setup prints the text up to the paragraph on the comment watcher, with both links, and ends with: "Once OldBlue runs on this machine, setup also gives you the comment watcher step and how to start your first Project."
+- Setup turns on no comment watcher and installs no schedule. The text gives the user that step, `bellox hub watch --json`, and says it keeps working only while the BellOx daemon runs ([HUB-WATCH.md](../docs/HUB-WATCH.md)).
 - The CLI carries this text in `packages/bellox/src/terminalSetup/firstRun.ts`, and its test checks that it matches the text between the two rules below: change both together.
 
 ---
@@ -21,13 +22,13 @@ How it works:
 
 The README tab lists who may give work by comment. At first the list holds only you; to add someone, type @ and their name in that list.
 
-Comments get answers only while the comment watcher runs, and you turn it on yourself. Once the BellOx daemon and OldBlue are running, run this in a terminal on this machine:
+Comments get answers only while the comment watcher runs, and you turn it on yourself. With the BellOx daemon and OldBlue running on this machine, run this in a terminal here:
 
     bellox hub watch --json
 
-It sets up one automation that, every minute, reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. Comments you leave before that wait for its first pass.
+It sets up one automation that, every minute, reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. It runs only while the BellOx daemon runs on this machine, so keep the daemon running. Comments you leave before that wait for its first pass.
 
-To start, comment on the Projects tab with the first Project you want and the folder on this machine for its work, as the absolute path of a folder that exists, for example "Start a Project for the spring newsletter in /path/to/newsletter". If the path is missing, or the folder does not exist, I ask you for it before I create anything. Then I create the Project and its PM, and add its page to the Hub.
+To start, once the watcher runs, comment on the Projects tab with the first Project you want and the folder on this machine for its work, as the absolute path of a folder that exists, for example "Start a Project for the spring newsletter in /path/to/newsletter". If the path is missing, or the folder does not exist, I ask you for it before I create anything. Then I create the Project and its PM, and add its page to the Hub.
 
 ---
 
