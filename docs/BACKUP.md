@@ -11,12 +11,11 @@ Local files remain the working copy. Drive holds snapshots; no GitHub account
 or FUSE mount is needed.
 
 **Availability:** packing, the background queue, checked restore, retention
-and command handlers are implemented, and `bellox backup` runs them. `status`
-works now, offline. `now`, `list` and `restore` stop with `setup-required`
-until the router passes the Google account that setup selects. Setup
-selection, a worker that uploads queued snapshots and normal-work
-notifications still need integration. Installing this version does not start
-a backup worker or a file watcher.
+and command handlers are implemented, and `bellox backup` runs them. `now`
+uploads its snapshot right away, and the BellOx daemon's worker retries
+failed uploads. `now`, `list` and `restore` use the Google account that
+setup saved; `status` works offline. Normal-work notifications still need
+integration, so nothing snapshots by itself, and there is no file watcher.
 
 ## What a snapshot contains
 
@@ -68,16 +67,16 @@ all local writers.
 ## Google account and location
 
 ```text
-Setup's selected Google account → router-supplied adapter → check gwscli's signed-in account
-                                                            │ match
-                                                            ▼
-                                                managed BellOx folder / backups
+Account saved by setup → backup's Google adapter → check gwscli's signed-in account
+(google/drive-folder.json)                         │ match
+                                                   ▼
+                                       managed BellOx folder / backups
 ```
 
-Once setup lands, the router will supply the account selected there to backup's
-existing Google adapter. Setup owns how that selection is saved; backup has no
-separate account selector or sign-in. `google/drive-folder.json` is a folder
-locator for that account, not the account-selection source or a sign-in token.
+`now`, `list` and `restore` use the account that `bellox drive ensure --account
+EMAIL` saved in `google/drive-folder.json`, read without contacting Google. Backup has no account selector or sign-in of its own. Without a saved
+account these commands stop with `setup-required` and name the setup commands;
+a damaged record stops them with `selection-damaged` and names the file to fix.
 The shared authentication and account check are described in [Google](GOOGLE.md).
 A pending snapshot remains bound to the account selected when it was queued.
 
@@ -92,25 +91,31 @@ and restore only read Drive and never create missing folders.
 
 | Command | Result |
 | --- | --- |
-| `bellox backup now [--json]` | Capture a snapshot and save a durable queue entry. Completion means queued, not uploaded. |
+| `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for the daemon's worker. |
 | `bellox backup list [--json]` | List candidate snapshot IDs and Drive file IDs. Listing does not download or verify their contents. |
 | `bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
 | `bellox backup status [--json]` | Read local pending count, last successful upload and last failure with its time and reason. Works offline without sign-in. |
 
 With `--json`, each command prints one JSON document; errors have `error` and
 `code`. Exit codes are 0 for success, 1 for an operational error and 2 for
-invalid arguments. `now` returns `snapshotId` and `queued: true`; `list` returns
+invalid arguments. `now` returns `snapshotId`, `queued: true`, `uploaded`, and
+`failure` with `kind` and `message` when its upload failed; `list` returns
 `snapshots`; restore returns `snapshotId`, `destination` and `files`. Status
 uses `pending`, optional `lastSuccess` and optional `lastFailure`. A later
 success preserves failure history, so an old failure is not proof of a current
 upload failure. `status` does not check whether remote files still exist.
 
-The background worker resumes durable pending jobs after restart. Normal-work
-integration will notify it after local changes; notifications coalesce during
-capture and return without waiting for Google. There is no daily backup
-schedule built into this module. A slow or failed upload leaves local reads
-and writes usable. Upload retries start after 60 seconds and double up to one
-hour by default. Packing errors need the local cause fixed before another
+The BellOx daemon runs the backup worker: once a minute it makes an upload
+pass as the account saved at that moment, so pending jobs resume after a
+restart and failed uploads are retried. Uploads hold `backup/queue/upload.lock`,
+so `now` and the worker never upload from one home at the same time. The
+holder refreshes the lock while it works; a lock left by a process that died
+is taken over after two minutes. When the lock is held, `now` leaves its
+snapshot for the next pass. Normal-work integration will notify the queue
+after local changes; notifications coalesce during capture and return without
+waiting for Google. There is no daily backup schedule built into this module.
+A slow or failed upload leaves local reads and writes usable. Upload retries
+start after 60 seconds and double up to one hour by default. Packing errors need the local cause fixed before another
 capture. The pending limit defaults to 10 per queue instance; a full queue is
 reported in status. Use one worker per BellOx home and await its shutdown
 before removing or replacing that home.
@@ -137,7 +142,7 @@ older snapshots. Local upload history remains even when retention trashes a file
 
 ## Restore on a new machine
 
-After setup integration is available:
+On the new machine:
 
 1. Install BellOx and its Google prerequisites. Use [Google setup](GOOGLE.md#how-you-sign-in)
    and select the same account that owns the snapshots. Backup never starts a

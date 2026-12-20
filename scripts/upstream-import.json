@@ -944,6 +944,14 @@
         "reason": "BellOx fake Drive helper added on main for offline backup queue and checked-restore tests."
       },
       {
+        "path": "packages/bellox/src/backup/worker.test.mjs",
+        "reason": "BellOx offline tests for the backup worker added on main: no work without a saved account, uploads on its timer, nothing after stop."
+      },
+      {
+        "path": "packages/bellox/src/backup/worker.ts",
+        "reason": "BellOx backup worker added on main: the daemon's upload pass each minute as the Google account that setup saved."
+      },
+      {
         "path": "packages/bellox/src/claude/__fixtures__/goal-status/active.jsonl",
         "reason": "Synthetic fixture preserves the upstream test records without private literals."
       },
@@ -1317,7 +1325,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md)."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations."
       },
       {
         "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
