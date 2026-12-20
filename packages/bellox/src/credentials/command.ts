@@ -169,7 +169,7 @@ export async function handleCredentialsCommand(args: readonly string[], io: Cred
     if (!execution && (rest.filter((item) => item === '--json').length > 1
       || positionals.length !== (action === 'list' ? 0 : 1)
       || positionals.some((item) => item.startsWith('-')))) throw usage();
-    if (!io.gwscli || !io.folderStore) throw new CommandError('setup-required', 'Google account and managed-folder setup are required before using credentials.');
+    if (!io.gwscli?.account?.trim() || !io.folderStore) throw new CommandError('setup-required', 'Google account and managed-folder setup are required. Run: bellox setup google-workspace');
     const env = io.env ?? process.env;
     const store = createCredentialStore({ gwscli: io.gwscli, folderStore: io.folderStore, keyPath: join(io.home ?? belloxHome(env), 'credentials.key') });
     if (execution) {

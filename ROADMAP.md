@@ -60,7 +60,7 @@ flowchart LR
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
 | l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
-| n | Credentials: [details below](#n-credentials) | Not started | – (added to the roadmap in [`f9eef4e`](https://github.com/NickGuAI/Bell-Ox/commit/f9eef4e8fe8ec6a56cb947a6779737bb78abd198dc79dc6454a8ab3dd82df4d0)) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
+| n | Credentials: [details below](#n-credentials) | In progress | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | o | UWA, the agents' private archive: [design](docs/UWA.md) | In progress | – | Workspace input and review exist; no shared verified-answer archive yet |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
@@ -90,7 +90,7 @@ Added on 19 December 2026. Runs after the runtime import (b) and the Google rout
 - Optional: a minimal local page to view the credentials, or a 1Password CLI backend.
 - **Protection design:** values use local AES-256-GCM encryption; the key stays in the BellOx home. A direct Sheet read exposes names and ciphertext. An agent running as the same OS user can still read the key or use a value through a command; this is not an isolation boundary against that agent.
 
-Store and handler implemented; CLI router registration follows the runtime import. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
+Store, handler and CLI route implemented. Google setup must still supply the selected account and managed-folder store; operations return `setup-required` until that integration lands. The local page and 1Password backend remain later options. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### o. UWA, the agents' private archive
 

@@ -40,10 +40,10 @@ not an isolation boundary against that agent.
 
 ## What to type
 
-**Availability:** the store and command handler are implemented; these command
-forms become available when the runtime import registers `credentials` in the
-CLI router. That integration supplies the Google account and managed-folder
-settings selected by setup.
+**Availability:** the CLI routes these commands to the encrypted Sheet handler.
+Google setup must still supply the selected account and managed-folder store;
+until that integration lands, operations return `setup-required` with an
+instruction to run `bellox setup google-workspace`. Help works without setup.
 
 Follow [Google setup](GOOGLE.md); include `"drive get_file_permissions"` in its
 `gwscli auth login` command's argument list along with the normal Google

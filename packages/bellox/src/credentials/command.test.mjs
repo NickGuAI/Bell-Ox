@@ -122,6 +122,37 @@ test('help works before setup; commands require router-provided Google dependenc
   assert.ok(hasCode(await invoke(['list', '--json']), 'setup-required'));
 });
 
+test('every operation without Google selection stops before Google calls or value input', async (t) => {
+  const io = await fixture(t);
+  let reads = 0;
+  const message = 'Google account and managed-folder setup are required. Run: bellox setup google-workspace';
+  for (const selection of [
+    {},
+    { gwscli: io.gwscli },
+    { folderStore: io.folderStore },
+    { gwscli: { ...io.gwscli, account: undefined }, folderStore: io.folderStore },
+  ]) {
+    for (const json of [false, true]) {
+      const flag = json ? ['--json'] : [];
+      for (const args of [
+        ['add', 'example', ...flag],
+        ['remove', 'example', ...flag],
+        ['list', ...flag],
+        ['run', ...flag, '--env', 'VALUE=example', '--', process.execPath, '-e', 'process.exit(99)'],
+      ]) {
+        const result = await invoke(args, { ...selection, home: io.home, stdin: async () => { reads += 1; return randomBytes(16).toString('hex'); } });
+        assertOutput(result, {
+          code: 1,
+          stdout: json ? JSON.stringify({ error: message, code: 'setup-required' }) : '',
+          stderr: json ? '' : `Error: ${message}`,
+        });
+      }
+    }
+  }
+  assert.equal(io.state.calls.length, 0);
+  assert.equal(reads, 0);
+});
+
 test('valid prototype-named variables are passed as own environment entries', async (t) => {
   const io = await fixture(t);
   const secret = randomBytes(24).toString('hex');
