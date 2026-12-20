@@ -20,10 +20,10 @@ then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
-**Status:** the private archive library, separate public lookup and their
-offline tests are implemented. The Workspace launch test and CLI registration
-remain separate changes below. This is not yet the full launch or a live
-GitHub/Google check.
+**Status:** the private archive library, separate public lookup and full offline
+Workspace launch example are implemented. CLI registration remains a separate
+change below. This is an offline proof, not a live GitHub/Google check or a
+running agent scheduler.
 
 ## One customer, one private repository
 
@@ -265,26 +265,32 @@ internal content and rejects any unexpected operation.
 
 ## Offline launch proof
 
-The launch test will compose the real archive library and Google adapter with
-offline fakes for both services. Use the existing
-[Workspace adapter](../packages/bellox/src/google/) and
-[Hub watcher](HUB-WATCH.md) boundaries, not a second Google integration. Model
-the watcher's allowed-person dispatch and agent-label skip through its fake
-command boundary; no real agent session or scheduler is required. Results go
-back through `docs.reply`; human review and acceptance are subsequent fake
-Workspace posts, not an agent resolving the thread as proof of acceptance.
+The [launch test](../packages/bellox/src/archive/launch.test.mjs) composes the
+real archive clients, [Workspace adapter](../packages/bellox/src/google/) and
+[Hub watcher](HUB-WATCH.md) with offline fakes for both services. One saved
+Workspace conversation supplies the watcher's structured Docs view and the
+adapter's comment view. The real watcher handles author checks, routing,
+agent-label skips and saved seen state through its injected command runner.
+The real `createGwscli` wrapper runs a local fake executable, including its
+account check, and results return through `docs.reply`.
+
+Agents A, B and the later job are deterministic test steps; session delivery
+ends at a fake queued receipt. No model, real session or scheduler runs.
+Human requests, review changes and acceptance are explicit later posts in the
+fake Workspace conversation. Archive acceptance and an agent resolving a
+thread cannot substitute for that human acceptance.
 
 | Step | Synthetic event | Required assertion |
 | --- | --- | --- |
-| 1 | A person requests the sum of the fixture values 2 and 3, with a repeatable check and citation, in Workspace. | The authorized request and criteria reach agent A through the Workspace boundary. |
+| 1 | A person requests the sum of the fixture values 2 and 3, with a repeatable check and citation, in Workspace. | The real watcher queues the allowed request and criteria for agent A; an unlisted author's request is excluded. |
 | 2 | A searches private `example-org/archive-a` and finds nothing. | A complete empty result precedes a new Q&A discussion in A. |
 | 3 | B answers 5 with the fixture calculation as evidence; A repeats the check and accepts B's answer. | The stored comment has evidence; GitHub readback names that comment as the accepted answer. |
 | 4 | A later job starts with a fresh client and searches the same archive. | It finds and rechecks the accepted answer, reuses it with discussion/comment citations, and creates no duplicate question. |
-| 5 | The result is posted to Workspace; the person reviews and accepts it there. | The result and evidence are readable in Workspace, followed by a distinct human acceptance post. |
+| 5 | The result is posted to Workspace; the person requests wording changes, receives the revision and accepts it there. | Results contain the calculation and both citations. Allowed-author agent replies advance seen state without another dispatch. Human review and acceptance dispatch separately; the thread remains open. |
 | 6 | The fake also holds private `example-org/archive-b` with different content. | A cannot show, answer or accept B references, cannot ask in B, cannot widen search to B, and never receives B's content. Check both request logs and stored state. |
 | 7 | A sensitive query is offered to public lookup, followed by a safe query. | Sensitive input makes zero requests; safe input uses reads only; no public mutation occurs in the entire example. |
 
-The fake GraphQL server owns two independent repositories, categories,
+The existing fake GraphQL server owns two independent repositories, categories,
 discussions, comments and answer state. It checks the real GraphQL operation
 names, variables, repository permissions and pagination, records calls and can
 inject wrong-scope responses and failures. Test the client checks even with a
@@ -292,12 +298,47 @@ fake credential able to see both repositories, and separately test the
 repository-restricted credential. Fake Workspace owns requests, replies and
 review events. All names, IDs, credentials and evidence are made up.
 
-Follow [fake Drive](../packages/bellox/src/backup/testing/fake-drive.mjs) and
-[fake Vercel](../packages/bellox/src/artifacts/fake-vercel.mjs): run the real
-adapter over a stateful fake, inspect calls and resulting state, clean up
-temporary resources, and fail on unexpected operations. Tests must have no
-path to live GitHub or Google. The test and a runnable short walkthrough arrive
-together; a public read-only demonstration does not satisfy launch acceptance.
+Following [fake Drive](../packages/bellox/src/backup/testing/fake-drive.mjs) and
+[fake Vercel](../packages/bellox/src/artifacts/fake-vercel.mjs), the example
+inspects real adapter output, fake request logs and saved service state. The
+Workspace fake and watcher bridge reject unexpected commands. GitHub calls
+reach only the loopback HTTP fakes. Temporary Workspace/watcher state, child
+processes, timers and HTTP servers are cleaned up after each run.
+
+### Run the launch example
+
+```text
+Workspace request → A: miss/ask → B: evidence → A: verify/accept
+                                                    │
+Later Workspace job → fresh archive client → reuse + both citations
+                                                    │
+Workspace result → human changes → revised result → human acceptance
+
+Alongside: repository B stays isolated; sensitive public query makes zero calls.
+```
+
+On Linux or macOS, use Node 20 or later and Python 3.9 or later available as
+`python3`. From the checkout root:
+
+```sh
+npm ci
+npm run build --workspace bellox
+node --test --test-concurrency=1 packages/bellox/src/archive/launch.test.mjs
+```
+
+Expect two passing tests: the same complete example with a fake credential
+restricted to repository A, then a deliberately broad fake credential that
+also proves the client's scope checks. Each prints the Workspace-to-acceptance
+flow. The restricted credential additionally refuses repository B even when a
+separate client is configured for B. No Google setup, GitHub token or account
+change is needed.
+
+The existing `npm test` discovery runs this example on all eight Linux/macOS
+OS/Node matrix entries. The check jobs rely on runner-provided `python3`; a
+missing interpreter fails rather than silently skipping. Windows reports two explicit skips
+because the real Hub watcher requires POSIX. Private and public archive client
+tests still run on Windows. This proves the offline launch flow through the
+existing adapters, not live API interoperability or deployed session wiring.
 
 ## Delivery order
 
