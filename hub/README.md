@@ -3,12 +3,12 @@
 The Hub is one Google Doc with tabs: the user gives work by commenting on it, and each Project's PM keeps its own page there. This folder holds the template the first run copies for each user, and the text OldBlue gives the user with the link.
 
 ```text
- hub/template/1-3 ──► bellox setup ────────► "BellOx Hub": a Google Doc in the BellOx
-                      copies once, when the   Drive folder, tabs README · Projects ·
-                      Drive folder is chosen, Global Rules
-                      fills {{OWNER}}           │ its link: in setup's report
-                                                ▼
- hub/HANDOVER.md ──────────────────────────► OldBlue fills it in ──► the user
+ hub/template/1-3 ──► bellox hub ensure ──► "BellOx Hub": a Google Doc in the BellOx
+                      (setup runs it):      Drive folder, tabs README · Projects ·
+                      copies once, when the Global Rules
+                      Drive folder is chosen  │ bellox hub show: its link
+                                              ▼
+ hub/HANDOVER.md ───────────────────────────► OldBlue fills it in ──► the user
 
  hub/template/4-project-page ──► bellox pm create (not built yet) ──► one page per Project
  hub/template/pm-doc ──────────► the PM, at setup ─────────────────► one PM Doc per Project
@@ -46,7 +46,7 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 
 ## The copy step
 
-`bellox setup google-workspace`, or `bellox setup --all`, copies the template once Google Workspace is ready and the BellOx Drive folder is chosen (`bellox drive ensure --account EMAIL`). Until the folder is chosen it copies nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
+`bellox hub ensure` copies the template once the BellOx Drive folder is chosen (`bellox drive ensure --account EMAIL`); `bellox setup google-workspace`, or `bellox setup --all`, runs it once Google Workspace is ready. Until the folder is chosen it copies nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
 
 ```text
 Hub recorded for this account? ──yes──► a Google Doc, not in the trash? ──yes──► keep it as it is
@@ -65,14 +65,13 @@ search the BellOx folder: Google Docs named "BellOx Hub"        stop: restore it
 
 The CLI carries the template's text in `packages/bellox/src/google/hubTemplate.ts`, and its tests check that it matches these files: change both together. Nested lists, which a Project page uses, come with `bellox pm create`.
 
-`bellox hub show` (new, not built yet) will print the link that OldBlue puts into the handover. Until then setup's report gives it: `hub.link` with `--json`.
+`bellox hub show` prints the link that OldBlue puts into the handover, from the record and without contacting Google. Until a finished Hub is recorded it exits 2 and says what to run. Other commands read the record through `readHub(home)` in `packages/bellox/src/google/hub.ts`, never the file itself.
 
 ## State
 
 | Part | State |
 | --- | --- |
 | Template, page layout, PM Doc layout, handover text | In this folder |
-| Copying the template | Built: `bellox setup`, once the BellOx Drive folder is chosen |
-| Printing the link: `bellox hub show` | New (f), not built yet; setup's report gives the link |
+| Copying the template, printing the link: `bellox hub ensure` (setup runs it), `bellox hub show` | Built (f) |
 | Delivering comments and posting answers: `bellox hub watch` | Python watcher shipped; runtime commands, the CLI wrapper and scheduling still need wiring. The receiving session posts answers. See the [operating guide](../docs/HUB-WATCH.md) |
 | Checking comment authors against the README list; adding a person by @ mention | The watcher checks display names before delivery and rereads the list each pass. `bellox access list` and `bellox access sync` are not wired; the helper needs no separate sync command. See the [limits](../docs/HUB-WATCH.md#who-may-trigger-agents) |

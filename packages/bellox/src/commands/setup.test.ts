@@ -620,7 +620,7 @@ describe('bellox setup', () => {
     const damaged = runJson(['setup', 'google-workspace'], withHub);
     expect(damaged).toMatchObject({ status: 2, report: { status: 'action-required', hub: { state: 'failed' } } });
     expect(damaged.report.nextSteps).toEqual([expect.stringMatching(/^BellOx Hub: BellOx could not read its Hub record: .* Fix or delete /)]);
-    expect(damaged.report.nextSteps[0]).toContain(`Fix or delete ${record}, then run bellox setup google-workspace again`);
+    expect(damaged.report.nextSteps[0]).toContain(`Fix or delete ${record}, then run bellox hub ensure`);
     expect(await readFile(record, 'utf8')).toBe('{"account": "fixture@example.com"');
     expect((await hubCalls()).filter((command) => command === 'drive create_file')).toHaveLength(1);
   }, 60_000);

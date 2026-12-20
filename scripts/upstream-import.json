@@ -1112,6 +1112,14 @@
         "reason": "bellox drive, renamed from context-folder: shows or ensures the managed BellOx folder in Google Drive through the Google adapter over gwscli."
       },
       {
+        "path": "packages/bellox/src/commands/hub.test.ts",
+        "reason": "Runs bellox hub ensure and show through the built CLI's router with a fake gwscli on PATH and a temporary BellOx home, with no Google call: one copy, its link, an unfinished copy and a damaged record."
+      },
+      {
+        "path": "packages/bellox/src/commands/hub.ts",
+        "reason": "bellox hub ensure and show: copy the Hub template into the BellOx Drive folder once, through the Google adapter, and print the recorded Hub's link; bellox setup runs the same ensure."
+      },
+      {
         "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },

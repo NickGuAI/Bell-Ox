@@ -1,10 +1,11 @@
 /**
  * The BellOx Hub: one Google Doc in the BellOx Drive folder, where the user
- * gives work by comment (hub/README.md). Setup copies the template into that
- * folder once the folder is chosen, and records the Hub's ID in the BellOx
- * home, so later runs reuse it and never copy the template again. BellOx never
- * changes, moves or replaces a Hub that exists; it makes a new one only when
- * the recorded Hub is deleted for good.
+ * gives work by comment (hub/README.md). `bellox hub ensure`, which setup also
+ * runs, copies the template into that folder once the folder is chosen, and
+ * records the Hub's ID in the BellOx home, so later runs reuse it and never
+ * copy the template again. Other commands read that record with readHub.
+ * BellOx never changes, moves or replaces a Hub that exists; it makes a new
+ * one only when the recorded Hub is deleted for good.
  *
  * Drive converts the README tab from Markdown, with its table and code block.
  * Docs requests then name that tab README, add the Projects and Global Rules
@@ -21,7 +22,7 @@ export const HUB_TITLE = 'BellOx Hub';
 export const DOCUMENT_MIME_TYPE = 'application/vnd.google-apps.document';
 const OWNER = '{{OWNER}}';
 const CODE_FONT = 'Roboto Mono';
-const RERUN = 'run bellox setup google-workspace again';
+const RERUN = 'run bellox hub ensure';
 
 /** What BellOx keeps about the Hub, in google/hub.json in the BellOx home. */
 export interface SavedHub {
@@ -73,6 +74,16 @@ const failure = (kind: HubErrorKind, message: string, hint: string): HubFailure 
 const done = (id: string, state: EnsuredHub['state'], replaced?: string): HubResult => (
   { ok: true, value: { id, link: hubLink(id), state, ...(replaced ? { replaced } : {}) } });
 const damagedHint = (store: HubStore) => `Fix or delete ${store.path}, then ${RERUN}: it finds the ${HUB_TITLE} Doc in the BellOx Drive folder again, and copies the template only when there is none.`;
+const damagedMessage = (error: unknown) => `BellOx could not read its Hub record: ${(error as Error).message}`;
+
+/** A Hub record BellOx cannot read. It is reported, never replaced. */
+export class HubRecordError extends Error {
+  readonly kind = 'damaged-record';
+  constructor(message: string, readonly hint: string) {
+    super(message);
+    this.name = 'HubRecordError';
+  }
+}
 
 /** Keeps the Hub's record in google/hub.json, readable only by its owner. */
 export function hubStore(home: string): HubStore {
@@ -104,6 +115,21 @@ export function hubStore(home: string): HubStore {
 }
 
 /**
+ * The Hub recorded in this BellOx home: its Google account, document ID and
+ * whether its tabs are all filled in. undefined before the first copy; treat a
+ * Hub whose tabs are not filled in as no Hub yet. Other commands read the
+ * record only through this function. Throws HubRecordError when it is damaged.
+ */
+export async function readHub(home: string): Promise<SavedHub | undefined> {
+  const store = hubStore(home);
+  try {
+    return await store.read();
+  } catch (error) {
+    throw new HubRecordError(damagedMessage(error), damagedHint(store));
+  }
+}
+
+/**
  * Makes sure the BellOx folder `folderId` has its Hub: the recorded one, or
  * the one Doc named BellOx Hub in the folder, or else a new copy of the
  * template. Running it again changes nothing.
@@ -115,7 +141,7 @@ export async function ensureHub(gwscli: Gwscli, folderId: string, store: HubStor
   try {
     saved = await store.read();
   } catch (error) {
-    return failure('damaged-record', `BellOx could not read its Hub record: ${(error as Error).message}`, damagedHint(store));
+    return failure('damaged-record', damagedMessage(error), damagedHint(store));
   }
   const google = createWorkspace(gwscli);
   let replaced: string | undefined;

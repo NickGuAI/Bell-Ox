@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ensureHub, hubLink, hubQuery, hubStore, markdownRequests, parseMarkdown } from '../../dist/google/hub.js';
+import { ensureHub, hubLink, hubQuery, HubRecordError, hubStore, markdownRequests, parseMarkdown, readHub } from '../../dist/google/hub.js';
 import { HUB_TABS } from '../../dist/google/hubTemplate.js';
 import { OWNER, PROFILE, cleanup, fakeGwscli, temporaryDirectory } from './testing/fake.mjs';
 
@@ -96,6 +96,15 @@ describe('the Hub template', () => {
   });
 });
 
+describe('readHub', () => {
+  it('reads the record that ensureHub writes: nothing before the first copy, then the account, ID and fill state', async () => {
+    const { directory, store } = home();
+    assert.equal(await readHub(directory), undefined);
+    await store.write({ account: OWNER, id: 'HUB1', filled: false });
+    assert.deepEqual(await readHub(directory), { account: OWNER, id: 'HUB1', filled: false });
+  });
+});
+
 describe('ensureHub', () => {
   it('copies the template once into the BellOx folder and records it; a second run keeps it', async () => {
     const { store, record } = home();
@@ -118,7 +127,7 @@ describe('ensureHub', () => {
     assert.equal(stopped.ok, false);
     assert.equal(stopped.error.kind, 'not-signed-in');
     assert.match(stopped.error.message, /^The BellOx Hub https:\/\/docs\.google\.com\/document\/d\/HUB1\/edit is copied, but its tabs are not all filled in: /);
-    assert.match(stopped.error.hint, /gwscli auth login .*"docs update_doc".* Then run bellox setup google-workspace again: it finishes this Hub and makes no second one\.$/);
+    assert.match(stopped.error.hint, /gwscli auth login .*"docs update_doc".* Then run bellox hub ensure: it finishes this Hub and makes no second one\.$/);
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB1', filled: false });
 
     const second = fakeGwscli({ ...COPY, 'drive get_file_metadata': { stdout: HUB } });
@@ -164,7 +173,8 @@ describe('ensureHub', () => {
       const result = await ensureHub(gwscli, 'FOLDER', store);
       assert.equal(result.error.kind, 'damaged-record');
       assert.match(result.error.message, /^BellOx could not read its Hub record: /);
-      assert.equal(result.error.hint, `Fix or delete ${record}, then run bellox setup google-workspace again: it finds the BellOx Hub Doc in the BellOx Drive folder again, and copies the template only when there is none.`);
+      assert.equal(result.error.hint, `Fix or delete ${record}, then run bellox hub ensure: it finds the BellOx Hub Doc in the BellOx Drive folder again, and copies the template only when there is none.`);
+      await assert.rejects(readHub(directory), (error) => error instanceof HubRecordError && error.kind === 'damaged-record' && error.hint === result.error.hint);
       assert.equal(await readFile(record, 'utf8'), text);
       assert.deepEqual(calls(), []);
     }
