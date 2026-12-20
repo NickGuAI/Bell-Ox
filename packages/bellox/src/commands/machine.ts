@@ -16,6 +16,7 @@ import {
 } from '@happyherd/wire';
 import {
   authLogin as linkMachineControlAccount,
+  authApprove as approveMachineControlAccount,
   authLogout as unlinkMachineControlAccount,
   authStatus as machineControlAccountStatus,
 } from 'happyherd-control-agent/auth';
@@ -44,6 +45,7 @@ import { createDaemonDevicePairing, cancelDaemonDevicePairing, ensureDaemonAssis
 import { handleLocalSessionInspectCommand, handleLocalSessionSendCommand, type LocalSessionCommandDependencies } from './localSession';
 import { handleSessionSettingsCommand } from './sessionSettings';
 import { handleSessionArchiveCommand } from './sessionArchive';
+import { handleTerminalPairingCommand, terminalPairingHelp } from '@/terminalPairing/command';
 
 const DAEMON_PROVIDERS = HAPPYHERD_MACHINE_SESSION_PROVIDERS;
 type Provider = HappyHerdMachineSessionProvider;
@@ -71,6 +73,7 @@ export type MachineCommandDependencies = {
   createClient?: () => Promise<MachineControlClient>;
   accountAuth?: {
     login: (config: AccountControlConfig) => Promise<void>;
+    approve?: (config: AccountControlConfig, publicKey: string) => Promise<void>;
     logout: (config: AccountControlConfig) => Promise<void>;
     status: (config: AccountControlConfig) => Promise<void>;
   };
@@ -122,7 +125,8 @@ Usage:
   bellox machine list [--json]
   bellox machine pair [--json]
   bellox machine pair cancel [--json]
-  bellox machine auth <login|status|logout>
+  bellox machine auth <login|approve|status|logout>
+  ${terminalPairingHelp}
 
 Selectors accepted by "bellox session create" are an exact machine ID or an
 exact, unambiguous hostname from this account catalog. Session creation is
@@ -142,12 +146,13 @@ function machineAuthHelp(): string {
 
 Usage:
   bellox machine auth login
+  bellox machine auth approve PUBLIC_KEY
   bellox machine auth status
   bellox machine auth logout
 
-Login displays a one-time QR code. Approve it from Settings -> Account -> Link
-New Device in the HappyHerd app. The account-control key is stored only in the
-configured HappyHerd home and remains separate from normal HappyHerd CLI auth.`;
+Login displays a public key. Approve it with machine auth approve PUBLIC_KEY
+on a terminal holding this account. The account-control key is stored in the
+configured BellOx home and remains separate from normal BellOx CLI auth.`;
 }
 
 function sessionHelp(): string {
@@ -445,7 +450,7 @@ export async function createDefaultClient(options: {
   const homeDir = options.homeDir ?? configuration.happyHomeDir;
   const credentials = (options.readCredentials ?? readLocalHappyHerdAgentCredentials)(homeDir);
   if (!credentials) {
-    throw new Error('Account-level machine control is not linked. Run `bellox machine auth login` and approve the one-time link in the HappyHerd app.');
+    throw new Error('Account-level machine control is not linked. Run `bellox machine auth login` and approve its public key on a terminal holding this account.');
   }
   return options.create?.(credentials) ?? new HappyHerdControlClient({
     config: accountControlConfig(homeDir),
@@ -463,7 +468,8 @@ function accountControlConfig(homeDir: string = configuration.happyHomeDir): Acc
 
 function accountAuthFor(dependencies?: MachineCommandDependencies) {
   return dependencies?.accountAuth ?? {
-    login: linkMachineControlAccount,
+    login: (config: AccountControlConfig) => linkMachineControlAccount(config, { approveCommand: 'bellox machine auth approve' }),
+    approve: approveMachineControlAccount,
     logout: unlinkMachineControlAccount,
     status: (config: AccountControlConfig) => machineControlAccountStatus(config, {
       loginCommand: 'bellox machine auth login',
@@ -478,6 +484,13 @@ async function handleMachineAuthCommand(
   const [action, ...rest] = args;
   if (!action || action === 'help' || action === '--help' || action === '-h') {
     outputFor(dependencies)(machineAuthHelp());
+    return;
+  }
+  if (action === 'approve') {
+    if (rest.length !== 1 || rest[0].startsWith('-')) throw new Error('Usage: bellox machine auth approve PUBLIC_KEY');
+    const approve = accountAuthFor(dependencies).approve;
+    if (!approve) throw new Error('Account approval is unavailable.');
+    await approve(accountControlConfig(), rest[0]);
     return;
   }
   if (rest.length > 0) {
@@ -758,7 +771,7 @@ async function controlCall<T>(operation: () => Promise<T>): Promise<T> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (message.includes('happyherd-control-agent auth login')) {
-      throw new Error('Account-level machine authentication expired. Run `bellox machine auth login` and approve the one-time link in the HappyHerd app.');
+      throw new Error('Account-level machine authentication expired. Run `bellox machine auth login` and approve its public key on a terminal holding this account.');
     }
     if (message.startsWith('Directory creation requires approval:')) {
       throw new Error(`${message}. Rerun with --create-dir to approve it.`);
@@ -781,8 +794,16 @@ export async function handleMachineCommand(
     return;
   }
   if (action === 'pair') {
+    if (rest[0] === 'check' || rest[0] === 'confirm') {
+      await handleTerminalPairingCommand(rest, {
+        createClient: () => controlCall(() => clientFor(dependencies)),
+        output: outputFor(dependencies),
+        setExitCode: dependencies?.setExitCode ?? ((code) => { process.exitCode = code; }),
+      });
+      return;
+    }
     if (rest.length === 1 && (rest[0] === '--help' || rest[0] === '-h')) {
-      outputFor(dependencies)(`${machineHelp()}\n\nPair displays a two-minute code for this running daemon. In the HappyHerd app,\nopen Connections -> Add device while signed in to the same account and server.\nThe code identifies the existing machine and does not sign in or grant access.\nRun pair again to replace the code, or pair cancel to cancel it.`);
+      outputFor(dependencies)(`${machineHelp()}\n\nPair displays a two-minute code for this running daemon. Run machine pair check CODE on another terminal signed in to the same account and server.\nThe code identifies the existing machine and does not sign in or grant access.\nRun pair again to replace the code, or pair cancel to cancel it.`);
       return;
     }
     const cancel = rest[0] === 'cancel';
@@ -799,7 +820,7 @@ export async function handleMachineCommand(
       outputFor(dependencies)(`Machine: ${receipt.host} (${receipt.machineId})`);
       outputFor(dependencies)(`Server: ${receipt.serverUrl}`);
       outputFor(dependencies)(`Expires: ${new Date(receipt.expiresAt).toISOString()}`);
-      outputFor(dependencies)('Enter this code in Connections -> Add device using the same HappyHerd account and server.');
+      outputFor(dependencies)('On another terminal using the same account and server, run: bellox machine pair check CODE; then confirm the displayed machine identity.');
     }
     return;
   }

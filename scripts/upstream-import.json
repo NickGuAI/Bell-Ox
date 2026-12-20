@@ -1153,7 +1153,7 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Tests check/confirm routing through the account catalog without creating or cancelling a local code."
       },
       {
         "path": "packages/bellox/src/commands/machine.resourceGuard.test.ts",
@@ -1161,11 +1161,11 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Tests terminal account-approval dispatch and refusal of missing or extra request keys."
       },
       {
         "path": "packages/bellox/src/commands/machine.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. B123: ensure-assistant's help names OldBlue's role and bellox oldblue ensure."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. B123: ensure-assistant's help names OldBlue's role and bellox oldblue ensure. Routes terminal account approval and pairing check/confirm through the existing owners, replacing app-only approval guidance."
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
@@ -1225,11 +1225,11 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Keep integration checks explicit through --all with BellOx fixtures. Retains gwscli adapter, OAuth-client and Windows launcher coverage with explicit all-integration selection."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Keep integration checks explicit through --all with BellOx fixtures. Retains gwscli adapter, OAuth-client and Windows launcher coverage with explicit all-integration selection. Checks combined account/integration help and terminal account-control guidance while preserving explicit integration behavior."
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal."
       },
       {
         "path": "packages/bellox/src/commands/sideChat.test.ts",
@@ -1497,7 +1497,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1600,12 +1600,28 @@
         "reason": "Coordinates endpoint selection, bundled local-server readiness, recovery and terminal-approved account linking using existing identity and server owners."
       },
       {
+        "path": "packages/bellox/src/terminalSetup/dispatch.test.ts",
+        "reason": "Proves account and explicit integration routes remain separate and combined help reaches both existing handlers."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/dispatch.ts",
+        "reason": "Routes bare and account-option setup to onboarding while preserving explicit integration and tracker setup commands."
+      },
+      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },
       {
         "path": "packages/bellox/src/terminalSetup/identity.ts",
         "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/launcher.test.ts",
+        "reason": "Invokes the public launcher with bare setup in a fresh home and proves local-server migration, readiness, signed account enrollment and credential persistence using process and HTTP stand-ins."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/routing.test.ts",
+        "reason": "Exercises built setup, Drive and terminal approval/pairing help in isolated homes and checks every guide command against top-level help using a fake provider."
       },
       {
         "path": "packages/bellox/src/terminalSetup/server.test.ts",

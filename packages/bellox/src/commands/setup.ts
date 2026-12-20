@@ -70,7 +70,7 @@ const settingsUpdateSchema = z.union([
     z.object({ success: z.literal(true) }),
     z.object({ success: z.literal(false), error: z.string(), currentVersion: z.number().optional(), currentSettings: z.string().nullable().optional() }),
 ]);
-const NOT_LINKED = 'Account-level machine control is not linked. Run `bellox machine auth login` and approve the one-time link in the HappyHerd app.';
+const NOT_LINKED = 'Account-level machine control is not linked. Run `bellox machine auth login` and approve its public key on a terminal holding this account.';
 
 /**
  * Runs a tool. `capture` keeps stdout in memory for classification only;
@@ -460,7 +460,8 @@ Usage:
 
 ${INTEGRATION_NAMES}
 
-Without NAME or --all, setup lists choices without probing any integration.
+Bare bellox setup creates or restores the account. Use bellox setup --json to
+list integration choices without probing any integration.
 NAME selects one integration; --all explicitly selects all three. Their checks
 may contact Google, GitHub or TickTick. Tracker/place flags alone only change
 account settings and do not select integrations.

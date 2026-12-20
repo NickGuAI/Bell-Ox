@@ -49,7 +49,8 @@ import { handleProjectCommand } from './commands/project'
 import { handleDriveCommand } from './commands/drive'
 import { handleHubCommand } from './commands/hub'
 import { handleArtifactCommand } from './artifacts/index.js'
-import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } from './commands/setup'
+import { handleIntegrationCommand, handleTrackerCommand } from './commands/setup'
+import { handleSetupCommand } from './terminalSetup/dispatch'
 import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
 import { handleArchiveCommand } from './archive/command'
@@ -833,7 +834,7 @@ ${chalk.bold('Usage:')}
   bellox drive             Show or create BellOx's folder in Google Drive
   bellox hub               Copy your Hub into that folder once, and show its link
   bellox artifact          Publish HTML as Vercel previews and read their comments
-  bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
+  bellox setup             Create or restore an account; connect optional integrations
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine
   bellox backup            Back up memory and records to Drive; list and restore snapshots
@@ -879,7 +880,11 @@ ${chalk.bold('Examples:')}
   bellox acp opencode --verbose
                            Print raw ACP backend/envelope events
   bellox auth login --force Authenticate
-  bellox machine auth login Link account-wide machine control in the HappyHerd app
+  bellox setup             Start the bundled server and create an account
+  bellox machine auth login Request account control from an existing terminal
+  bellox machine auth approve PUBLIC_KEY
+  bellox machine pair check CODE --json
+  bellox machine pair confirm CODE --machine ID --host HOST --request-id ID --json
   bellox machine list --json
   bellox session create --machine workstation --path /srv/project --provider codex --json
   bellox doctor             Run diagnostics
