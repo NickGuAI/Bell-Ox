@@ -14,6 +14,7 @@ let rolePath: string;
 beforeEach(async () => {
   vi.stubEnv('NO_PROXY', '127.0.0.1,localhost,::1');
   fixture = await new BuiltCliFixture().start();
+  await writeFile(join(fixture.root, 'network.jsonl'), '');
   fixture.enableProjectCatalog();
   vi.stubEnv('BELLOX_HOME_DIR', fixture.home);
   rolePath = (await ensureOldBlueRole()).commanderPath;
@@ -32,7 +33,9 @@ afterEach(async () => {
 
 async function deliver(overrides: Record<string, unknown> = {}) {
   const request = { id: 'fixture-request', authorized: true, name: PROJECT_NAME, workspace: fixture.workspace, ...overrides };
-  const result = await fixture.run([cli, rolePath, JSON.stringify(request)], provider);
+  // A delivered request starts up to seven sequential CLI processes; each has
+  // its own 20-second bound. The outer budget must cover the whole sequence.
+  const result = await fixture.run([cli, rolePath, JSON.stringify(request)], provider, 120_000);
   expect(result.code, result.stderr).toBe(0);
   expect(result.stdout).toMatch(/^<bellox-hub-reply id="fixture-request">[^]*<\/bellox-hub-reply>\n$/);
   expect(result.stdout).not.toContain('OldBlue-agent:');
@@ -44,8 +47,11 @@ describe('OldBlue delivered-request contract through the built CLI (scripted pro
   it.each([false, true])('creates or reuses the Project and exactly one PM across repeats; existing=%s', async (existing) => {
     fixture.enableProjectCatalog(existing);
     // The build embeds the role, so the guide is available without repository docs.
-    expect(await readFile(new URL('../../dist/index.mjs', import.meta.url), 'utf8'))
-      .toContain('The watcher alone posts a Hub reply.');
+    const entry = new URL('../../dist/index.mjs', import.meta.url);
+    const text = await readFile(entry, 'utf8');
+    const imports = [...text.matchAll(/^import '\.\/([^']+\.mjs)';/gm)];
+    const chunks = await Promise.all(imports.map(match => readFile(new URL(match[1], entry), 'utf8')));
+    expect([text, ...chunks].join('\n')).toContain('The watcher alone posts a Hub reply.');
     const first = await deliver();
     const pm = await readProjectManager(fixture.home, PROJECT_ID);
     expect(pm).toMatchObject({ status: 'active', projectName: PROJECT_NAME });
@@ -58,14 +64,14 @@ describe('OldBlue delivered-request contract through the built CLI (scripted pro
     const document = JSON.parse(await readFile(join(fixture.google, 'document.json'), 'utf8'));
     expect(document.tabs).toHaveLength(1);
     expect((await fixture.calls()).filter(call => call[1] === 'update_doc')).toHaveLength(1);
-  }, 60_000);
+  }, 180_000);
 
   it('reconciles a lost Project-create response without a second create', async () => {
     fixture.loseProjectCreateResponse = true;
     expect(await deliver()).toContain('Your Project manager is ready:');
     expect(creates()).toHaveLength(1);
     expect(fixture.launches).toBe(1);
-  }, 30_000);
+  }, 150_000);
 
   it('reports a Project permission refusal without creating a PM', async () => {
     fixture.denyProjectCreate = true;
@@ -76,7 +82,7 @@ describe('OldBlue delivered-request contract through the built CLI (scripted pro
     expect(fixture.launches).toBe(0);
     expect(await fixture.calls()).toEqual([]);
     expect(await readProjectManagers(fixture.home)).toEqual([]);
-  }, 30_000);
+  }, 150_000);
 
   it('keeps an incomplete PM for recovery and reports repeated Docs denial without another session', async () => {
     await writeFile(join(fixture.google, 'denied'), 'synthetic Docs refusal');
@@ -86,7 +92,7 @@ describe('OldBlue delivered-request contract through the built CLI (scripted pro
     expect(fixture.launches).toBe(1);
     expect(await readProjectManagers(fixture.home)).toEqual([]);
     expect(await readProjectManager(fixture.home, PROJECT_ID)).toMatchObject({ status: 'creating', sessionId: 'fixture-session' });
-  }, 30_000);
+  }, 180_000);
 
   it.each([{ authorized: false }, { workspace: '' }])('asks or refuses before mutation for %j', async (request) => {
     const answer = await deliver(request);

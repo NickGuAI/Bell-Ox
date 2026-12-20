@@ -114,7 +114,7 @@ export class BuiltCliFixture {
     };
   }
 
-  async run(args: string[], program = cli): Promise<CliResult> {
+  async run(args: string[], program = cli, timeoutMs = 30_000): Promise<CliResult> {
     const child = spawn(process.execPath, ['--no-warnings', '--no-deprecation', program, ...args], {
       cwd: this.workspace, env: this.env(), stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -126,7 +126,7 @@ export class BuiltCliFixture {
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
       const timer = setTimeout(() => {
         void stop(child).then(() => reject(new Error(`CLI timed out: ${args.join(' ')}`)), reject);
-      }, 30_000);
+      }, timeoutMs);
       child.once('error', error => { clearTimeout(timer); this.commands.delete(child); reject(error); });
       child.once('close', code => {
         clearTimeout(timer);
