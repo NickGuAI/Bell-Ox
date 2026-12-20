@@ -20,9 +20,10 @@ then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
-**Status:** the private archive library and its offline tests are implemented.
-Public lookup, the Workspace launch test and CLI registration remain separate
-changes below. This is not yet the full launch or a live GitHub/Google check.
+**Status:** the private archive library, separate public lookup and their
+offline tests are implemented. The Workspace launch test and CLI registration
+remain separate changes below. This is not yet the full launch or a live
+GitHub/Google check.
 
 ## One customer, one private repository
 
@@ -206,6 +207,61 @@ evidence into public lookup, and do not redact and retry automatically. The
 repository's publication hygiene scanner is not this guard: its fixture
 allowances would let sensitive-looking queries through. Nothing is posted
 publicly by itself, including after a successful public lookup.
+
+The entry point is [`createPublicLookup`](../packages/bellox/src/archive/public.ts).
+It accepts its own settings, rejects private archive configuration and has no
+credential-store import or environment-token fallback. GitHub GraphQL requires
+authentication; the caller supplies a dedicated public-read adapter, never the
+private archive credential or a general credential store. Provisioning that
+adapter with the correct credential is the customer's responsibility: the
+client cannot determine a token's origin or permissions from its bytes. See
+[GitHub GraphQL authentication](https://docs.github.com/en/graphql/guides/forming-calls-with-graphql).
+
+```ts
+const publicLookup = createPublicLookup({
+  publicCredential, // Only withToken(use); provisioned separately for public reads.
+  privateTerms: ['fixture company', 'fixture project'],
+});
+const references = await publicLookup.search('discussion pagination');
+```
+
+The guard runs before `publicCredential.withToken` and before HTTP. Its bounded
+input is at most 256 ASCII characters: words, spaces and numbers of at most four
+digits. It refuses punctuation, controls, non-ASCII text, query operators,
+credential/ID labels, mixed letters and digits, irregular capitalization and
+long or opaque-looking words. Compound ID labels are checked by suffix, so
+ordinary words such as `valid` are also refused. For example,
+`TYPESCRIPT async iterators` is allowed while `TypeScript` is refused.
+URLs, version strings with dots and
+hyphenated topics also require a simpler, independently chosen safe query.
+There is no automatic redaction or retry. Recognizable sensitive forms are
+blocked; ordinary words and short numbers still require the caller's judgment.
+
+Private terms are required configuration (an empty list is allowed), copied at
+construction and compared without case or separator distinctions. The list is
+limited to 128 nonempty terms, 256 characters per term and 8,192 characters in
+total. Substring matching can refuse public words containing a private term.
+Invalid configuration and refused queries produce fixed errors without input
+text. Guard tests include encoded input, fixture addresses and home paths;
+client tests assert zero credential and HTTP calls after refusal.
+
+Every request is one fixed search query with the library-owned `is:public`
+restriction, following [GitHub Discussion search](https://docs.github.com/en/search-github/searching-on-github/searching-discussions).
+Every result must also report `visibility: PUBLIC`, `isPrivate: false` and a
+GitHub discussion URL matching its repository and number. A wrong-scope page
+fails without returning its content. The frozen API exposes only `search`,
+returning `{ items, complete }`; each item has its discussion text and citation,
+without private-archive verification or a reusable-answer flag.
+
+Requests use the fixed HTTPS endpoint without redirects or cookies. Limits
+bound page size, pages, HTTP time and response bytes; defaults are 20 results
+per page, five pages, 30 seconds and two million bytes per response. An
+incomplete or changing search reports `complete: false`, never a confirmed
+miss. HTTP deadlines do not cancel a credential adapter already running;
+that adapter must bound its own credential lookup. Failures omit raw bodies
+and credentials and are not retried. The injected `fetch` option is a trusted
+test seam. The independent local HTTP fake contains public, private and
+internal content and rejects any unexpected operation.
 
 ## Offline launch proof
 

@@ -712,12 +712,32 @@
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
+        "path": "packages/bellox/src/archive/fake-public.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
         "path": "packages/bellox/src/archive/index.test.mjs",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
         "path": "packages/bellox/src/archive/index.ts",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/public-guard.test.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public-guard.ts",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public.test.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public.ts",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
         "path": "packages/bellox/src/artifacts/command.test.mjs",
