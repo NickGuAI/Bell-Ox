@@ -98,9 +98,177 @@
     {
       "source": "server/patches/fix-pglite-prisma-bytes.cjs",
       "target": "patches/fix-pglite-prisma-bytes.cjs"
+    },
+    {
+      "source": "server/packages/happyherd-cli/src",
+      "target": "packages/bellox/src"
+    },
+    {
+      "source": "server/packages/happyherd-cli/bin",
+      "target": "packages/bellox/bin"
+    },
+    {
+      "source": "server/packages/happyherd-cli/scripts",
+      "target": "packages/bellox/scripts"
+    },
+    {
+      "source": "server/packages/happyherd-cli/skills",
+      "target": "packages/bellox/skills"
+    },
+    {
+      "source": "server/packages/happyherd-cli/native",
+      "target": "packages/bellox/native"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tools",
+      "target": "packages/bellox/tools"
+    },
+    {
+      "source": "server/packages/happyherd-cli/package.json",
+      "target": "packages/bellox/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tsconfig.json",
+      "target": "packages/bellox/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/vitest.config.ts",
+      "target": "packages/bellox/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.gitignore",
+      "target": "packages/bellox/.gitignore"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.npmignore",
+      "target": "packages/bellox/.npmignore"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.gitattributes",
+      "target": "packages/bellox/.gitattributes"
     }
   ],
   "excluded": [
+    {
+      "path": "server/packages/happyherd-cli/scripts/bundle-webapp.cjs",
+      "reason": "Builds the HappyHerd web app, which is not imported."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/agentContext/commanderContext.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/api/api.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/api/apiMachine.codexFork.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/api/apiSession.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/automations/service.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/__fixtures__/goal-status/active.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/__fixtures__/goal-status/cleared.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/__fixtures__/goal-status/completed.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/__fixtures__/goal-status/edit-active.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/claudeLocal.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/0-say-lol-session.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/1-continue-run-ls-tool.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/duplicate-assistant-response-2.jsonl",
+      "reason": "Recorded diagnostic log with machine-specific content. No test reads it, so it is not replaced."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/duplicate-assistant-response.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/permission-prompt-aborted-with-interrupt.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/task_non_sdk.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/__fixtures__/task_sdk.jsonl",
+      "reason": "Recorded session transcript with machine-specific paths and identifiers. The next commit adds a synthetic fixture with the same record structure."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/path.test.ts",
+      "reason": "Test inputs name personal home directories. The next commit restores it with generic home paths."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/sessionScanner.incremental.test.ts",
+      "reason": "Test refers to identifiers from the recorded transcripts. The next commit restores it with the synthetic identifiers."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/claude/utils/sessionScanner.test.ts",
+      "reason": "Test refers to identifiers from the recorded transcripts. The next commit restores it with the synthetic identifiers."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/codex/resumeExistingThread.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/codex/runCodex.automation.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/commands/commander.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/commands/machine.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/daemon/CLAUDE.md",
+      "reason": "Notes for upstream contributors, not part of the runtime."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/daemon/run.resume.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/gemini/runGemini.commander.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/resume/handleResumeCommand.test.ts",
+      "reason": "Test data names a private assistant profile and refers to identifiers from the recorded transcripts. The next commit restores the same test cases with generic names and synthetic identifiers."
+    },
+    {
+      "path": "server/packages/happyherd-cli/src/utils/createSessionMetadata.test.ts",
+      "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
+    },
     {
       "path": "server/packages/happyherd-wire/src/automation.test.ts",
       "reason": "Test data names a private assistant profile. The next commit restores the same test cases with generic names."
@@ -119,8 +287,6 @@
     }
   ],
   "runtimeImport": {
-    "repository": "https://github.com/NickGuAI/BellOx.git",
-    "commit": "d2822ad635337eda58955b80029b90aa6045ac80",
     "packages": [
       "packages/happyherd-wire",
       "packages/happyherd-control-agent",
@@ -133,8 +299,104 @@
     ],
     "changedPaths": [
       {
-        "path": "packages/happyherd-server/sources/app/api/routes/usageAggregation.spec.ts",
-        "reason": "Passes UTC explicitly in the delayed-retry aggregation test to match its UTC midnight expectation on contributors' non-UTC machines."
+        "path": "packages/bellox/scripts/check-internal-package.cjs",
+        "reason": "Adds the shared BellOx build-artifact and private-package metadata check."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-watch.py",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-workspace.mjs",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/archive/launch.test.mjs",
+        "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/utils/detectCLI.test.ts",
+        "reason": "Exercises Windows-branch executable discovery, missing/directory results and provider non-execution with real isolated fixtures; retains POSIX and Antigravity cases on every host."
+      },
+      {
+        "path": "packages/bellox/src/utils/detectCLI.ts",
+        "reason": "Resolves Windows provider executables with the same PATH/PATHEXT resolver used by cross-spawn, avoiding five unbounded PowerShell startups before CLI and daemon readiness; POSIX detection and Antigravity lookup are unchanged."
+      },
+      {
+        "path": "packages/happyherd-control-agent/eslint-suppressions.json",
+        "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules. Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
+      },
+      {
+        "path": "packages/happyherd-control-agent/package.json",
+        "reason": "Uses npm workspace versions, build/test scripts and private package metadata for BellOx."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/auth.test.ts",
+        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors; checks the exact approval command and QR renderer separately from instruction text so random key bytes cannot trigger a false QR warning."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/auth.ts",
+        "reason": "Shows terminal approval instructions, bounds authentication requests and polling, refuses invalid account secrets, and exports the terminal approver while retaining the existing account-link protocol."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.test.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/config.ts",
+        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/control.test.ts",
+        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/index.test.ts",
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/session.test.ts",
+        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.test.ts",
+        "reason": "Tests account ownership agreement, encrypted response compatibility, invalid input and response refusal, and errors that hide transport details."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.ts",
+        "reason": "Adds terminal account-control approval using canonical request keys, matching token and secret ownership, and the existing encrypted account-link response contract."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/test-support/cliEnvironment.test.ts",
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/test-support/cliEnvironment.ts",
+        "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions."
+      },
+      {
+        "path": "packages/happyherd-server-self-host/package.json",
+        "reason": "Its test script lets Node find index.test.cjs instead of naming it, as the repository's test discovery rule requires."
+      },
+      {
+        "path": "packages/happyherd-server-self-host/scripts/build-runtime.cjs",
+        "reason": "Builds the local server with esbuild instead of Bun and bundles wire, chalk and the patched PGlite adapter."
+      },
+      {
+        "path": "packages/happyherd-server/eslint-suppressions.json",
+        "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules."
+      },
+      {
+        "path": "packages/happyherd-server/package.json",
+        "reason": "Uses npm workspace versions, build/test scripts and private package metadata for BellOx."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/publicLocalFilePath.spec.ts",
@@ -145,32 +407,28 @@
         "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so local attachment download tests run on Windows too."
       },
       {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts",
+        "reason": "Proves local and explicitly configured success/error completion destinations with fake GitHub provider responses."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.ts",
+        "reason": "Sends GitHub completion redirects to the configured public URL or loopback instead of a built-in hosted app."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
         "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so both local project-avatar tests run on Windows too."
       },
       {
-        "path": "packages/happyherd-server-self-host/package.json",
-        "reason": "Its test script lets Node find index.test.cjs instead of naming it, as the repository's test discovery rule requires."
+        "path": "packages/happyherd-server/sources/app/api/routes/usageAggregation.spec.ts",
+        "reason": "Passes UTC explicitly in the delayed-retry aggregation test to match its UTC midnight expectation on contributors' non-UTC machines."
       },
       {
-        "path": "packages/happyherd-control-agent/src/config.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts",
+        "reason": "Proves incomplete RevenueCat configuration sends no entitlement request and explicit configuration selects the requested project."
       },
       {
-        "path": "packages/happyherd-control-agent/src/config.test.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/config.paths.test.ts",
-        "reason": "Expands a leading ~ in BELLOX_HOME_DIR with path.join, so the home is a normal path on Windows; config.paths.test.ts checks it on every system."
-      },
-      {
-        "path": "packages/happyherd-server/sources/app/api/utils/enableRootBanner.spec.ts",
-        "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder; rmSync retries transient Windows removal errors up to 10 times with retryDelay 50 ms."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
-        "reason": "Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.ts",
+        "reason": "Requires an explicitly configured RevenueCat project as well as its key and uses that project in entitlement requests."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/socket.metrics.spec.ts",
@@ -201,6 +459,14 @@
         "reason": "Registers request monitoring and production summaries only when metrics are explicitly enabled; retains health routes."
       },
       {
+        "path": "packages/happyherd-server/sources/app/api/utils/enableRootBanner.spec.ts",
+        "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder; rmSync retries transient Windows removal errors up to 10 times with retryDelay 50 ms."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts",
+        "reason": "Proves importing GitHub connection code performs no avatar transfer and explicit account connection downloads the selected profile avatar."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/monitoring/metrics.test.ts",
         "reason": "Proves the disabled metrics policy does not construct routes or start a listener, and explicit private binding still works."
       },
@@ -221,52 +487,12 @@
         "reason": "Requires exact BELLOX_METRICS=1 before collector construction, label parsing, database metrics queries and updater startup."
       },
       {
-        "path": "packages/happyherd-control-agent/src/auth.ts",
-        "reason": "Shows terminal approval instructions, bounds authentication requests and polling, refuses invalid account secrets, and exports the terminal approver while retaining the existing account-link protocol."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/auth.test.ts",
-        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.ts",
-        "reason": "Adds terminal account-control approval using canonical request keys, matching token and secret ownership, and the existing encrypted account-link response contract."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.test.ts",
-        "reason": "Tests account ownership agreement, encrypted response compatibility, invalid input and response refusal, and errors that hide transport details."
-      },
-      {
-        "path": "packages/happyherd-control-agent/eslint-suppressions.json",
-        "reason": "Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
-      },
-      {
-        "path": "packages/happyherd-server/sources/index.ts",
-        "reason": "Sets the default local database provider and selected data directory before importing storage and its consumers."
-      },
-      {
         "path": "packages/happyherd-server/sources/index.defaults.spec.ts",
         "reason": "Proves import alone does not initialize storage, local PGlite is selected before storage import, and an explicitly chosen provider is preserved."
       },
       {
-        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.ts",
-        "reason": "Sends GitHub completion redirects to the configured public URL or loopback instead of a built-in hosted app."
-      },
-      {
-        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts",
-        "reason": "Proves local and explicitly configured success/error completion destinations with fake GitHub provider responses."
-      },
-      {
-        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.ts",
-        "reason": "Requires an explicitly configured RevenueCat project as well as its key and uses that project in entitlement requests."
-      },
-      {
-        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts",
-        "reason": "Proves incomplete RevenueCat configuration sends no entitlement request and explicit configuration selects the requested project."
-      },
-      {
-        "path": "packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts",
-        "reason": "Proves importing GitHub connection code performs no avatar transfer and explicit account connection downloads the selected profile avatar."
+        "path": "packages/happyherd-server/sources/index.ts",
+        "reason": "Sets the default local database provider and selected data directory before importing storage and its consumers."
       },
       {
         "path": "packages/happyherd-server/sources/modules/github.defaults.spec.ts",
@@ -275,6 +501,877 @@
       {
         "path": "packages/happyherd-server/sources/storage/files.defaults.spec.ts",
         "reason": "Proves default local file storage constructs no MinIO client or bucket probe, and explicit S3 selection uses the chosen host and bucket."
+      },
+      {
+        "path": "packages/happyherd-wire/eslint-suppressions.json",
+        "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules."
+      },
+      {
+        "path": "packages/happyherd-wire/package.json",
+        "reason": "Uses npm workspace versions, build/test scripts and private package metadata for BellOx."
+      },
+      {
+        "path": "packages/happyherd-wire/src/automation.test.ts",
+        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
+      },
+      {
+        "path": "packages/happyherd-wire/src/commanderContext.test.ts",
+        "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
+      }
+    ]
+  },
+  "cliImport": {
+    "target": "packages/bellox",
+    "changedPaths": [
+      {
+        "path": "packages/bellox/LICENSE",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/README.md",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/bin/bellox.mjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/eslint-suppressions.json",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/hub/scripts/watch_comments.py",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/hub/tests/test_watch_comments.py",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/memory/.npmignore",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/README.md",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-cleanup/SKILL.md",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-cleanup/scripts/memory-reflector.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/memory-observer.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/tests/test_memory_observer.py",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/memory/upstream-import.json",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/package.json",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/assemble-server.cjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/check-internal-package.cjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/claude_version_utils.test.ts",
+        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host."
+      },
+      {
+        "path": "packages/bellox/scripts/install-local.cjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/packed-home-check.mjs",
+        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines."
+      },
+      {
+        "path": "packages/bellox/scripts/prepare-server.cjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/ripgrep_launcher.cjs",
+        "reason": "Selects packaged rg.exe on Windows, matching unpack-tools, and keeps fallback diagnostics on stderr so JSON output remains parseable."
+      },
+      {
+        "path": "packages/bellox/scripts/run-module-tests.mjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/seed-shared-knowledge.cjs",
+        "reason": "BellOx npm package, launcher, build, installation or test integration."
+      },
+      {
+        "path": "packages/bellox/scripts/seed-shared-knowledge.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/skills/bellox-github/SKILL.md",
+        "reason": "BellOx command and skill names prevent replacing HappyHerd skills."
+      },
+      {
+        "path": "packages/bellox/skills/bellox-google-workspace/SKILL.md",
+        "reason": "BellOx command and skill names prevent replacing HappyHerd skills."
+      },
+      {
+        "path": "packages/bellox/skills/bellox-ticktick/SKILL.md",
+        "reason": "BellOx command and skill names prevent replacing HappyHerd skills."
+      },
+      {
+        "path": "packages/bellox/src/agent/acp/acpAgentConfig.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/agent/acp/acpAgentConfig.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agent/factories/gemini.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/commanderContext.root.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates Windows USERPROFILE alongside HOME for real tilde expansion."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/commanderContext.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Canonicalizes temporary paths and access mocks; covers linked homes and JSON-quoted Windows identity fields while removing four macOS skips."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/commanderContext.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Windows CI: Decodes JSON-quoted template scalar escapes before identity comparison, including Windows workspace backslashes; retains literal fallback."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/defaultAssistant.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates HOME and USERPROFILE so native Windows default-Assistant template/parser checks use the fixture home."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/defaultAssistantTemplate.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/sharedKnowledge.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/sharedKnowledge.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/sharedKnowledgeTemplates.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses a native absolute fixture root when checking seeded Markdown link destinations."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/sharedKnowledgeTemplates.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agy/constants.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/api/api.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/api/api.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/api/apiMachine.codexFork.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/api/apiMachine.localVoice.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Asserts actual host speech capability states while keeping both encrypted RPC round trips; removes macOS skips."
+      },
+      {
+        "path": "packages/bellox/src/api/apiMachine.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/api/apiSession.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows."
+      },
+      {
+        "path": "packages/bellox/src/archive/credentials.test.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/documents.ts",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-github.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-public.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/index.test.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/index.ts",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/public-guard.test.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public-guard.ts",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public.test.mjs",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/archive/public.ts",
+        "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/command.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/command.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/comments.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/comments.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/index.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/publish.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/publish.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/record.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/vercel.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/artifacts/vercel.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/automations/service.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses the POSIX wire-contract workspace for the injected exec fixture, preserving history and admission checks on every host. Awaits real exec-completion promises before terminal history reads and observes executor start after running-row persistence, retaining running-state and admission assertions without fixture polling during atomic replacement."
+      },
+      {
+        "path": "packages/bellox/src/automations/sessionBootstrap.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/automations/store.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/backup/command.test.mjs",
+        "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions."
+      },
+      {
+        "path": "packages/bellox/src/backup/command.ts",
+        "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices."
+      },
+      {
+        "path": "packages/bellox/src/backup/queue.test.mjs",
+        "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/queue.ts",
+        "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/restore.test.mjs",
+        "reason": "BellOx checked-restore tests added on main; prove validation, overwrite decisions, rollback and native filesystem behavior."
+      },
+      {
+        "path": "packages/bellox/src/backup/restore.ts",
+        "reason": "BellOx checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
+      },
+      {
+        "path": "packages/bellox/src/backup/snapshot.test.mjs",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/snapshot.ts",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/testing/fake-drive.mjs",
+        "reason": "BellOx fake Drive helper added on main for offline backup queue and checked-restore tests."
+      },
+      {
+        "path": "packages/bellox/src/claude/__fixtures__/goal-status/active.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/__fixtures__/goal-status/cleared.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/__fixtures__/goal-status/completed.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/__fixtures__/goal-status/edit-active.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/claudeLocal.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only two OS-sandbox cases on Windows because the upstream sandbox backend is POSIX-only; all other cases remain active."
+      },
+      {
+        "path": "packages/bellox/src/claude/hookSettingsLaunch.test.ts",
+        "reason": "Keeps hook content/relaunch/cleanup checks on Windows while omitting POSIX mode-bit assertions and two POSIX OS-sandbox cases there."
+      },
+      {
+        "path": "packages/bellox/src/claude/sdk/claudeExecutable.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/0-say-lol-session.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/1-continue-run-ls-tool.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/duplicate-assistant-response.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/permission-prompt-aborted-with-interrupt.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/task_non_sdk.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/task_sdk.jsonl",
+        "reason": "Synthetic fixture preserves the upstream test records without private literals."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/generateHookSettings.test.ts",
+        "reason": "Checks temporary-directory ownership with native dirname/basename operations."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/path.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Retains punctuation-normalization cases while accounting for the native drive prefix of slash-rooted fixtures."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/sessionScanner.incremental.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/sessionScanner.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/codex/cliArgs.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/codex/cliArgs.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/codex/codexAppServerClient.test.ts",
+        "reason": "Skips only four POSIX OS-sandbox cases on Windows; transport and other policy cases remain active."
+      },
+      {
+        "path": "packages/bellox/src/codex/codexAppServerClient.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/codex/resumeExistingThread.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/codex/runCodex.automation.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/codex/runCodex.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/codex/utils/imageInput.test.ts",
+        "reason": "Uses native resolved paths in cache-root and containment expectations."
+      },
+      {
+        "path": "packages/bellox/src/commands/accounts.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/auth.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/automation.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/commander.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/commander.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/connect.accounts.test.ts",
+        "reason": "Uses native joins in staged account path expectations."
+      },
+      {
+        "path": "packages/bellox/src/commands/connect.credentialFiles.test.ts",
+        "reason": "Uses native auth-path separators and limits POSIX permission-bit assertions to systems that implement those bits."
+      },
+      {
+        "path": "packages/bellox/src/commands/connect.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/contextFolder.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Runs only the synthetic gog fixture through Node on every host with isolated HOME/USERPROFILE/PATH; retains real subprocess argv and ENOENT checks."
+      },
+      {
+        "path": "packages/bellox/src/commands/contextFolder.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/credentials.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only the real-child SIGHUP exit-code case on Windows, which force-terminates instead of preserving POSIX SIGHUP semantics."
+      },
+      {
+        "path": "packages/bellox/src/commands/credentials.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/machine.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/machine.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/project.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/project.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/sandbox.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/sandbox.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/server.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/sessionArchive.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/sessionArchive.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/sessionSettings.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/sessionSettings.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/setup.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout."
+      },
+      {
+        "path": "packages/bellox/src/commands/setup.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChat.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/commands/sideChat.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/configuration.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/activate.test.ts",
+        "reason": "Uses native runtime-auth path separators while preserving account-selection assertions."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/grokAuth.test.ts",
+        "reason": "Limits POSIX mode-bit assertions to non-Windows systems while preserving auth-byte and session-history checks."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/loginManager.test.ts",
+        "reason": "Uses native staging paths and portable PTY input accumulation; limits POSIX mode-bit assertions to non-Windows systems. The real PTY fixture waits for code plus Enter, flushes its token output, and awaits native close and credential finalization before removing its home."
+      },
+      {
+        "path": "packages/bellox/src/credentialPool/store.test.ts",
+        "reason": "Injects quarantine-rename denial instead of chmod and limits POSIX mode-bit assertions to non-Windows systems."
+      },
+      {
+        "path": "packages/bellox/src/credentials/command.test.mjs",
+        "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/command.ts",
+        "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/fake.mjs",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/input.test.mjs",
+        "reason": "Existing BellOx module or test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/store.test.mjs",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/credentials/store.ts",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/daemon/controlClient.busyDaemon.test.ts",
+        "reason": "Skips only three Windows cases requiring POSIX process identity and daemon signaling."
+      },
+      {
+        "path": "packages/bellox/src/daemon/controlClient.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/doctor.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/daemon/doctor.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/happyherdTerminalBoot.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved child-home paths while retaining Windows-hidden-launch checks."
+      },
+      {
+        "path": "packages/bellox/src/daemon/happyherdTerminalBoot.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/mac/install.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/mac/uninstall.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/processStatus.test.ts",
+        "reason": "Skips two real POSIX ps identity cases on Windows; unavailable-identity and parser cases still run."
+      },
+      {
+        "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
+        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it."
+      },
+      {
+        "path": "packages/bellox/src/daemon/run.resume.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process."
+      },
+      {
+        "path": "packages/bellox/src/daemon/run.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
+        "reason": "Skips the delayed real SIGTERM-handler case only on Windows, which does not deliver POSIX catchable SIGTERM."
+      },
+      {
+        "path": "packages/bellox/src/distribution.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/distribution.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/gemini/runGemini.commander.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/gemini/runGemini.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/google/gwscli.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/gwscli.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/managedFolder.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/managedFolder.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/testing/fake-gwscli.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/testing/fake.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/workspace.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/workspace.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/index.sharedGuideHelp.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/index.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/index.version.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Runs the built runtime under ordinary warnings without the tsx source loader, and isolates the Windows fixture home."
+      },
+      {
+        "path": "packages/bellox/src/legacyCompatibility.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses native path joins for BellOx home and tilde-expansion expectations."
+      },
+      {
+        "path": "packages/bellox/src/legacyCompatibility.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/memory/index.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/memory/jobs.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/memory/jobs.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/memory/roles.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/memory/roles.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/modules/ripgrep/index.test.ts",
+        "reason": "Requires a real ripgrep version rather than accepting the unavailable mock backend; retains native search and JSON cases."
+      },
+      {
+        "path": "packages/bellox/src/persistence.test.ts",
+        "reason": "Skips only the POSIX open-lock unlink/replacement case on Windows; other lock ownership checks remain."
+      },
+      {
+        "path": "packages/bellox/src/resourceGuard/index.test.mjs",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/resourceGuard/index.ts",
+        "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/resume/handleResumeCommand.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved Codex homes while retaining resume identity and settings assertions."
+      },
+      {
+        "path": "packages/bellox/src/resume/handleResumeCommand.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/resume/localResumeStore.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/resume/resolveHappyHerdSession.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/test-setup.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/testing/installIntegrationEnvironment.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/testing/integrationEnvironment.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/testing/unit.setup.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/testing/unitEnvironment.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/ui/doctor.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/userSafeguard/userSafeguard.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/utils/createSessionMetadata.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Expects native resolved provider homes in session metadata."
+      },
+      {
+        "path": "packages/bellox/src/utils/serverConnectionErrors.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/utils/serverConnectionErrors.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/utils/spawnHappyHerdCLI.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Uses native entry joins and resolved child-home expectations without weakening environment sanitization."
+      },
+      {
+        "path": "packages/bellox/src/utils/spawnHappyHerdCLI.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/voice/localVoiceService.test.ts",
+        "reason": "Uses explicit target speech states and portable Python-executable mocks; skips only the delayed POSIX SIGTERM-worker case on Windows."
+      },
+      {
+        "path": "packages/bellox/test/hub-package.test.mjs",
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/test/memory-package.test.mjs",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/tsconfig.modules.json",
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
+      }
+    ],
+    "omittedPaths": [
+      {
+        "path": "packages/bellox/bin/happyherd.mjs",
+        "reason": "Renamed to BellOx."
+      },
+      {
+        "path": "packages/bellox/scripts/bundle-webapp.cjs",
+        "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
+      },
+      {
+        "path": "packages/bellox/skills/happyherd-github/SKILL.md",
+        "reason": "Renamed to BellOx."
+      },
+      {
+        "path": "packages/bellox/skills/happyherd-google-workspace/SKILL.md",
+        "reason": "Renamed to BellOx."
+      },
+      {
+        "path": "packages/bellox/skills/happyherd-ticktick/SKILL.md",
+        "reason": "Renamed to BellOx."
+      },
+      {
+        "path": "packages/bellox/src/claude/utils/__fixtures__/duplicate-assistant-response-2.jsonl",
+        "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
+      },
+      {
+        "path": "packages/bellox/src/daemon/CLAUDE.md",
+        "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
       }
     ]
   }

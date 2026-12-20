@@ -9,6 +9,9 @@ export default tseslint.config(
       'artifacts/**',
       // Copied from packages/happyherd-server by the self-host build.
       'packages/happyherd-server-self-host/prisma/**',
+      // Build output and tools unpacked on install.
+      'packages/bellox/vendor/**',
+      'packages/bellox/tools/unpacked/**',
     ],
   },
   js.configs.recommended,
@@ -20,8 +23,12 @@ export default tseslint.config(
         process: 'readonly',
         URL: 'readonly',
         Buffer: 'readonly',
+        global: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        fetch: 'readonly',
       },
     },
   },

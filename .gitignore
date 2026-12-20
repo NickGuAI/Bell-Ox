@@ -6,3 +6,4 @@ dist/
 *.tgz
 /artifacts/
 __pycache__/
+packages/bellox/vendor/

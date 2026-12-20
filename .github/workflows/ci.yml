@@ -16,7 +16,9 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    # macOS and Windows need aggregate time for builds and two clean-prefix installs.
+    # Individual test deadlines and the packed integration's limit stay intact.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || matrix.os == 'macos-latest' && 20 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +38,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run pack:check
+        env:
+          # Keep clean installs on the runner's volume instead of profile temp.
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TMPDIR: ${{ runner.temp }}
 
   memory-jobs:
     name: Memory jobs (${{ matrix.os }}, Python ${{ matrix.python }})

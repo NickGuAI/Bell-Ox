@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "include": [
+    "src/archive/**/*.ts",
+    "src/artifacts/**/*.ts",
+    "src/backup/**/*.ts",
+    "src/credentials/**/*.ts",
+    "src/google/**/*.ts",
+    "src/memory/**/*.ts",
+    "src/resourceGuard/**/*.ts"
+  ]
+}
