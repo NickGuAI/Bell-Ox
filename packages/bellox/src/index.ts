@@ -49,6 +49,7 @@ import { handleIntegrationCommand, handleSetupCommand, handleTrackerCommand } fr
 import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
 import { handleArchiveCommand } from './archive/command'
+import { handleBackupCommand } from './backup/command.js'
 
 
 (async () => {
@@ -207,6 +208,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
       process.exitCode = 1;
     }
+    return;
+  } else if (subcommand === 'backup') {
+    process.exitCode = await handleBackupCommand(args.slice(1));
     return;
   } else if (subcommand === 'machine' || subcommand === 'session' || subcommand === 'project') {
     try {
@@ -799,6 +803,7 @@ ${chalk.bold('Usage:')}
   bellox setup             Connect Google Workspace, GitHub and TickTick; pick the task tracker
   bellox integration       Show each integration's state on this machine
   bellox tracker           Show the task tracker chosen on this machine
+  bellox backup            Back up memory and records to Drive; list and restore snapshots
   bellox session           Create, inspect, send to, and manage sessions/side chats
   bellox resume            Resume a previous BellOx session by BellOx session ID
   bellox codex             Start Codex mode

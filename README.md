@@ -39,8 +39,8 @@ As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which k
 | State | Task points |
 | --- | --- |
 | Done | 0 Roadmap and command list · a CI/CD |
-| In progress | b Runtime import, BellOx name and home · c Terminal first run · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · h Memory · j CPU and memory guard for workers · l HappyHerd side · m HTML artifacts with comments |
-| Not started | d Data policy · g Who may trigger · i Drive backup, checked restore · k Clean-machine run · n Credentials |
+| In progress | b Runtime import, BellOx name and home · c Terminal first run · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · h Memory · i Drive backup, checked restore · j CPU and memory guard for workers · l HappyHerd side · m HTML artifacts with comments |
+| Not started | d Data policy · g Who may trigger · k Clean-machine run · n Credentials |
 | Later | GitHub as a second store |
 
 What that means today:
