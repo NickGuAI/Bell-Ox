@@ -55,7 +55,9 @@ export async function createGitHubBackupStore(options: GitHubRepositoryOptions &
     await scope(work, branch);
     if (!receipt.owned || receipt.folderId !== folderId || !SHA.test(receipt.fileId)) return undefined;
     const file = await get(snapshotPath(receipt.snapshotId), work);
-    return !file ? 'removed' : file.sha === receipt.fileId ? 'live' : undefined;
+    // A content 404 can be transient. Keep the receipt eligible for later rechecking;
+    // only a successful DELETE response can permanently retire it.
+    return file?.sha === receipt.fileId ? 'live' : undefined;
   }
   return {
     kind: 'github', identity, branch, requireIdentity() {}, async prepare() {},
@@ -103,7 +105,6 @@ export async function createGitHubBackupStore(options: GitHubRepositoryOptions &
       async remove(receipt) {
         const work = client.budget(), state = await current(receipt, work);
         if (!state) return false;
-        if (state === 'removed') return true;
         await scope(work, branch);
         await call('DELETE', snapshotPath(receipt.snapshotId), work, { body: { message: 'BellOx backup retention', branch, sha: receipt.fileId } });
         return true;

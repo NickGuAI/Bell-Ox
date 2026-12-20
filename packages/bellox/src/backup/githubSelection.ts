@@ -42,6 +42,8 @@ export async function selectedGitHubStore(selection: Extract<BackupSelection, { 
   const store = await createGitHubBackupStore({ owner: owner!, repository: repository!, repositoryId: selection.repositoryId,
     branch: selection.branch, credentialName: selection.credentialName, credentials, fetch: options.fetch });
   // Selections made before transfers existed had no branch. Resolve and pin it once.
-  if (!selection.branch) await writeBackupSelection(options.home, { ...selection, branch: store.branch });
+  if (!selection.branch && !await writeBackupSelection(options.home, { ...selection, branch: store.branch }, selection)) {
+    throw new BackupStoreError('selection-changed', 'Backup store changed during repository lookup. Retry with the current selection.');
+  }
   return store;
 }

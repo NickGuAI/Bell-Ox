@@ -61,7 +61,11 @@ follows returned download URLs or redirects, overwrites an existing file, or wri
 outside this repository. Existing content must match the captured bytes exactly.
 A changed default branch holds the old jobs; explicitly select the repository again
 to pin the new branch for new jobs. Earlier branchless selections are upgraded after
-one successful repository check.
+one successful repository check. The migration writes only if the saved selection
+is still unchanged; all selection writes share a short local lock. A later explicit
+`store drive` selection cannot be replaced by an older lookup. An interrupted
+selection write can leave `backup/store.json.lock`: stop all selectors before
+removing that lock, then retry.
 
 `now` and `archive` capture locally even when GitHub or its credential lookup is
 unavailable. Upload failures remain queued. Repository/public-visibility mismatches
@@ -270,8 +274,11 @@ On GitHub, the repository ID, pinned branch, exact snapshot path and recorded
 blob SHA must still match. Retention removes that file from the branch tip with
 a new commit; **older commits still contain the bytes**. This is snapshot-list
 retention, not erasure or repository-size reclamation. BellOx does not rewrite Git
-history. Failed deletes are retried; a lost reply is reconciled when the file is
-already absent. Finished-work archives never enter the snapshot quota.
+history. Failed or dropped deletes are retried. A content 404 does not prove a
+completed deletion: the receipt stays eligible for rechecking on later passes.
+After a lost delete reply, an absent file is left alone; if it reappears with the
+same recorded SHA, it is eligible again. Only a successful DELETE response marks
+the GitHub receipt retired. Finished-work archives never enter the snapshot quota.
 
 Unknown files, moved or renamed snapshots, incomplete metadata and uploads
 reconciled after a lost create response are preserved. Those files do not count

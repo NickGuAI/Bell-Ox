@@ -53,20 +53,27 @@ test('commands upload a snapshot, list it and restore only after the check passe
 });
 
 test('public or mismatched repositories refuse all transfer commands without writes or Drive fallback', async (t) => {
-  for (const change of [repo => { repo.isPrivate = false; repo.visibility = 'PUBLIC'; }, repo => { repo.id = 'fixture-other-id'; }, repo => { repo.nameWithOwner = 'example-org/archive-b'; }]) {
+  for (const [change, kind] of [
+    [repo => { repo.isPrivate = false; repo.visibility = 'PUBLIC'; }, 'not-private'],
+    [repo => { repo.id = 'fixture-other-id'; }, 'scope'],
+    [repo => { repo.nameWithOwner = 'example-org/archive-b'; }, 'request'],
+  ]) {
     const f = await fixture(t); change(f.repo);
     for (const args of [['now'], ['archive', join(f.home, 'artifacts', 'artifacts.json')]]) {
       const result = await f.command(args), upload = result.archives?.[0] ?? result;
       assert.equal(result.code, 0);
       assert.equal(upload.queued, true);
       assert.equal(upload.uploaded, false);
-      assert.ok(['not-private', 'scope', 'request'].includes(upload.failure.kind));
+      assert.equal(upload.failure.kind, kind);
     }
     for (const args of [['list'], ['restore', '00000000-0000-0000-0000-000000000000', '--to', join(f.home, 'restored')]]) {
       assert.ok(['not-private', 'scope', 'request'].includes((await f.command(args)).code));
     }
     assert.equal(writes(f.fake).length, 0);
     assert.equal((await f.command(['status'])).pending, 2);
+    assert.equal((await f.command(['archive', join(f.home, 'missing')])).code, 'path-not-found');
+    assert.equal((await f.command(['status'])).pending, 2);
+    assert.equal(writes(f.fake).length, 0);
   }
 });
 
@@ -113,28 +120,92 @@ test('archives retry their frozen bytes through the worker after the source is r
   assert.deepEqual(f.repo.files.get(archived.destination.path).bytes, content);
 });
 
-test('retention removes only owned unchanged snapshots, and reconciles a lost delete response', async (t) => {
+test('retention preserves changed files and keeps lost-delete receipts available for rechecking', async (t) => {
   const f = await fixture(t), store = await f.backend();
   let clock = Date.now();
   const queue = createBackupQueue({ home: f.home, store, keepLast: 1, retryMs: 10, now: () => ++clock });
   t.after(() => queue.stop());
   const first = await queue.enqueue(); await queue.runOnce();
+  const firstPath = `.bellox/backups/bellox-${first}.json.gz`, original = f.repo.files.get(firstPath);
   let lose = true;
   f.fake.state.response = (request) => {
     if (request.operationName === 'BackupDeleteContent' && lose) { lose = false; return { disconnect: true }; }
   };
   const second = await queue.enqueue(); await queue.runOnce();
   assert.equal((await queue.status()).lastFailure.kind, 'retention-failure');
-  clock += 20; await queue.runOnce();
+  await queue.stop();
+  const resumed = createBackupQueue({ home: f.home, store: await f.backend(), keepLast: 1, retryMs: 10, now: () => ++clock });
+  t.after(() => resumed.stop());
+  clock += 20; await resumed.runOnce();
   const job = JSON.parse(await readFile(join(f.home, 'backup', 'queue', `${first}.json`), 'utf8'));
-  assert.equal(job.receipt.trashed, true);
+  assert.equal(job.receipt.trashed, undefined, '404 alone cannot permanently retire a receipt');
+  assert.equal(f.repo.files.size, 1);
   assert.equal(writes(f.fake).filter((item) => item.operationName === 'BackupDeleteContent').length, 1);
   // A changed known file becomes ineligible; unrelated repository files also survive.
   f.repo.files.get(`.bellox/backups/bellox-${second}.json.gz`).sha = 'a'.repeat(40);
   f.repo.files.set('.bellox/backups/notes.txt', { bytes: Buffer.from('keep'), sha: 'b'.repeat(40) });
-  await queue.enqueue(); await queue.runOnce();
+  f.repo.files.set(firstPath, original);
+  await resumed.enqueue(); await resumed.runOnce();
+  assert.equal(f.repo.files.has(firstPath), false, 'a reappearing owned blob is rechecked and pruned');
   assert.equal(f.repo.files.has(`.bellox/backups/bellox-${second}.json.gz`), true);
   assert.equal(f.repo.files.has('.bellox/backups/notes.txt'), true);
+});
+
+test('a transient retention 404 cannot retire an existing snapshot or prevent later pruning', async (t) => {
+  const f = await fixture(t), store = await f.backend();
+  let clock = Date.now();
+  const options = { home: f.home, store, keepLast: 1, retryMs: 10, now: () => ++clock };
+  const queue = createBackupQueue(options); t.after(() => queue.stop());
+  const first = await queue.enqueue(); await queue.runOnce();
+  const firstPath = `.bellox/backups/bellox-${first}.json.gz`;
+  let miss = true;
+  f.fake.state.response = request => {
+    if (miss && request.operationName === 'BackupGetContent' && request.variables.path === firstPath) {
+      miss = false; return { status: 404 };
+    }
+  };
+  const second = await queue.enqueue(); await queue.runOnce();
+  assert.equal(miss, false);
+  assert.equal((await queue.snapshot(first)).receipt.trashed, undefined);
+  assert.equal(f.repo.files.size, 2);
+  await queue.stop(); clock += 20;
+  const resumed = createBackupQueue({ ...options, store: await f.backend() }); t.after(() => resumed.stop());
+  await resumed.runOnce();
+  assert.equal((await resumed.snapshot(first)).receipt.trashed, true);
+  assert.deepEqual([...f.repo.files.keys()], [`.bellox/backups/bellox-${second}.json.gz`]);
+});
+
+test('retention retries a dropped DELETE without losing the owned receipt', async (t) => {
+  const f = await fixture(t);
+  let drop = true, clock = Date.now();
+  const store = await createGitHubBackupStore({ ...f.fake.options, repositoryId: f.repo.id,
+    fetch: async (url, init) => {
+      if (init.method === 'DELETE' && drop) { drop = false; throw new Error('Offline before request'); }
+      return f.fake.fetch(url, init);
+    } });
+  const queue = createBackupQueue({ home: f.home, store, keepLast: 1, retryMs: 10, now: () => ++clock });
+  t.after(() => queue.stop());
+  const first = await queue.enqueue(); await queue.runOnce();
+  const second = await queue.enqueue(); await queue.runOnce();
+  assert.equal(drop, false); assert.equal(f.repo.files.size, 2);
+  assert.equal((await queue.snapshot(first)).receipt.trashed, undefined);
+  assert.equal((await queue.status()).lastFailure.kind, 'retention-failure');
+  clock += 20; await queue.runOnce();
+  assert.equal((await queue.snapshot(first)).receipt.trashed, true);
+  assert.deepEqual([...f.repo.files.keys()], [`.bellox/backups/bellox-${second}.json.gz`]);
+  assert.equal(writes(f.fake).filter(item => item.operationName === 'BackupDeleteContent').length, 1);
+});
+
+test('archive links encode the selected branch and stored filename', async (t) => {
+  const f = await fixture(t);
+  f.repo.default_branch = 'backups/topic#one';
+  assert.equal((await f.command(['store', 'github', '--repository', 'example-org/archive-a', '--credential', 'archive-token'])).code, 0);
+  const source = join(f.home, 'Quarter #1%.txt'); await writeFile(source, 'Finished work.');
+  const archived = (await f.command(['archive', source, '--project', 'project-one'])).archives[0];
+  assert.equal(archived.uploaded, true);
+  assert.equal(archived.destination.url, `https://github.com/example-org/archive-a/blob/backups%2Ftopic%23one/${archived.destination.path.split('/').map(encodeURIComponent).join('/')}`);
+  assert.match(archived.destination.url, /Quarter%20%231%25\.txt/);
+  assert.equal(f.repo.files.get(archived.destination.path).bytes.toString(), 'Finished work.');
 });
 
 test('default branch changes hold pending jobs and cannot prune another branch', async (t) => {
