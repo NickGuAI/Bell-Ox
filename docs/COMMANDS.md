@@ -183,10 +183,10 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
 | `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
-| `bellox backup now` | Queue a snapshot of memory and settings for the BellOx Drive folder. | `bellox backup now [--json]` | New (i). |
-| `bellox backup status` | Show the last snapshot, the queue and any failure. | `bellox backup status [--json]` | New (i). |
-| `bellox backup list` | List the snapshots in Drive. | `bellox backup list [--json]` | New (i). |
-| `bellox restore` | Restore a snapshot into an empty folder and check every file against the snapshot's list. | `bellox restore <snapshot-id> [--into EMPTY_DIR] [--json]` | New (i). |
+| `bellox backup now` | Queue memory and the allowed local records for Drive. | `bellox backup now [--json]` | New (i): handler implemented; router wiring pending. [Backup guide](BACKUP.md). |
+| `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): handler implemented; router wiring pending. |
+| `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): handler implemented; router wiring pending. |
+| `bellox backup restore` | Verify every file before restoring; nonempty destinations need explicit overwrite. | `bellox backup restore <snapshot-id> --to FOLDER [--overwrite] [--json]` | New (i): handler implemented; router wiring pending. [Restore limits](BACKUP.md#restore-on-a-new-machine). |
 | `bellox archive` | Upload finished work to the BellOx Drive folder. | `bellox archive <path>... [--project PROJECT_ID] [--json]` | New (i). |
 
 ## HTML artifacts (Vercel)
