@@ -677,7 +677,7 @@
       },
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx installed-server preparation retries failed or stalled Prisma generation and reports how to recover an engine download failure."
       },
       {
         "path": "packages/bellox/scripts/ripgrep_launcher.cjs",

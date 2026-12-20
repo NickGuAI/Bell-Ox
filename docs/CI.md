@@ -112,7 +112,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-guard.test.mjs` |
+| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Blocked engine downloads fail with a recovery command, then installation succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -361,6 +361,8 @@ the Node 20 matrix entry does not imply upstream security support. See the
 
 ```text
 npm ci → build → npm ci again → pack → global install → home unchanged
+                              └→ blocked engine download → fail with recovery command
+                                 restore engine access → repeat install → success
 --version → home unchanged
 --help → seed missing guides → doctor → only ~/.bellox writes → uninstall
 ```
@@ -376,6 +378,23 @@ to the user's real home. Installation now only prepares package-local tools and
 the server. Normal CLI entry seeds missing shared guides; `--version` remains
 read-only, and existing guides are preserved. Deferring seeding to CLI use also
 keeps a real global install from creating application state before first use.
+
+The global install also needs Prisma's platform-specific engines. Before the
+successful install, the job points the real Prisma downloader at a local HTTP
+503 fixture with no cached engine. It requires installation to fail after three
+server-preparation attempts, report the download host and recovery command, and
+leave the home unchanged. Restoring engine access and repeating the same install
+must succeed. Offline fixture tests additionally cover a transient failure that
+succeeds on retry and subprocess timeout handling. Existing packed server/daemon
+checks still run against the generated client.
+
+Server preparation retries `prisma generate` at most three times, with a
+120-second limit per attempt and one- then two-second delays. An unavailable
+engine still fails installation; it never reports a usable server without a
+generated client. Restore access to `binaries.prisma.sh` (or configure Prisma's
+documented proxy or `PRISMA_ENGINES_MIRROR`), then rerun the original install
+command with `--foreground-scripts`, keeping the same version, tarball and
+prefix. See Prisma's [engine download and proxy settings](https://www.prisma.io/docs/orm/v6/reference/environment-variables-reference#downloading-engines).
 
 The job uses a fresh HOME/USERPROFILE without `BELLOX_HOME_DIR`, empty npm config,
 a clean prefix and working directory, and explicit temporary npm/tool caches

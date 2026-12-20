@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { fork, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, relative, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Run before installing workspace dependencies: npm run test:clean-install.
@@ -98,6 +100,44 @@ function run(label, command, args, options = {}) {
   return result.stdout;
 }
 
+async function blockedEngineInstall(tarball) {
+  const requests = join(paths.config, 'engine-requests.log');
+  writeFileSync(requests, '');
+  const mirror = fork(fileURLToPath(new URL('fixtures/blocked-prisma-mirror.cjs', import.meta.url)), [requests], {
+    env, execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+  });
+  const exited = once(mirror, 'exit');
+  try {
+    const [{ url }] = await once(mirror, 'message', { signal: globalThis.AbortSignal.timeout(10_000) });
+    // Workspace installation populated its cache. This install must start with
+    // no cached engine; Windows also uses the new global prefix's own cache.
+    const engineCache = join(paths.cache, 'blocked-engines');
+    mkdirSync(engineCache);
+    console.log('[clean-install] Install with engine downloads blocked and no cached engine');
+    const result = spawnSync(process.execPath, [npmCli, 'install', '--global', '--prefix', paths.prefix, tarball], {
+      cwd: paths.work, env: { ...env, XDG_CACHE_HOME: engineCache, PRISMA_ENGINES_MIRROR: url },
+      encoding: 'utf8', timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024,
+    });
+    assert.ifError(result.error);
+    assert.notEqual(result.status, 0, 'install must fail when the required engine cannot be downloaded');
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.match(output, /server preparation attempt 3\/3 failed/);
+    assert.match(output, /npm installation has failed/);
+    assert.match(output, /binaries\.prisma\.sh/);
+    assert.match(output, /npm install --global bellox@/);
+    assert.match(output, /--foreground-scripts/);
+    assert.match(readFileSync(requests, 'utf8'), /(?:libquery_engine|query_engine|schema-engine)/,
+      'the real Prisma downloader must contact the blocked mirror');
+    assert.equal(readFileSync(guardLog, 'utf8'), '', 'failed install: unexpected filesystem writes');
+    untouched('failed npm install -g');
+    console.log('[clean-install] Blocked download failed with recovery instructions after bounded retries');
+    return engineCache;
+  } finally {
+    mirror.kill();
+    await exited;
+  }
+}
+
 function untouched(label) {
   assert.deepEqual(homeContents(), homeBefore, `${label}: installation changed the user's home`);
   console.log(`[clean-install] ${label}: home untouched`);
@@ -115,9 +155,14 @@ try {
     '--json', '--foreground-scripts=false', '--pack-destination', paths.artifacts]));
   assert.equal(pack.length, 1);
   const tarball = join(paths.artifacts, pack[0].filename);
+  env.XDG_CACHE_HOME = await blockedEngineInstall(tarball);
   run('Install tarball globally with lifecycle scripts', process.execPath, [npmCli, 'install',
     '--global', '--prefix', paths.prefix, tarball], { cwd: paths.work });
   untouched('npm install -g');
+  const installed = windows ? join(paths.prefix, 'node_modules', 'bellox') : join(paths.prefix, 'lib', 'node_modules', 'bellox');
+  const generated = dirname(createRequire(join(installed, 'package.json')).resolve('.prisma/client/default'));
+  assert.ok(readdirSync(generated).some(name => /^(?:libquery_engine|query_engine).*\.node$/.test(name)),
+    'recovered installation must include the generated client and native query engine');
 
   const bin = windows ? paths.prefix : join(paths.prefix, 'bin');
   // This directory contains only Node, so adjacent global development CLIs
@@ -156,7 +201,6 @@ try {
   assert.deepEqual(readdirSync(paths.work), [], 'CLI wrote into the working directory');
   run('Uninstall bellox', process.execPath, [npmCli, 'uninstall', '--global', '--prefix', paths.prefix, 'bellox'], { cwd: paths.work });
   assert.ok(!existsSync(executable), 'uninstall must remove the command shim');
-  const installed = windows ? join(paths.prefix, 'node_modules', 'bellox') : join(paths.prefix, 'lib', 'node_modules', 'bellox');
   assert.ok(!existsSync(installed), 'uninstall must remove the package');
   console.log('[clean-install] Passed: installs leave home untouched; installed CLI writes only to its own home; uninstall removes package and shim.');
 } finally {
