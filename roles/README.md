@@ -48,25 +48,27 @@ A PM is the elephant: it keeps its memory and its record for the life of the Pro
 ## What is not here
 
 - Commander personas stay in HappyHerd: no persona names, personalities or persona files. A role has duties, not a character.
-- Each role signs its replies in the Hub with a role label, `OldBlue-agent:` or `<Project>-PM-agent:`, because every reply is posted with the user's own Google sign-in.
+- For watcher requests, each role returns the matching answer-body envelope. The watcher alone adds `OldBlue-agent: ` or the dashed `<Project>-PM-agent: ` label and posts once. The role does not post a second copy; human comments stay unchanged.
 - A role adds no permission. Every role follows the Hub's Global Rules, and anything other people will see, or that is hard to undo, waits for the user's yes.
 
 ## The commands these guides use
 
-State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command works yet: the runtime import, task point (b) in the [roadmap](../ROADMAP.md), brings the commands marked "As is" and the HappyHerd form of those marked "Adapted"; an "Adapted" command takes its BellOx form in the task point its row names, and the commands marked "New" are not built yet.
+[docs/COMMANDS.md](../docs/COMMANDS.md) owns command status. The role guides describe how to use commands and their receipts; they are not proof of live onboarding. The Projects-tab route to OldBlue and setup/Hub handover must also be connected before a new user's complete first run can succeed.
+
+The bounded OldBlue tests deliver a synthetic authorized request to a scripted provider, which follows the role's Project/PM procedure through the built CLI. They prove creation/reuse, failure handling and a URL in the body-only envelope without Google posting. They do not prove that a real model follows the guide or that setup and the Projects watcher delivered the request. Installed journey coverage is separate; directly creating a Project/PM is not first-run acceptance.
 
 | Command | Used for | State |
 | --- | --- | --- |
 | `bellox setup` | First run: sign-in, Google, the BellOx Drive folder, OldBlue, the Hub | Adapted (c, e, f) |
 | `bellox oldblue ensure` | Start OldBlue, or reuse its session | Adapted (f) |
 | `bellox hub ensure`, `bellox hub show` | Copy the Hub template once; print the Hub link | New (f), built; `bellox setup` runs ensure once the BellOx Drive folder is chosen |
-| `bellox hub watch` | Deliver comments to the PM that owns the page, post answers in the thread | New (f), not built yet; the author check comes in (g) |
+| `bellox hub watch` | Deliver comments to the PM that owns the page, post answers in the thread | New (f, g); shared author checks and matching reply envelopes |
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |
-| `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create, list, show and retire PMs | New (f), not built yet |
+| `bellox pm create`, `bellox pm list`, `bellox pm show`, `bellox pm remove` | Create, list, show and retire PMs | New (f); active records, verified Hub tabs and retained memory |
 | `bellox session send`, `bellox session inspect` | Send a job from a file; read a session's recent messages | As is |
 | `bellox session side-chat create` | Start a worker or reviewer from the PM's session | Adapted (j): a CPU and memory check runs before the start |
 | `bellox session side-chat status`, `close` | Follow a worker or reviewer; close it | As is |
-| `bellox automation create` | The PM's comment and follow-up schedules | Adapted (h): `--role` names the role a schedule belongs to |
+| `bellox automation create` | Authorized follow-up schedules; comment delivery uses one Hub-wide watcher | Adapted (h): `--role` names the role a schedule belongs to |
 | `bellox automation history` | Proof that a schedule ran | As is |
 | `bellox memory show`, `bellox memory reflect` | What OldBlue or a PM remembers | New (h) |
 

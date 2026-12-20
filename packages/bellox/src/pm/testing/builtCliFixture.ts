@@ -49,6 +49,10 @@ export class BuiltCliFixture {
   unexpected: string[] = [];
   repliesEnabled = false;
   watchSends = 0;
+  /** Optional account catalog for the OldBlue delivered-request contract tests. */
+  projectCatalog: Record<string, unknown>[] | undefined;
+  denyProjectCreate = false;
+  loseProjectCreateResponse = false;
   private watchAnswer = '';
   private secret: Uint8Array = new Uint8Array(32);
   private active = false;
@@ -110,8 +114,8 @@ export class BuiltCliFixture {
     };
   }
 
-  async run(args: string[]): Promise<CliResult> {
-    const child = spawn(process.execPath, ['--no-warnings', '--no-deprecation', cli, ...args], {
+  async run(args: string[], program = cli): Promise<CliResult> {
+    const child = spawn(process.execPath, ['--no-warnings', '--no-deprecation', program, ...args], {
       cwd: this.workspace, env: this.env(), stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.commands.add(child);
@@ -139,6 +143,11 @@ export class BuiltCliFixture {
   }
 
   create() { return this.json(['create', '--project', PROJECT_ID, '--path', this.workspace]); }
+
+  enableProjectCatalog(existing = false, ambiguous = false) {
+    const raw = { id: PROJECT_ID, metadata: this.seal({ name: PROJECT_NAME, kind: 'work' }), metadataVersion: 1, dataEncryptionKey: null };
+    this.projectCatalog = existing ? [raw, ...(ambiguous ? [{ ...raw, id: 'other-fixture-project' }] : [])] : [];
+  }
 
   /** A scripted PM process answers; the real Python watcher owns Google posting. */
   async enableWatchReply(): Promise<void> {
@@ -223,9 +232,22 @@ export class BuiltCliFixture {
       return send(200, { success: true, token });
     }
     if (url.pathname.startsWith('/v')) assert.equal(request.headers.authorization, `Bearer ${token}`);
+    if (this.projectCatalog && url.pathname === '/v1/projects') {
+      if (request.method === 'GET') return send(200, { projects: this.projectCatalog });
+      if (request.method === 'POST') {
+        if (this.denyProjectCreate) return send(403, { error: 'Project creation forbidden' });
+        assert.equal(this.projectCatalog.length, 0, 'Do not create a duplicate Project');
+        assert.equal(typeof body.metadata, 'string');
+        assert.equal(typeof body.dataEncryptionKey, 'string');
+        const raw = { id: PROJECT_ID, ...body, metadataVersion: 1 };
+        this.projectCatalog.push(raw);
+        return this.loseProjectCreateResponse ? send(500, { error: 'Synthetic lost create receipt' }) : send(200, raw);
+      }
+    }
     if (request.method === 'GET' && url.pathname === `/v1/projects/${PROJECT_ID}`) {
       return this.denyProject ? send(403, { error: 'Forbidden fixture Project' })
-        : send(200, { id: PROJECT_ID, metadata: this.seal({ name: PROJECT_NAME, kind: 'work' }), metadataVersion: 1, dataEncryptionKey: null });
+        : this.projectCatalog ? send(this.projectCatalog.length ? 200 : 404, this.projectCatalog[0] ?? {})
+          : send(200, { id: PROJECT_ID, metadata: this.seal({ name: PROJECT_NAME, kind: 'work' }), metadataVersion: 1, dataEncryptionKey: null });
     }
     if (request.method === 'POST' && url.pathname === '/create-session') {
       assert.deepEqual(body, { directory: this.workspace, agent: 'codex', approvedNewDirectoryCreation: false,

@@ -778,12 +778,16 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/agentContext/oldBlue.onboarding.test.ts",
+        "reason": "Exercise the OldBlue delivered-request contract through real built Project and PM commands with synthetic account, provider and Google boundaries; cover repeats and failure without direct posting."
+      },
+      {
         "path": "packages/bellox/src/agentContext/oldBlue.test.ts",
         "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f). Verify the seeded OldBlue guide carries the agent reply marker rule."
       },
       {
         "path": "packages/bellox/src/agentContext/oldBlue.ts",
-        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md). Seed the OldBlue role with the leading OldBlue-agent marker rule for every Hub comment and reply."
+        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md). Seed the OldBlue role with the leading OldBlue-agent marker rule for every Hub comment and reply. Correct Project/PM onboarding, receipt reconciliation and watcher-only body envelopes."
       },
       {
         "path": "packages/bellox/src/agentContext/projectManager.test.ts",
@@ -812,6 +816,10 @@
       {
         "path": "packages/bellox/src/agentContext/sharedKnowledgeTemplates.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/testing/oldblue-onboarding.mjs",
+        "reason": "Scripted OldBlue provider fixture for bounded role-command verification; no model, live accounts, watcher routing or schedules."
       },
       {
         "path": "packages/bellox/src/agy/constants.ts",

@@ -40,7 +40,8 @@ describe('OldBlue role', () => {
         const roleFile = await readFile(first.commanderPath, 'utf8');
         expect(roleFile.startsWith('---\nidentity_and_scope:\n  name: OldBlue\n')).toBe(true);
         expect(roleFile).toContain(OLDBLUE_INSTRUCTIONS);
-        expect(roleFile).toContain('Start every agent comment and reply in the Hub with `OldBlue-agent: `.');
+        expect(roleFile).toContain('The watcher alone posts a Hub reply.');
+        expect(roleFile).toContain('Return the answer body only; do not put `OldBlue-agent:` inside the envelope.');
         for (const file of ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md']) {
             expect(await readFile(path.join(folder, 'agentcontext', 'memory', file), 'utf8')).toBe('');
         }
@@ -54,6 +55,19 @@ describe('OldBlue role', () => {
         const guide = await readFile(new URL('../../../../roles/oldblue.md', import.meta.url), 'utf8');
         expect(guide.startsWith('# OldBlue\n\n')).toBe(true);
         expect(OLDBLUE_INSTRUCTIONS).toBe(guide.slice('# OldBlue\n\n'.length).trim());
+    });
+
+    it('requires authorization, explicit workspace, Project reconciliation and receipt-based PM handover', () => {
+        for (const instruction of ['already authorized request', 'existing absolute workspace path',
+            'sole exact name match', 'list again and reconcile', 'bellox project list --json',
+            'bellox project create --name NAME --json', 'bellox pm create --project PROJECT_ID',
+            'bellox pm show PROJECT_ID --json', 'hubTabUrl', 'incomplete operation',
+            'Never start a second session yourself', 'Never call `gwscli drive add_comment_reply`',
+            '<bellox-hub-reply id="REQUEST_ID">', '1900 characters', 'bellox hub watch --once']) {
+            expect(OLDBLUE_INSTRUCTIONS).toContain(instruction);
+        }
+        expect(OLDBLUE_INSTRUCTIONS).not.toContain('New, not built yet');
+        expect(OLDBLUE_INSTRUCTIONS).not.toContain('adds its page to the Hub from the page template');
     });
 
     it('starts OldBlue once and reuses it, with a stand-in provider', async () => {
