@@ -60,7 +60,7 @@ interface HappyHerdServerPackageArtifact {
     webappDir?: string;
 }
 
-export async function handleServerCommand(args: string[]): Promise<void> {
+export async function handleServerCommand(args: string[], onStarted?: (serverUrl: string, signal: AbortSignal) => Promise<void>): Promise<void> {
     const opts = parseArgs(args);
     if (opts === null) return;
 
@@ -167,16 +167,32 @@ export async function handleServerCommand(args: string[]): Promise<void> {
     const forwardSignal = (sig: NodeJS.Signals) => {
         if (!child.killed) child.kill(sig);
     };
-    process.on('SIGINT', () => forwardSignal('SIGINT'));
-    process.on('SIGTERM', () => forwardSignal('SIGTERM'));
-
-    const exitCode = await new Promise<number>(resolve => {
-        child.on('exit', code => {
-            console.log(chalk.gray(`\nhappyherd-server exited (code ${code ?? 0})`));
-            resolve(code ?? 0);
-        });
+    const interrupt = () => forwardSignal('SIGINT');
+    const terminate = () => forwardSignal('SIGTERM');
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
+    const exited = new Promise<number>((resolve, reject) => {
+        child.once('error', reject);
+        child.once('exit', code => resolve(code ?? 0));
     });
-    process.exit(exitCode);
+    const startup = new AbortController();
+    let exitCode: number;
+    try {
+        if (onStarted) await Promise.race([
+            onStarted(serverUrl, startup.signal),
+            exited.then(() => { throw new Error('Local server exited during setup.'); }),
+        ]);
+        exitCode = await exited;
+    } catch (error) {
+        forwardSignal('SIGTERM');
+        await exited.catch(() => {});
+        throw error;
+    } finally {
+        startup.abort();
+        process.off('SIGINT', interrupt);
+        process.off('SIGTERM', terminate);
+    }
+    process.exitCode = exitCode;
 }
 
 function parseArgs(args: string[]): ServerOptions | null {

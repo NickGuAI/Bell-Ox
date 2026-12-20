@@ -1153,7 +1153,7 @@
       },
       {
         "path": "packages/bellox/src/commands/server.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: corrects the sign-in destination comment to describe the selected server rather than a removed hosted default."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: corrects the sign-in destination comment to describe the selected server rather than a removed hosted default. Adds a startup callback for terminal enrollment while keeping the local server attached, stopping it on setup failure and removing signal handlers on shutdown."
       },
       {
         "path": "packages/bellox/src/commands/sessionArchive.test.ts",
@@ -1496,12 +1496,28 @@
         "reason": "Adds the terminal pairing client using the authenticated account catalog and existing wire schemas, daemon identity checks, expiry and retry receipts."
       },
       {
+        "path": "packages/bellox/src/terminalSetup/command.test.ts",
+        "reason": "Proves first-run ordering, selected endpoints, recovery and fresh-home account linking without a provider or app."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/command.ts",
+        "reason": "Coordinates endpoint selection, bundled local-server readiness, recovery and terminal-approved account linking using existing identity and server owners."
+      },
+      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },
       {
         "path": "packages/bellox/src/terminalSetup/identity.ts",
         "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/server.test.ts",
+        "reason": "Proves setup-owned server shutdown and signal-handler cleanup on success and enrollment failure with fake children and native-path fixtures."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/workflow.test.ts",
+        "reason": "Runs the real setup and Project/session command handlers through create, send, inspect, resume and archive with synthetic server, daemon and provider fixtures."
       },
       {
         "path": "packages/bellox/src/test-setup.ts",
