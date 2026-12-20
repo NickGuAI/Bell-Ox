@@ -5,6 +5,7 @@
     "outDir": "dist"
   },
   "include": [
+    "src/archive/**/*.ts",
     "src/artifacts/**/*.ts",
     "src/backup/**/*.ts",
     "src/credentials/**/*.ts",

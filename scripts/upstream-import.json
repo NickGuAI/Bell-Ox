@@ -702,6 +702,26 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Awaits both real usage enqueue operations before removing the fixture home, preserving duplicate-key and suppressed-backfill assertions on Windows."
       },
       {
+        "path": "packages/bellox/src/archive/credentials.test.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/documents.ts",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/fake-github.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/index.test.mjs",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
+        "path": "packages/bellox/src/archive/index.ts",
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+      },
+      {
         "path": "packages/bellox/src/artifacts/command.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
@@ -1283,7 +1303,7 @@
       },
       {
         "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
       }
     ],
     "omittedPaths": [
