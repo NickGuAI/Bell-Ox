@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Gwscli } from '../google/gwscli.js';
@@ -6,6 +6,7 @@ import { ensureManagedFolder, fileStore } from '../google/managedFolder.js';
 import { createWorkspace, FOLDER_MIME_TYPE, quote, type DriveFile } from '../google/workspace.js';
 import { packSnapshot, verifySnapshot } from './snapshot.js';
 import { findBackupFolder } from './restore.js';
+import type { PreparedArchive } from './archive.js';
 
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_JOB_BYTES = 128 * 1024 * 1024;
@@ -23,6 +24,7 @@ export interface BackupFailure { at: number; kind: string; message: string; snap
 interface Job {
   version: 1; id: string; account: string; createdAt: string; attempts: number; nextAttemptAt: number;
   archive?: string; receipt?: BackupReceipt; failure?: BackupFailure;
+  work?: Omit<PreparedArchive, 'bytes'>;
 }
 export interface BackupQueueOptions {
   home: string; gwscli: Gwscli; now?: () => number; retryMs?: number; maxRetryMs?: number; pollMs?: number; maxPending?: number;
@@ -104,6 +106,16 @@ export function createBackupQueue(options: BackupQueueOptions) {
       || (job.receipt.trashed !== undefined && typeof job.receipt.trashed !== 'boolean'))) {
       throw new QueueError('invalid-state', 'Saved backup receipt is invalid.');
     }
+    if (job.work !== undefined) {
+      const work = job.work;
+      if (!work || typeof work.name !== 'string' || !work.name
+        || !['file', 'directory'].includes(work.kind) || !/^[a-f0-9]{64}$/.test(work.digest)
+        || typeof work.title !== 'string' || !work.title || /[/\\\p{C}]/u.test(work.title)
+        || !['application/octet-stream', MIME].includes(work.mimeType)
+        || (work.project !== undefined && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(work.project))) {
+        throw new QueueError('invalid-state', 'Saved finished-work archive metadata is invalid.');
+      }
+    }
     return job;
   }
   async function ids(create = true) {
@@ -144,28 +156,69 @@ export function createBackupQueue(options: BackupQueueOptions) {
     if (stopped) return Promise.reject(new QueueError('stopped', 'Backup queue is stopped. Start it before enqueueing.'));
     return acceptEnqueue();
   }
+  /** Admit a whole request before writing jobs; retries never reread user files. */
+  function enqueueArchives(prepared: readonly PreparedArchive[]): Promise<string[]> {
+    if (stopped) return Promise.reject(new QueueError('stopped', 'Backup queue is stopped. Start it before enqueueing.'));
+    const next = enqueueTail.then(async () => {
+      const selectedAccount = account();
+      if (!selectedAccount) throw new QueueError('no-account', 'Select a Google account before queueing an archive.');
+      const key = (work: NonNullable<Job['work']>) => JSON.stringify([work.name, work.kind, work.project, work.digest]);
+      const known = new Map<string, string>();
+      let pending = 0;
+      for (const id of await ids()) {
+        try {
+          const job = await readJob(id);
+          if (job.account === selectedAccount && job.work) known.set(key(job.work), id);
+          if (!job.receipt) pending++;
+        } catch { pending++; }
+      }
+      const jobs: Job[] = [];
+      const accepted = prepared.map(({ bytes, ...work }) => {
+        const previous = known.get(key(work));
+        if (previous) return previous;
+        const id = randomUUID();
+        jobs.push({ version: 1, id, account: selectedAccount, createdAt: new Date(now()).toISOString(),
+          attempts: 0, nextAttemptAt: now(), archive: bytes.toString('base64'), work });
+        known.set(key(work), id);
+        return id;
+      });
+      if (jobs.length && pending + jobs.length > maxPending) throw new QueueError('queue-full', 'Pending backup limit reached; waiting for uploads to succeed.');
+      for (const job of jobs) await atomic(jobPath(job.id), job);
+      return accepted;
+    }).catch(async (error: unknown) => { await recordFailure(error); throw error; });
+    enqueueTail = next.then(() => {}, () => {});
+    return next;
+  }
   function matches(file: DriveFile, parentId: string, title: string, mimeType: string) {
     return file.id && file.title === title && file.mimeType === mimeType && !file.trashed
       && (file.parentId === undefined || file.parentId === parentId)
       && (file.owner === undefined || file.owner.toLowerCase() === account());
   }
-  async function backupsFolder() {
-    const managed = result(await ensureManagedFolder(options.gwscli, fileStore(join(home, 'google', 'drive-folder.json'))));
-    const parentId = managed.folder.id;
-    const query = `title = 'backups' and parentId = ${quote(parentId)} and mimeType = ${quote(FOLDER_MIME_TYPE)} and owner = 'me' and trashed = false`;
+  async function childFolder(title: string, parentId: string) {
+    const query = `title = ${quote(title)} and parentId = ${quote(parentId)} and mimeType = ${quote(FOLDER_MIME_TYPE)} and owner = 'me' and trashed = false`;
     const found = result(await google.drive.find(query));
-    if (found.length > 1) throw new QueueError('duplicate-folders', 'More than one backups folder exists inside the managed BellOx folder.');
-    const file = found[0] ?? result(await google.drive.createFolder('backups', parentId));
-    if (!matches(file, parentId, 'backups', FOLDER_MIME_TYPE)) throw new QueueError('invalid-remote', 'Google returned an unexpected backups folder.');
+    if (found.length > 1) throw new QueueError('duplicate-folders', 'More than one matching folder exists inside the managed BellOx folder.');
+    const file = found[0] ?? result(await google.drive.createFolder(title, parentId));
+    if (!matches(file, parentId, title, FOLDER_MIME_TYPE)) throw new QueueError('invalid-remote', 'Google returned an unexpected backup folder.');
     return file.id;
+  }
+  async function uploadFolder(work?: Job['work']) {
+    const managed = result(await ensureManagedFolder(options.gwscli, fileStore(join(home, 'google', 'drive-folder.json'))));
+    const area = await childFolder(work ? 'archive' : 'backups', managed.folder.id);
+    return work?.project ? childFolder(work.project, area) : area;
   }
   async function upload(job: Job): Promise<BackupReceipt> {
     if (job.account !== account()) throw new QueueError('wrong-account', 'Pending backup belongs to a different Google account.');
     const bytes = Buffer.from(job.archive!, 'base64');
     if (bytes.toString('base64') !== job.archive) throw new QueueError('invalid-state', 'Saved backup bytes are invalid.');
-    const checked = await verifySnapshot(bytes);
-    if (checked.manifest.id !== job.id || checked.manifest.createdAt !== job.createdAt) throw new QueueError('invalid-state', 'Saved backup manifest does not match its queue entry.');
-    const folderId = await backupsFolder(), title = `bellox-${job.id}.json.gz`;
+    if (job.work) {
+      if (createHash('sha256').update(bytes).digest('hex') !== job.work.digest) throw new QueueError('invalid-state', 'Saved finished-work bytes do not match their digest.');
+    } else {
+      const checked = await verifySnapshot(bytes);
+      if (checked.manifest.id !== job.id || checked.manifest.createdAt !== job.createdAt) throw new QueueError('invalid-state', 'Saved backup manifest does not match its queue entry.');
+    }
+    const folderId = await uploadFolder(job.work), title = job.work?.title ?? `bellox-${job.id}.json.gz`;
+    const mimeType = job.work?.mimeType ?? MIME;
     const found = result(await google.drive.find(`title = ${quote(title)} and parentId = ${quote(folderId)} and owner = 'me' and trashed = false`));
     if (found.length > 1) throw new QueueError('duplicate-snapshots', 'More than one remote file matches this snapshot.');
     const temporary = join(directory, `${job.id}.${randomUUID()}.transfer`);
@@ -173,14 +226,14 @@ export function createBackupQueue(options: BackupQueueOptions) {
       let file = found[0];
       const owned = !file;
       if (file) {
-        if (!matches(file, folderId, title, MIME)) throw new QueueError('invalid-remote', 'Remote snapshot metadata does not match.');
+        if (!matches(file, folderId, title, mimeType)) throw new QueueError('invalid-remote', 'Remote backup metadata does not match.');
         await writeFile(temporary, '', { flag: 'wx', mode: 0o600 });
         result(await google.drive.download(file.id, temporary));
         if (!(await readSafe(temporary)).equals(bytes)) throw new QueueError('invalid-remote', 'Remote snapshot bytes do not match the queued snapshot.');
       } else {
         await writeFile(temporary, bytes, { flag: 'wx', mode: 0o600 });
-        file = result(await google.drive.upload(temporary, { title, parentId: folderId, contentMimeType: MIME }));
-        if (!matches(file, folderId, title, MIME)) throw new QueueError('invalid-remote', 'Uploaded snapshot metadata does not match.');
+        file = result(await google.drive.upload(temporary, { title, parentId: folderId, contentMimeType: mimeType }));
+        if (!matches(file, folderId, title, mimeType)) throw new QueueError('invalid-remote', 'Uploaded backup metadata does not match.');
       }
       return { snapshotId: job.id, fileId: file.id, folderId, createdAt: job.createdAt, at: now(), owned };
     } finally { await rm(temporary, { force: true }).catch(() => {}); }
@@ -193,7 +246,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
       for (const id of await ids(false)) {
         try {
           const job = await readJob(id);
-          if (job.account === account() && job.receipt?.owned && !job.receipt.trashed) owned.push(job);
+          if (!job.work && job.account === account() && job.receipt?.owned && !job.receipt.trashed) owned.push(job);
         } catch { /* work() already reports malformed jobs */ }
       }
       if (owned.length <= keepLast) return;
@@ -289,10 +342,10 @@ export function createBackupQueue(options: BackupQueueOptions) {
     await retain();
   }
   /** One queued snapshot: uploaded, or still pending with the failure of its last attempt. */
-  async function snapshot(id: string): Promise<{ uploaded: boolean; failure?: BackupFailure }> {
+  async function snapshot(id: string): Promise<{ uploaded: boolean; receipt?: BackupReceipt; failure?: BackupFailure }> {
     if (!ID.test(id)) throw new QueueError('invalid-state', 'Unknown backup snapshot ID.');
     const job = await readJob(id);
-    return job.receipt ? { uploaded: true } : { uploaded: false, ...(job.failure ? { failure: job.failure } : {}) };
+    return job.receipt ? { uploaded: true, receipt: job.receipt } : { uploaded: false, ...(job.failure ? { failure: job.failure } : {}) };
   }
   function runOnce(): Promise<void> {
     if (stopped) return active ?? Promise.resolve();
@@ -352,7 +405,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
     if (volatileFailure && (!status.lastFailure || volatileFailure.at >= status.lastFailure.at)) status.lastFailure = volatileFailure;
     return status;
   }
-  return { enqueue, request, runOnce, snapshot, status, stop,
+  return { enqueue, enqueueArchives, request, runOnce, snapshot, status, stop,
     start() {
       if (stopping) throw new QueueError('stopping', 'Wait for backup shutdown before restarting.');
       stopped = false; running = true; schedule();

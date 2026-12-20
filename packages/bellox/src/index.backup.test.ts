@@ -48,6 +48,8 @@ describe('bellox backup', () => {
         expect(help.error).toBeUndefined();
         expect(help.status, help.stderr).toBe(0);
         expect(help.stdout.trim()).toBe(BACKUP_HELP);
+        expect(help.stdout).toContain('bellox backup archive <path>... [--project PROJECT_ID] [--json]');
+        expect(help.stdout).toContain('bellox backup store github --repository OWNER/REPO --credential NAME [--json]');
 
         const status = backup('status', '--json');
         expect(status.status, status.stderr).toBe(0);
@@ -58,6 +60,12 @@ describe('bellox backup', () => {
         expect(now.status, now.stderr).toBe(1);
         expect(JSON.parse(now.stdout)).toMatchObject({ code: 'setup-required' });
         expect(JSON.parse(now.stdout).error).toContain('bellox drive ensure --account EMAIL');
+        const archiveFile = path.join(root, 'finished.txt');
+        await writeFile(archiveFile, 'Finished work.');
+        const archive = backup('archive', archiveFile, '--project', 'project-one', '--json');
+        expect(archive.status, archive.stderr).toBe(1);
+        expect(JSON.parse(archive.stdout)).toMatchObject({ code: 'setup-required' });
+        expect(backup('archive', '--json').status).toBe(2);
         await expect(access(path.join(root, '.bellox', 'backup'))).rejects.toMatchObject({ code: 'ENOENT' });
 
         // A damaged saved selection is named, with its fix; status stays offline.

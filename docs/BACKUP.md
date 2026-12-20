@@ -13,9 +13,14 @@ or FUSE mount is needed.
 **Availability:** packing, the background queue, checked restore, retention
 and command handlers are implemented, and `bellox backup` runs them. `now`
 uploads its snapshot right away, and the BellOx daemon's worker retries
-failed uploads. `now`, `list` and `restore` use the Google account that
-setup saved; `status` works offline. Normal-work notifications still need
-integration, so nothing snapshots by itself, and there is no file watcher.
+failed uploads. With Drive selected, `now`, `archive`, `list` and `restore` use
+the Google account that setup saved; `status` works offline. Normal-work
+notifications still need integration, so nothing snapshots by itself, and there
+is no file watcher.
+
+The explicit `archive` command uploads named finished-work files and folders through
+the same queue and account selection. These uploads are separate from memory
+snapshots and are never removed by snapshot retention.
 
 ## Choose a store
 
@@ -45,11 +50,11 @@ lookup only reads existing Google files; it cannot initialize a missing Sheet. A
 check leaves the previous choice untouched. Discussions need not be enabled;
 `bellox archive` and `archive.json` are separate and remain unchanged.
 
-**This is the selection step only.** GitHub snapshot upload, list, checked
-restore, retention and retry are the next implementation step. While GitHub is
-selected, `now`, `list` and `restore` return `store-unavailable` before capturing
-or contacting Drive. The worker pauses new upload passes; a pass already in
-progress may complete. Existing queued Drive jobs and receipts stay intact.
+**This is the selection step only.** GitHub snapshot and finished-work uploads,
+list, checked restore, retention and retry are the next implementation step.
+While GitHub is selected, `now`, `archive`, `list` and `restore` return
+`store-unavailable` before capturing or contacting Drive. The worker pauses
+new upload passes; a pass already in progress may complete. Existing queued Drive jobs and receipts stay intact.
 Select Drive again to resume them. `status` remains offline and includes the
 GitHub selection beside the existing local queue history; it does not prove a
 GitHub upload. Drive status output keeps its existing format.
@@ -114,9 +119,11 @@ Account saved by setup → backup's Google adapter → check gwscli's signed-in 
                                        managed BellOx folder / backups
 ```
 
-`now`, `list` and `restore` use the account that `bellox drive ensure --account
-EMAIL` saved in `google/drive-folder.json`, read without contacting Google. Backup has no account selector or sign-in of its own. Without a saved
-account these commands stop with `setup-required` and name the setup commands;
+With Drive selected, `now`, `archive`, `list` and `restore` use the account that
+`bellox drive ensure --account EMAIL` saved in `google/drive-folder.json`, read
+without contacting Google. Backup has no account selector or sign-in of its
+own. Without a saved account these commands stop with `setup-required` and name
+the setup commands;
 a damaged record stops them with `selection-damaged` and names the file to fix.
 The shared authentication and account check are described in [Google](GOOGLE.md).
 A pending snapshot remains bound to the account selected when it was queued.
@@ -132,9 +139,11 @@ and restore only read Drive and never create missing folders.
 
 | Command | Result |
 | --- | --- |
+| `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository, with transfers still pending. |
 | `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for the daemon's worker. |
 | `bellox backup list [--json]` | List candidate snapshot IDs and Drive file IDs. Listing does not download or verify their contents. |
 | `bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
+| `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | Capture only the named paths, queue them durably, then upload them to the archive area; unchanged work is reused. |
 | `bellox backup status [--json]` | Read local pending count, last successful upload and last failure with its time and reason. Works offline without sign-in. |
 
 With `--json`, each command prints one JSON document; errors have `error` and
@@ -160,6 +169,60 @@ start after 60 seconds and double up to one hour by default. Packing errors need
 capture. The pending limit defaults to 10 per queue instance; a full queue is
 reported in status. Use one worker per BellOx home and await its shutdown
 before removing or replacing that home.
+
+## Archive finished work
+
+`archive` follows the selected backup store. With GitHub selected, it returns
+`store-unavailable` before reading the named paths or queueing work. Select
+Drive to use the uploads described here.
+
+```sh
+bellox backup archive ./report.pdf ./deliverables --project project-demo --json
+```
+
+Each named file is uploaded with its original bytes. Each named folder becomes
+one standard `.tar.gz` bundle containing that folder and its descendants,
+including empty folders. No sibling paths or BellOx memory are added. BellOx
+reads the source and leaves it in place; retries use the captured queue bytes,
+so later edits or removal of the source do not change an already queued upload.
+
+Drive destinations are `BellOx/archive/<name>-<content-hash>` for files and
+`BellOx/archive/<name>-<content-hash>.tar.gz` for folders. `--project PROJECT_ID`
+inserts that ID between `archive` and the uploaded name. The ID starts with a
+letter or digit and contains only letters, digits, underscores and hyphens,
+up to 128 characters. It groups the archive without creating a local Project.
+The saved BellOx folder ID is reused, including after a rename or move. Names
+are sanitized and shortened for storage; receipts retain the original name.
+
+Unchanged names, contents and Project reuse the queued job or successful local
+receipt. Changed contents create a new version; another Project is a separate
+destination. If an upload reply is lost, the next pass checks the existing
+remote bytes before recording success. A conflicting remote file is refused.
+A successful local receipt is historical: rerunning does not check whether
+someone later removed its remote file. Snapshot retention never removes
+finished work. `backup list` and `backup restore` are for memory snapshots;
+download finished-work files from their receipt links and unpack folder bundles
+with an ordinary tar tool.
+
+All named paths are checked and captured before anything is queued or uploaded.
+A missing path, a named or nested symbolic link, a hard-linked file, a special
+file, an unstable read or an exceeded limit refuses the command. Limits per invocation are 64 MiB of source bytes,
+10,000 entries and 64 levels of folder nesting. Binary files are supported.
+Folder bundles normalize permissions and omit timestamps; they preserve names,
+file bytes and empty folders, rather than filesystem ownership or metadata.
+Archive uploads use the queue's existing pending limit and retry backoff. If
+the whole request cannot fit the pending limit (10 by default), no new jobs
+from it are accepted; retry after pending uploads finish or use smaller batches.
+
+`--json` prints one document with an `archives` array in argument order. Each
+entry has `path`, `name`, `kind`, optional `project`, `archiveId`, `queued: true`,
+`uploaded`, and `destination` with the relative remote `path` and stored `name`.
+An uploaded entry also has destination `fileId`, `folderId` and `url`. A failed
+upload has `failure.kind` and `failure.message` and stays queued for the daemon.
+As with `backup now`, durable queue acceptance returns exit 0 even when upload
+is pending; callers should inspect `uploaded`. Invalid arguments return 2;
+local capture and other operational errors return 1. Use `--` before paths
+whose names begin with a dash.
 
 ## Retention
 

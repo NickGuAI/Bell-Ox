@@ -932,6 +932,18 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Seeds legacy migration fixtures directly, drains the complete migration check before teardown even after a test timeout, and bounds removal retries for Windows deletion contention."
       },
       {
+        "path": "packages/bellox/src/backup/archive-command.test.mjs",
+        "reason": "BellOx offline command tests added on main for finished-work archive receipts, project folders, deduplication and queued upload retries."
+      },
+      {
+        "path": "packages/bellox/src/backup/archive.test.mjs",
+        "reason": "BellOx offline tests added on main for named file and folder capture, deterministic bundles and refused unsafe archive inputs."
+      },
+      {
+        "path": "packages/bellox/src/backup/archive.ts",
+        "reason": "BellOx finished-work archive capture added on main: only named paths, bounded reads and deterministic folder bundles without source changes."
+      },
+      {
         "path": "packages/bellox/src/backup/command.test.mjs",
         "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions."
       },
