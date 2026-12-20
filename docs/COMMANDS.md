@@ -104,7 +104,7 @@ Builds of HappyHerd made before this commit can lack some of these commands.
 
 ## Credentials
 
-Task point [(n)](../ROADMAP.md#n-credentials). The CLI routes these commands to the encrypted Sheet handler. Google setup must still supply its account and managed-folder store; until that integration lands, operations return `setup-required` with an instruction to run `bellox setup google-workspace`, and help remains available. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
+Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and managed folder saved by `bellox context-folder ensure --account EMAIL` and uses that folder ID for the encrypted Sheet. Missing selection returns `setup-required` with setup instructions; a damaged record returns `failed` and is preserved. Both stop before any Google call or value input; help remains available. [Credentials](CREDENTIALS.md) covers key storage, usage and limits. Direct Sheet reads expose names and ciphertext; an agent with access as the same OS user can still read the local key or use a value through a command.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
@@ -222,9 +222,9 @@ Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
 arguments exit 2. Missing archive settings or an unprovisioned local credential
 key produce `setup-required` and exit 1 before service access. With `--json`,
 errors are one `{ "error", "code" }` object; successful commands return the
-library result. `bellox credentials` routes to the Google-backed Sheet handler;
-its Google setup integration remains pending. UWA requires an already
-provisioned store; see [Credentials](CREDENTIALS.md#what-to-type).
+library result. `bellox credentials` uses the selected Google account and
+managed folder. UWA requires an already provisioned store; see
+[Credentials](CREDENTIALS.md#what-to-type).
 
 ## HTML artifacts (Vercel)
 

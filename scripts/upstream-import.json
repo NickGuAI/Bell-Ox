@@ -1173,7 +1173,7 @@
       },
       {
         "path": "packages/bellox/src/credentials/command.ts",
-        "reason": "BellOx Sheet credentials handler; missing Google selection returns setup-required with a Google setup instruction before any call or input."
+        "reason": "BellOx Sheet credentials handler; reads the shared Google selection and reports missing or damaged records before Google calls or value input."
       },
       {
         "path": "packages/bellox/src/credentials/fake.mjs",
@@ -1188,12 +1188,16 @@
         "reason": "Tests the encrypted Sheet credentials route, safe JSON errors and help, setup requirements and exclusion from CLI argument logs."
       },
       {
+        "path": "packages/bellox/src/credentials/selection.test.mjs",
+        "reason": "Offline shared-selection tests prove all credential operations reuse the selected account and folder, stop for missing or damaged records, and never replace an unavailable folder."
+      },
+      {
         "path": "packages/bellox/src/credentials/store.test.mjs",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
       },
       {
         "path": "packages/bellox/src/credentials/store.ts",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "BellOx encrypted credential store; a supplied shared selection is checked by folder ID without discovery or replacement."
       },
       {
         "path": "packages/bellox/src/daemon/controlClient.busyDaemon.test.ts",

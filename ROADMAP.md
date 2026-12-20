@@ -60,7 +60,7 @@ flowchart LR
 | k | Clean-machine run: install, setup, one reply dispatched by a Docs comment | Not started | – | Never run |
 | l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
-| n | Credentials: [details below](#n-credentials) | In progress | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
+| n | Credentials: [details below](#n-credentials) | In review | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler), [#26](https://github.com/NickGuAI/Bell-Ox/pull/26) (CLI registration) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | o | UWA, the agents' private archive: [design and commands](docs/UWA.md) | Implemented; offline launch verified | [Design #20](https://github.com/NickGuAI/Bell-Ox/pull/20), [client #22](https://github.com/NickGuAI/Bell-Ox/pull/22), [public #23](https://github.com/NickGuAI/Bell-Ox/pull/23), [launch #24](https://github.com/NickGuAI/Bell-Ox/pull/24); command registration in this change | Workspace input/review, private verified Q&A reuse and guarded public reads; customer repository and named Google-backed credential setup remain prerequisites |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
@@ -90,7 +90,7 @@ Added on 19 December 2026. Runs after the runtime import (b) and the Google rout
 - Optional: a minimal local page to view the credentials, or a 1Password CLI backend.
 - **Protection design:** values use local AES-256-GCM encryption; the key stays in the BellOx home. A direct Sheet read exposes names and ciphertext. An agent running as the same OS user can still read the key or use a value through a command; this is not an isolation boundary against that agent.
 
-Store, handler and CLI route implemented. Google setup must still supply the selected account and managed-folder store; operations return `setup-required` until that integration lands. The local page and 1Password backend remain later options. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
+Store, handler and CLI route use the Google account and managed folder selected by setup. The Sheet is found inside that saved folder, without another folder search. Missing setup and damaged records stop before Google access with clear errors. The selection integration is in review; live Google verification remains to be done. The local page and 1Password backend remain later options. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
 ### o. UWA, the agents' private archive
 
