@@ -665,7 +665,7 @@
       },
       {
         "path": "packages/bellox/scripts/claude_version_utils.test.ts",
-        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host."
+        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host. Tests env-override fallback with a fixture-only CommonJS discovery probe instead of host PATH or global installations."
       },
       {
         "path": "packages/bellox/scripts/install-local.cjs",
@@ -917,7 +917,7 @@
       },
       {
         "path": "packages/bellox/src/backup/queue.test.mjs",
-        "reason": "Existing BellOx module or test retained unchanged from main."
+        "reason": "BellOx backup module test retained in the runtime import. Polls backup state to a monotonic 10-second Windows deadline for real file syncs and renames; all queue assertions remain."
       },
       {
         "path": "packages/bellox/src/backup/queue.ts",
@@ -1096,6 +1096,10 @@
         "reason": "Fake OAuth tests record explicit provider authorization and token destinations."
       },
       {
+        "path": "packages/bellox/src/commands/contextFolder.ts",
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
         "path": "packages/bellox/src/commands/credentials.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only the real-child SIGHUP exit-code case on Windows, which force-terminates instead of preserving POSIX SIGHUP semantics."
       },
@@ -1105,7 +1109,7 @@
       },
       {
         "path": "packages/bellox/src/commands/drive.test.ts",
-        "reason": "Tests bellox drive against a fake gwscli placed on PATH as npm installs it on each system (on Windows, gwscli.cmd and the launcher run with Node), in an isolated BellOx home, with no Google call."
+        "reason": "Tests bellox drive against a fake gwscli placed on PATH as npm installs it on each system (on Windows, gwscli.cmd and the launcher run with Node), in an isolated BellOx home, with no Google call. Allows the real built-help subprocess 15 seconds on Windows without changing other test deadlines or help assertions."
       },
       {
         "path": "packages/bellox/src/commands/drive.ts",
@@ -1321,7 +1325,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h)."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",

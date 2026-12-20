@@ -3,6 +3,8 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+import { runInNewContext } from 'node:vm';
 import {
   resolveClaudeEntrypoint,
   findGlobalClaudeCliPath,
@@ -499,34 +501,59 @@ describe('Claude Version Utils - Cross-Platform Detection', () => {
 describe('HAPPYHERD_CLAUDE_PATH env var', () => {
   let fixtureRoot: string;
   let testClaudePath: string;
+  let discover: typeof findGlobalClaudeCliPath;
+  let probe: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-path-'));
     testClaudePath = path.join(fixtureRoot, 'claude.cjs');
     fs.writeFileSync(testClaudePath, 'process.stdout.write("mock");');
+    vi.stubEnv('HAPPYHERD_CLAUDE_PATH', undefined);
+    const require = createRequire(import.meta.url);
+    probe = vi.fn((command: string) => {
+      if (command === 'where claude' || command === 'which claude') return testClaudePath;
+      throw new Error(`Unexpected discovery command: ${command}`);
+    });
+    // The CommonJS helper captures execSync when loaded. Evaluate its unchanged
+    // source with fixture-only dependencies so fallback never scans the host.
+    const isolated = { exports: {} as { findGlobalClaudeCliPath: typeof findGlobalClaudeCliPath } };
+    runInNewContext(fs.readFileSync(new URL('./claude_version_utils.cjs', import.meta.url), 'utf8'), {
+      module: isolated, process,
+      require: (name: string) => name === 'child_process' ? { execSync: probe } : name === 'fs' ? {
+        ...fs,
+        existsSync: (file: string) => path.resolve(file).startsWith(`${fixtureRoot}${path.sep}`) && fs.existsSync(file),
+      } : require(name),
+    });
+    discover = isolated.exports.findGlobalClaudeCliPath;
   });
 
   afterEach(() => {
     fs.rmSync(fixtureRoot, { recursive: true, force: true });
-    delete process.env.HAPPYHERD_CLAUDE_PATH;
+    vi.unstubAllEnvs();
   });
 
   it('should use HAPPYHERD_CLAUDE_PATH when set', () => {
     process.env.HAPPYHERD_CLAUDE_PATH = testClaudePath;
-    const result = findGlobalClaudeCliPath();
+    const result = discover();
     expect(result?.source).toBe('HAPPYHERD_CLAUDE_PATH');
     // Use realpathSync to handle macOS symlink (/tmp -> /private/tmp)
     expect(fs.realpathSync(result?.path ?? '')).toBe(fs.realpathSync(testClaudePath));
+    expect(probe).not.toHaveBeenCalled();
   });
 
   it('should fall back to auto-discovery when env var not set', () => {
-    const result = findGlobalClaudeCliPath();
+    const result = discover();
     expect(result?.source).not.toBe('HAPPYHERD_CLAUDE_PATH');
+    expect(result).toEqual({ path: fs.realpathSync(testClaudePath), source: 'PATH' });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe.mock.calls[0][0]).toBe(process.platform === 'win32' ? 'where claude' : 'which claude');
   });
 
   it('should ignore env var if path does not exist', () => {
     process.env.HAPPYHERD_CLAUDE_PATH = '/nonexistent/path/claude';
-    const result = findGlobalClaudeCliPath();
+    const result = discover();
     expect(result?.source).not.toBe('HAPPYHERD_CLAUDE_PATH');
+    expect(result).toEqual({ path: fs.realpathSync(testClaudePath), source: 'PATH' });
+    expect(probe).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createBackupQueue } from '../../dist/backup/queue.js';
@@ -31,11 +32,16 @@ async function fixture(t, options = {}) {
 }
 
 async function until(predicate) {
-  for (let attempt = 0; attempt < 200; attempt++) {
+  // Queue progress includes real file syncs and renames. Give loaded Windows
+  // runners time for those writes, while returning as soon as the state exists.
+  const timeoutMs = process.platform === 'win32' ? 10_000 : 1_000;
+  const deadline = performance.now() + timeoutMs;
+  while (true) {
     if (await predicate()) return;
-    await delay(5);
+    const remaining = deadline - performance.now();
+    assert.ok(remaining > 0, `Background work did not reach the expected state within ${timeoutMs} ms.`);
+    await delay(Math.min(5, remaining));
   }
-  assert.fail('Background work did not reach the expected state.');
 }
 
 test('enqueue is local; a new worker resumes durable snapshots in the managed backups folder', async (t) => {

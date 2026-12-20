@@ -477,6 +477,12 @@ describe('daemon session continuity', () => {
     initialMachineMetadata.cliAvailability = defaultCLIAvailability;
     originalCodexHome = process.env.CODEX_HOME;
     process.env.CODEX_HOME = '/ambient/wrong-provider-home';
+    // Saved fixture PIDs are not host processes. The real saved-PID conflict
+    // guard calls process.kill(pid, 0), independently of processStatus, and a
+    // runner may happen to own that PID. Tests of live PIDs override this probe.
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('No such fixture process'), { code: 'ESRCH' });
+    });
     vi.spyOn(process, 'on').mockImplementation((() => process) as typeof process.on);
     vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   });
@@ -1583,9 +1589,19 @@ describe('daemon session continuity', () => {
       mocks.credentialOptions!.onCooldownReset!('codex');
       await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
       control.onHappyHerdSessionWebhook(sessionId, { ...bound, hostPid: 4321, spawnSettings: codexAdvertisedDefaultSettings }, encryption);
+      // Registration precedes the continuation and durable removal of the old
+      // wait. Finish that recovery before delivering the next limit incident.
+      await vi.waitFor(async () => {
+        expect(mocks.postSessionTask).toHaveBeenCalledOnce();
+        expect(JSON.parse(await readFile(join(root, 'provider-account-waits.json'), 'utf8'))).toHaveLength(0);
+      });
       expect(control.onProviderLimited(notice)).toBe(false);
       expect(control.onProviderLimited({ ...notice, sourcePid: 4321 })).toBe(true);
       await vi.waitFor(() => expect(mocks.rotateProviderSessionAfterLimit).toHaveBeenCalledTimes(2));
+      // The call is recorded before its async credential update writes the new
+      // wait. Await that operation before asserting the persisted incident ID.
+      await expect(mocks.rotateProviderSessionAfterLimit.mock.results[1].value)
+        .resolves.toMatchObject({ type: 'waiting' });
       await vi.waitFor(async () => {
         const waits = JSON.parse(await readFile(join(root, 'provider-account-waits.json'), 'utf8'));
         expect(waits).toHaveLength(1);
