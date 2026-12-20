@@ -43,7 +43,13 @@ A private journal under the BellOx home's `hub/watch/` remembers each request
 and reply. Repeated passes reuse the same session message ID and never repost
 a completed request. If a Google response is lost, the next pass looks for
 the reply's trailing `[bellox-hub:…:1]` marker in the actual thread before
-trying again. Keep those markers and the journal. Pending records temporarily
+trying again. Recovery requires an undeleted reply with a nonblank post ID,
+the exact marker on its own final line, and Google's `author.me: true` with
+no anonymous author. The posting account need not be allowed to trigger agents.
+A display-name match or another user's copy of the marker cannot acknowledge
+the write; missing or malformed receipt fields cannot either. Google provides
+this account-relative flag in [PostAuthor](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#PostAuthor).
+Keep those markers and the journal. Pending records temporarily
 hold the allowed comment prompt and answer; completion or cancellation removes
 that text. The directory uses mode 0700 and its files mode 0600.
 

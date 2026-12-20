@@ -90,6 +90,30 @@ def marked_reply(content, manager):
     return role_label(manager) + ": " + content
 
 
+def posted_reply(thread, marker):
+    """A write receipt is not a permission to trigger a session.
+
+    Docs PostAuthor.me identifies the account that read the document, which
+    the Node bridge binds to the account used to post. Display names and the
+    trigger list cannot identify our write. Require an actual, undeleted reply
+    and an exact standalone marker, allowing Google's trailing whitespace.
+    """
+    if not isinstance(marker, str) or not OWN_REPLY.fullmatch(marker):
+        return None
+    for entry in thread.get("replies") or []:
+        if not isinstance(entry, dict) or entry.get("deleted"):
+            continue
+        identifier, author, content = entry.get("postId"), entry.get("author"), entry.get("content")
+        if (not isinstance(identifier, str) or not identifier.strip()
+                or not isinstance(author, dict) or author.get("me") is not True or author.get("anonymous")
+                or not isinstance(content, str)):
+            continue
+        body, separator, last_line = content.rstrip().rpartition("\n")
+        if separator and body.strip() and last_line == marker:
+            return entry
+    return None
+
+
 def prompt(post, token, manager):
     return ("An allowed person wrote this Hub comment. Answer only this comment. "
             "BellOx will post your answer in its thread; do not post to Google yourself. "
@@ -232,9 +256,7 @@ def watch(snapshot, folder, rpc):
         if marked != outbox["content"]:
             outbox["content"] = marked
             save()
-        existing = next((entry for entry in posts[comment_id].values()
-                         if author_name(entry) in allowed
-                         and (entry.get("content") or "").rstrip().endswith(outbox["marker"])), None)
+        existing = posted_reply(thread, outbox["marker"])
         if existing:
             outbox["postId"] = existing["postId"]
         else:

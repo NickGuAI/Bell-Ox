@@ -77,7 +77,9 @@ class FakeBridge:
             self.replies.append(copy.deepcopy(params))
             thread = next(item for item in self.snapshot["document"]["comments"]
                           if item["commentId"] == params["commentId"])
-            thread["replies"].append(post(identifier, params["content"], second=50))
+            written = post(identifier, params["content"], second=50)
+            written["author"]["me"] = True
+            thread["replies"].append(written)
             if self.reply_timeout_once:
                 self.reply_timeout_once = False
                 raise runtime.RpcError("posted, response lost")
@@ -300,6 +302,70 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual((second["posted"], second["pending"]), (0, 0))
         self.assertEqual(len(self.fake.replies), 1)
         self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_lost_reply_response_recovers_when_only_a_non_owner_may_trigger(self):
+        self.fake.snapshot["allowedAuthors"] = ["Guest"]
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["headPost"]["author"]["displayName"] = "Guest"
+        self.fake.reply_timeout_once = True
+        first = self.run_watch()
+        self.assertEqual(first["pending"], 1)
+        self.assertEqual(first["errors"][0]["reason"], "reply-unconfirmed")
+        self.assertEqual(len(self.fake.replies), 1)  # Google accepted the write.
+        self.assertEqual(thread["replies"][0]["author"], {"displayName": "Owner", "me": True})
+        for _ in range(2):
+            result = self.run_watch()
+            self.assertEqual((result["sent"], result["posted"], result["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.replies), 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(self.fake.snapshot["allowedAuthors"], ["Guest"])
+
+    def test_lookalike_or_malformed_posts_are_not_reply_receipts(self):
+        changes = {
+            "another-user-with-the-same-name": lambda p: p["author"].update(me=False),
+            "missing-me": lambda p: p["author"].pop("me"),
+            "string-me": lambda p: p["author"].update(me="true"),
+            "numeric-me": lambda p: p["author"].update(me=1),
+            "anonymous": lambda p: p["author"].update(anonymous=True),
+            "numeric-id": lambda p: p.update(postId=7),
+            "blank-id": lambda p: p.update(postId=" "),
+            "deleted": lambda p: p.update(deleted=True),
+            "inline-marker": lambda p: p.update(content="Different content " + p["content"].splitlines()[-1]),
+            "quoted-marker": lambda p: p.update(content="Different content\n> " + p["content"].splitlines()[-1]),
+            "marker-without-answer": lambda p: p.update(content=p["content"].splitlines()[-1]),
+            "wrong-version": lambda p: p.update(content=p["content"].replace(":1]", ":2]")),
+            "trailing-junk": lambda p: p.update(content=p["content"] + " extra"),
+        }
+        for name, change in changes.items():
+            with self.subTest(name=name):
+                fake = FakeBridge()
+                folder = self.folder / name
+
+                def unavailable(method, params):
+                    if method == "reply":
+                        raise runtime.RpcError("Write did not complete")
+                    return fake(method, params)
+
+                self.assertEqual(runtime.run(folder, unavailable)["pending"], 1)
+                saved = json.loads(next(folder.glob("*.json")).read_text())
+                outbox = next(iter(saved["requests"].values()))["outbox"]
+                lookalike = post("lookalike", outbox["content"], second=2)
+                lookalike["author"]["me"] = True
+                change(lookalike)
+                fake.snapshot["document"]["comments"][0]["replies"].append(lookalike)
+                result = runtime.run(folder, fake)
+                self.assertEqual((result["posted"], result["pending"]), (1, 0))
+                self.assertEqual(len(fake.replies), 1)
+                self.assertEqual(len(fake.deliveries), 1)
+
+    def test_head_posts_and_invalid_outbox_markers_are_not_reply_receipts(self):
+        marker = "[bellox-hub:" + "a" * 32 + ":1]"
+        receipt = post("reply", "Project-A-PM-agent: Answer\n\n" + marker)
+        receipt["author"]["me"] = True
+        self.assertIsNone(runtime.posted_reply({"headPost": receipt, "replies": []}, marker))
+        for invalid in (None, "", "lookalike", marker + " trailing"):
+            with self.subTest(marker=invalid):
+                self.assertIsNone(runtime.posted_reply({"replies": [receipt]}, invalid))
 
     def test_wrong_partial_user_or_pre_input_markers_do_not_reply(self):
         self.fake.auto_answer = False

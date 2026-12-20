@@ -211,6 +211,40 @@ describe('Hub watch command and runtime bridge', () => {
     expect(replies[0].some(arg => arg.startsWith('--replyContent=Fixture-Project-PM-agent: The result is ready.'))).toBe(true);
   }, 20_000); // Runs the packaged Python watcher and a real stand-in gwscli process.
 
+  it('recovers a lost reply response when only a guest may trigger, without posting twice', async () => {
+    const { home, deps, calls } = await fixture();
+    await hubStore(home).write({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true });
+    deps.readers.readHub = hubWatchReaders.readHub;
+    deps.readers.readAllowedAuthors = hubWatchReaders.readAllowedAuthors;
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    const document = scenario['docs read_doc'].stdout.content;
+    document.comments[0].headPost.author.displayName = 'Guest';
+    document.tabs.push({ tabProperties: { tabId: 'tab-readme', title: 'README' }, documentTab: { body: { content: [
+      { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents\n' } }] } },
+      { paragraph: { elements: [{ textRun: { content: '- Guest\n' } }] } },
+    ] } } });
+    scenario['drive add_comment_reply'] = { stderr: 'The reply response was lost.', code: 1 };
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    const run = () => runHubWatchDriver(home, true, hubWatchMethods(home, deps));
+    await expect(run()).resolves.toMatchObject({ sent: 1, posted: 0, pending: 1,
+      errors: [expect.objectContaining({ reason: 'reply-unconfirmed' })] });
+    const writes = (await calls()).filter(args => args[1] === 'add_comment_reply');
+    expect(writes).toHaveLength(1);
+    const content = writes[0].find(arg => arg.startsWith('--replyContent='))!.slice('--replyContent='.length);
+    expect(content).toMatch(/^Fixture-Project-PM-agent: /);
+    // Google accepted the write; the posting account is not on the README list.
+    document.comments[0].replies = [{ postId: 'posted-before-response-loss', content,
+      author: { displayName: 'Owner', me: true }, createTime: '2026-01-01T00:00:02Z' }];
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    for (let poll = 0; poll < 2; poll++) {
+      await expect(run()).resolves.toMatchObject({ sent: 0, posted: 0, pending: 0, errors: [] });
+    }
+    expect(deps.send).toHaveBeenCalledTimes(1);
+    expect((await calls()).filter(args => args[1] === 'add_comment_reply')).toHaveLength(1);
+    expect(await hubWatchReaders.readAllowedAuthors(home, deps.google('owner@example.invalid')))
+      .toMatchObject({ ok: true, value: { authors: ['Guest'], owner: 'Owner' } });
+  }, 20_000); // Runs three Python passes and actual stand-in gwscli processes.
+
   it('registers through the locked schedule path without reading a Hub or starting an agent', async () => {
     const { home } = await fixture();
     const call = vi.fn(async (method: string) => {

@@ -624,7 +624,7 @@
       },
       {
         "path": "packages/bellox/hub/scripts/watch_runtime.py",
-        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode. Treat an access reader no-hub result as an unavailable Hub without touching the reply journal. Prefix posted PM answers with a role-name-agent marker, skip marked or legacy agent posts after authorization, cancel newly marked pending input and retain existing outbox deduplication."
+        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode. Treat an access reader no-hub result as an unavailable Hub without touching the reply journal. Prefix posted PM answers with a role-name-agent marker, skip marked or legacy agent posts after authorization, cancel newly marked pending input and retain existing outbox deduplication. Recover lost write responses using the authenticated-account PostAuthor.me flag and a strict reply marker/ID check, independently of permission to trigger agents."
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_comments.py",
@@ -632,7 +632,7 @@
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_runtime.py",
-        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later. Cover unavailable-Hub journal preservation, later resumption and no-op scheduling. Cover marked replies, unmarked humans, body mentions, unauthorized markers, pending-input cancellation and legacy outbox reconciliation without duplicate posts."
+        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later. Cover unavailable-Hub journal preservation, later resumption and no-op scheduling. Cover marked replies, unmarked humans, body mentions, unauthorized markers, pending-input cancellation and legacy outbox reconciliation without duplicate posts. Reproduce owner-excluded lost-response duplication and reject other-user, malformed, inline/quoted and invalid-marker receipts while retaining trigger authorization."
       },
       {
         "path": "packages/bellox/memory/.npmignore",
@@ -1188,7 +1188,7 @@
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.test.ts",
-        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing. Cover shared access reader integration, missing/error/malformed reader results, no-Hub and empty-list behavior, and absence of CLI fallback or session writes. Run the shared-reader and Python bridge comment-through-reply flow twice with the actual posted reply included in the next poll, verifying marker suppression and human body mentions."
+        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing. Cover shared access reader integration, missing/error/malformed reader results, no-Hub and empty-list behavior, and absence of CLI fallback or session writes. Run the shared-reader and Python bridge comment-through-reply flow twice with the actual posted reply included in the next poll, verifying marker suppression and human body mentions. Exercise a guest-only README list through the actual shared reader, Python bridge and fake gwscli; recover an accepted owner reply after response loss across repeated polls without a second write."
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.ts",
