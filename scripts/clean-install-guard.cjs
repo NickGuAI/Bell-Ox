@@ -8,21 +8,32 @@ const path = require('node:path');
 const { syncBuiltinESMExports } = require('node:module');
 const { fileURLToPath } = require('node:url');
 
+const windows = process.platform === 'win32';
 // Node 20's JS realpath mishandles extended-length drive roots. The native
 // Windows implementation accepts them and still resolves junctions/symlinks.
-const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
+const realpath = windows ? fs.realpathSync.native : fs.realpathSync;
 const append = fs.appendFileSync;
 const log = fs.openSync(process.env.BELLOX_WRITE_LOG, 'a');
 
+function withoutWindowsNamespace(value) {
+  if (!windows) return value;
+  if (/^\\\\\?\\UNC\\/i.test(value)) return '\\\\' + value.slice(8);
+  if (/^\\\\\?\\[a-z]:\\/i.test(value)) return value.slice(4);
+  // Other device namespaces must not become relative filesystem paths.
+  return value;
+}
+
 function canonical(value) {
-  let current = path.resolve(value);
+  // Resolve ordinary and already-extended paths through the same native route,
+  // including when walking back from a missing descendant beyond MAX_PATH.
+  let current = path.resolve(withoutWindowsNamespace(value));
   const tail = [];
   for (;;) {
     try {
-      const resolved = path.join(realpath(current), ...tail);
+      const resolved = path.join(withoutWindowsNamespace(realpath(current)), ...tail);
       // npm's Windows rollback uses extended-length paths. Compare roots and
       // writes in the same namespace, retaining realpath's junction resolution.
-      return process.platform === 'win32' ? path.toNamespacedPath(resolved).toLowerCase() : resolved;
+      return windows ? path.toNamespacedPath(resolved).toLowerCase() : resolved;
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
       const parent = path.dirname(current);
@@ -43,7 +54,7 @@ function check(value) {
   if (typeof value !== 'string') return; // Let Node validate unsupported inputs.
   const resolved = canonical(value);
   if (roots.some(root => resolved === root || resolved.startsWith(root + path.sep))) return;
-  const message = `Filesystem write outside allowed roots: ${value}`;
+  const message = `Filesystem write outside allowed roots: ${value}; resolved=${resolved}; allowed=${roots.join(', ')}`;
   append(log, `${message}\n`);
   throw Object.assign(new Error(message), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
 }

@@ -97,8 +97,9 @@ test('Windows namespace aliases use native realpath and keep prefix writes allow
     const sibling = prefix + '-sibling';
     const namespace = value => win32.toNamespacedPath(value).toLowerCase();
     const existing = new Set([prefix, home, sibling].map(namespace));
-    const writes = [], violations = [];
+    const writes = [], violations = [], resolutions = [];
     function nativeRealpath(value) {
+      resolutions.push(value);
       if (namespace(value) === namespace(win32.join(prefix, 'escape'))) return win32.toNamespacedPath(home);
       if (existing.has(namespace(value))) return value;
       throw Object.assign(new Error('missing fixture path'), { code: 'ENOENT' });
@@ -125,11 +126,24 @@ test('Windows namespace aliases use native realpath and keep prefix writes allow
     fs.writeFileSync(win32.toNamespacedPath(target), 'ok');
     fs.writeFileSync(target.toUpperCase(), 'ok');
     assert.equal(writes.length, 2);
+    const deepTail = Array.from({ length: 8 }, (_, index) => `nested-${index}-${'x'.repeat(32)}`);
+    const deepTarget = win32.join(prefix, ...deepTail, 'resources', 'new.js');
+    assert.ok(deepTarget.length > 260);
+    resolutions.length = 0;
+    fs.writeFileSync(deepTarget, 'ok');
+    const plainResolutions = [...resolutions];
+    resolutions.length = 0;
+    fs.writeFileSync(win32.toNamespacedPath(deepTarget), 'ok');
+    assert.deepEqual(resolutions, plainResolutions, 'plain and already-namespaced paths must resolve identically');
+    for (const deepDenied of [win32.join(home, ...deepTail, 'new.js'), win32.join(prefix, 'escape', ...deepTail, 'new.js')]) {
+      assert.ok(deepDenied.length > 260);
+      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(deepDenied), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    }
     for (const target of [win32.join(home, '.bellox', 'new'), win32.join(sibling, 'new'), win32.join(prefix, 'escape', 'new')]) {
       assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
     }
-    assert.equal(writes.length, 2, 'denied paths must never reach the filesystem');
-    assert.equal(violations.length, 3);
+    assert.equal(writes.length, 4, 'denied paths must never reach the filesystem');
+    assert.equal(violations.length, 5);
   }
 });
 
@@ -146,6 +160,20 @@ test('native Windows namespaced global install paths permit writes and cleanup b
     await fs.promises.writeFile(join(target, 'new.js'), 'ok');
     fs.rmSync(target, { recursive: true });
     assert.equal(fs.existsSync(target), false);
+    const deepTail = Array.from({ length: 8 }, (_, index) => 'nested-' + index + '-' + 'x'.repeat(32));
+    const deepTarget = join(allowed, ...deepTail, 'resources');
+    const deepHome = join(outside, 'home', ...deepTail, 'new');
+    assert.ok(deepTarget.length > 260);
+    assert.ok(deepHome.length > 260);
+    const namespacedTarget = toNamespacedPath(deepTarget);
+    fs.mkdirSync(namespacedTarget, { recursive: true });
+    await fs.promises.writeFile(join(namespacedTarget, 'new.js'), 'ok');
+    assert.equal(fs.readFileSync(join(namespacedTarget, 'new.js'), 'utf8'), 'ok');
+    fs.rmSync(namespacedTarget, { recursive: true });
+    assert.equal(fs.existsSync(namespacedTarget), false);
+    assert.throws(() => fs.mkdirSync(toNamespacedPath(deepHome), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    assert.equal(fs.existsSync(toNamespacedPath(deepHome)), false);
+    assert.throws(() => fs.mkdirSync(toNamespacedPath(join(allowed, 'escape', ...deepTail, 'new')), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
     for (const target of [join(outside, '.bellox', 'new'), allowed + '-sibling', join(allowed, 'escape', 'new')]) {
       assert.throws(() => fs.mkdirSync(toNamespacedPath(target), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
     }
@@ -153,5 +181,5 @@ test('native Windows namespaced global install paths permit writes and cleanup b
   assert.equal(result.status, 0, result.stderr);
   assert.equal(existsSync(join(outside, '.bellox')), false);
   assert.equal(existsSync(join(outside, 'new')), false);
-  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 3);
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 5);
 });

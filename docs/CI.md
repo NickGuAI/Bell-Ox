@@ -424,9 +424,12 @@ It checks that the fixture home matches its baseline after each install and
 version query, then verifies help, account-free doctor, seeded guides and no login.
 A Node preload guard rejects and records writes outside the allowed locations,
 including promise APIs and symbolic-link escapes. On Windows it compares both
-allowed roots and write paths in the same long-path namespace, using native
-realpath resolution to support Node 20 as well as newer versions, including npm's
-`prefix/node_modules` layout; this does not grant writes to the fixture home.
+allowed roots and write paths in the same long-path namespace. Existing extended
+drive and UNC prefixes are removed before native realpath resolution, including
+its output, then one namespace is applied for comparison. This supports Node 20
+as well as newer versions and npm's `prefix/node_modules` layout. Regression
+tests cover already-namespaced paths longer than 260 characters: prefix writes
+and cleanup succeed, while home writes and junction escapes remain denied.
 During the CLI checks only
 `~/.bellox` is writable through those APIs; home and working-directory snapshots
 also catch unexpected files. This verifies the tested commands, not a kernel
