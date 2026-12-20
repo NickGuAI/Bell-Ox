@@ -1464,6 +1464,14 @@
         "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
+        "path": "packages/bellox/src/pm/records.test.ts",
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+      },
+      {
+        "path": "packages/bellox/src/pm/records.ts",
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+      },
+      {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main. B124: enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
@@ -1593,7 +1601,7 @@
       },
       {
         "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files."
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests."
       }
     ],
     "omittedPaths": [

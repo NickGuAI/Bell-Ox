@@ -84,6 +84,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
+| f. Project-manager records | `packages/bellox/src/pm/` | Shared PM records are written atomically under the BellOx home. The watcher reader returns active managers only; incomplete and removed records remain available for inspection, and memory stays untouched. Tests cover deterministic ordering, strict record and path validation, damaged JSON, symlink refusal, exclusive lifecycle locks, and partial creation/removal. | `packages/bellox/src/pm/records.test.ts` |
 | f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
 
 ### g. Who may trigger
