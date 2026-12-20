@@ -60,6 +60,9 @@ path named must exist.
 | n. Credentials | `packages/bellox/src/credentials/` | Offline fake Google tests on every OS/Node matrix entry prove local authenticated encryption, private folder/Sheet checks, names-only listing, deletion, real-child environment injection, safe errors, and refusal of missing/wrong keys, damaged rows, duplicate Sheets and unsafe key files. The command handler reads stdin or a hidden prompt, restores terminal state, passes values only in the child environment, inherits child stdin/stdout/stderr, preserves exit status and reports safe text or JSON; the JSON status follows child output. Invalid arguments never echo input values. [Credentials](CREDENTIALS.md) documents the commands, key location and protection limits. | `packages/bellox/src/credentials/store.test.mjs`, `packages/bellox/src/credentials/command.test.mjs`, `packages/bellox/src/credentials/input.test.mjs` |
 | o. UWA, agents' archive | – | Design only: [UWA.md](UWA.md). No UWA behavior is proved yet. Planned offline coverage: private Q&A lifecycle and accepted-answer reuse with citations; two-repository isolation; public sensitivity refusal and reads only; Workspace request, result, human review and acceptance. This row gains module and test paths as each slice lands. | – |
 
+The [backup guide](BACKUP.md) describes the tested storage allowlist, queue,
+retention, command handlers and restore limits, including pending runtime wiring.
+
 ## Local checks
 
 Use a maintained Node.js release and its bundled npm. Development tooling needs
