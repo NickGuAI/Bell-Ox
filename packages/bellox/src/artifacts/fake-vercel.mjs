@@ -50,7 +50,11 @@ function main() {
   }
   const input = options['--file'] === '-' ? readFileSync(0, 'utf8') : '';
   const vercelVariables = Object.keys(process.env).filter((key) => key.toUpperCase().startsWith('VERCEL_'));
-  state.calls.push({ args, cwd: process.cwd(), input, vercelVariables });
+  let link;
+  try {
+    link = JSON.parse(readFileSync(join(process.cwd(), '.vercel', 'project.json'), 'utf8'));
+  } catch { /* An unlinked directory has no project context. */ }
+  state.calls.push({ args, cwd: process.cwd(), input, vercelVariables, link });
   const json = options['--json'] === true;
   const nextId = (prefix) => `${prefix}_${(state.counter += 1)}`;
   const print = (value) => process.stdout.write(typeof value === 'string' ? `${value}\n` : `${JSON.stringify(value, null, 2)}\n`);
@@ -103,6 +107,10 @@ function main() {
     const subcommand = positional[1] ?? 'list';
     const project = state.projects.find((item) => item.id === options['--project'] || item.name === options['--project']);
     if (!project) return fail('not_found', 'Project not found');
+    // --project does not discard the team's context selected by a linked checkout.
+    const team = options['--scope'] ?? link?.orgId ?? state.defaultTeam;
+    if (team !== project.orgId) return fail('not_authorized', 'Not authorized');
+    if (state.commentFailure?.[subcommand]) return fail('request_failed', state.commentFailure[subcommand]);
     // As the API does: a listed thread carries a short window of its messages and their count.
     const listed = (thread) => ({ ...thread, messageCount: thread.messages.length, messages: thread.messages.slice(0, MESSAGE_WINDOW) });
     const full = (thread) => ({ ...thread, messageCount: thread.messages.length });
@@ -155,7 +163,7 @@ export function createFakeVercel({
   const statePath = join(directory, 'state.json');
   mkdirSync(bin);
   store(statePath, {
-    version, signedIn, whoamiFailure, alwaysProduction, pageSize, user: 'fixture-user', counter: 0,
+    version, signedIn, whoamiFailure, alwaysProduction, pageSize, user: 'fixture-user', counter: 0, defaultTeam: 'team_fixture',
     projects: [], deployments: [], threads: [], calls: [],
   });
   const script = fileURLToPath(import.meta.url);

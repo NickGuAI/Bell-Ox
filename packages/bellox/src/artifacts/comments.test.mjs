@@ -98,7 +98,7 @@ test('a reply reaches vercel unchanged on standard input, and is not returned as
   assert.equal(stored.text, text);
   assert.equal(message.id, stored.id);
   const call = vercel.state().calls.at(-1);
-  assert.deepEqual(call.args, ['comments', 'reply', `--project=${vercel.state().projects[0].id}`, '--file=-', '--json', '--', thread]);
+  assert.deepEqual(call.args, ['comments', 'reply', `--project=${vercel.state().projects[0].id}`, '--scope=team_fixture', '--file=-', '--json', '--', thread]);
   assert.equal(call.input, text);
   assert.deepEqual((await listComments('review', { ...options, onlyNew: true })).threads, []);
 });

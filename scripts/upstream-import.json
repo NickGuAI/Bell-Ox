@@ -900,15 +900,15 @@
       },
       {
         "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: require the saved team alongside the explicit project when replying."
       },
       {
         "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit."
       },
       {
         "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state."
       },
       {
         "path": "packages/bellox/src/artifacts/index.ts",
@@ -927,12 +927,16 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/artifacts/targeting.test.mjs",
+        "reason": "B125: exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services."
+      },
+      {
         "path": "packages/bellox/src/artifacts/vercel.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
