@@ -971,6 +971,18 @@
         "reason": "Extract existing Drive remote operations behind the shared backup store interface."
       },
       {
+        "path": "packages/bellox/src/backup/githubSelection.ts",
+        "reason": "Resolve the selected GitHub backup store with read-only named credentials and pinned branch identity."
+      },
+      {
+        "path": "packages/bellox/src/backup/githubStore.test.mjs",
+        "reason": "Offline GitHub command transfer, queue retry, privacy, repository isolation and retention tests."
+      },
+      {
+        "path": "packages/bellox/src/backup/githubStore.ts",
+        "reason": "Optional private GitHub Contents store for shared backup queue, checked restore and owned retention."
+      },
+      {
         "path": "packages/bellox/src/backup/queue.test.mjs",
         "reason": "BellOx backup module test retained in the runtime import. Polls backup state to a monotonic 10-second Windows deadline for real file syncs and renames; all queue assertions remain."
       },

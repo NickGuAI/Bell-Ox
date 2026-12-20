@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 
 export type BackupSelection = { version: 1; store: 'drive' } | {
   version: 1; store: 'github'; repository: string; repositoryId: string;
-  credentialName: string; googleAccount: string;
+  credentialName: string; googleAccount: string; branch?: string;
 };
 export const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/;
 const DEFAULT: BackupSelection = { version: 1, store: 'drive' };
@@ -17,10 +17,10 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === '
 function validate(value: unknown): BackupSelection {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BackupSelectionError();
   const item = value as Record<string, unknown>;
-  const fields = item.store === 'drive' ? ['version', 'store'] : ['version', 'store', 'repository', 'repositoryId', 'credentialName', 'googleAccount'];
+  const fields = item.store === 'drive' ? ['version', 'store'] : ['version', 'store', 'repository', 'repositoryId', 'credentialName', 'googleAccount', ...(item.branch === undefined ? [] : ['branch'])];
   if (item.version !== 1 || Object.keys(item).length !== fields.length || !fields.every((key) => Object.hasOwn(item, key))) throw new BackupSelectionError();
   if (item.store === 'drive') return { ...DEFAULT };
-  if (item.store !== 'github' || typeof item.repository !== 'string' || !REPOSITORY.test(item.repository)
+  if (item.store !== 'github' || (item.branch !== undefined && (typeof item.branch !== 'string' || !item.branch || item.branch.length > 255 || /[\p{C}]/u.test(item.branch))) || typeof item.repository !== 'string' || !REPOSITORY.test(item.repository)
     || ['.', '..'].includes(item.repository.split('/')[1]!)
     || typeof item.repositoryId !== 'string' || !/^[A-Za-z0-9_=-]{1,256}$/.test(item.repositoryId)
     || typeof item.credentialName !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(item.credentialName)

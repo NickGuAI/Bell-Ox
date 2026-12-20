@@ -1,9 +1,10 @@
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { readGoogleSelection } from '../google/managedFolder.js';
+import { selectedGitHubStore, type GitHubDependencies } from './githubSelection.js';
 import { readBackupSelection } from './selection.js';
 import { createBackupQueue, type BackupQueueOptions } from './queue.js';
 
-export interface BackupWorkerOptions {
+export interface BackupWorkerOptions extends Pick<GitHubDependencies, 'credentials' | 'fetch'> {
   home: string;
   env?: NodeJS.ProcessEnv;
   /** Time between upload passes; one minute by default. */
@@ -15,8 +16,8 @@ export interface BackupWorkerOptions {
 }
 
 /**
- * The daemon's backup worker. Every interval it makes one upload pass as the
- * Google account that setup saved, read again on each pass, so a snapshot that
+ * The daemon's backup worker. Every interval it reads the selected store and
+ * makes one upload pass for that destination, so a snapshot that
  * `bellox backup now` could not upload is retried with the queue's backoff.
  * The pass holds the queue's upload lock, so it never uploads at the same time
  * as `bellox backup now` in another process. Without a saved account it does
@@ -27,10 +28,15 @@ export function startBackupWorker(options: BackupWorkerOptions) {
   let pass: Promise<void> | undefined, stopped = false;
 
   async function upload() {
-    if ((await readBackupSelection(options.home)).store !== 'drive') return;
-    const selection = await readGoogleSelection(options.home);
-    if (!selection.ok) return;
-    const queue = createBackupQueue({ ...options.queue, home: options.home, gwscli: gwscliFor(selection.value.account) });
+    const store = await readBackupSelection(options.home);
+    let queue: ReturnType<typeof createBackupQueue>;
+    if (store.store === 'github') {
+      queue = createBackupQueue({ ...options.queue, home: options.home, store: await selectedGitHubStore(store, options) });
+    } else {
+      const selection = await readGoogleSelection(options.home);
+      if (!selection.ok) return;
+      queue = createBackupQueue({ ...options.queue, home: options.home, gwscli: gwscliFor(selection.value.account) });
+    }
     try { await queue.runOnce(); } finally { await queue.stop(); }
   }
   function runOnce(): Promise<void> {

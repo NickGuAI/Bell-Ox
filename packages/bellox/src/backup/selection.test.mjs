@@ -58,11 +58,10 @@ test('private choice persists repo identity and named credential; switching resu
   const calls = fake.state.calls.length;
   assert.deepEqual((await run(['store'], { home })).value, chosen.value);
   assert.equal(fake.state.calls.length, calls, 'display stays offline');
-  for (const args of [['now'], ['list'], ['restore', id, '--to', join(home, 'restored')]]) {
-    assert.equal((await run(args, io)).value.code, 'store-unavailable');
-  }
+  assert.deepEqual((await run(['list'], io)).value.snapshots, []);
+  assert.equal((await run(['restore', id, '--to', join(home, 'restored')], io)).value.code, 'not-found');
   assert.equal(drive.calls.length, 0);
-  const worker = startBackupWorker({ home, intervalMs: 3_600_000, gwscliFor: () => drive.gwscli });
+  const worker = startBackupWorker({ home, credentials: fake.credentials, fetch: fake.fetch, intervalMs: 3_600_000, gwscliFor: () => drive.gwscli });
   t.after(() => worker.stop());
   await worker.runOnce();
   assert.equal(drive.calls.length, 0, 'worker does not fall back to Drive');
@@ -89,7 +88,7 @@ test('public repositories, foreign replies and failed credential access preserve
   assert.equal(failed.value.code, 'credential-unavailable');
   assert.equal(JSON.stringify(failed).includes('secret value'), false);
   assert.deepEqual(await readFile(path), before);
-  assert.ok(fake.state.calls.every(({ operationName }) => operationName === 'GitHubRepository'));
+  assert.ok(fake.state.calls.every(({ operationName }) => ['GitHubRepository', 'BackupGetRepository'].includes(operationName)));
 });
 
 test('strict selection arguments and missing setup stop before GitHub', async (t) => {
