@@ -11,10 +11,12 @@ Local files remain the working copy. Drive holds snapshots; no GitHub account
 or FUSE mount is needed.
 
 **Availability:** packing, the background queue, checked restore, retention
-and command handlers are implemented. The CLI router, setup selection and
-normal-work notifications still need integration. The command forms below
-become usable when the router registers `backup`. Installing this version
-does not start a backup worker or a file watcher.
+and command handlers are implemented, and `bellox backup` runs them. `status`
+works now, offline. `now`, `list` and `restore` stop with `setup-required`
+until the router passes the Google account that setup selects. Setup
+selection, a worker that uploads queued snapshots and normal-work
+notifications still need integration. Installing this version does not start
+a backup worker or a file watcher.
 
 ## What a snapshot contains
 
@@ -135,7 +137,7 @@ older snapshots. Local upload history remains even when retention trashes a file
 
 ## Restore on a new machine
 
-After setup and router integration are available:
+After setup integration is available:
 
 1. Install BellOx and its Google prerequisites. Use [Google setup](GOOGLE.md#how-you-sign-in)
    and select the same account that owns the snapshots. Backup never starts a
