@@ -944,6 +944,14 @@
         "reason": "BellOx fake Drive helper added on main for offline backup queue and checked-restore tests."
       },
       {
+        "path": "packages/bellox/src/backup/worker.test.mjs",
+        "reason": "BellOx offline tests for the backup worker added on main: no work without a saved account, uploads on its timer, nothing after stop."
+      },
+      {
+        "path": "packages/bellox/src/backup/worker.ts",
+        "reason": "BellOx backup worker added on main: the daemon's upload pass each minute as the Google account that setup saved."
+      },
+      {
         "path": "packages/bellox/src/claude/__fixtures__/goal-status/active.jsonl",
         "reason": "Synthetic fixture preserves the upstream test records without private literals."
       },
