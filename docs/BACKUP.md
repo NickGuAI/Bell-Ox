@@ -170,6 +170,14 @@ capture. The pending limit defaults to 10 per queue instance; a full queue is
 reported in status. Use one worker per BellOx home and await its shutdown
 before removing or replacing that home.
 
+The queue and checked restore use one backup-store interface. Drive's folder,
+upload, download and ownership checks are in its adapter; snapshot packing,
+verification, locking, retry timing, retention quota and local restore remain
+shared. Queue jobs retain their original store and destination identity, and
+older jobs without a store field remain Drive jobs. Changing the selected store
+cannot redirect those jobs or make another store's receipts eligible for removal.
+This interface does not yet enable GitHub transfers from the command line.
+
 ## Archive finished work
 
 `archive` follows the selected backup store. With GitHub selected, it returns
