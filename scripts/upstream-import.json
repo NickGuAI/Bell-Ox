@@ -665,7 +665,7 @@
       },
       {
         "path": "packages/bellox/scripts/claude_version_utils.test.ts",
-        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host. Tests env-override fallback with a fixture-only CommonJS discovery probe instead of host PATH or global installations."
+        "reason": "Models the platform described by path-classification fixtures and uses native executable/temporary-file fixtures on every host. Tests env-override fallback with a fixture-only CommonJS discovery probe instead of host PATH or global installations. Isolates home/app-data inputs and uses a virtual PATH entry outside installer-classification directories."
       },
       {
         "path": "packages/bellox/scripts/install-local.cjs",
@@ -1096,10 +1096,6 @@
         "reason": "Fake OAuth tests record explicit provider authorization and token destinations."
       },
       {
-        "path": "packages/bellox/src/commands/contextFolder.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
-      },
-      {
         "path": "packages/bellox/src/commands/credentials.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only the real-child SIGHUP exit-code case on Windows, which force-terminates instead of preserving POSIX SIGHUP semantics."
       },
@@ -1325,7 +1321,7 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
