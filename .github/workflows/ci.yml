@@ -16,9 +16,9 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }}, Node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
-    # Windows also needs time for prepack builds and two clean-prefix installs.
+    # macOS and Windows need aggregate time for builds and two clean-prefix installs.
     # Individual test deadlines and the packed integration's limit stay intact.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || 15 }}
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 30 || matrix.os == 'macos-latest' && 20 || 15 }}
     strategy:
       fail-fast: false
       matrix:

@@ -2086,7 +2086,7 @@ describe('daemon session continuity', () => {
     await expect(control.ensureDefaultAssistant()).resolves.toMatchObject({ sessionId: newId, status: 'existing' });
   });
 
-  it('initializes an Assistant with a reused untracked metadata PID instead of treating that process as its provider', async () => {
+  it.each(['dead', 'live'] as const)('handles an Assistant with an untracked metadata PID that is %s', async (pidState) => {
     const sessionId = 'assistant-with-stale-pid';
     const metadata: Metadata = {
       path: process.cwd(), host: 'test-host', machineId: 'machine-1', hostPid: 9876,
@@ -2099,7 +2099,12 @@ describe('daemon session continuity', () => {
     mocks.readPersistedSessions.mockReturnValue({ [sessionId]: {
       ...encryption, encryptionKey: Buffer.from(encryption.encryptionKey).toString('base64'), metadata, savedAt: 1,
     } });
-    // The old PID is alive, but this daemon has no session registration for it.
+    // Provider registration and saved-PID liveness are separate checks. Keep the
+    // real conflict guard, but never let a fixture PID probe the host's processes.
+    const probe = vi.spyOn(process, 'kill').mockImplementation(() => {
+      if (pidState === 'dead') throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      return true;
+    });
     mocks.hasProviderProcessExited.mockReturnValue(false);
     mocks.spawnHappyHerdCLI.mockReturnValue({ pid: 4321, kill: vi.fn(), on: vi.fn() });
     vi.spyOn(DefaultAssistantApi.prototype, 'get').mockResolvedValue({ id: sessionId } as any);
@@ -2109,6 +2114,17 @@ describe('daemon session continuity', () => {
     daemonRun = startDaemon();
     await vi.waitFor(() => expect(mocks.rpcHandlers).toBeDefined());
     const control = mocks.controlHandlers as CapturedControlHandlers;
+    if (pidState === 'live') {
+      await expect(control.ensureDefaultAssistant()).rejects.toThrow(
+        `Session ${sessionId} may still have a running process from a previous daemon. Wait for it to exit or register before retrying.`,
+      );
+      expect(probe).toHaveBeenCalledExactlyOnceWith(9876, 0);
+      expect(mocks.spawnHappyHerdCLI).not.toHaveBeenCalled();
+      expect(mocks.hasProviderProcessExited).not.toHaveBeenCalledWith(9876);
+      expect(prepare).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+      return;
+    }
     const ensure = control.ensureDefaultAssistant();
     await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
     control.onHappyHerdSessionWebhook(sessionId, {
@@ -2118,6 +2134,8 @@ describe('daemon session continuity', () => {
     const [, launch] = mocks.spawnHappyHerdCLI.mock.calls[0] as unknown as [string[], { env: NodeJS.ProcessEnv }];
     expect(launch.env.HAPPYHERD_RECONNECT_SESSION_ID).toBe(sessionId);
     expect(launch.env.HAPPYHERD_RECONNECT_ENCRYPTION_KEY).toBe(Buffer.from(encryption.encryptionKey).toString('base64'));
+    // Resume checks the owner before and after its asynchronous preparation.
+    expect(probe.mock.calls).toEqual([[9876, 0], [9876, 0]]);
     expect(mocks.hasProviderProcessExited).not.toHaveBeenCalledWith(9876);
     await expect(control.ensureDefaultAssistant()).resolves.toMatchObject({ status: 'existing', sessionId });
     expect(mocks.hasProviderProcessExited).toHaveBeenCalledWith(4321);
