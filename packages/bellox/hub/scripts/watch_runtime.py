@@ -87,10 +87,13 @@ def prompt(post, token):
 
 
 def no_hub_summary(reason):
-    if reason not in ("not-created", "incomplete"):
+    if reason not in ("not-created", "incomplete", "unavailable"):
         raise WatchError("Invalid Hub record")
-    message = ("No Hub yet; create and fill the Hub before watching." if reason == "not-created"
-               else "No Hub yet; finish filling the Hub before watching.")
+    if reason == "unavailable":
+        message = "No Hub yet; the saved Hub is unavailable. Run bellox hub ensure before watching."
+    else:
+        message = ("No Hub yet; create and fill the Hub before watching." if reason == "not-created"
+                   else "No Hub yet; finish filling the Hub before watching.")
     return {"sent": 0, "posted": 0, "pending": 0, "ignored": [], "errors": [],
             "skipped": "no-hub", "reason": reason, "message": message}
 

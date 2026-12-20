@@ -1,8 +1,8 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { parseArgs } from 'node:util';
 import { z } from 'zod';
 
 import { configuration } from '@/configuration';
@@ -28,25 +28,43 @@ manager must not also post a reply. Incomplete answers remain pending.
 `;
 
 const hubSchema = z.object({ id: z.string().min(1), account: z.string().min(1), filled: z.boolean() });
+const accessSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), value: z.object({ authors: z.array(z.string().min(1)), hub: hubSchema.optional() }) }),
+  z.object({ ok: z.literal(false), error: z.object({ kind: z.string().min(1), message: z.string().min(1), hint: z.string().min(1) }) }),
+]);
 const managerSchema = z.object({
   id: z.string().min(1), sessionId: z.string().min(1), hubTabId: z.string().min(1),
   hubAccount: z.string().min(1), hubDocumentId: z.string().min(1),
 });
 export interface HubWatchReaders {
   readHub(home: string): Promise<unknown>;
-  readAllowedAuthors(home: string): Promise<unknown>;
+  readAllowedAuthors(home: string, gwscli: Gwscli): Promise<unknown>;
   readProjectManagers(home: string): Promise<unknown>;
 }
 
-// Access still uses its owner command while its shared reader is being wired.
-// No second reader of google/hub.json or pm/*.json lives here.
-async function ownerCommand(home: string, args: string[]): Promise<unknown> {
-  const { stdout } = await promisify(execFile)(process.execPath, [join(packageRoot(), 'bin', 'bellox.mjs'), ...args, '--json'], {
-    env: { ...process.env, BELLOX_HOME_DIR: home }, timeout: 15_000, maxBuffer: 8 * 1024 * 1024,
-  });
-  return JSON.parse(stdout);
+class HubWatchAccessError extends Error {
+  constructor(readonly kind: string, message: string, readonly hint: string) {
+    super(message);
+    this.name = 'HubWatchAccessError';
+  }
 }
 
+// Load the owner's reader directly. A missing module/export must never fall
+// back to a CLI command, where an unknown command could start the default agent.
+export async function readHubAllowedAuthors(home: string, gwscli: Gwscli,
+  load: () => Promise<unknown> = () => import(pathToFileURL(join(packageRoot(), 'dist', 'google', 'access.js')).href),
+): Promise<unknown> {
+  let module: { readAllowedAuthors?: HubWatchReaders['readAllowedAuthors'] } | undefined;
+  try { module = await load() as typeof module; }
+  catch { /* Report an actionable error without exposing loader paths. */ }
+  if (typeof module?.readAllowedAuthors !== 'function') {
+    throw new HubWatchAccessError('access-reader-unavailable', 'The Hub allowed-author reader is unavailable.',
+      'Install a BellOx build that includes the shared access reader, then retry.');
+  }
+  return module.readAllowedAuthors(home, gwscli);
+}
+
+// No second reader of google/hub.json or pm/*.json lives here.
 export const hubWatchReaders: HubWatchReaders = {
   readHub: async (home) => {
     const hub = await import(pathToFileURL(join(packageRoot(), 'dist', 'google', 'hub.js')).href) as {
@@ -54,7 +72,7 @@ export const hubWatchReaders: HubWatchReaders = {
     };
     return hub.readHub(home);
   },
-  readAllowedAuthors: async (home) => (await ownerCommand(home, ['access', 'list']) as { authors: unknown }).authors,
+  readAllowedAuthors: readHubAllowedAuthors,
   readProjectManagers: async (home) => {
     // The PM module is separately built and shipped by its owner. Loading it
     // here keeps watch help usable before that parallel feature is installed.
@@ -90,18 +108,40 @@ export function hubWatchMethods(home: string, deps: HubWatchDependencies = depen
       if (savedHub === undefined) return { hub: null, reason: 'not-created' };
       const hub = hubSchema.parse(savedHub);
       if (!hub.filled) return { hub: null, reason: 'incomplete' };
+      const selectedGoogle = deps.google(hub.account);
+      let access;
+      try { access = accessSchema.safeParse(await deps.readers.readAllowedAuthors(home, selectedGoogle)); }
+      catch (error) {
+        if (error instanceof HubWatchAccessError) throw error;
+        throw new HubWatchAccessError('access-read-failed', 'The Hub allowed-author lookup failed.',
+          'Check the Hub and Google setup, then retry.');
+      }
+      if (!access.success) {
+        throw new HubWatchAccessError('invalid-access-result', 'The Hub allowed-author reader returned an invalid result.',
+          'Install matching BellOx Hub and access modules, then retry.');
+      }
+      if (!access.data.ok) {
+        const { kind, message, hint } = access.data.error;
+        if (kind === 'no-hub') return { hub: null, reason: 'unavailable' };
+        throw new HubWatchAccessError(kind, message, hint);
+      }
+      const accessHub = access.data.value.hub;
+      if (accessHub && (!accessHub.filled || accessHub.id !== hub.id || accessHub.account.toLowerCase() !== hub.account.toLowerCase())) {
+        throw new HubWatchAccessError('hub-changed', 'The Hub changed during allowed-author lookup.',
+          'Retry so the author list and comments come from the same Hub.');
+      }
       if (method === 'schedule') return deps.schedule(home);
-      const allowedAuthors = z.array(z.string().min(1)).parse(await deps.readers.readAllowedAuthors(home));
+      const allowedAuthors = access.data.value.authors;
       const projectManagers = z.array(managerSchema).parse(await deps.readers.readProjectManagers(home))
         .filter(pm => pm.hubDocumentId === hub.id && pm.hubAccount.toLowerCase() === hub.account.toLowerCase());
       if (new Set(projectManagers.map((pm) => pm.hubTabId)).size !== projectManagers.length) {
         throw new Error('Two project managers claim the same Hub tab. Fix the PM records before watching.');
       }
-      google = deps.google(hub.account);
-      hubId = hub.id;
-      const result = await google.call('docs', 'read_doc', { documentId: hub.id, commentsIncluded: true });
+      const result = await selectedGoogle.call('docs', 'read_doc', { documentId: hub.id, commentsIncluded: true });
       if (!result.ok) throw new Error(`${result.error.message} ${result.error.hint}`);
       const document = z.object({ content: z.record(z.string(), z.unknown()) }).parse(result.value).content;
+      google = selectedGoogle;
+      hubId = hub.id;
       return { hub, allowedAuthors, projectManagers, document };
     }
     if (!google || !hubId) throw new Error('Read the Hub before relaying a comment.');
@@ -141,7 +181,12 @@ export function runHubWatchDriver(home: string, once: boolean, call = hubWatchMe
           if (failure) { child.kill('SIGTERM'); return; }
           let response;
           try { response = { id: value.id, result: await call(value.method, value.params) }; }
-          catch { response = { id: value.id, error: `Hub ${value.method} operation failed; check setup and retry.` }; }
+          catch (error) {
+            // Preserve the shared reader's structured diagnosis for the CLI
+            // and automation history; other callback failures remain redacted.
+            if (error instanceof HubWatchAccessError) failure ??= error;
+            response = { id: value.id, error: `Hub ${value.method} operation failed; check setup and retry.` };
+          }
           if (!child.stdin.destroyed) child.stdin.write(`${JSON.stringify(response)}\n`);
         } else if (value.error) failure ??= new Error(value.error);
         else result = value.result;
@@ -173,8 +218,10 @@ export async function handleHubWatchCommand(args: string[], home = configuration
     return Array.isArray(errors) && errors.length > 0 ? 1 : 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Hub watcher failed.';
-    console.log(json ? JSON.stringify({ error: message }) : message);
-    console.error(message);
+    const detail = error instanceof HubWatchAccessError ? { kind: error.kind, hint: error.hint } : {};
+    const notice = detail.hint ? `${message} ${detail.hint}` : message;
+    console.log(json ? JSON.stringify({ error: message, ...detail }) : notice);
+    console.error(notice);
     return 1;
   }
 }

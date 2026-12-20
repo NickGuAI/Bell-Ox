@@ -99,7 +99,7 @@ class RuntimeWatchTests(unittest.TestCase):
         return json.loads(next(self.folder.glob("*.json")).read_text())
 
     def test_no_hub_is_a_successful_noop_without_a_journal(self):
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -113,6 +113,8 @@ class RuntimeWatchTests(unittest.TestCase):
                     "skipped": "no-hub", "reason": reason,
                 })
                 self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                if reason == "unavailable":
+                    self.assertIn("bellox hub ensure", summary["message"])
                 self.assertEqual(self.fake.calls, [("snapshot", {})])
                 self.assertEqual(list(self.folder.glob("*.json")), [])
 
@@ -122,7 +124,7 @@ class RuntimeWatchTests(unittest.TestCase):
         journal = next(self.folder.glob("*.json"))
         original_bytes = journal.read_bytes()
         ready_snapshot = self.fake.snapshot
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -145,7 +147,7 @@ class RuntimeWatchTests(unittest.TestCase):
         journal = next(self.folder.glob("*.json"))
         original_bytes = journal.read_bytes()
         ready_snapshot = self.fake.snapshot
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -161,6 +163,8 @@ class RuntimeWatchTests(unittest.TestCase):
                     "skipped": "no-hub", "reason": reason,
                 })
                 self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                if reason == "unavailable":
+                    self.assertIn("bellox hub ensure", summary["message"])
                 self.assertEqual(self.fake.calls, [("schedule", {})])
                 self.assertEqual(journal.read_bytes(), original_bytes)
         self.fake.snapshot = ready_snapshot

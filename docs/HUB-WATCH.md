@@ -49,20 +49,27 @@ Python 3.9 or newer (`python3`, or the executable named by `BELLOX_PYTHON`).
 
 ## Shared reader boundary
 
-The Hub and PM owners supply their shared readers. The watch adapter consumes
-them directly, without another reader or writer of their files. The allowed-author
-reader is still being integrated; its owner command is the temporary boundary:
+The Hub, access and PM owners supply their shared readers. The watch adapter
+consumes them directly, without another reader or writer of their files or a
+child CLI invocation for access lookup:
 
 | Owner boundary | Fields consumed |
 | --- | --- |
 | `readHub(home)` from `google/hub` | `undefined`, or `{ id, account, filled }`; only a filled Hub is watched |
-| `bellox access list --json` | `authors`: array of allowed display names |
+| `readAllowedAuthors(home, gwscli)` from `google/access` | `ok: true` with `value.authors`, or `ok: false` with an error kind, message and hint |
 | `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`; only the selected Hub/account is routed |
 
-The single adapter validates these fields before any dispatch. Invalid records
-or two active managers claiming one tab fail the pass. The PM reader excludes
-creating, removing and removed records. The shared reader and command
-implementations must be installed before using the watcher.
+The adapter validates these fields before dispatch or schedule creation. A
+missing reader, invalid result or access error sends and posts nothing, creates
+no schedule, and reports the reason and recovery hint. It never starts the
+default agent route. A `no-hub` access result reports a successful no-Hub pass
+and leaves existing journals untouched. An explicitly empty author list stays
+empty. The access reader and the comment reader use the same Google adapter
+for the saved Hub account.
+
+Invalid records or two active managers claiming one tab fail the pass. The PM
+reader excludes creating, removing and removed records. The shared readers
+must be installed before using the watcher.
 
 ## Legacy per-tab helper
 
