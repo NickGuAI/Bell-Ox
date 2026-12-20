@@ -9,8 +9,9 @@
  * account gwscli is signed in as once the user says yes. It never picks an
  * account by itself, never switches the saved one and never starts a sign-in,
  * which could ask Google for more access. OldBlue runs in the BellOx daemon,
- * which setup starts only when the user says yes in a terminal. Whatever is
- * missing becomes a next step.
+ * which setup starts only when the user says yes in a terminal. Setup turns on
+ * no comment watcher and installs no schedule: the handover gives the user
+ * that step. Whatever is missing becomes a next step.
  */
 import { ensureBelloxHub, HUB_STATE_LABELS } from '@/commands/hub';
 import { checkIfDaemonRunningAndCleanupStaleState, ensureDaemonAssistant } from '@/daemon/controlClient';
@@ -32,9 +33,15 @@ How it works:
 3. The PM answers in the comment thread, starts the work, and shows it on the page: In Flight while it runs, Review when it waits for you, Completed with a link when it is done.
 4. When you are done with a thread, resolve it. Agents never resolve your threads.
 
-Only you can give work by comment. The README tab lists who may; to add someone, type @ and their name in that list.
+The README tab lists who may give work by comment. At first the list holds only you; to add someone, type @ and their name in that list.
 
-To start, comment on the Projects tab with the first Project you want, for example "Start a Project for the spring newsletter". I will create it and its PM, and add its page to the Hub.`;
+Comments get answers only while the comment watcher runs, and you turn it on yourself. Once the BellOx daemon and OldBlue are running, run this in a terminal on this machine:
+
+    bellox hub watch --json
+
+It sets up one automation that, every minute, reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. Comments you leave before that wait for its first pass.
+
+To start, comment on the Projects tab with the first Project you want and the folder on this machine for its work, as the absolute path of a folder that exists, for example "Start a Project for the spring newsletter in /path/to/newsletter". If the path is missing, or the folder does not exist, I ask you for it before I create anything. Then I create the Project and its PM, and add its page to the Hub.`;
 
 /** The handover text with the Hub's link and the BellOx Drive folder's link filled in. */
 export function handover(links: { hub: string; folder: string }): string {
@@ -167,8 +174,9 @@ async function oldBlue(options: FirstRunOptions, report: Report): Promise<void> 
 
 /**
  * Runs the steps that follow the account and prints one report: a line for
- * each step, the handover once the Hub is ready, and the next steps.
- * Returns the exit status: 0 done, 2 the user must act.
+ * each step, then the next steps while some remain, then the handover once
+ * the Hub is ready. Setup turns on no comment watcher; the handover tells the
+ * user how. Returns the exit status: 0 done, 2 the user must act.
  */
 export async function runFirstRun(options: FirstRunOptions): Promise<0 | 2> {
   const report: Report = { lines: [], steps: [] };
@@ -176,12 +184,13 @@ export async function runFirstRun(options: FirstRunOptions): Promise<0 | 2> {
   if (links) await oldBlue(options, report);
   else report.lines.push('OldBlue: starts once the Hub is ready');
 
+  // What remains comes before the handover, which asks for a comment.
   const text = ['', ...report.lines];
-  if (links) text.push('', handover(links));
   if (report.steps.length > 0) {
     text.push('', 'Next steps:', ...report.steps.map((step) => `- ${step}`),
       '', 'Then run bellox setup again: it keeps what is done and goes on.');
   }
+  if (links) text.push('', handover(links));
   options.output(text.join('\n'));
   return report.steps.length > 0 ? 2 : 0;
 }

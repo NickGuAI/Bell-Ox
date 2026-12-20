@@ -21,7 +21,8 @@ type Dependencies = {
     /** Whether a person answers questions here; by default, whether this is a terminal. */
     interactive?: boolean;
     ask?: (question: string) => Promise<string | undefined>;
-    setExitCode?: (code: number) => void;
+    /** The process exit status; a setup-owned server sets it again when it stops. */
+    exitCode?: { get(): number | string | null | undefined; set(code: number): void };
 };
 async function ready(url: string): Promise<boolean> {
     try {
@@ -70,6 +71,8 @@ export async function handleTerminalSetupCommand(args: string[], deps: Dependenc
     if (saved.serverUrl && normalizeServerUrl(saved.serverUrl) !== serverUrl) {
         throw new Error('This home uses another server. Use a fresh home for a different server.');
     }
+    const exitCode = deps.exitCode ?? { get: () => process.exitCode, set: (code: number) => { process.exitCode = code; } };
+    let status: number | undefined;
     const finish = async () => {
         if (values['link-account']) await (deps.login ?? authLogin)({
             homeDir, serverUrl, credentialPath: join(homeDir, 'agent.key'),
@@ -77,13 +80,12 @@ export async function handleTerminalSetupCommand(args: string[], deps: Dependenc
         const receipt = await (deps.identity ?? setupIdentity)({ homeDir, serverUrl, recoveryFile: values['recovery-file'] });
         output(`Account ready on ${receipt.serverUrl}`);
         output(`Recovery file: ${receipt.recoveryFile}. Copy it to a safe private location; it grants full account access.`);
-        const status = await (deps.firstRun ?? runFirstRun)({
+        status = await (deps.firstRun ?? runFirstRun)({
             homeDir, output,
             interactive: deps.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true),
             ask: deps.ask ?? askInTerminal,
         });
-        // A setup-owned server sets the exit status again when it stops.
-        (deps.setExitCode ?? ((code: number) => { process.exitCode = code; }))(status);
+        exitCode.set(status);
     };
     if (await (deps.ready ?? ready)(serverUrl)) { await finish(); return; }
     if (serverUrl !== LOCAL_SERVER) throw new Error('Selected server is unavailable. Start it and run setup again.');
@@ -96,4 +98,7 @@ export async function handleTerminalSetupCommand(args: string[], deps: Dependenc
         }
         throw new Error('Local server did not become ready.');
     });
+    // The server sets its exit status when it stops. A server error keeps its
+    // nonzero status; a clean stop keeps setup's own, 2 while the user must act.
+    if (status !== undefined && !Number(exitCode.get() ?? 0)) exitCode.set(status);
 }

@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { projectPath } from '@/projectPath';
 
 // Only process/network boundaries are replaced. The public launcher, router,
@@ -19,7 +19,9 @@ import Module, { syncBuiltinESMExports } from 'node:module';
 import { EventEmitter } from 'node:events';
 const home = process.env.BELLOX_HOME_DIR;
 const record = event => fs.appendFileSync(path.join(home, 'trace.jsonl'), JSON.stringify(event) + '\\n');
-let serving = false;
+// FIXTURE_SERVER_RUNNING: a server is already up. FIXTURE_SERVER_EXIT: the bundled
+// server's exit status when it stops. FIXTURE_AUTH_FAILS: the server refuses the account.
+let serving = process.env.FIXTURE_SERVER_RUNNING === '1';
 let reportedReady = false;
 const originalWrite = process.stdout.write.bind(process.stdout);
 process.stdout.write = (chunk, ...args) => {
@@ -37,7 +39,7 @@ const server = http.createServer((request, response) => {
         assert.deepEqual(Object.keys(JSON.parse(body)).sort(), ['challenge', 'publicKey', 'signature']);
         record('account-request');
         response.writeHead(200, { 'Content-Type': 'application/json' });
-        response.end(JSON.stringify({ success: true, token: 'fixture-launcher-token' }));
+        response.end(JSON.stringify(process.env.FIXTURE_AUTH_FAILS === '1' ? { success: false } : { success: true, token: 'fixture-launcher-token' }));
     });
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -77,7 +79,7 @@ childProcess.spawn = (command, args, options) => {
         clearInterval(timer);
         server.closeAllConnections();
         server.close();
-        queueMicrotask(() => child.emit('exit', 0));
+        queueMicrotask(() => child.emit('exit', Number(process.env.FIXTURE_SERVER_EXIT ?? 0)));
         return true;
     };
     if (args[1] === 'migrate') queueMicrotask(() => child.emit('exit', 0));
@@ -95,38 +97,77 @@ childProcess.spawn = (command, args, options) => {
 syncBuiltinESMExports();
 `;
 
+/** Runs bare setup through the public launcher in a fresh home, with the fixture's server, Google and account boundaries. */
+function setup(fixtureEnv: Record<string, string>) {
+    const home = mkdtempSync(join(tmpdir(), 'terminal-launcher-'));
+    const fixture = join(home, 'setup-preload.mjs');
+    writeFileSync(fixture, preload);
+    // A PATH without gwscli: the first run must name the Google sign-in and change nothing.
+    const noTools = join(home, 'no-tools');
+    mkdirSync(noTools);
+    const env: NodeJS.ProcessEnv = {
+        ...process.env, BELLOX_HOME_DIR: home, PATH: noTools, HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY: '*',
+        NODE_OPTIONS: `--import=${pathToFileURL(fixture).href}`, ...fixtureEnv,
+    };
+    for (const name of ['HAPPYHERD_SERVER_URL', 'HAPPY_SERVER_URL', 'http_proxy', 'https_proxy', 'all_proxy']) delete env[name];
+    const result = spawnSync(process.execPath, [join(projectPath(), 'bin', 'bellox.mjs'), 'setup'], {
+        env, encoding: 'utf8', timeout: 30_000,
+    });
+    const events = readFileSync(join(home, 'trace.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    const read = (file: string) => JSON.parse(readFileSync(join(home, file), 'utf8'));
+    return { home, result, events, read, exists: (file: string) => existsSync(join(home, file)) };
+}
+
+const REPORT = "Google account: gwscli, Google's Workspace CLI, is not installed\nOldBlue: starts once the Hub is ready\n";
+const SIGN_IN = '- Sign in to Google for the commands BellOx runs: bellox setup google-workspace.';
+
 describe('public setup launcher', () => {
-    it('runs bare setup through local-server readiness, account enrollment and the first-run report in a fresh home', () => {
-        const home = mkdtempSync(join(tmpdir(), 'terminal-launcher-'));
-        try {
-            const fixture = join(home, 'setup-preload.mjs');
-            writeFileSync(fixture, preload);
-            // A PATH without gwscli: the first run must name the Google sign-in and change nothing.
-            const noTools = join(home, 'no-tools');
-            mkdirSync(noTools);
-            const env: NodeJS.ProcessEnv = {
-                ...process.env, BELLOX_HOME_DIR: home, PATH: noTools, HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '', NO_PROXY: '*',
-                NODE_OPTIONS: `--import=${pathToFileURL(fixture).href}`,
-            };
-            for (const name of ['HAPPYHERD_SERVER_URL', 'HAPPY_SERVER_URL', 'http_proxy', 'https_proxy', 'all_proxy']) delete env[name];
-            const result = spawnSync(process.execPath, [join(projectPath(), 'bin', 'bellox.mjs'), 'setup'], {
-                env, encoding: 'utf8', timeout: 30_000,
-            });
-            expect(result.error).toBeUndefined();
-            expect(result.status, result.stderr).toBe(0);
-            expect(result.stdout).toContain('Starting the bundled local server');
-            expect(result.stdout).toContain('Account ready on http://127.0.0.1:3005');
-            expect(result.stdout).not.toContain('Choose an integration');
-            expect(result.stdout).toContain("Google account: gwscli, Google's Workspace CLI, is not installed\nOldBlue: starts once the Hub is ready\n");
-            expect(result.stdout).toContain('- Sign in to Google for the commands BellOx runs: bellox setup google-workspace.');
-            expect(result.stdout).not.toContain('Your BellOx Hub is ready');
-            const events = readFileSync(join(home, 'trace.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-            expect(events).toEqual(['health-unavailable', 'migrate', 'serve', 'health-ready', 'account-request', 'enrolled']);
-            const read = (file: string) => JSON.parse(readFileSync(join(home, file), 'utf8'));
-            expect(read('settings.json')).toMatchObject({ serverUrl: 'http://127.0.0.1:3005', webappUrl: 'http://127.0.0.1:3005' });
-            expect(read('agent.key')).toMatchObject({ token: 'fixture-launcher-token', secret: read('account-recovery.json').secret });
-            expect(read('access.key')).toMatchObject({ token: 'fixture-launcher-token', encryption: { machineKey: expect.any(String) } });
-            expect(read('account-recovery.json')).toMatchObject({ version: 1, serverUrl: 'http://127.0.0.1:3005' });
-        } finally { rmSync(home, { recursive: true, force: true }); }
+    const homes: string[] = [];
+    afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
+
+    it.each([
+        { label: 'stops cleanly', exit: '0', status: 2 },
+        { label: 'fails as it stops', exit: '3', status: 3 },
+    ])('runs bare setup through its own server, enrollment and the first-run report; the server $label', ({ exit, status }) => {
+        const { home, result, events, read } = setup({ FIXTURE_SERVER_EXIT: exit });
+        homes.push(home);
+        expect(result.error).toBeUndefined();
+        // A clean stop keeps setup's own status, 2 while the user must act; a failing server keeps its own.
+        expect(result.status, result.stderr).toBe(status);
+        expect(result.stdout).toContain('Starting the bundled local server');
+        expect(result.stdout).toContain('Account ready on http://127.0.0.1:3005');
+        expect(result.stdout).not.toContain('Choose an integration');
+        expect(result.stdout).toContain(REPORT);
+        expect(result.stdout).toContain(SIGN_IN);
+        expect(result.stdout).not.toContain('Your BellOx Hub is ready');
+        expect(events).toEqual(['health-unavailable', 'migrate', 'serve', 'health-ready', 'account-request', 'enrolled']);
+        expect(read('settings.json')).toMatchObject({ serverUrl: 'http://127.0.0.1:3005', webappUrl: 'http://127.0.0.1:3005' });
+        expect(read('agent.key')).toMatchObject({ token: 'fixture-launcher-token', secret: read('account-recovery.json').secret });
+        expect(read('access.key')).toMatchObject({ token: 'fixture-launcher-token', encryption: { machineKey: expect.any(String) } });
+        expect(read('account-recovery.json')).toMatchObject({ version: 1, serverUrl: 'http://127.0.0.1:3005' });
+    }, 45_000);
+
+    it('uses a server that is already running and exits 2 while the user must act', () => {
+        const { home, result, events, read } = setup({ FIXTURE_SERVER_RUNNING: '1' });
+        homes.push(home);
+        expect(result.status, result.stderr).toBe(2);
+        expect(result.stdout).not.toContain('Starting the bundled local server');
+        expect(result.stdout).toContain('Account ready on http://127.0.0.1:3005');
+        expect(result.stdout).toContain(REPORT);
+        expect(result.stdout).toContain(SIGN_IN);
+        expect(events).toEqual(['health-ready', 'account-request']);
+        expect(read('access.key')).toMatchObject({ token: 'fixture-launcher-token' });
+    }, 45_000);
+
+    it('exits 1 without a first run when the running server refuses the account', () => {
+        const { home, result, events, exists } = setup({ FIXTURE_SERVER_RUNNING: '1', FIXTURE_AUTH_FAILS: '1' });
+        homes.push(home);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Account authentication failed');
+        expect(result.stdout).not.toContain('Account ready');
+        expect(result.stdout).not.toContain('Next steps:');
+        expect(events).toEqual(['health-ready', 'account-request']);
+        expect(exists('agent.key')).toBe(false);
+        expect(exists('access.key')).toBe(false);
     }, 45_000);
 });

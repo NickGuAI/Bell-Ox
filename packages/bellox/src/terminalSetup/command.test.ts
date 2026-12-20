@@ -78,24 +78,58 @@ describe('terminal first-run command', () => {
         await expect(handleTerminalSetupCommand(['--link-account'], { homeDir, login })).rejects.toThrow('fresh home');
         expect(login).toHaveBeenCalledTimes(1);
     });
+    /** The process exit status, as the bundled server and setup leave it. */
+    function exitStatus() {
+        let code: number | string | null | undefined;
+        return { get: () => code, set: (value: number) => { code = value; } };
+    }
     it('finishes the first run in the same home once the account is ready, and exits with its status', async () => {
         const homeDir = await home(); const order: string[] = [];
         const identity = vi.fn(async (opts) => { order.push('identity'); return { serverUrl: opts.serverUrl, recoveryFile: 'recovery.json' }; });
         const output = vi.fn((line: string) => { order.push(line); });
         vi.mocked(runFirstRun).mockImplementationOnce(async (options) => { order.push('first run'); options.output('report'); return 2; });
-        const ask = vi.fn(); const setExitCode = vi.fn();
-        await handleTerminalSetupCommand([], { homeDir, identity, ready: async () => true, server: vi.fn(), output, interactive: true, ask, setExitCode });
+        const ask = vi.fn(); const exitCode = exitStatus(); const server = vi.fn();
+        await handleTerminalSetupCommand([], { homeDir, identity, ready: async () => true, server, output, interactive: true, ask, exitCode });
         expect(order).toEqual(['identity', 'Account ready on http://127.0.0.1:3005',
             'Recovery file: recovery.json. Copy it to a safe private location; it grants full account access.', 'first run', 'report']);
         expect(runFirstRun).toHaveBeenCalledExactlyOnceWith({ homeDir, output, interactive: true, ask });
-        expect(setExitCode).toHaveBeenCalledExactlyOnceWith(2);
+        expect(exitCode.get()).toBe(2);
+        expect(server).not.toHaveBeenCalled();
     });
-    it('starts no first run when the account step fails', async () => {
+    it.each([0, 2])('exits %s with a server that was already running', async status => {
+        vi.mocked(runFirstRun).mockResolvedValueOnce(status as 0 | 2);
+        const identity = vi.fn(async (opts) => ({ serverUrl: opts.serverUrl, recoveryFile: 'recovery.json' }));
+        const exitCode = exitStatus();
+        await handleTerminalSetupCommand([], { homeDir: await home(), identity, ready: async () => true, server: vi.fn(), output: vi.fn(), exitCode });
+        expect(exitCode.get()).toBe(status);
+    });
+    it.each([
+        { status: 0, server: 0, expected: 0 },
+        { status: 2, server: 0, expected: 2 },
+        { status: 2, server: undefined, expected: 2 },
+        { status: 2, server: 1, expected: 1 },
+        { status: 0, server: 3, expected: 3 },
+    ])('exits $expected when setup reports $status and its own server stops with $server', async ({ status, server: stopped, expected }) => {
+        vi.mocked(runFirstRun).mockResolvedValueOnce(status as 0 | 2);
+        const identity = vi.fn(async (opts) => ({ serverUrl: opts.serverUrl, recoveryFile: 'recovery.json' }));
+        const exitCode = exitStatus();
+        // As handleServerCommand: setup runs once the server is up, then the server's own status is set when it stops.
+        const server = vi.fn(async (_args, started) => {
+            await started!('http://127.0.0.1:3005', new AbortController().signal);
+            if (stopped !== undefined) exitCode.set(stopped);
+        });
+        await handleTerminalSetupCommand([], { homeDir: await home(), identity, server, ready: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true), output: vi.fn(), exitCode });
+        expect(server).toHaveBeenCalledTimes(1);
+        expect(exitCode.get()).toBe(expected);
+    });
+    it('starts no first run when the account step fails, with either server', async () => {
         const identity = vi.fn(async () => { throw new Error('Account authentication failed. Check the selected server and retry setup.'); });
-        const setExitCode = vi.fn();
-        await expect(handleTerminalSetupCommand([], { homeDir: await home(), identity, ready: async () => true, output: vi.fn(), setExitCode })).rejects.toThrow('Account authentication failed');
+        const exitCode = exitStatus();
+        await expect(handleTerminalSetupCommand([], { homeDir: await home(), identity, ready: async () => true, output: vi.fn(), exitCode })).rejects.toThrow('Account authentication failed');
+        const server = vi.fn(async (_args, started) => { await started!('http://127.0.0.1:3005', new AbortController().signal); });
+        await expect(handleTerminalSetupCommand([], { homeDir: await home(), identity, server, ready: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true), output: vi.fn(), exitCode })).rejects.toThrow('Account authentication failed');
         expect(runFirstRun).not.toHaveBeenCalled();
-        expect(setExitCode).not.toHaveBeenCalled();
+        expect(exitCode.get()).toBeUndefined();
     });
     it('help and invalid arguments have no server or identity side effects', async () => {
         const identity = vi.fn(); const server = vi.fn(); const output = vi.fn();

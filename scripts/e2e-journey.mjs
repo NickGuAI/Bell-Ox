@@ -377,7 +377,12 @@ try {
     `Your BellOx Hub is ready: ${hubLink}`,
     `It is a Google Doc in the BellOx folder of your Google Drive (${folderLink}).`,
     '- Start the BellOx daemon: bellox daemon start.',
+    '    bellox hub watch --json',
   ]) assert.ok(secondSetup.includes(line), `The second setup must print: ${line}`);
+  // What remains comes before the handover asks for a comment, and the handover
+  // gives the watcher step itself before that request.
+  assert.ok(secondSetup.indexOf('Next steps:') < secondSetup.indexOf('Your BellOx Hub is ready'));
+  assert.ok(secondSetup.indexOf('bellox hub watch --json') < secondSetup.indexOf('To start, comment on the Projects tab'));
   assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Setup without a terminal must not start the daemon');
   assert.deepEqual(readJson(hubRecord), { account: owner, id: hubId, filled: true });
   assert.equal(statSync(hubRecord).mode & 0o777, 0o600, 'The Hub record must be private');
@@ -498,6 +503,8 @@ try {
     ['people', 'get_user_profile'], ['drive', 'get_file_metadata'], ['people', 'get_user_profile'], ['drive', 'get_file_metadata'],
   ], 'A repeated setup only reads Google');
   assert.equal(readJson(quietState).pid, quietPid, 'Setup must reuse the running daemon');
+  assert.deepEqual(JSON.parse(await cli(['automation', 'list', '--json'])).automations, [],
+    'Setup must install no schedule: the handover leaves bellox hub watch --json to the user');
   await cli(['daemon', 'stop']);
   await until('the daemon without a coding agent to exit', () => !alive(quietPid));
 

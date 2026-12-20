@@ -268,13 +268,15 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
         `BellOx Hub: ${HUB_LINK} (kept as it is)`,
         line,
         '',
-        handover(LINKS),
-        '',
         'Next steps:',
         step,
         '',
         AGAIN,
+        '',
+        handover(LINKS),
       ].join('\n'));
+      // What remains comes before the handover's request for a comment.
+      expect(result.text.indexOf('Next steps:')).toBeLessThan(result.text.indexOf('To start, comment on the Projects tab'));
       expect(standIn.start).not.toHaveBeenCalled();
       expect(result.questions).toHaveLength(interactive ? 1 : 0);
     }
@@ -282,6 +284,21 @@ describe.skipIf(process.platform === 'win32')('bare setup after the account', ()
 });
 
 describe('handover text', () => {
+  it('gives the watcher step itself, before the first comment, and claims no schedule or lasting sole author', () => {
+    const lines = HANDOVER.split('\n');
+    // The user turns the watcher on, once the daemon and OldBlue run; nothing says it runs already.
+    expect(HANDOVER).toContain('Comments get answers only while the comment watcher runs, and you turn it on yourself. Once the BellOx daemon and OldBlue are running, run this in a terminal on this machine:');
+    expect(lines).toContain('    bellox hub watch --json');
+    expect(HANDOVER.indexOf('bellox hub watch --json')).toBeLessThan(HANDOVER.indexOf('To start, comment on the Projects tab'));
+    expect(HANDOVER).not.toMatch(/watcher (?:is|now) (?:running|on)|already (?:runs|running|watches)|BellOx (?:reads|watches) (?:the Hub|your comments)/i);
+    // Still true after the user adds people to the list.
+    expect(HANDOVER).toContain('At first the list holds only you; to add someone, type @ and their name in that list.');
+    expect(HANDOVER).not.toMatch(/\bOnly you can\b/);
+    // A Projects request names an existing absolute folder, or OldBlue asks for one.
+    expect(HANDOVER).toContain('the folder on this machine for its work, as the absolute path of a folder that exists');
+    expect(HANDOVER).toContain('If the path is missing, or the folder does not exist, I ask you for it before I create anything.');
+  });
+
   it('is the text of hub/HANDOVER.md between its rules, with both links filled in', () => {
     const [, text] = readFileSync(HANDOVER_FILE, 'utf8').split('\n---\n');
     expect(HANDOVER).toBe(text.trim());
