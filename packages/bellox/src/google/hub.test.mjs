@@ -49,6 +49,8 @@ describe('the Hub template', () => {
     assert.deepEqual(HUB_TABS.map(({ title }) => title), ['README', 'Projects', 'Global Rules']);
     for (const { title, markdown } of HUB_TABS.slice(1)) assert.equal(parseMarkdown(markdown)[0].text, title);
     assert.ok(HUB_TABS[0].markdown.includes('- {{OWNER}}\n'));
+    assert.ok(HUB_TABS[0].markdown.includes('`<Project>-PM-agent: `'));
+    assert.ok(HUB_TABS[2].markdown.includes('Every agent comment and reply in the Hub starts with'));
   });
 
   it('becomes Docs requests that keep its headings, lists and inline code, as text without Markdown marks', () => {
@@ -77,12 +79,13 @@ describe('the Hub template', () => {
 
     const rules = written(2, 't.g');
     assert.deepEqual(rules.headings, [['Global Rules', 'HEADING_1'], ['Rules', 'HEADING_3'], ['Your rules', 'HEADING_3']]);
-    assert.deepEqual(rules.code, [['bellox credentials run', mono]]);
+    assert.deepEqual(rules.code, [['bellox credentials run', mono], ['<role-name>-agent: ', mono], ['OldBlue-agent: ', mono]]);
     const [[numbered, preset], bullets] = rules.lists;
     assert.equal(preset, 'NUMBERED_DECIMAL_ALPHA_ROMAN');
-    assert.equal(numbered.length, 8);
+    assert.equal(numbered.length, 9);
     assert.match(numbered[0], /^Nothing leaves without your yes\./);
     assert.match(numbered[7], /^Plain words and short lines\./);
+    assert.match(numbered[8], /^Every agent comment and reply in the Hub starts with <role-name>-agent: /);
     assert.deepEqual(bullets, [['None.'], 'BULLET_DISC_CIRCLE_SQUARE']);
   });
 

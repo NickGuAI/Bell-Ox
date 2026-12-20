@@ -10,7 +10,7 @@ import re
 import signal
 import sys
 
-from watch_comments import (WatchError, author_name, entries, locked, read_hub,
+from watch_comments import (WatchError, agent_name, author_name, entries, locked, read_hub,
                             read_json, run_timer, write_json)
 
 
@@ -78,19 +78,59 @@ def complete_answer(messages, request):
     return answer
 
 
-def prompt(post, token):
+def role_label(manager):
+    name = manager.get("projectName") or manager["id"]
+    return (re.sub(r"[^\w.-]+", "-", name).strip("-.") or manager["id"]) + "-PM-agent"
+
+
+def marked_reply(content, manager):
+    marked = agent_name({"content": content}, [])
+    if marked:
+        return marked + ": " + content[len(marked) + 1:].lstrip()
+    return role_label(manager) + ": " + content
+
+
+def posted_reply(thread, marker):
+    """A write receipt is not a permission to trigger a session.
+
+    Docs PostAuthor.me identifies the account that read the document, which
+    the Node bridge binds to the account used to post. Display names and the
+    trigger list cannot identify our write. Require an actual, undeleted reply
+    and an exact standalone marker, allowing Google's trailing whitespace.
+    """
+    if not isinstance(marker, str) or not OWN_REPLY.fullmatch(marker):
+        return None
+    for entry in thread.get("replies") or []:
+        if not isinstance(entry, dict) or entry.get("deleted"):
+            continue
+        identifier, author, content = entry.get("postId"), entry.get("author"), entry.get("content")
+        if (not isinstance(identifier, str) or not identifier.strip()
+                or not isinstance(author, dict) or author.get("me") is not True or author.get("anonymous")
+                or not isinstance(content, str)):
+            continue
+        body, separator, last_line = content.rstrip().rpartition("\n")
+        if separator and body.strip() and last_line == marker:
+            return entry
+    return None
+
+
+def prompt(post, token, manager):
     return ("An allowed person wrote this Hub comment. Answer only this comment. "
             "BellOx will post your answer in its thread; do not post to Google yourself. "
+            "BellOx adds the leading " + role_label(manager) + ": label; return the answer body only. "
             "Return your final answer in exactly this envelope, at most 1900 characters inside it:\n"
             '<bellox-hub-reply id="' + token + '">your answer</bellox-hub-reply>\n\n'
             "Comment:\n" + (post.get("content") or ""))
 
 
 def no_hub_summary(reason):
-    if reason not in ("not-created", "incomplete"):
+    if reason not in ("not-created", "incomplete", "unavailable"):
         raise WatchError("Invalid Hub record")
-    message = ("No Hub yet; create and fill the Hub before watching." if reason == "not-created"
-               else "No Hub yet; finish filling the Hub before watching.")
+    if reason == "unavailable":
+        message = "No Hub yet; the saved Hub is unavailable. Run bellox hub ensure before watching."
+    else:
+        message = ("No Hub yet; create and fill the Hub before watching." if reason == "not-created"
+                   else "No Hub yet; finish filling the Hub before watching.")
     return {"sent": 0, "posted": 0, "pending": 0, "ignored": [], "errors": [],
             "skipped": "no-hub", "reason": reason, "message": message}
 
@@ -107,11 +147,14 @@ def watch(snapshot, folder, rpc):
     allowed = {name.strip() for name in snapshot["allowedAuthors"]
                if isinstance(name, str) and name.strip()}
     routes = {}
+    legacy_names = {"OldBlue"}
     for manager in snapshot["projectManagers"]:
         if all(isinstance(manager.get(key), str) and manager[key]
                for key in ("id", "sessionId", "hubTabId")):
             tab = manager["hubTabId"]
             routes[tab] = None if tab in routes else manager
+            if manager.get("projectName"):
+                legacy_names.add(manager["projectName"] + " PM")
     path = folder / (hashlib.sha256(hub["id"].encode()).hexdigest()[:32] + ".json")
     state = read_json(path, {"version": 1, "hubId": hub["id"], "places": {}, "requests": {}})
     if (state.get("version") != 1 or state.get("hubId") != hub["id"]
@@ -141,7 +184,9 @@ def watch(snapshot, folder, rpc):
             if not author or author not in allowed:
                 note("ignored", comment_id, post_id, "author-not-allowed")
                 continue
-            if OWN_REPLY.search((post.get("content") or "").rstrip()):
+            if (agent_name(post, legacy_names)
+                    or OWN_REPLY.search((post.get("content") or "").rstrip())):
+                note("ignored", comment_id, post_id, "agent-reply")
                 continue
             if not manager:
                 note("ignored", comment_id, post_id, "no-project-manager")
@@ -151,7 +196,7 @@ def watch(snapshot, folder, rpc):
                 state["requests"][token] = {
                     "token": token, "commentId": comment_id, "postId": post_id,
                     "author": author, "pmId": manager["id"], "sessionId": manager["sessionId"],
-                    "messageId": "hub-" + token, "prompt": prompt(post, token),
+                    "messageId": "hub-" + token, "prompt": prompt(post, token, manager),
                 }
     save()  # Requests and anchor locations survive an uncertain first send.
 
@@ -162,7 +207,9 @@ def watch(snapshot, folder, rpc):
         thread = threads.get(comment_id)
         post = posts.get(comment_id, {}).get(post_id)
         if (not thread or thread.get("status") == "RESOLVED" or not post
-                or author_name(post) != request["author"] or request["author"] not in allowed):
+                or author_name(post) != request["author"] or request["author"] not in allowed
+                or agent_name(post, legacy_names)
+                or OWN_REPLY.search((post.get("content") or "").rstrip())):
             request["cancelled"] = True
             request.pop("prompt", None)
             request.pop("outbox", None)
@@ -203,9 +250,13 @@ def watch(snapshot, folder, rpc):
             request["outbox"] = {"marker": marker, "content": answer + "\n\n" + marker}
             save()
         outbox = request["outbox"]
-        existing = next((entry for entry in posts[comment_id].values()
-                         if author_name(entry) in allowed
-                         and (entry.get("content") or "").rstrip().endswith(outbox["marker"])), None)
+        # Existing pending outboxes retain their dedup marker. If an old post
+        # already landed, the marker below acknowledges it without reposting.
+        marked = marked_reply(outbox["content"], manager)
+        if marked != outbox["content"]:
+            outbox["content"] = marked
+            save()
+        existing = posted_reply(thread, outbox["marker"])
         if existing:
             outbox["postId"] = existing["postId"]
         else:

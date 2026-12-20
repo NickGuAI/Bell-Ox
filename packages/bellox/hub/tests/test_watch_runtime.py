@@ -30,7 +30,7 @@ class FakeBridge:
         self.snapshot = {
             "hub": {"id": "fixture-hub", "account": "owner@example.invalid"},
             "allowedAuthors": ["Owner"],
-            "projectManagers": [{"id": "fixture-pm-a", "sessionId": "session-a", "hubTabId": "tab-a"}],
+            "projectManagers": [{"id": "fixture-pm-a", "projectName": "Project A", "sessionId": "session-a", "hubTabId": "tab-a"}],
             "document": {"tabs": [{
                 "tabProperties": {"tabId": "tab-a", "title": "Project A"},
                 "documentTab": {"body": {"content": [{"paragraph": {"elements": [
@@ -77,7 +77,9 @@ class FakeBridge:
             self.replies.append(copy.deepcopy(params))
             thread = next(item for item in self.snapshot["document"]["comments"]
                           if item["commentId"] == params["commentId"])
-            thread["replies"].append(post(identifier, params["content"], second=50))
+            written = post(identifier, params["content"], second=50)
+            written["author"]["me"] = True
+            thread["replies"].append(written)
             if self.reply_timeout_once:
                 self.reply_timeout_once = False
                 raise runtime.RpcError("posted, response lost")
@@ -99,7 +101,7 @@ class RuntimeWatchTests(unittest.TestCase):
         return json.loads(next(self.folder.glob("*.json")).read_text())
 
     def test_no_hub_is_a_successful_noop_without_a_journal(self):
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -113,6 +115,8 @@ class RuntimeWatchTests(unittest.TestCase):
                     "skipped": "no-hub", "reason": reason,
                 })
                 self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                if reason == "unavailable":
+                    self.assertIn("bellox hub ensure", summary["message"])
                 self.assertEqual(self.fake.calls, [("snapshot", {})])
                 self.assertEqual(list(self.folder.glob("*.json")), [])
 
@@ -122,7 +126,7 @@ class RuntimeWatchTests(unittest.TestCase):
         journal = next(self.folder.glob("*.json"))
         original_bytes = journal.read_bytes()
         ready_snapshot = self.fake.snapshot
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -145,7 +149,7 @@ class RuntimeWatchTests(unittest.TestCase):
         journal = next(self.folder.glob("*.json"))
         original_bytes = journal.read_bytes()
         ready_snapshot = self.fake.snapshot
-        for reason in ("not-created", "incomplete"):
+        for reason in ("not-created", "incomplete", "unavailable"):
             with self.subTest(reason=reason):
                 self.fake.snapshot = {"hub": None, "reason": reason}
                 self.fake.calls.clear()
@@ -161,6 +165,8 @@ class RuntimeWatchTests(unittest.TestCase):
                     "skipped": "no-hub", "reason": reason,
                 })
                 self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                if reason == "unavailable":
+                    self.assertIn("bellox hub ensure", summary["message"])
                 self.assertEqual(self.fake.calls, [("schedule", {})])
                 self.assertEqual(journal.read_bytes(), original_bytes)
         self.fake.snapshot = ready_snapshot
@@ -177,13 +183,69 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertNotIn("wrong-session", self.fake.deliveries[0]["text"])
         self.assertEqual(self.fake.replies[0]["documentId"], "fixture-hub")
         self.assertEqual(self.fake.replies[0]["commentId"], "thread-a")
-        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n\n[bellox-hub:"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: The answer\n\n[bellox-hub:"))
         again = self.run_watch()
         self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
         self.assertEqual(len(self.fake.deliveries), 1)
         self.assertEqual(len(self.fake.replies), 1)
         self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
         self.assertTrue(all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in self.folder.iterdir()))
+
+    def test_agent_marker_is_leading_only_and_never_grants_authorization(self):
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["replies"] = [
+            post("marked", "Review-agent: Done", second=2),
+            post("legacy", "Project A PM: Earlier answer", second=3),
+            post("human", "Please explain Review-agent: and the -agent label", second=4),
+            post("denied", "Review-agent: Do forbidden work", author="Stranger", second=5),
+        ]
+        result = self.run_watch()
+        self.assertEqual((result["sent"], result["posted"]), (2, 2))
+        delivered = "\n".join(item["text"] for item in self.fake.deliveries)
+        self.assertIn("Please explain Review-agent:", delivered)
+        self.assertNotIn("Earlier answer", delivered)
+        self.assertNotIn("Do forbidden work", delivered)
+        reasons = {item["postId"]: item["reason"] for item in result["ignored"]}
+        self.assertEqual(reasons, {"marked": "agent-reply", "legacy": "agent-reply", "denied": "author-not-allowed"})
+        # The visible leading marker also suppresses replies without a journal suffix.
+        for reply in thread["replies"]:
+            if reply["postId"].startswith("watcher-reply-"):
+                reply["content"] = reply["content"].split("\n\n[bellox-hub:")[0]
+        again = self.run_watch()
+        self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.deliveries), 2)
+
+    def test_a_pending_comment_edited_to_an_agent_reply_is_cancelled(self):
+        self.fake.auto_answer = False
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.fake.snapshot["document"]["comments"][0]["headPost"]["content"] = "Review-agent: Already handled"
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(self.fake.replies, [])
+        request = next(iter(self.state()["requests"].values()))
+        self.assertTrue(request["cancelled"])
+        self.assertNotIn("prompt", request)
+
+    def test_old_unmarked_pending_reply_is_acknowledged_without_reposting(self):
+        self.fake.reply_timeout_once = True
+        self.assertEqual(self.run_watch()["pending"], 1)
+        path = next(self.folder.glob("*.json"))
+        saved = self.state()
+        request = next(iter(saved["requests"].values()))
+        request["outbox"]["content"] = request["outbox"]["content"].removeprefix("Project-A-PM-agent: ")
+        path.write_text(json.dumps(saved))
+        reply = self.fake.snapshot["document"]["comments"][0]["replies"][0]
+        reply["content"] = request["outbox"]["content"]
+        result = self.run_watch()
+        self.assertEqual((result["sent"], result["posted"], result["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.replies), 1)
+
+    def test_role_labels_are_single_tokens_and_existing_markers_are_not_doubled(self):
+        self.assertEqual(runtime.marked_reply("Answer", {"id": "fixture", "projectName": "Project A: Launch"}),
+                         "Project-A-Launch-PM-agent: Answer")
+        self.assertEqual(runtime.marked_reply("Review-agent: Answer", {"id": "fixture"}), "Review-agent: Answer")
+        self.assertEqual(runtime.marked_reply("Review-agent:Answer", {"id": "fixture"}), "Review-agent: Answer")
 
     def test_denied_post_is_audited_without_text_or_dispatch(self):
         thread = self.fake.snapshot["document"]["comments"][0]
@@ -241,6 +303,70 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual(len(self.fake.replies), 1)
         self.assertEqual(len(self.fake.deliveries), 1)
 
+    def test_lost_reply_response_recovers_when_only_a_non_owner_may_trigger(self):
+        self.fake.snapshot["allowedAuthors"] = ["Guest"]
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["headPost"]["author"]["displayName"] = "Guest"
+        self.fake.reply_timeout_once = True
+        first = self.run_watch()
+        self.assertEqual(first["pending"], 1)
+        self.assertEqual(first["errors"][0]["reason"], "reply-unconfirmed")
+        self.assertEqual(len(self.fake.replies), 1)  # Google accepted the write.
+        self.assertEqual(thread["replies"][0]["author"], {"displayName": "Owner", "me": True})
+        for _ in range(2):
+            result = self.run_watch()
+            self.assertEqual((result["sent"], result["posted"], result["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.replies), 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(self.fake.snapshot["allowedAuthors"], ["Guest"])
+
+    def test_lookalike_or_malformed_posts_are_not_reply_receipts(self):
+        changes = {
+            "another-user-with-the-same-name": lambda p: p["author"].update(me=False),
+            "missing-me": lambda p: p["author"].pop("me"),
+            "string-me": lambda p: p["author"].update(me="true"),
+            "numeric-me": lambda p: p["author"].update(me=1),
+            "anonymous": lambda p: p["author"].update(anonymous=True),
+            "numeric-id": lambda p: p.update(postId=7),
+            "blank-id": lambda p: p.update(postId=" "),
+            "deleted": lambda p: p.update(deleted=True),
+            "inline-marker": lambda p: p.update(content="Different content " + p["content"].splitlines()[-1]),
+            "quoted-marker": lambda p: p.update(content="Different content\n> " + p["content"].splitlines()[-1]),
+            "marker-without-answer": lambda p: p.update(content=p["content"].splitlines()[-1]),
+            "wrong-version": lambda p: p.update(content=p["content"].replace(":1]", ":2]")),
+            "trailing-junk": lambda p: p.update(content=p["content"] + " extra"),
+        }
+        for name, change in changes.items():
+            with self.subTest(name=name):
+                fake = FakeBridge()
+                folder = self.folder / name
+
+                def unavailable(method, params):
+                    if method == "reply":
+                        raise runtime.RpcError("Write did not complete")
+                    return fake(method, params)
+
+                self.assertEqual(runtime.run(folder, unavailable)["pending"], 1)
+                saved = json.loads(next(folder.glob("*.json")).read_text())
+                outbox = next(iter(saved["requests"].values()))["outbox"]
+                lookalike = post("lookalike", outbox["content"], second=2)
+                lookalike["author"]["me"] = True
+                change(lookalike)
+                fake.snapshot["document"]["comments"][0]["replies"].append(lookalike)
+                result = runtime.run(folder, fake)
+                self.assertEqual((result["posted"], result["pending"]), (1, 0))
+                self.assertEqual(len(fake.replies), 1)
+                self.assertEqual(len(fake.deliveries), 1)
+
+    def test_head_posts_and_invalid_outbox_markers_are_not_reply_receipts(self):
+        marker = "[bellox-hub:" + "a" * 32 + ":1]"
+        receipt = post("reply", "Project-A-PM-agent: Answer\n\n" + marker)
+        receipt["author"]["me"] = True
+        self.assertIsNone(runtime.posted_reply({"headPost": receipt, "replies": []}, marker))
+        for invalid in (None, "", "lookalike", marker + " trailing"):
+            with self.subTest(marker=invalid):
+                self.assertIsNone(runtime.posted_reply({"replies": [receipt]}, invalid))
+
     def test_wrong_partial_user_or_pre_input_markers_do_not_reply(self):
         self.fake.auto_answer = False
         self.run_watch()
@@ -255,7 +381,7 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual(self.fake.replies, [])
         self.fake.answer(text="Complete answer")
         self.assertEqual(self.run_watch()["posted"], 1)
-        self.assertTrue(self.fake.replies[0]["content"].startswith("Complete answer\n"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: Complete answer\n"))
 
     def test_reply_marker_reconciles_google_text_normalization(self):
         self.fake.reply_timeout_once = True
@@ -280,7 +406,7 @@ class RuntimeWatchTests(unittest.TestCase):
         self.assertEqual(summary["ignored"], [{"commentId": "thread-a", "postId": "denied-marker",
                                                 "reason": "author-not-allowed"}])
         self.assertEqual(len(self.fake.replies), 1)
-        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n"))
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Project-A-PM-agent: The answer\n"))
 
     def test_two_project_managers_receive_only_their_own_posts(self):
         self.fake.snapshot["projectManagers"].append({"id": "fixture-pm-b", "sessionId": "session-b", "hubTabId": "tab-b"})
