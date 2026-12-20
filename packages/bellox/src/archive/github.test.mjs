@@ -53,7 +53,7 @@ test('repository response must stay in the selected scope and have a valid ident
 
 test('invalid repository settings stop before any request', async (t) => {
   const fake = await fakeGitHub(t);
-  for (const invalid of [{ owner: '../other' }, { repository: 'a/b' }, { credentialName: 'literal token' }]) {
+  for (const invalid of [{ owner: '../other' }, { repository: 'a/b' }, { repository: '.' }, { repository: '..' }, { credentialName: 'literal token' }]) {
     await refuses(checkPrivateGitHubRepository({ ...fake.options, ...invalid }), 'invalid-input');
   }
   assert.equal(fake.state.calls.length, 0);

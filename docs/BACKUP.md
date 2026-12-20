@@ -1,32 +1,33 @@
 # Backup and restore
 
 ```text
-Local memory and records → snapshot + manifest → local queue → BellOx / backups in Drive
+Local memory and records → snapshot + manifest → local queue → chosen store / backups
       working copy                                  │                │
                                              retry failures          ▼
 Chosen restore folder ← publish checked files ← download and verify every file
 ```
 
-Local files remain the working copy. Drive holds snapshots; no GitHub account
-or FUSE mount is needed.
+Local files remain the working copy. Drive is the default snapshot store; no
+GitHub account or FUSE mount is needed. A private GitHub repository is optional.
 
 **Availability:** packing, the background queue, checked restore, retention
 and command handlers are implemented, and `bellox backup` runs them. `now`
 uploads its snapshot right away, and the BellOx daemon's worker retries
-failed uploads. With Drive selected, `now`, `archive`, `list` and `restore` use
-the Google account that setup saved; `status` works offline. Normal-work
+failed uploads. `now`, `archive`, `list` and `restore` use the selected store.
+Drive uses the Google account that setup saved; `status` works offline. Normal-work
 notifications still need integration, so nothing snapshots by itself, and there
 is no file watcher.
 
 The explicit `archive` command uploads named finished-work files and folders through
-the same queue and account selection. These uploads are separate from memory
+the same queue and store selection. These uploads are separate from memory
 snapshots and are never removed by snapshot retention.
 
 ## Choose a store
 
 ```text
-backup store → Drive (default) → existing backup commands and worker
-             → GitHub         → private repository checked; transfers pending
+backup store → Drive (default) → BellOx/backups and BellOx/archive
+             → GitHub         → .bellox/backups and .bellox/archive
+                                 in one chosen private repository
 ```
 
 ```sh
@@ -42,22 +43,45 @@ also offline and keeps setup's saved Google account and folder.
 GitHub selection uses the same named credential mechanism as the agents'
 archive: first provision `backup-github` in BellOx's encrypted Google credential
 store, with its local key, under the Google account saved by setup. The credential
-must have access to the chosen private repository. BellOx reads repository
+must have repository Contents read/write permission, preferably limited to the
+chosen repository. No Discussions permission is needed for file transfers. BellOx reads repository
 metadata, refuses public or internal visibility and foreign replies, and saves
-its name, ID, credential name and Google account in `backup/store.json`. It
+its name, ID, default branch, credential name and Google account in `backup/store.json`. It
 never saves a token there, creates a repository, or starts sign-in. Credential
 lookup only reads existing Google files; it cannot initialize a missing Sheet. A failed
 check leaves the previous choice untouched. Discussions need not be enabled;
 `bellox archive` and `archive.json` are separate and remain unchanged.
 
-**This is the selection step only.** GitHub snapshot and finished-work uploads,
-list, checked restore, retention and retry are the next implementation step.
-While GitHub is selected, `now`, `archive`, `list` and `restore` return
-`store-unavailable` before capturing or contacting Drive. The worker pauses
-new upload passes; a pass already in progress may complete. Existing queued Drive jobs and receipts stay intact.
-Select Drive again to resume them. `status` remains offline and includes the
-GitHub selection beside the existing local queue history; it does not prove a
-GitHub upload. Drive status output keeps its existing format.
+GitHub stores snapshots in `.bellox/backups` and finished work in `.bellox/archive`
+on the default branch saved at selection. The repository must have an initialized,
+writable branch; branch rules and token permissions still apply. BellOx checks
+repository ID, full name, private visibility and the pinned branch before transfers,
+and checks them again immediately before each create or retention delete. It never
+follows returned download URLs or redirects, overwrites an existing file, or writes
+outside this repository. Existing content must match the captured bytes exactly.
+A changed default branch holds the old jobs; explicitly select the repository again
+to pin the new branch for new jobs. Earlier branchless selections are upgraded after
+one successful repository check. The migration writes only if the saved selection
+is still unchanged; all selection writes share a short local lock. A later explicit
+`store drive` selection cannot be replaced by an older lookup. An interrupted
+selection write can leave `backup/store.json.lock`: stop all selectors before
+removing that lock, then retry.
+
+`now` and `archive` capture locally even when GitHub or its credential lookup is
+unavailable. Upload failures remain queued. Repository/public-visibility mismatches
+fail closed and never fall back to Drive. Each job and retention receipt belongs to
+its original store and destination; changing stores leaves other jobs pending. An
+upload pass already in progress may finish against its original store. Select Drive
+again to resume its pending jobs. The worker reads the selection each pass.
+
+`status` remains offline and includes the GitHub selection beside the local queue
+history across stores. Pending count and last success/failure describe this home,
+not a fresh remote inventory. Drive status keeps its existing format.
+
+GitHub transfers use the existing 96 MiB archive bound, below the Contents API's
+100 MB file limit. Snapshot listing fails closed at the API's 1,000-entry directory
+limit instead of showing an incomplete result. Use a dedicated repository with
+headroom; see the [GitHub Contents API limits](https://docs.github.com/en/rest/repos/contents?apiVersion=2022-11-28#get-repository-content).
 
 Damaged or linked backup settings fail closed. The selector is not part of a
 snapshot; select the store again on a new machine. The current snapshot format,
@@ -139,9 +163,9 @@ and restore only read Drive and never create missing folders.
 
 | Command | Result |
 | --- | --- |
-| `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository, with transfers still pending. |
+| `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository and pins its default branch. |
 | `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for the daemon's worker. |
-| `bellox backup list [--json]` | List candidate snapshot IDs and Drive file IDs. Listing does not download or verify their contents. |
+| `bellox backup list [--json]` | List candidate snapshot IDs and store file IDs (Git blob SHAs on GitHub). Listing does not download or verify their contents. |
 | `bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
 | `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | Capture only the named paths, queue them durably, then upload them to the archive area; unchanged work is reused. |
 | `bellox backup status [--json]` | Read local pending count, last successful upload and last failure with its time and reason. Works offline without sign-in. |
@@ -156,25 +180,32 @@ success preserves failure history, so an old failure is not proof of a current
 upload failure. `status` does not check whether remote files still exist.
 
 The BellOx daemon runs the backup worker: once a minute it makes an upload
-pass as the account saved at that moment, so pending jobs resume after a
+pass against the store saved at that moment, so pending jobs resume after a
 restart and failed uploads are retried. Uploads hold `backup/queue/upload.lock`,
 so `now` and the worker never upload from one home at the same time. The
 holder refreshes the lock while it works; a lock left by a process that died
 is taken over after two minutes. When the lock is held, `now` leaves its
 snapshot for the next pass. Normal-work integration will notify the queue
 after local changes; notifications coalesce during capture and return without
-waiting for Google. There is no daily backup schedule built into this module.
+waiting for remote storage. There is no daily backup schedule built into this module.
 A slow or failed upload leaves local reads and writes usable. Upload retries
 start after 60 seconds and double up to one hour by default. Packing errors need the local cause fixed before another
 capture. The pending limit defaults to 10 per queue instance; a full queue is
 reported in status. Use one worker per BellOx home and await its shutdown
 before removing or replacing that home.
 
+The queue and checked restore use one backup-store interface. Drive's folder,
+upload, download and ownership checks are in its adapter; snapshot packing,
+verification, locking, retry timing, retention quota and local restore remain
+shared. Queue jobs retain their original store and destination identity, and
+older jobs without a store field remain Drive jobs. Changing the selected store
+cannot redirect those jobs or make another store's receipts eligible for removal.
+GitHub reuses the archive client’s bounded transport and named credential lookup.
+The agents’ Q&A Discussions commands remain separate.
+
 ## Archive finished work
 
-`archive` follows the selected backup store. With GitHub selected, it returns
-`store-unavailable` before reading the named paths or queueing work. Select
-Drive to use the uploads described here.
+`archive` follows the selected backup store and shares its durable queue.
 
 ```sh
 bellox backup archive ./report.pdf ./deliverables --project project-demo --json
@@ -188,7 +219,8 @@ so later edits or removal of the source do not change an already queued upload.
 
 Drive destinations are `BellOx/archive/<name>-<content-hash>` for files and
 `BellOx/archive/<name>-<content-hash>.tar.gz` for folders. `--project PROJECT_ID`
-inserts that ID between `archive` and the uploaded name. The ID starts with a
+inserts that ID between `archive` and the uploaded name. GitHub uses the same
+names under `.bellox/archive` in the selected repository and pinned branch. The ID starts with a
 letter or digit and contains only letters, digits, underscores and hyphens,
 up to 128 characters. It groups the archive without creating a local Project.
 The saved BellOx folder ID is reused, including after a rename or move. Names
@@ -231,12 +263,22 @@ ordered by snapshot creation time. Its `BackupQueueOptions.keepLast` setting
 accepts a positive integer. User-facing configuration wiring is still pending;
 there is no retention-setting command or flag yet.
 
-Only a local successful-create receipt grants removal eligibility. The account,
+Only a local successful-create receipt grants removal eligibility. On Drive, the account,
 current backup folder, file ID, name, type and owner must still match; complete
 metadata is required and checked again just before trashing. Removal goes
 through the adapter into Drive's trash. It does not permanently delete files.
 Failures are recorded and retried, and a lost trash reply is reconciled without
 repeating a completed removal.
+
+On GitHub, the repository ID, pinned branch, exact snapshot path and recorded
+blob SHA must still match. Retention removes that file from the branch tip with
+a new commit; **older commits still contain the bytes**. This is snapshot-list
+retention, not erasure or repository-size reclamation. BellOx does not rewrite Git
+history. Failed or dropped deletes are retried. A content 404 does not prove a
+completed deletion: the receipt stays eligible for rechecking on later passes.
+After a lost delete reply, an absent file is left alone; if it reappears with the
+same recorded SHA, it is eligible again. Only a successful DELETE response marks
+the GitHub receipt retired. Finished-work archives never enter the snapshot quota.
 
 Unknown files, moved or renamed snapshots, incomplete metadata and uploads
 reconciled after a lost create response are preserved. Those files do not count
@@ -249,8 +291,10 @@ older snapshots. Local upload history remains even when retention trashes a file
 On the new machine:
 
 1. Install BellOx and its Google prerequisites. Use [Google setup](GOOGLE.md#how-you-sign-in)
-   and select the same account that owns the snapshots. Backup never starts a
-   sign-in flow itself.
+   and select the same account that owns the snapshots. For GitHub, recover the
+   named credential/key and select the same private repository with `backup store
+   github --repository OWNER/REPO --credential NAME`. Backup never starts a sign-in
+   flow itself.
 2. Stop the local BellOx runtime, backup worker and any other writers. Restore
    does not stop them for you.
 3. List snapshots and choose an ID. Choose a missing or empty destination with
