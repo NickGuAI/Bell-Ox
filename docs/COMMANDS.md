@@ -244,8 +244,8 @@ Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML a
 | --- | --- | --- | --- |
 | `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): `bellox setup` is the whole first run: local server, terminal sign-in, coding agents, Google through gwscli, BellOx Drive folder, OldBlue, Hub copy. Runs inside Codex with `--json`. No GitHub, TickTick or tracker. |
 | `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gwscli; the user runs its sign-in ([GOOGLE.md](GOOGLE.md)). One sign-in serves the Hub, comments and Drive. |
-| `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gwscli and the coding agents instead of gog, gh and TickTick. |
-| `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. |
+| `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gwscli instead of gog, gh and TickTick, with no task tracker or account link. Checking the coding agents is still to come. |
+| `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. By name it also checks `github` and `ticktick`, which `bellox setup` still connects. |
 | `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | Not in BellOx: work arrives as Docs comments. |
 
 ## Service, schedules and server

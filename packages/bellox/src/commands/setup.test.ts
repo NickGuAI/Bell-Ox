@@ -726,36 +726,40 @@ describe("the place of each Project's tasks", () => {
 });
 
 describe('bellox integration', () => {
-  it('lists each state and the tracker without changing anything', async () => {
-    await install('gh', 'ticktick', 'brew', 'npm');
-    await signIn('ticktick');
-    const { status, report } = runJson(['integration', 'list']);
-    expect(status).toBe(0);
-    expect(report.integrations.map(({ name, state: integrationState }: Record<string, string>) => [name, integrationState])).toEqual([
-      ['google-workspace', 'not-installed'],
-      ['github', 'not-signed-in'],
-      ['ticktick', 'ready'],
-    ]);
-    expect(report.integrations[0]).not.toHaveProperty('skillInstalled');
-    expect(report.tracker).toBeNull();
-    expect(report.nextSteps[0]).toBe('Run `bellox setup google-workspace` to install gwscli and its usage skill.');
-    expect(report.nextSteps.at(-1)).toBe(linkStep);
-    expect((await calls()).filter(([tool]) => tool === 'brew' || tool === 'npm')).toEqual([]);
-    expect(existsSync(path.join(home, '.claude'))).toBe(false);
-    expect(existsSync(machineSettings())).toBe(false);
-
+  it('lists and checks Google Workspace only, without gh, TickTick or the account settings, and changes nothing', async () => {
+    await install('brew', 'npm');
+    const google = { name: 'google-workspace', title: 'Google Workspace', tool: 'gwscli' };
+    const empty = runJson(['integration', 'list']);
+    expect(empty).toMatchObject({ status: 0, report: {
+      status: 'action-required',
+      integrations: [{ ...google, state: 'not-installed' }],
+      nextSteps: ['Run `bellox setup google-workspace` to install gwscli and its usage skill.'],
+    } });
+    expect(empty.report).not.toHaveProperty('tracker');
     const text = run(['integration', 'list']);
     expect(text.status).toBe(0);
-    expect(text.stdout).toContain('ticktick          ticktick  ready');
+    expect(text.stdout).toContain('google-workspace  gwscli    not installed');
+    expect(text.stdout).not.toMatch(/github|ticktick|Task tracker|account control/);
+    expect(runJson(['integration', 'check']).status).toBe(2);
 
+    // Ready once gwscli names the signed-in account, with neither gh nor TickTick on this machine.
+    await install('gwscli');
+    await signIn('gwscli');
+    expect(runJson(['integration', 'check'])).toMatchObject({ status: 0, report: { status: 'ready', nextSteps: [] } });
+
+    // gh and TickTick signed in and a tracker kept with the account change nothing: none of them is consulted.
+    await install('gh', 'ticktick');
+    await signIn('gh', 'ticktick');
     await startAccount({ taskTracker: 'github' });
-    const linked = runJson(['integration', 'list']);
-    expect(linked.report.tracker).toBe('github');
-    expect(linked.report.nextSteps).not.toContain(linkStep);
-    expect((await account()).requests).toEqual(['GET /v1/account/settings']);
+    expect(runJson(['integration', 'list'])).toEqual({ status: 0, stderr: '', report: { status: 'ready', integrations: [{ ...google, state: 'ready' }], nextSteps: [] } });
+    expect(await calls()).toEqual([['gwscli', 'people', 'get_user_profile'], ['gwscli', 'people', 'get_user_profile']]);
+    expect((await account()).requests).toEqual([]);
+    expect(existsSync(path.join(home, '.claude'))).toBe(false);
+    expect(existsSync(machineSettings())).toBe(false);
   }, 60_000);
 
   it('checks one integration and exits 0 only when it is ready', async () => {
+    // By name, check still takes github and ticktick: the usage skills that setup installs for them run it.
     await install('ticktick', 'gwscli');
     expect(runJson(['integration', 'check', 'ticktick'])).toMatchObject({ status: 2, report: { status: 'action-required' } });
     await signIn('ticktick');

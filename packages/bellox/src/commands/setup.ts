@@ -375,10 +375,11 @@ function placeStep(tracker: Tracker, project: Project): string {
 /** Prints the result and returns the exit status: 0 ready, 2 the User must act. */
 function report(results: Result[], options: {
     json: boolean;
-    tracker: Tracker | null;
+    /** Left out when the report has no task tracker: bellox integration. */
+    tracker?: Tracker | null;
     /** false when the account settings could not be read. */
     trackerKnown?: boolean;
-    trackerStep: boolean;
+    trackerStep?: boolean;
     installAttempted: boolean;
     skillProviders?: string[];
     moreSteps?: string[];
@@ -398,7 +399,7 @@ function report(results: Result[], options: {
                 ...(skillInstalled === undefined ? {} : { skillInstalled }),
                 ...(skillError ? { skillError } : {}),
             })),
-            tracker: options.tracker,
+            ...(options.tracker === undefined ? {} : { tracker: options.tracker }),
             ...(options.skillProviders ? { skillProviders: options.skillProviders } : {}),
             nextSteps: steps,
         }));
@@ -406,9 +407,10 @@ function report(results: Result[], options: {
         const lines = [
             `${'Integration'.padEnd(18)}${'Tool'.padEnd(10)}State`,
             ...results.map(({ integration, check }) => `${integration.name.padEnd(18)}${integration.tool.padEnd(10)}${STATE_LABELS[check.state]}`),
-            '',
-            `Task tracker: ${options.tracker ?? (options.trackerKnown === false ? 'unknown' : 'not chosen')}`,
         ];
+        if (options.tracker !== undefined) {
+            lines.push('', `Task tracker: ${options.tracker ?? (options.trackerKnown === false ? 'unknown' : 'not chosen')}`);
+        }
         if (options.skillProviders && results.some((result) => result.skillInstalled)) {
             lines.push(`Usage skills installed for: ${options.skillProviders.join(', ')}`);
         }
@@ -483,10 +485,12 @@ Usage:
 
 ${INTEGRATION_NAMES}
 
-list runs each tool's own check and shows each integration as ready, not signed
-in or not installed, with the task tracker and the next steps. It always exits 0.
-check does the same for NAME, or for every integration, and exits 0 only when
-they are ready, otherwise 2. Neither changes anything.
+list shows Google Workspace, the integration BellOx needs, as ready, not
+signed in or not installed, with the next steps, from gwscli's own check. It
+runs neither gh nor ticktick, reads no account settings and always exits 0.
+check does the same, or checks NAME, and exits 0 only when it is ready,
+otherwise 2; github and ticktick are the tools bellox setup also connects.
+Neither changes anything.
 Set an integration up with: bellox setup NAME`;
 
 const TRACKER_HELP = `bellox tracker - Show the task tracker chosen for the account
@@ -686,19 +690,11 @@ export async function handleIntegrationCommand(args: string[]): Promise<void> {
         if (extra.length > 0 || (action === 'list' && name !== undefined)) {
             throw new Error(`Usage: bellox integration ${action === 'list' ? 'list' : 'check [NAME]'} [--json]`);
         }
-        const selected = select(action === 'check' ? name : undefined);
-        const [checks, account] = await Promise.all([
-            Promise.all(selected.map((integration) => integration.check())),
-            tryAccountSettings(),
-        ]);
-        const status = report(selected.map((integration, index) => ({ integration, check: checks[index] })), {
-            json,
-            tracker: trackerOf(account.settings),
-            trackerKnown: account.settings !== undefined,
-            trackerStep: action === 'list' && account.settings !== undefined,
-            installAttempted: false,
-            moreSteps: action === 'list' && !account.settings ? [linkStep(account.reason)] : [],
-        });
+        // BellOx needs Google Workspace only. GitHub and TickTick are checked by name, for the
+        // usage skills that setup still installs; neither they nor the task tracker are listed.
+        const selected = select(name ?? 'google-workspace');
+        const checks = await Promise.all(selected.map((integration) => integration.check()));
+        const status = report(selected.map((integration, index) => ({ integration, check: checks[index] })), { json, installAttempted: false });
         process.exitCode = action === 'check' ? status : 0;
     });
 }

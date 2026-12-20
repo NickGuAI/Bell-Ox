@@ -153,10 +153,11 @@ documents.
 
 ## Integrations
 
-The imported setup/integration commands retain their GitHub and tracker
-behavior. Google Workspace goes through gwscli: bellox setup google-workspace
-installs it and starts its one sign-in for the commands BellOx runs. Setup is
-not yet the complete BellOx Hub and role onboarding workflow. Use command help
+The imported setup command retains its GitHub and tracker behavior. Google
+Workspace goes through gwscli: bellox setup google-workspace installs it and
+starts its one sign-in for the commands BellOx runs. bellox integration list
+shows Google Workspace only; check NAME also takes github and ticktick. Setup
+is not yet the complete BellOx Hub and role onboarding workflow. Use command help
 and report missing sign-in or account-control steps.
 
 Automations, context and session tools operate within this installation.
