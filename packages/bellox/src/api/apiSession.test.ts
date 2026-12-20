@@ -178,6 +178,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.stubEnv('BELLOX_ATTACHMENT_ORIGINS', undefined);
         mockShouldReconnect.mockReturnValue(true);
         mockAxiosGet.mockResolvedValue({ data: { messages: [], hasMore: false } });
         testHappyHerdHomeDir = mkdtempSync(join(tmpdir(), 'happyherd-api-session-'));
@@ -220,6 +221,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     });
 
     afterEach(() => {
+        vi.unstubAllEnvs();
         vi.useRealTimers();
         vi.restoreAllMocks();
         rmSync(testHappyHerdHomeDir, { recursive: true, force: true });
@@ -1004,6 +1006,44 @@ describe('ApiSessionClient v3 messages API migration', () => {
             expect(usageCalls[0][1]).toMatchObject(report);
         });
         await waitForCheck(() => expect(outbox.load()).toEqual([]));
+    });
+
+    it.each(['PUT', 'POST'] as const)('blocks unselected external %s uploads before sending any blob', async (method) => {
+        const client = new ApiSessionClient('fake-token', session);
+        mockAxiosPost.mockResolvedValue({ data: { ref: 'synthetic-blob', uploadUrl: 'https://storage.example/blob', method } });
+        await expect(client.uploadImageAttachmentEnvelope({ data: new Uint8Array([1]), name: 'image.png', mimeType: 'image/png' }, 'agent')).rejects.toThrow('External attachment storage is disabled');
+        expect(mockAxiosPut).not.toHaveBeenCalled();
+        expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+        expect(mockAxiosPost.mock.calls[0][0]).toContain('https://server.test/v1/sessions/');
+        await client.close();
+    });
+
+    it.each(['PUT', 'POST'] as const)('uploads to explicitly selected storage with %s without forwarding server auth or following redirects', async (method) => {
+        vi.stubEnv('BELLOX_ATTACHMENT_ORIGINS', 'https://storage.example');
+        const client = new ApiSessionClient('fake-token', session);
+        mockAxiosPost.mockResolvedValue({ data: { ref: 'synthetic-blob', uploadUrl: 'https://storage.example/blob', method } });
+        mockAxiosPut.mockResolvedValue({ data: {} });
+        await client.uploadImageAttachmentEnvelope({ data: new Uint8Array([1]), name: 'image.png', mimeType: 'image/png' }, 'agent');
+        const calls = method === 'POST' ? mockAxiosPost.mock.calls : mockAxiosPut.mock.calls;
+        const call = calls.find(([url]) => url === 'https://storage.example/blob');
+        expect(call?.[2]).toMatchObject({ maxRedirects: 0 });
+        expect(call?.[2].headers).not.toHaveProperty('Authorization');
+        await client.close();
+    });
+
+    it('keeps attachment downloads local unless their origin is explicitly selected', async () => {
+        const client = new ApiSessionClient('fake-token', session);
+        mockAxiosPost.mockResolvedValue({ data: { downloadUrl: 'https://storage.example/blob' } });
+        await expect(client.downloadAttachment('synthetic-blob')).rejects.toThrow('External attachment storage is disabled');
+        expect(mockAxiosGet).not.toHaveBeenCalled();
+        vi.stubEnv('BELLOX_ATTACHMENT_ORIGINS', 'https://storage.example');
+        mockAxiosGet.mockResolvedValue({ data: new Uint8Array([1]) });
+        expect(await client.downloadAttachment('synthetic-blob')).toEqual(new Uint8Array([1]));
+        expect(mockAxiosGet).toHaveBeenLastCalledWith('https://storage.example/blob', expect.objectContaining({ headers: {}, maxRedirects: 0 }));
+        mockAxiosPost.mockResolvedValue({ data: { downloadUrl: 'https://server.test/blob' } });
+        await client.downloadAttachment('synthetic-blob');
+        expect(mockAxiosGet).toHaveBeenLastCalledWith('https://server.test/blob', expect.objectContaining({ headers: { Authorization: 'Bearer fake-token' }, maxRedirects: 0 }));
+        await client.close();
     });
 
     it('uploads local Claude transcript image blocks and sends file before user text', async () => {
