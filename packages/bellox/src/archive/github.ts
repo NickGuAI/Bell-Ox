@@ -48,7 +48,7 @@ function id(value: unknown): string {
 /** Shared bounded transport and repository checks for private GitHub features. */
 export function createGitHubClient(options: GitHubRepositoryOptions) {
   const { owner, repository, credentialName, credentials } = options;
-  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repository)) {
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(owner) || !/^[A-Za-z0-9_.-]{1,100}$/.test(repository) || ['.', '..'].includes(repository)) {
     throw new ArchiveError('invalid-input');
   }
   try { validateCredentialName(credentialName); } catch { throw new ArchiveError('invalid-input'); }
@@ -61,11 +61,11 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
   }
   const budget = (): Budget => ({ requests: 0, deadline: Date.now() + limits.timeoutMs });
 
-  async function request(operationName: keyof typeof documents, variables: ObjectValue, work: Budget): Promise<ObjectValue> {
+  async function transfer(url: string, method: string, body: unknown, work: Budget, accept: string, maximum: number, missing = false): Promise<{ status: number; bytes: Buffer }> {
     if (++work.requests > limits.maxRequests) throw new ArchiveError('limit');
     if (work.deadline <= Date.now()) throw new ArchiveError('timeout');
     // The store intentionally masks callback throws; return our safe failure as data instead.
-    let outcome: { data: ObjectValue; error?: never } | { error: ArchiveError; data?: never };
+    let outcome: { data: { status: number; bytes: Buffer }; error?: never } | { error: ArchiveError; data?: never };
     try {
       outcome = await credentials.withValues(new Map([['BELLOX_ARCHIVE_TOKEN', credentialName]]), async (env) => {
         const controller = new AbortController();
@@ -76,9 +76,10 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
           const token = env.BELLOX_ARCHIVE_TOKEN;
           if (!token || /[\r\n\0]/.test(token)) throw new ArchiveError('credential-unavailable');
           const pending = (async () => {
-            const response = await fetch(ENDPOINT, { method: 'POST', redirect: 'error', signal: controller.signal,
-              headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
-              body: JSON.stringify({ operationName, query: documents[operationName], variables }) });
+            const response = await fetch(url, { method, redirect: 'error', signal: controller.signal,
+              headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept, 'X-GitHub-Api-Version': '2022-11-28' },
+              ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+            if (missing && response.status === 404 && !response.redirected) { await response.body?.cancel(); return { status: 404, bytes: Buffer.alloc(0) }; }
             if (!response.ok || response.redirected) { await response.body?.cancel(); throw new ArchiveError('request'); }
             const reader = response.body?.getReader();
             if (!reader) throw new ArchiveError('response');
@@ -89,13 +90,11 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
                 const { done, value } = await reader.read();
                 if (done) break;
                 size += value.byteLength;
-                if (size > limits.maxResponseBytes) throw new ArchiveError('limit');
+                if (size > maximum) throw new ArchiveError('limit');
                 chunks.push(value);
               }
             } finally { await reader.cancel(); reader.releaseLock(); }
-            const body = object(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-            if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ArchiveError('request');
-            return object(body.data);
+            return { status: response.status, bytes: Buffer.concat(chunks) };
           })();
           const timeout = new Promise<never>((_, reject) => {
             timer = setTimeout(() => { controller.abort(); reject(new ArchiveError('timeout')); }, remaining);
@@ -109,6 +108,25 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
     return outcome.data;
   }
 
+  async function request(operationName: keyof typeof documents, variables: ObjectValue, work: Budget): Promise<ObjectValue> {
+    const response = await transfer(ENDPOINT, 'POST', { operationName, query: documents[operationName], variables }, work, 'application/json', limits.maxResponseBytes);
+    try {
+      const body = object(JSON.parse(response.bytes.toString('utf8')));
+      if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ArchiveError('request');
+      return object(body.data);
+    } catch (error) { throw error instanceof ArchiveError ? error : new ArchiveError('request'); }
+  }
+  /** Fixed repository endpoint and caller-independent origin; never follows returned URLs. */
+  async function contents(method: 'GET' | 'PUT' | 'DELETE', path: readonly string[], work: Budget,
+    options: { body?: unknown; ref?: string; raw?: boolean; missing?: boolean } = {}) {
+    if (path.length && (path[0] !== '.bellox' || path.some((part) => !part || part === '.' || part === '..' || /[/\\\p{C}]/u.test(part)))) throw new ArchiveError('scope');
+    if (!path.length && method !== 'GET') throw new ArchiveError('scope');
+    const url = new URL(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}${path.length ? '/contents/' + path.map(encodeURIComponent).join('/') : ''}`);
+    if (options.ref) url.searchParams.set('ref', options.ref);
+    return transfer(url.href, method, options.body, work, options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github.object+json',
+      options.raw ? 96 * 1024 * 1024 : limits.maxResponseBytes, options.missing);
+  }
+
   function checkRepository(value: unknown, expectedId?: string): ObjectValue {
     if (value === null) throw new ArchiveError('unavailable');
     const repo = object(value);
@@ -117,7 +135,7 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
     if (repo.isPrivate !== true || repo.visibility !== 'PRIVATE') throw new ArchiveError('not-private');
     return repo;
   }
-  return { request, checkRepository, budget, limits };
+  return { request, contents, checkRepository, budget, limits };
 }
 
 /** Resolve only the chosen private repository; Discussions need not be enabled. */

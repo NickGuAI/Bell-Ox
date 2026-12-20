@@ -2,10 +2,12 @@ import { constants } from 'node:fs';
 import { lstat, mkdir, open, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 
 export type BackupSelection = { version: 1; store: 'drive' } | {
   version: 1; store: 'github'; repository: string; repositoryId: string;
-  credentialName: string; googleAccount: string;
+  credentialName: string; googleAccount: string; branch?: string;
 };
 export const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/;
 const DEFAULT: BackupSelection = { version: 1, store: 'drive' };
@@ -13,14 +15,18 @@ export class BackupSelectionError extends Error {
   constructor() { super('Backup store settings are invalid or unsafe. Fix backup/store.json in the BellOx home.'); }
   readonly code = 'selection-damaged';
 }
+class BackupSelectionBusyError extends Error {
+  readonly code = 'selection-busy';
+  constructor() { super('Another backup selector holds backup/store.json.lock. Retry when it finishes. After an interrupted write, stop selectors before removing that lock.'); }
+}
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 function validate(value: unknown): BackupSelection {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BackupSelectionError();
   const item = value as Record<string, unknown>;
-  const fields = item.store === 'drive' ? ['version', 'store'] : ['version', 'store', 'repository', 'repositoryId', 'credentialName', 'googleAccount'];
+  const fields = item.store === 'drive' ? ['version', 'store'] : ['version', 'store', 'repository', 'repositoryId', 'credentialName', 'googleAccount', ...(item.branch === undefined ? [] : ['branch'])];
   if (item.version !== 1 || Object.keys(item).length !== fields.length || !fields.every((key) => Object.hasOwn(item, key))) throw new BackupSelectionError();
   if (item.store === 'drive') return { ...DEFAULT };
-  if (item.store !== 'github' || typeof item.repository !== 'string' || !REPOSITORY.test(item.repository)
+  if (item.store !== 'github' || (item.branch !== undefined && (typeof item.branch !== 'string' || !item.branch || item.branch.length > 255 || /[\p{C}]/u.test(item.branch))) || typeof item.repository !== 'string' || !REPOSITORY.test(item.repository)
     || ['.', '..'].includes(item.repository.split('/')[1]!)
     || typeof item.repositoryId !== 'string' || !/^[A-Za-z0-9_=-]{1,256}$/.test(item.repositoryId)
     || typeof item.credentialName !== 'string' || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(item.credentialName)
@@ -63,16 +69,31 @@ export async function readBackupSelection(home: string): Promise<BackupSelection
     throw new BackupSelectionError();
   } finally { await handle?.close(); }
 }
-/** Only nonsecret selectors are persisted, atomically, without changing queued jobs. */
-export async function writeBackupSelection(home: string, selection: BackupSelection): Promise<void> {
+/** Serialize CLI/worker writes; migrations commit only if their original selection is still current. */
+export async function writeBackupSelection(home: string, selection: BackupSelection, expected?: BackupSelection): Promise<boolean> {
   const value = validate(selection);
   const path = join(home, 'backup', 'store.json'), temporary = `${path}.${randomUUID()}.tmp`;
+  let lock;
   try {
     await directories(home, true);
+    for (let attempt = 0; !lock; attempt++) {
+      try { lock = await open(`${path}.lock`, 'wx', 0o600); }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if (attempt === 100) throw new BackupSelectionBusyError();
+        await delay(25);
+      }
+    }
+    // Network discovery happens outside this short lock. Never replace a later user choice.
+    if (expected && !isDeepStrictEqual(await readBackupSelection(home), expected)) return false;
     try { await regular(path); } catch (error) { if (!missing(error)) throw error; }
     const handle = await open(temporary, 'wx', 0o600);
     try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); } finally { await handle.close(); }
     await rename(temporary, path);
-  } catch { throw new BackupSelectionError(); }
-  finally { await rm(temporary, { force: true }).catch(() => {}); }
+    return true;
+  } catch (error) { throw error instanceof BackupSelectionBusyError ? error : new BackupSelectionError(); }
+  finally {
+    await rm(temporary, { force: true }).catch(() => {});
+    if (lock) { await lock.close(); await rm(`${path}.lock`, { force: true }); }
+  }
 }

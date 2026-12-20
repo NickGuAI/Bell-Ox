@@ -240,33 +240,35 @@ test('retry refuses mismatching remote bytes after a lost create response', asyn
   assert.deepEqual(drive.bytes.get(fileId), changed, 'the existing remote file is preserved');
 });
 
-test('GitHub selection refuses archive like now before capture or transfers; selecting Drive enables archive', async (t) => {
-  const { root, home, file, folder, drive, io } = await fixture(t);
+test('GitHub archives named files and folders without falling back to Drive', async (t) => {
+  const { root, file, folder, drive, io } = await fixture(t);
   const github = await fakeGitHub(t);
   const storeIO = { ...io, credentials: github.credentials, fetch: github.fetch };
-  const selected = await json(['store', 'github', '--repository', 'example-org/archive-a', '--credential', 'archive-token'], storeIO);
-  assert.equal(selected.code, 0);
-  assert.equal(selected.value.store, 'github');
-  const selectionCalls = github.state.calls.length;
+  assert.equal((await json(['store', 'github', '--repository', 'example-org/archive-a', '--credential', 'archive-token'], storeIO)).code, 0);
   const before = await readFile(file);
-  const now = await json(['now'], storeIO);
-  assert.equal(now.code, 1);
-  assert.equal(now.value.code, 'store-unavailable');
-  for (const paths of [[file, folder], [join(root, 'missing')]]) {
-    const result = await json(['archive', ...paths, '--project', 'project-one'], storeIO);
-    assert.deepEqual(result, now, 'the selected-store refusal precedes even source-path inspection');
-  }
-  assert.equal(drive.calls.length, 0, 'archive never falls back to Drive');
-  assert.equal(github.state.calls.length, selectionCalls, 'only selection checks the repository');
-  await assert.rejects(stat(join(home, 'backup', 'queue')), { code: 'ENOENT' });
-  assert.deepEqual(await readFile(file), before);
-
-  assert.equal((await json(['store', 'drive'], storeIO)).code, 0);
-  const archived = await json(['archive', file, '--project', 'project-one'], storeIO);
+  const archived = await json(['archive', file, folder, '--project', 'project-one'], storeIO);
   assert.equal(archived.code, 0);
-  assert.equal(archived.value.archives[0].uploaded, true);
-  assert.deepEqual(drive.bytes.get(archived.value.archives[0].destination.fileId), before);
-  assert.equal(github.state.calls.length, selectionCalls);
+  assert.ok(archived.value.archives.every((item) => item.uploaded));
+  for (const item of archived.value.archives) {
+    assert.equal(item.destination.url, `https://github.com/example-org/archive-a/blob/main/${item.destination.path}`);
+  }
+  const files = github.state.repositories[0].files;
+  assert.deepEqual(files.get(archived.value.archives[0].destination.path).bytes, before);
+  const unpacked = join(root, 'github-unpacked');
+  await mkdir(unpacked);
+  await pipeline(Readable.from(files.get(archived.value.archives[1].destination.path).bytes), extract({ cwd: unpacked }));
+  assert.equal(await readFile(join(unpacked, 'finished', 'result.txt'), 'utf8'), 'Finished result.\n');
+  const writes = github.state.calls.filter((item) => item.operationName === 'BackupPutContent').length;
+  const again = await json(['archive', file, folder, '--project', 'project-one'], storeIO);
+  assert.deepEqual(again.value.archives.map((item) => item.archiveId), archived.value.archives.map((item) => item.archiveId));
+  assert.equal(github.state.calls.filter((item) => item.operationName === 'BackupPutContent').length, writes);
+  assert.equal(drive.calls.length, 0);
+  assert.equal(github.state.repositories[1].files.size, 0);
+  assert.deepEqual(await readFile(file), before);
+  assert.equal((await json(['store', 'drive'], storeIO)).code, 0);
+  const onDrive = (await json(['archive', file, '--project', 'project-one'], storeIO)).value.archives[0];
+  assert.equal(onDrive.uploaded, true);
+  assert.deepEqual(drive.bytes.get(onDrive.destination.fileId), before);
 });
 
 test('GitHub selection pauses a pending archive and Drive selection resumes its captured upload', async (t) => {
@@ -281,11 +283,10 @@ test('GitHub selection pauses a pending archive and Drive selection resumes its 
   const github = await fakeGitHub(t);
   const storeIO = { ...io, credentials: github.credentials, fetch: github.fetch };
   assert.equal((await json(['store', 'github', '--repository', 'example-org/archive-a', '--credential', 'archive-token'], storeIO)).code, 0);
-  const selectionCalls = github.state.calls.length;
   drive.calls.length = 0;
   const accounts = [];
   const worker = startBackupWorker({
-    home, intervalMs: 3_600_000, queue: { now: () => Date.now() + 61_000 },
+    home, credentials: github.credentials, fetch: github.fetch, intervalMs: 3_600_000, queue: { now: () => Date.now() + 61_000 },
     gwscliFor: (account) => { accounts.push(account); return drive.gwscli; },
   });
   t.after(() => worker.stop());
@@ -303,5 +304,5 @@ test('GitHub selection pauses a pending archive and Drive selection resumes its 
   assert.deepEqual(accounts, ['owner@example.com']);
   assert.deepEqual(drive.bytes.get(status.lastSuccess.fileId), original);
   assert.equal(drive.uploads, 2);
-  assert.equal(github.state.calls.length, selectionCalls);
+  assert.equal(github.state.calls.some((item) => item.operationName === 'BackupPutContent'), false);
 });

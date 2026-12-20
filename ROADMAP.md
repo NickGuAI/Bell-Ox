@@ -9,7 +9,7 @@ Status as of 20 December 2026. This file is the plan of record. It is written be
 3. **Native Codex.** BellOx can be set up inside a Codex environment. It creates the OldBlue session and one session per project manager, and managers start Codex sessions to carry out tasks.
 4. **Google Workspace first.** Google's official Workspace CLI is the only Google route. Work is dispatched by comments in Google Docs. The Hub's README lists who may trigger an agent. By default only the owner can. Mentioning a person adds them, and a background job updates the list.
 5. **Hub template.** Based on the Hub used with HappyHerd. A template that anyone can copy. After setup, OldBlue copies it and hands the user the link.
-6. **Memory.** The memory system that HappyHerd Commanders use, extracted for OldBlue and project managers. Local Markdown files. Asynchronous backup to, and restore from, one BellOx folder in the user's Google Drive, with the same Google sign-in. No dependence on the user's GitHub and no FUSE mount. GitHub as a second store comes later.
+6. **Memory.** The memory system that HappyHerd Commanders use, extracted for OldBlue and project managers. Local Markdown files. Asynchronous backup to, and restore from, one BellOx folder in the user's Google Drive, with the same Google sign-in. No dependence on the user's GitHub and no FUSE mount. A private GitHub repository is an optional second store.
 7. **Release.** This repository holds the tool, the onboarding instructions, the memory system, the skills with their documents, and the Hub template. A run on a clean machine, from install to a reply dispatched by a Docs comment, is required before a release. The release, README, onboarding and Hub handover are kept in step.
 8. **HappyHerd.** No migration for now. HappyHerd points its users to BellOx. Usage tracking and default uploads are removed from HappyHerd, and that is stated.
 
@@ -41,7 +41,7 @@ flowchart LR
     E --> O["o UWA<br/>agents' private archive"]
     F --> O
     N --> O
-    I -.-> LATER["Later: GitHub<br/>as a second store"]
+    I --> GITHUB["Optional GitHub<br/>as a second store"]
 ```
 
 | # | Task point | Status | Merged change | Starts from |
@@ -62,7 +62,7 @@ flowchart LR
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In review | [#27](https://github.com/NickGuAI/Bell-Ox/pull/27); open: [#72](https://github.com/NickGuAI/Bell-Ox/pull/72) (comments keep the saved Vercel project) | Nothing in HappyHerd yet |
 | n | Credentials: [details below](#n-credentials) | In progress | [#4](https://github.com/NickGuAI/Bell-Ox/pull/4) (Sheet command handler), [#26](https://github.com/NickGuAI/Bell-Ox/pull/26) (CLI registration), [#44](https://github.com/NickGuAI/Bell-Ox/pull/44) (the shared Google selection) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
 | o | UWA, the agents' private archive: [design and commands](docs/UWA.md) | Implemented; offline launch verified | [Design #20](https://github.com/NickGuAI/Bell-Ox/pull/20), [client #22](https://github.com/NickGuAI/Bell-Ox/pull/22), [public #23](https://github.com/NickGuAI/Bell-Ox/pull/23), [launch #24](https://github.com/NickGuAI/Bell-Ox/pull/24); command registration in this change | Workspace input/review, private verified Q&A reuse and guarded public reads; customer repository and named Google-backed credential setup remain prerequisites |
-| 8 | GitHub as a second store | In progress | – | Store selection and private repository checks; transfers, retention and retry remain pending |
+| 8 | GitHub as a second store | Implemented; offline verified | Store selection [#63](https://github.com/NickGuAI/Bell-Ox/pull/63); transfers in this change | Private repository snapshots and finished-work archives, checked restore, shared retry/retention and Drive switching; [limits](docs/BACKUP.md#choose-a-store) |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
 
@@ -134,7 +134,7 @@ in CI. This is separate from original step 8, GitHub as a second file store.
 | 5 Who may trigger: the Hub README list, adding by mention | g | |
 | 6 Memory for OldBlue and project managers | h | |
 | 7 Drive storage: one BellOx folder for backup and archived artifacts | i | The folder itself comes in (e). |
-| 8 GitHub as a second store | In progress | Store selection is implemented; GitHub transfers remain pending. See [backup](docs/BACKUP.md#choose-a-store). |
+| 8 GitHub as a second store | Implemented; offline verified | Private repository transfers, listing, checked restore, archives and shared retry/retention. See [backup](docs/BACKUP.md#choose-a-store). |
 | 9 Skills and their documents in this repository | f | Personal details are removed first. |
 | 10 Clean-machine run | k | |
 | 11 Hub template copied at setup | f | |
@@ -152,7 +152,7 @@ Task point o also has no earlier step; its launch was approved on 19 December 20
 | 3 Native Codex | b (Codex runner), c (setup inside Codex), f (OldBlue and manager sessions; managers start Codex workers). |
 | 4 Google Workspace first | e; f (the comment watcher, and replies in the Docs thread); g; n (the `credentials` Sheet in the BellOx Drive folder). |
 | 5 Hub template | f. |
-| 6 Memory | h, i; the same Google sign-in from e; GitHub later. |
+| 6 Memory | h, i; the same Google sign-in from e; optional GitHub file storage in step 8. |
 | 7 Release | 0, a, f, k, m. m gives the user a result to open and review. |
 | 8 HappyHerd | l; d holds BellOx itself to the same policy. |
 

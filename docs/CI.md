@@ -117,7 +117,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
 | k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
-| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, and starts, registers, checks and stops the daemon. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
+| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, reads `access list`, checks two one-shot watcher polls refuse an unmarked human without a PM and an unlisted author without sending or posting, and starts, registers, checks and stops the daemon. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -129,7 +129,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| m. HTML artifacts | `packages/bellox/src/artifacts/` | vercel is found and checked (missing, too old, signed out) before anything runs; on Windows its `.cmd` shim gets only arguments that `cmd.exe` cannot misread. Publish makes a preview, never production, and keeps a local record; a new version keeps the comment state that a poll wrote meanwhile. Comments are returned once across polls, replies and resolves reach vercel unchanged, and a thread ID can never become an option. The `bellox artifact` commands print text or one JSON document, report each failure with a code, and exit 2 on wrong usage; `bellox artifact` in the router passes its arguments through and exits with the command's code. | `packages/bellox/src/artifacts/vercel.test.mjs`, `packages/bellox/src/artifacts/publish.test.mjs`, `packages/bellox/src/artifacts/comments.test.mjs`, `packages/bellox/src/artifacts/command.test.mjs`, `packages/bellox/src/index.artifact.test.ts` |
+| m. HTML artifacts | `packages/bellox/src/artifacts/` | vercel is found and checked (missing, too old, signed out) before anything runs; on Windows its `.cmd` shim gets only arguments that `cmd.exe` cannot misread. Publish makes a preview, never production, and keeps a local record; a new version keeps the comment state that a poll wrote meanwhile. Comments are returned once across polls, replies and resolves reach vercel unchanged, and a thread ID can never become an option. Launcher tests prove comments, replies and resolves use the saved project/team from neutral and unrelated linked folders; failures retain state, wrong targets are refused, and temporary contexts are cleaned up and isolated across concurrent calls. A team-only Vercel double proves every reply/resolve first inspects the exact thread and rejects missing or mismatched thread/project identity before writing, including closing replies. The `bellox artifact` commands print text or one JSON document, report each failure with a code, and exit 2 on wrong usage; `bellox artifact` in the router passes its arguments through and exits with the command's code. | `packages/bellox/src/artifacts/vercel.test.mjs`, `packages/bellox/src/artifacts/publish.test.mjs`, `packages/bellox/src/artifacts/comments.test.mjs`, `packages/bellox/src/artifacts/command.test.mjs`, `packages/bellox/src/artifacts/targeting.test.mjs`, `packages/bellox/src/index.artifact.test.ts` |
 
 ### n. Credentials
 
@@ -137,11 +137,11 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | --- | --- | --- | --- |
 | n. Credentials | `packages/bellox/src/credentials/` | Offline fake Google tests on every OS/Node matrix entry prove local authenticated encryption, private folder/Sheet checks, names-only listing, deletion, real-child environment injection, safe errors, and refusal of missing/wrong keys, damaged rows, duplicate Sheets and unsafe key files. The command handler reads stdin or a hidden prompt, restores terminal state, passes values only in the child environment, inherits child stdin/stdout/stderr, preserves exit status and reports safe text or JSON; the JSON status follows child output. Invalid arguments never echo input values. The handler reads the shared Google selection, checks its account through gwscli and locates the Sheet inside its saved folder ID without a separate folder search. All four operations return `setup-required` for missing selection or `failed` for a damaged record before any Google call or value input; the damaged record is preserved and errors contain recovery instructions without raw record content. Router tests prove Sheet-specific help, safe JSON usage errors and one-line JSON setup errors, with no CLI argument log or sync-server credential access. [Credentials](CREDENTIALS.md) documents the commands, key location and protection limits. | `packages/bellox/src/credentials/store.test.mjs`, `packages/bellox/src/credentials/command.test.mjs`, `packages/bellox/src/credentials/input.test.mjs`, `packages/bellox/src/credentials/router.test.mjs`, `packages/bellox/src/credentials/selection.test.mjs` |
 
-### 8. GitHub backup store selection
+### 8. GitHub backup store
 
 | Point | Source | Proof | Tests |
 | --- | --- | --- | --- |
-| 8. Backup destination selection | `packages/bellox/src/backup/`, `packages/bellox/src/archive/` | Offline tests prove Drive defaults without GitHub credentials or calls, private repository selection with a pinned ID and named credential, public/internal and foreign-response refusal, strict arguments, safe local settings, read-only named credential lookup through fake Google, paused worker passes with no Drive fallback, and switching back to resume and restore an existing Drive job. The archive's bounded transport is shared; the repository check does not require Discussions. Existing Drive and archive tests remain unchanged. GitHub transfers are not claimed by this step. | `packages/bellox/src/backup/selection.test.mjs`, `packages/bellox/src/archive/github.test.mjs` |
+| 8. GitHub backup store | `packages/bellox/src/backup/`, `packages/bellox/src/archive/` | Offline command tests reuse the two-repository HTTP stand-in for snapshot upload/list/checked restore and finished-work files/folders. Public, internal, mismatched and changed repository identities, changed branches, foreign metadata, symlinks, redirects, corrupt bytes and truncated listings fail closed with no Drive fallback. A fresh privacy check precedes every mutation. Durable jobs retry original bytes after offline capture or lost replies; retention retries dropped deletes, preserves changed or unowned files, and rechecks receipts after transient 404s or lost delete replies. A restarted queue converges to keepLast=1 after a false 404. Concurrent selection writes have one conditional winner, and a paused branchless worker migration cannot replace a later explicit Drive choice or redirect its next archive. Archive links encode branch and filename. Generic store tests cover default/configurable quota, kind/identity isolation and legacy Drive jobs. Selection uses read-only named credentials and pins the default branch; Drive defaults need no GitHub credentials/calls, and switching back resumes/restores its jobs. Core Drive tests are unchanged; UWA regression tests exercise the shared bounded transport. | `packages/bellox/src/backup/selection.test.mjs`, `packages/bellox/src/backup/store.test.mjs`, `packages/bellox/src/backup/githubStore.test.mjs`, `packages/bellox/src/backup/archive-command.test.mjs`, `packages/bellox/src/archive/github.test.mjs` |
 
 ### o. UWA, agents' archive
 
@@ -379,8 +379,13 @@ TCP/UDP rejected by a Node preload and a stand-in `gwscli` on PATH. The guard
 records even caught network errors and is test instrumentation, not an OS sandbox. It uses the bundled local
 server and actual CLI processes for setup, account enrollment, Drive folder
 creation, `hub ensure` copying the template and filling its tabs, `hub show --json`
-reading the saved Hub ID/account without another Google call, and daemon
-registration, status and shutdown.
+reading the saved Hub ID/account without another Google call, `access list`
+reading the README allowlist, and two `hub watch --once` polls of unmarked human
+comments. With no PM registered, the allowed comment must report
+`no-project-manager`; an unlisted author must report `author-not-allowed`.
+Neither poll may queue a request, post a reply or start a daemon. The watcher
+must keep one private journal with the comment anchors and no requests.
+The run then checks daemon registration, status and shutdown.
 
 The run reuses the clean-install filesystem guard and the packed-home
 installation pattern. It requires every covered step, reports elapsed time and
@@ -395,12 +400,12 @@ The Hub copy uses `bellox hub ensure` after Drive ensure; bare account setup
 does not perform Google Workspace setup. The run checks the create request,
 tab updates, owner mention and private completed Hub record.
 
-PM creation, Hub comment pickup, a stand-in provider reply,
-thread posting, memory and queued backup assertions are separate follow-up
-slices as those product commands reach main. They are not skipped cases in this
-initial run and are not claimed as covered here. This harness does not invoke
-`bellox hub watch` or `bellox pm create`; their command dependencies must land
-before those steps are added.
+PM creation, delivery of an authorized comment to its intended PM, a stand-in
+provider answer, a same-thread reply beginning with the role's `-agent:` label,
+memory and queued backup assertions remain follow-up slices. The refusal checks
+above do not establish that full journey. No PM/session record is seeded to
+stand in for the missing creation command. Only `hub watch --once` is used;
+the harness does not create a schedule.
 
 ## Clean installation and first use
 
