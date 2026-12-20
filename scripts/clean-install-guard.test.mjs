@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const guard = fileURLToPath(new URL('clean-install-guard.cjs', import.meta.url));
 
@@ -86,4 +87,65 @@ test('write guard rejects a symlink escape and permits an aliased allowed root',
   assert.equal(permitted.status, 0, permitted.stderr);
   assert.equal(readFileSync(join(allowed, 'new'), 'utf8'), 'ok');
   assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1);
+});
+
+test('Windows drive and UNC namespace aliases keep prefix writes allowed and home writes denied', () => {
+  // Exercise the real guard with Windows path rules on every host. The fake
+  // filesystem models realpath preserving the namespace of an existing parent.
+  for (const prefix of [String.raw`D:\fixture\prefix`, String.raw`\\server\share\fixture\prefix`]) {
+    const home = win32.join(win32.dirname(prefix), 'home');
+    const sibling = prefix + '-sibling';
+    const namespace = value => win32.toNamespacedPath(value).toLowerCase();
+    const existing = new Set([prefix, home, sibling].map(namespace));
+    const writes = [], violations = [];
+    const fs = {
+      promises: {},
+      openSync: () => 1,
+      appendFileSync: (_fd, message) => violations.push(message),
+      writeFileSync: value => writes.push(value),
+      realpathSync(value) {
+        if (namespace(value) === namespace(win32.join(prefix, 'escape'))) return win32.toNamespacedPath(home);
+        if (existing.has(namespace(value))) return value;
+        throw Object.assign(new Error('missing fixture path'), { code: 'ENOENT' });
+      },
+    };
+    runInNewContext(readFileSync(guard, 'utf8'), {
+      require: name => ({ 'node:fs': fs, 'node:path': win32,
+        'node:module': { syncBuiltinESMExports() {} }, 'node:url': { fileURLToPath } })[name],
+      process: { platform: 'win32', env: { BELLOX_WRITE_ROOTS: JSON.stringify([prefix]), BELLOX_WRITE_LOG: 'fixture.log' } },
+      URL, Buffer,
+    });
+    const target = win32.join(prefix, 'node_modules', 'bellox', 'node_modules', 'socket.io', 'new.js');
+    fs.writeFileSync(win32.toNamespacedPath(target), 'ok');
+    fs.writeFileSync(target.toUpperCase(), 'ok');
+    assert.equal(writes.length, 2);
+    for (const target of [win32.join(home, '.bellox', 'new'), win32.join(sibling, 'new'), win32.join(prefix, 'escape', 'new')]) {
+      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    }
+    assert.equal(writes.length, 2, 'denied paths must never reach the filesystem');
+    assert.equal(violations.length, 3);
+  }
+});
+
+test('native Windows namespaced global install paths permit writes and cleanup but reject home and junction escapes', {
+  skip: process.platform !== 'win32',
+}, t => {
+  const { allowed, outside, log, run } = fixture(t);
+  symlinkSync(outside, join(allowed, 'escape'), 'junction');
+  const result = run(`
+    import assert from 'node:assert/strict';
+    import { join, toNamespacedPath } from 'node:path';
+    const target = toNamespacedPath(join(allowed, 'node_modules', 'bellox', 'node_modules', 'socket.io'));
+    fs.mkdirSync(target, { recursive: true });
+    await fs.promises.writeFile(join(target, 'new.js'), 'ok');
+    fs.rmSync(target, { recursive: true });
+    assert.equal(fs.existsSync(target), false);
+    for (const target of [join(outside, '.bellox', 'new'), allowed + '-sibling', join(allowed, 'escape', 'new')]) {
+      assert.throws(() => fs.mkdirSync(toNamespacedPath(target), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    }
+  `);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(existsSync(join(outside, '.bellox')), false);
+  assert.equal(existsSync(join(outside, 'new')), false);
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 3);
 });

@@ -18,7 +18,9 @@ function canonical(value) {
   for (;;) {
     try {
       const resolved = path.join(realpath(current), ...tail);
-      return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+      // npm's Windows rollback uses extended-length paths. Compare roots and
+      // writes in the same namespace, retaining realpath's junction resolution.
+      return process.platform === 'win32' ? path.toNamespacedPath(resolved).toLowerCase() : resolved;
     } catch (error) {
       if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
       const parent = path.dirname(current);

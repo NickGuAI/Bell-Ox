@@ -407,7 +407,10 @@ that accepts only `--help`, so no installed provider or account is used.
 It checks that the fixture home matches its baseline after each install and
 version query, then verifies help, account-free doctor, seeded guides and no login.
 A Node preload guard rejects and records writes outside the allowed locations,
-including promise APIs and symbolic-link escapes. During the CLI checks only
+including promise APIs and symbolic-link escapes. On Windows it compares both
+allowed roots and write paths in the same long-path namespace, including npm's
+`prefix/node_modules` layout; this does not grant writes to the fixture home.
+During the CLI checks only
 `~/.bellox` is writable through those APIs; home and working-directory snapshots
 also catch unexpected files. This verifies the tested commands, not a kernel
 sandbox or arbitrary native-program behavior. Uninstall removes the package and
