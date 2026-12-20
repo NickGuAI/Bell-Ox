@@ -66,8 +66,8 @@ State words are those of [docs/COMMANDS.md](../docs/COMMANDS.md). No command wor
 | `bellox session send`, `bellox session inspect` | Send a job from a file; read a session's recent messages | As is |
 | `bellox session side-chat create` | Start a worker or reviewer from the PM's session | Adapted (j): a CPU and memory check runs before the start |
 | `bellox session side-chat status`, `close` | Follow a worker or reviewer; close it | As is |
-| `bellox automation create` | The PM's comment and follow-up schedules | Adapted (h): a schedule belongs to a role, not to a Commander |
+| `bellox automation create` | The PM's comment and follow-up schedules | Adapted (h): `--role` names the role a schedule belongs to |
 | `bellox automation history` | Proof that a schedule ran | As is |
-| `bellox memory show`, `bellox memory reflect` | What OldBlue or a PM remembers | New (h), not built yet |
+| `bellox memory show`, `bellox memory reflect` | What OldBlue or a PM remembers | New (h) |
 
 The working detail goes into three skills in `skills/` of this repository: `bellox-project-manager` for a PM's daily work, `bellox-coordinator` for starting, accepting and closing workers, and `bellox-brief-and-acceptance` for the brief and the acceptance check.

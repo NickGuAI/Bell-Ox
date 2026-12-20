@@ -28,11 +28,11 @@ Load when you create, change, repair or check a schedule. Do not load for ordina
 bellox automation create --name "<Project> PM follow-up" --kind scheduled \
   --instruction "<instruction, below>" --schedule "0 9,13,17 * * 1-5" \
   --timezone <IANA timezone> --workspace <absolute path> --rail codex \
-  --tag pm --tag pm:<page>
+  --role <project-id> --tag pm --tag pm:<page>
 ```
 
 - `<absolute path>` is your working folder, `<IANA timezone>` the user's timezone from your PM Doc, and `<page>` your page's tab name in lower case, with hyphens for spaces.
-- `automation create` is adapted in task point h: the schedule belongs to a role, this PM, in place of a Commander. The name of the option for that is not settled yet.
+- `--role <project-id>` gives the schedule to you, the PM of that Project (task point h).
 - The instruction names only the Project, the PM session it reminds (by session ID), the page, the PM Doc, and anything it tracks outside them, then says: load the skill `bellox-project-manager` and do its section "Your follow-up job".
 - A job is proven by its history and the records it left, not by being in the list.
 

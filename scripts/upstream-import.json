@@ -712,6 +712,10 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/agentContext/roleMemoryScope.test.ts",
+        "reason": "New BellOx test: the unchanged session loader loads only the session's own role memory, and none without a role (task point h)."
+      },
+      {
         "path": "packages/bellox/src/agentContext/sharedKnowledge.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
@@ -1017,7 +1021,11 @@
       },
       {
         "path": "packages/bellox/src/commands/automation.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. `--role` names the role a run belongs to; `--commander` stays as a hidden alias (task point h)."
+      },
+      {
+        "path": "packages/bellox/src/commands/automationRole.test.ts",
+        "reason": "New BellOx test: `bellox automation` takes `--role` and its help names no Commander (task point h)."
       },
       {
         "path": "packages/bellox/src/commands/commander.test.ts",
@@ -1070,6 +1078,14 @@
       {
         "path": "packages/bellox/src/commands/machine.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "packages/bellox/src/commands/memory.test.ts",
+        "reason": "New BellOx test of `bellox memory` with synthetic role folders and a fake Python (task point h)."
+      },
+      {
+        "path": "packages/bellox/src/commands/memory.ts",
+        "reason": "New BellOx command: `bellox memory list|show|observe|reflect` (task point h, docs/MEMORY.md)."
       },
       {
         "path": "packages/bellox/src/commands/project.test.ts",
@@ -1245,11 +1261,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h)."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md)."
       },
       {
         "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
@@ -1325,7 +1341,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h)."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",

@@ -1,0 +1,146 @@
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { memoryScripts } from '@/memory/jobs';
+import { ensureRoleFolder } from '@/memory/roles';
+import { handleMemoryCommand, MEMORY_USAGE } from './memory';
+
+const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN'] as const;
+const saved = Object.fromEntries(SETTINGS.map((key) => [key, process.env[key]]));
+const packageFolder = fileURLToPath(new URL('../..', import.meta.url));
+
+let home: string;
+let output: string[];
+const temporary: string[] = [];
+
+async function folder(): Promise<string> {
+  const created = await realpath(await mkdtemp(path.join(tmpdir(), 'bellox-memory-command-')));
+  temporary.push(created);
+  return created;
+}
+
+async function seedRoles(): Promise<void> {
+  const oldblue = await ensureRoleFolder(home, { id: 'oldblue', name: 'OldBlue', workspace: path.join(home, 'work'), role: 'BellOx super agent' });
+  const project = await ensureRoleFolder(home, { id: 'project-a', name: 'Project A manager', workspace: path.join(home, 'work', 'a'), role: 'Project manager' });
+  await writeFile(oldblue.working, 'OldBlue working memory.\n');
+  await writeFile(project.working, 'Project A working memory.\n');
+  await writeFile(project.longTerm, 'x'.repeat(64 * 1024 + 1));
+}
+
+/** A PATH with only a fake `python3`, which records each run and exits with `exitCode`, and a fake `codex`. */
+async function fakeTools(exitCode: number): Promise<() => { args: string[]; env: Record<string, string | null> }[]> {
+  const bin = await folder();
+  const record = path.join(bin, 'runs.jsonl');
+  writeFileSync(path.join(bin, 'python3'), `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.includes('-c')) { process.stdout.write('3.12\\n'); process.exit(0); }
+const keys = ['HAPPYHERD_HOME_DIR', 'HAPPYHERD_CLI_BIN'];
+fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.fromEntries(keys.map((key) => [key, process.env[key] ?? null])) }) + '\\n');
+process.exit(${exitCode});
+`);
+  chmodSync(path.join(bin, 'python3'), 0o755);
+  writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 0\n');
+  chmodSync(path.join(bin, 'codex'), 0o755);
+  process.env.PATH = bin;
+  return () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
+}
+
+beforeEach(async () => {
+  home = await folder();
+  process.env.BELLOX_HOME_DIR = home;
+  for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN'] as const) delete process.env[key];
+  output = [];
+  vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  for (const key of SETTINGS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+  await Promise.all(temporary.splice(0).map((created) => rm(created, { recursive: true, force: true })));
+});
+
+describe('bellox memory', () => {
+  it('prints its usage, which names no Commander', async () => {
+    await expect(handleMemoryCommand(['--help'])).resolves.toBe(0);
+    await expect(handleMemoryCommand([])).resolves.toBe(0);
+    expect(output).toEqual([MEMORY_USAGE, MEMORY_USAGE]);
+    expect(MEMORY_USAGE).not.toMatch(/commander/i);
+    for (const command of ['list', 'show', 'observe', 'reflect']) expect(MEMORY_USAGE).toContain(`bellox memory ${command}`);
+  });
+
+  it('lists each role with its memory sizes, OldBlue first', async () => {
+    await expect(handleMemoryCommand(['list'])).resolves.toBe(0);
+    expect(output.pop()).toMatch(/^No role has a memory folder yet/);
+
+    await seedRoles();
+    await expect(handleMemoryCommand(['list', '--json'])).resolves.toBe(0);
+    const { roles } = JSON.parse(output.pop()!);
+    expect(roles.map((role: { id: string; name: string }) => [role.id, role.name])).toEqual([['oldblue', 'OldBlue'], ['project-a', 'Project A manager']]);
+    expect(roles[1].working).toMatchObject({ bytes: 26, overLoadLimit: false });
+    expect(roles[1].longTerm).toMatchObject({ bytes: 64 * 1024 + 1, overLoadLimit: true });
+
+    await expect(handleMemoryCommand(['list'])).resolves.toBe(0);
+    const table = output.pop()!.split('\n');
+    expect(table[0]).toMatch(/^Role\s+Name\s+Observations \(L1\)\s+Working \(L2\)\s+Long-term \(L3\)$/);
+    expect(table[1]).toMatch(/^oldblue\s+OldBlue\s+0 B\s+24 B\s+0 B$/);
+    expect(table[2]).toMatch(/^project-a\s+Project A manager\s+0 B\s+26 B\s+64\.0 KiB \(first 64 KiB loaded\)$/);
+  });
+
+  it("shows one role's working and long-term memory with their paths", async () => {
+    await seedRoles();
+    await expect(handleMemoryCommand(['show', 'oldblue'])).resolves.toBe(0);
+    const text = output.pop()!;
+    const memory = path.join(home, 'commanders', 'oldblue', 'agentcontext', 'memory');
+    expect(text).toContain('# OldBlue (oldblue)');
+    expect(text).toContain(`## Working memory (L2)\n${path.join(memory, '1-working-memory.md')}\n\nOldBlue working memory.`);
+    expect(text).toContain(`## Long-term memory (L3)\n${path.join(memory, '2-long-term-memory.md')}\n\n(empty)`);
+    expect(text).not.toContain('Project A');
+
+    await expect(handleMemoryCommand(['show', 'project-a', '--json'])).resolves.toBe(0);
+    expect(JSON.parse(output.pop()!)).toMatchObject({ id: 'project-a', working: { text: 'Project A working memory.\n' } });
+
+    await expect(handleMemoryCommand(['show', 'project-z'])).rejects.toMatchObject({ code: 'not-found' });
+    await expect(handleMemoryCommand(['show'])).rejects.toMatchObject({ code: 'bad-arguments' });
+  });
+
+  it('refuses unknown commands, options and extra arguments before running anything', async () => {
+    await expect(handleMemoryCommand(['forget'])).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['list', '--all'])).rejects.toMatchObject({ code: 'bad-arguments', message: expect.stringContaining("'--all'") });
+    await expect(handleMemoryCommand(['observe', '2026-12-17', '2026-12-18'])).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['reflect', '--model'])).rejects.toMatchObject({ code: 'bad-arguments' });
+  });
+
+  describe.skipIf(process.platform === 'win32')('observe and reflect', () => {
+    it('observe runs the shipped observer on the BellOx home and returns its exit code', async () => {
+      const runs = await fakeTools(3);
+      await expect(handleMemoryCommand(['observe', '--since', '2026-12-01', '--until', '2026-12-07'])).resolves.toBe(3);
+      expect(runs()).toEqual([{
+        args: ['-B', memoryScripts(packageFolder).observer, '--since', '2026-12-01', '--until', '2026-12-07'],
+        env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: null },
+      }]);
+    });
+
+    it("reflect runs the shipped reflector for every role, with this installation's bellox for its roster", async () => {
+      const runs = await fakeTools(0);
+      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '2', '--model', 'gpt-test', '--no-timeout'])).resolves.toBe(0);
+      expect(runs()).toEqual([{
+        args: ['-B', memoryScripts(packageFolder).reflector, 'weekly', '--max-concurrency', '2', '--model', 'gpt-test', '--no-timeout'],
+        env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: path.join(packageFolder, 'bin', 'bellox.mjs') },
+      }]);
+      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '4'])).rejects.toMatchObject({ code: 'bad-arguments' });
+      expect(runs()).toHaveLength(1);
+    });
+  });
+
+  it.runIf(process.platform === 'win32')('refuses the jobs on Windows with the reason', async () => {
+    await expect(handleMemoryCommand(['observe'])).rejects.toMatchObject({ code: 'unsupported-platform' });
+  });
+});

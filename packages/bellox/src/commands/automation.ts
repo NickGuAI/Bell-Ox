@@ -105,7 +105,8 @@ function inputFromFlags(flags: Flags, partial: boolean): HappyHerdAutomationCrea
   const schedule = stringFlag(flags, 'schedule', !partial);
   const timezone = stringFlag(flags, 'timezone', !partial);
   const workspace = stringFlag(flags, 'workspace', !partial);
-  const commander = stringFlag(flags, 'commander');
+  // BellOx: the run belongs to a role, OldBlue or a Project's manager. --commander is kept as a hidden alias.
+  const commander = stringFlag(flags, 'role') ?? stringFlag(flags, 'commander');
   const status = stringFlag(flags, 'status');
   const maxRetriesRaw = stringFlag(flags, 'max-retries');
   const tags = repeatedStringFlag(flags, 'tag');
@@ -150,7 +151,7 @@ Usage:
   bellox automation list [--json]
   bellox automation create --name NAME --kind scheduled|memory-maintenance \\
     --instruction TEXT --schedule CRON --timezone IANA --workspace PATH \\
-    --rail claude|codex [--commander ID|none] [--status active|paused] [--max-retries N] \\
+    --rail claude|codex [--role oldblue|PROJECT_ID|none] [--status active|paused] [--max-retries N] \\
     [--tag VALUE ...]
   bellox automation create --name NAME --kind scheduled --rail exec \\
     --executable ABSOLUTE_PATH [--argument VALUE ...] --schedule CRON \\

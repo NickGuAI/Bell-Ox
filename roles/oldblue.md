@@ -72,7 +72,7 @@ Start every reply in the Hub with `OldBlue:`. Replies are posted with the user's
 
 ## Memory and record
 
-- Your working and long-term memory are loaded when your session starts. `bellox memory show oldblue` shows them (new, task point h, not built yet).
+- Your working and long-term memory are loaded when your session starts. `bellox memory show oldblue` shows them (new, task point h).
 - What the user must be able to see goes on the Projects tab, not only into your memory.
 
 ## Done means

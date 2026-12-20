@@ -2434,7 +2434,8 @@ export async function startDaemon(): Promise<void> {
           },
           createMachineSession: async ({ machine: _target, ...options }) => spawnSession({
             ...options,
-            commanderId: parent.metadata.commanderId,
+            // BellOx: a fresh side chat is a worker or reviewer; it starts without the role, so it loads no memory.
+            commanderId: context === 'fresh' ? undefined : parent.metadata.commanderId,
             ...(effectiveLaunchSettings ? {
               permissionMode: effectiveLaunchSettings.permission ?? undefined,
               effectiveSettings: effectiveLaunchSettings,

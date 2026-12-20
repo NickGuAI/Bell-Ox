@@ -2,7 +2,7 @@
 
 OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
 
-**Status:** in progress. The [command list](COMMANDS.md#memory-drive-and-backup) marks what exists.
+**Status:** done. The two jobs, the role folders, the `bellox memory` commands and the role scope at session start are in the package. `bellox setup` adds the two schedules (task point f).
 
 ## The three layers
 
@@ -71,7 +71,7 @@ Worker or reviewer of that PM ► nothing                    starts fresh, with 
 
 A session of OldBlue or of a project manager is bound to its role and loads only that role's L2 and L3. A worker or reviewer loads no memory: it starts with `--context fresh` and knows only its brief ([roles](../roles/README.md#elephant-and-goldfish)). Its session still runs in the Project's folder, so the observer can file its evidence under that Project's L1, and what is worth keeping reaches the manager through the handoff.
 
-In HappyHerd a side chat keeps its parent's Commander and so loads that Commander's memory. BellOx starts workers without the role, so they load none.
+In HappyHerd a side chat keeps its parent's Commander and so loads that Commander's memory. This is the one behaviour BellOx changes: the daemon starts a side chat made with `--context fresh` without its parent's role, so a worker or reviewer loads no memory. A side chat that inherits the parent's conversation keeps the role.
 
 ## What runs when
 
@@ -137,3 +137,5 @@ All from HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/t
 | `packages/bellox/memory/commander-memory-cleanup/` (skill text, reflector, tests) | `.dev/skills/commander-memory-cleanup/` | One line of the skill text, so that its own contract test passes |
 | `packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py` | none; the reflector loads its patterns from this path | New, written from public token formats |
 | The session loader | `server/packages/happyherd-cli/src/agentContext/commanderContext.ts`, imported with the runtime | None |
+| The side-chat line in `packages/bellox/src/daemon/run.ts` | `server/packages/happyherd-cli/src/daemon/run.ts`, imported with the runtime | One line: a side chat made with `--context fresh` gets no role |
+| `packages/bellox/src/commands/memory.ts` (`bellox memory`) and `packages/bellox/src/memory/` (role folders, job runner) | none | New |
