@@ -69,7 +69,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **73 `happyherd` rows, before the last table.** These retain their source names for comparison with the source help: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **37 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
+- **38 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -196,8 +196,8 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
 | `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | New (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
-| `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g). |
-| `bellox access sync` | Add people mentioned with @ in the Hub to the README list now. A schedule also runs it. | `bellox access sync [--json]` | New (g). |
+| `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
+| `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one; it keeps one schedule every 5 minutes, which runs `sync --once`. |
 
 ## Memory, Drive and backup
 
