@@ -24,7 +24,7 @@ let state: string;
 
 beforeEach(async () => {
   vi.resetModules();
-  directory = await mkdtemp(path.join(tmpdir(), 'bellox-context-folder-'));
+  directory = await mkdtemp(path.join(tmpdir(), 'bellox-drive-'));
   home = path.join(directory, 'bellox-home');
   bin = path.join(directory, 'bin');
   state = path.join(directory, 'state');
@@ -75,8 +75,8 @@ async function run(args: string[], extra: Record<string, string> = {}) {
   process.exitCode = undefined;
   let stderr = '';
   try {
-    const { handleContextFolderCommand } = await import('./contextFolder');
-    await handleContextFolderCommand(args);
+    const { handleDriveCommand } = await import('./drive');
+    await handleDriveCommand(args);
   } catch (error) {
     stderr = String(error);
     process.exitCode = 1;
@@ -98,10 +98,10 @@ async function runJson(args: string[], extra: Record<string, string> = {}) {
   return { status: result.status, report: JSON.parse(result.stdout) };
 }
 
-describe('context-folder', () => {
+describe('drive', () => {
   it('shows that no folder is recorded, without calling gwscli', async () => {
     expect(await runJson(['show'])).toEqual({ status: 0, report: { name: 'BellOx', id: null, link: null, account: null } });
-    expect((await run(['show'])).stdout).toBe('BellOx: no folder is recorded yet. Run: bellox context-folder ensure --account EMAIL\nAccount: not recorded');
+    expect((await run(['show'])).stdout).toBe('BellOx: no folder is recorded yet. Run: bellox drive ensure --account EMAIL\nAccount: not recorded');
     expect(await selection()).toMatchObject({ ok: false, error: { kind: 'not-set-up' } });
     expect(await calls()).toEqual([]);
   });
@@ -148,9 +148,9 @@ describe('context-folder', () => {
   it('runs nothing until an account is chosen', async () => {
     expect(await runJson(['ensure'])).toEqual({
       status: 1,
-      report: { error: 'No Google account is selected for BellOx, so nothing was run.\nChoose the Google account: bellox context-folder ensure --account EMAIL' },
+      report: { error: 'No Google account is selected for BellOx, so nothing was run.\nChoose the Google account: bellox drive ensure --account EMAIL' },
     });
-    expect((await run(['ensure'])).stderr).toContain('bellox context-folder ensure --account EMAIL');
+    expect((await run(['ensure'])).stderr).toContain('bellox drive ensure --account EMAIL');
     expect(await calls()).toEqual([]);
   });
 
@@ -180,29 +180,35 @@ describe('context-folder', () => {
     for (const args of [['show'], ['ensure', '--account', owner]]) {
       const { status, report } = await runJson(args);
       expect(status).toBe(1);
-      expect(report.error).toMatch(/^BellOx could not read its Google selection: .*\nFix or delete .*drive-folder\.json, then run: bellox context-folder ensure --account EMAIL$/s);
+      expect(report.error).toMatch(/^BellOx could not read its Google selection: .*\nFix or delete .*drive-folder\.json, then run: bellox drive ensure --account EMAIL$/s);
     }
     expect(await calls()).toEqual([]);
     expect(await readFile(recordPath(), 'utf8')).toBe('{"id": 1}');
   });
 
   it('rejects set, a misplaced or empty --account, and unknown actions, without calling gwscli', async () => {
-    expect((await runJson(['set', '--id', 'fixture-folder'])).report.error).toBe('BellOx does not let you choose its folder. Run: bellox context-folder ensure');
-    expect((await runJson(['show', '--account', owner])).report.error).toBe('Usage: bellox context-folder show [--json]');
-    expect((await runJson(['ensure', '--account', ' '])).report.error).toBe('Usage: bellox context-folder ensure [--account EMAIL] [--json]');
-    expect(await runJson(['rename'])).toEqual({ status: 1, report: { error: 'Unknown context-folder command: rename' } });
+    expect((await runJson(['set', '--id', 'fixture-folder'])).report.error).toBe('BellOx does not let you choose its folder. Run: bellox drive ensure');
+    expect((await runJson(['show', '--account', owner])).report.error).toBe('Usage: bellox drive show [--json]');
+    expect((await runJson(['ensure', '--account', ' '])).report.error).toBe('Usage: bellox drive ensure [--account EMAIL] [--json]');
+    expect(await runJson(['rename'])).toEqual({ status: 1, report: { error: 'Unknown drive command: rename' } });
     expect(await calls()).toEqual([]);
   });
 
-  it('documents both actions in the built help and the shared guide', async () => {
-    const result = spawnSync(process.execPath, [cli, 'context-folder', '--help'], {
+  it('documents both actions in the built help and the shared guide, and no guidance names context-folder', async () => {
+    const result = spawnSync(process.execPath, [cli, 'drive', '--help'], {
       env: { ...process.env, HOME: directory, BELLOX_HOME_DIR: home }, encoding: 'utf8',
     });
     expect(result.status, result.stderr).toBe(0);
-    for (const usage of ['bellox context-folder show [--json]', 'bellox context-folder ensure [--account EMAIL] [--json]']) expect(result.stdout).toContain(usage);
+    for (const usage of ['bellox drive show [--json]', 'bellox drive ensure [--account EMAIL] [--json]']) expect(result.stdout).toContain(usage);
     expect(result.stdout).not.toContain('set --id');
-    const guide = await readFile(new URL('../agentContext/sharedKnowledgeTemplates.ts', import.meta.url), 'utf8');
-    for (const command of ['bellox context-folder show --json', 'bellox context-folder ensure --account EMAIL --json']) expect(guide).toContain(command);
-    expect(guide).not.toMatch(/\bgog\b|context-folder set/);
+    const read = (file: string) => readFile(new URL(file, import.meta.url), 'utf8');
+    const guide = await read('../agentContext/sharedKnowledgeTemplates.ts');
+    for (const command of ['bellox drive show --json', 'bellox drive ensure --account EMAIL --json']) expect(guide).toContain(command);
+    expect(guide).not.toMatch(/\bgog\b/);
+    // The command was renamed from context-folder: the router, the hints and what agents read name only bellox drive.
+    for (const file of ['../index.ts', '../google/managedFolder.ts', '../agentContext/sharedKnowledgeTemplates.ts',
+      '../agentContext/defaultAssistantTemplate.ts', '../../skills/bellox-google-workspace/SKILL.md']) {
+      expect(await read(file), file).not.toContain('context-folder');
+    }
   });
 });

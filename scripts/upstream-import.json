@@ -1088,20 +1088,20 @@
         "reason": "Fake OAuth tests record explicit provider authorization and token destinations."
       },
       {
-        "path": "packages/bellox/src/commands/contextFolder.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Runs only the synthetic gog fixture through Node on every host with isolated HOME/USERPROFILE/PATH; retains real subprocess argv and ENOENT checks."
-      },
-      {
-        "path": "packages/bellox/src/commands/contextFolder.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
-      },
-      {
         "path": "packages/bellox/src/commands/credentials.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Skips only the real-child SIGHUP exit-code case on Windows, which force-terminates instead of preserving POSIX SIGHUP semantics."
       },
       {
         "path": "packages/bellox/src/commands/credentials.ts",
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+      },
+      {
+        "path": "packages/bellox/src/commands/drive.test.ts",
+        "reason": "Tests bellox drive against a fake gwscli placed on PATH as npm installs it on each system (on Windows, gwscli.cmd and the launcher run with Node), in an isolated BellOx home, with no Google call."
+      },
+      {
+        "path": "packages/bellox/src/commands/drive.ts",
+        "reason": "bellox drive, renamed from context-folder: shows or ensures the managed BellOx folder in Google Drive through the Google adapter over gwscli."
       },
       {
         "path": "packages/bellox/src/commands/machine.devicePairing.test.ts",
@@ -1580,6 +1580,14 @@
       {
         "path": "packages/bellox/src/claude/utils/__fixtures__/duplicate-assistant-response-2.jsonl",
         "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
+      },
+      {
+        "path": "packages/bellox/src/commands/contextFolder.test.ts",
+        "reason": "Renamed to drive.test.ts with the bellox drive command."
+      },
+      {
+        "path": "packages/bellox/src/commands/contextFolder.ts",
+        "reason": "Renamed to drive.ts: BellOx names the command bellox drive."
       },
       {
         "path": "packages/bellox/src/daemon/CLAUDE.md",

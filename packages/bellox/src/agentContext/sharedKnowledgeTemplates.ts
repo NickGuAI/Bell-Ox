@@ -61,7 +61,7 @@ bellox session send --help
 bellox session set-project --help
 bellox session set-settings --help
 bellox project --help
-bellox context-folder --help
+bellox drive --help
 bellox setup --help
 bellox integration --help
 bellox tracker --help
@@ -126,12 +126,12 @@ and logs. doctor clean terminates matching BellOx processes and can interrupt
 work; run it only with authority for that lifecycle change. Do not treat a
 restart, cleanup or reset as a read-only diagnostic.
 
-## Google Drive context folder
+## BellOx Drive folder
 
 ~~~sh
-bellox context-folder show --json
-bellox context-folder ensure --account EMAIL --json
-bellox context-folder ensure --json
+bellox drive show --json
+bellox drive ensure --account EMAIL --json
+bellox drive ensure --json
 ~~~
 
 BellOx keeps its files in one folder named BellOx at the top of My Drive; the

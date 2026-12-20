@@ -10,7 +10,7 @@ import { ensureManagedFolder, MANAGED_FOLDER_NAME, managedFolderStore, readGoogl
 
 const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
 const nextSteps: Partial<Record<GoogleErrorKind, string>> = {
-  'no-account': 'Choose the Google account: bellox context-folder ensure --account EMAIL',
+  'no-account': 'Choose the Google account: bellox drive ensure --account EMAIL',
   'not-installed': signInStep,
   'not-signed-in': signInStep,
 };
@@ -25,11 +25,11 @@ function folderReceipt(folder: { name: string; id?: string; account?: string }) 
 }
 
 function help(): string {
-  return `bellox context-folder - Show or create BellOx's folder in Google Drive
+  return `bellox drive - Show or create BellOx's folder in Google Drive
 
 Usage:
-  bellox context-folder show [--json]
-  bellox context-folder ensure [--account EMAIL] [--json]
+  bellox drive show [--json]
+  bellox drive ensure [--account EMAIL] [--json]
 
 BellOx keeps its files in one folder named ${MANAGED_FOLDER_NAME} at the top of your
 My Drive. You do not choose it.
@@ -43,7 +43,7 @@ Google access uses Google's Workspace CLI (gwscli). BellOx stores no Google toke
 ${signInStep}`;
 }
 
-export async function handleContextFolderCommand(args: string[]): Promise<void> {
+export async function handleDriveCommand(args: string[]): Promise<void> {
   const json = args.includes('--json');
   try {
     if (args.length === 0 || args.includes('--help') || args.includes('-h') || args[0] === 'help') {
@@ -51,11 +51,11 @@ export async function handleContextFolderCommand(args: string[]): Promise<void> 
       return;
     }
     const [action, ...options] = args.filter((arg) => arg !== '--json');
-    if (action === 'set') throw new Error('BellOx does not let you choose its folder. Run: bellox context-folder ensure');
-    if (!['show', 'ensure'].includes(action)) throw new Error(`Unknown context-folder command: ${action}`);
+    if (action === 'set') throw new Error('BellOx does not let you choose its folder. Run: bellox drive ensure');
+    if (!['show', 'ensure'].includes(action)) throw new Error(`Unknown drive command: ${action}`);
     const { values } = parseArgs({ args: options, options: { account: { type: 'string' } } });
     if (values.account !== undefined && (action === 'show' || !values.account.trim())) {
-      throw new Error(`Usage: bellox context-folder ${action}${action === 'show' ? '' : ' [--account EMAIL]'} [--json]`);
+      throw new Error(`Usage: bellox drive ${action}${action === 'show' ? '' : ' [--account EMAIL]'} [--json]`);
     }
 
     // The saved selection: the account and folder that other commands read with readGoogleSelection.
@@ -66,7 +66,7 @@ export async function handleContextFolderCommand(args: string[]): Promise<void> 
       const receipt = folderReceipt(saved ?? { name: MANAGED_FOLDER_NAME });
       const display = receipt.id
         ? `${receipt.name}\nID: ${receipt.id}\n${receipt.link}`
-        : `${receipt.name}: no folder is recorded yet. Run: bellox context-folder ensure --account EMAIL`;
+        : `${receipt.name}: no folder is recorded yet. Run: bellox drive ensure --account EMAIL`;
       console.log(json ? JSON.stringify(receipt) : `${display}\nAccount: ${receipt.account ?? 'not recorded'}`);
       return;
     }
