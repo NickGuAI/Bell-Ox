@@ -99,6 +99,8 @@ import {
 import { sampleHostResourceUsage } from './hostResourceUsage';
 import { guardSessionStarts } from '@/daemon/resourceGuard';
 import type { ResourceGuardPlatform } from '@/resourceGuard/index';
+import { startBackupWorker } from '@/backup/worker';
+import { belloxHome } from '@/artifacts/record';
 import { readSettings } from '@/persistence';
 import { ResourceGuardError } from '@happyherd/wire';
 import { SessionTransportRecovery } from './sessionTransport';
@@ -410,6 +412,7 @@ export async function startDaemon(): Promise<void> {
       log: (message) => logger.debug(`[DAEMON RUN] ${message}`),
     });
     let automations: HappyHerdAutomationService | null = null;
+    let backupWorker: ReturnType<typeof startBackupWorker> | null = null;
     let automationReconcileRunning = false;
     const bootTimeMs = machineBootTimeMs(os.uptime(), Date.now());
     const stoppingPids = new Set<number>();
@@ -1853,6 +1856,8 @@ export async function startDaemon(): Promise<void> {
     }, undefined, (input) => api.postAutomationBlocked(input));
     await automations.start();
     await reconcileAutomationRuns();
+    // Uploads queued Drive backups each minute; see src/backup/worker.ts.
+    backupWorker = startBackupWorker({ home: belloxHome() });
 
     let manageLocalSideChat = async (_request: SideChatLifecycleRequest): Promise<SideChatLifecycleReceipt> => {
       throw new Error('HappyHerd daemon is still starting; retry the side-chat lifecycle action.');
@@ -2884,6 +2889,7 @@ export async function startDaemon(): Promise<void> {
         // isDaemonRunningCurrentlyInstalledHappyHerdVersion() === true, and exits —
         // leaving nothing running once we also exit.
         await automations.stop();
+        await backupWorker?.stop();
         accountWaits.dispose();
         await activeCredentialAccounts.dispose();
         await apiMachine.shutdown();
@@ -2960,6 +2966,7 @@ export async function startDaemon(): Promise<void> {
       await new Promise(resolve => setTimeout(resolve, 100));
 
       await automations.stop();
+      await backupWorker?.stop();
       accountWaits.dispose();
       await activeCredentialAccounts.dispose();
       await apiMachine.shutdown();

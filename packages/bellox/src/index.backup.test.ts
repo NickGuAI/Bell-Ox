@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,11 +53,21 @@ describe('bellox backup', () => {
         expect(status.status, status.stderr).toBe(0);
         expect(JSON.parse(status.stdout)).toEqual({ pending: 0 });
 
-        // The router passes no Google account yet, so nothing is captured.
+        // No Google account is saved yet: nothing is captured, and the message says what to run.
         const now = backup('now', '--json');
         expect(now.status, now.stderr).toBe(1);
         expect(JSON.parse(now.stdout)).toMatchObject({ code: 'setup-required' });
+        expect(JSON.parse(now.stdout).error).toContain('bellox context-folder ensure --account EMAIL');
         await expect(access(path.join(root, '.bellox', 'backup'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+        // A damaged saved selection is named, with its fix; status stays offline.
+        await mkdir(path.join(root, '.bellox', 'google'), { recursive: true });
+        await writeFile(path.join(root, '.bellox', 'google', 'drive-folder.json'), '{');
+        const damaged = backup('list', '--json');
+        expect(damaged.status, damaged.stderr).toBe(1);
+        expect(JSON.parse(damaged.stdout)).toMatchObject({ code: 'selection-damaged' });
+        expect(JSON.parse(damaged.stdout).error).toContain('drive-folder.json');
+        expect(backup('status', '--json').status).toBe(0);
 
         expect(backup('nothing').status).toBe(2);
     }, 90_000);

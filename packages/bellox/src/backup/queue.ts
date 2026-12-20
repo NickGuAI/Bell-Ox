@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, readFile, rename, rm, utimes, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Gwscli } from '../google/gwscli.js';
 import { ensureManagedFolder, fileStore } from '../google/managedFolder.js';
@@ -10,6 +10,8 @@ import { findBackupFolder } from './restore.js';
 const ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const MAX_JOB_BYTES = 128 * 1024 * 1024;
 const MIME = 'application/gzip';
+/** The upload lock's holder refreshes it while it works; a lock left by a process that died is taken over at this age. */
+const LOCK_REFRESH_MS = 30_000, LOCK_STALE_MS = 120_000;
 export interface BackupReceipt {
   snapshotId: string; fileId: string; folderId: string; createdAt: string; at: number;
   /** Only a successful create response proves this worker created the remote file. */
@@ -41,6 +43,8 @@ const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'E
  * their concurrent enqueues can exceed the per-instance pending-count limit.
  * Local writers call request(); explicit commands await enqueue() for durability.
  * Neither path waits for Google. start() resumes persisted jobs after a restart.
+ * Uploads hold a lock file in the queue folder, so processes that share a home,
+ * such as `bellox backup now` and the daemon's worker, never upload at once.
  * Await stop() before releasing the home: it drains accepted work and its writes.
  */
 export function createBackupQueue(options: BackupQueueOptions) {
@@ -226,7 +230,41 @@ export function createBackupQueue(options: BackupQueueOptions) {
       await recordFailure(new QueueError('retention-failure', `Backup retention failed: ${error instanceof Error ? error.message : 'Could not remove old snapshots.'}`));
     }
   }
+  /**
+   * One uploader per home across processes. Undefined while another process
+   * holds a fresh lock; that process uploads the due jobs it finds.
+   */
+  async function lockUploads(): Promise<(() => Promise<void>) | undefined> {
+    const path = join(directory, 'upload.lock');
+    const take = async () => {
+      try { return await open(path, 'wx', 0o600); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return undefined;
+        throw error;
+      }
+    };
+    let handle = await take();
+    if (!handle) {
+      try { if (Date.now() - (await lstat(path)).mtimeMs <= LOCK_STALE_MS) return undefined; } catch (error) { if (!missing(error)) throw error; }
+      await rm(path, { force: true });
+      handle = await take();
+      if (!handle) return undefined;
+    }
+    const held = handle;
+    const refresh = setInterval(() => { const at = new Date(); void utimes(path, at, at).catch(() => {}); }, LOCK_REFRESH_MS);
+    refresh.unref();
+    return async () => {
+      clearInterval(refresh);
+      await held.close().catch(() => {});
+      await rm(path, { force: true });
+    };
+  }
   async function work() {
+    await initialize();
+    const release = await lockUploads();
+    if (!release) return;
+    try { await uploadDue(); } finally { await release(); }
+  }
+  async function uploadDue() {
     for (const id of await ids()) {
       let job: Job;
       try { job = await readJob(id); } catch (error) { await recordFailure(error, id); continue; }
@@ -249,6 +287,12 @@ export function createBackupQueue(options: BackupQueueOptions) {
       }
     }
     await retain();
+  }
+  /** One queued snapshot: uploaded, or still pending with the failure of its last attempt. */
+  async function snapshot(id: string): Promise<{ uploaded: boolean; failure?: BackupFailure }> {
+    if (!ID.test(id)) throw new QueueError('invalid-state', 'Unknown backup snapshot ID.');
+    const job = await readJob(id);
+    return job.receipt ? { uploaded: true } : { uploaded: false, ...(job.failure ? { failure: job.failure } : {}) };
   }
   function runOnce(): Promise<void> {
     if (stopped) return active ?? Promise.resolve();
@@ -308,7 +352,7 @@ export function createBackupQueue(options: BackupQueueOptions) {
     if (volatileFailure && (!status.lastFailure || volatileFailure.at >= status.lastFailure.at)) status.lastFailure = volatileFailure;
     return status;
   }
-  return { enqueue, request, runOnce, status, stop,
+  return { enqueue, request, runOnce, snapshot, status, stop,
     start() {
       if (stopping) throw new QueueError('stopping', 'Wait for backup shutdown before restarting.');
       stopped = false; running = true; schedule();

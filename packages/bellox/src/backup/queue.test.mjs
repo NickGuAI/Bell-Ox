@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -102,6 +102,36 @@ test('a slow upload does not hold local reads, writes or enqueue; repeated worke
     release();
     await Promise.all([running, sameWorker]);
   } finally { release(); await running; }
+});
+
+test('one uploader per home: a held upload lock skips the pass, and a dead holder\'s lock is taken over', async (t) => {
+  const { home, drive, queue, makeQueue } = await fixture(t);
+  let release;
+  drive.block = new Promise((resolve) => { release = resolve; });
+  await queue.enqueue();
+  const first = queue.runOnce();
+  await until(() => drive.uploads === 1);
+  const other = makeQueue(); // another process with the same home, such as the daemon's worker
+  await other.runOnce();
+  assert.equal(drive.uploads, 1, 'no second upload while the first holds the lock');
+  release();
+  await first;
+  drive.block = undefined;
+  assert.equal((await queue.status()).pending, 0);
+  assert.equal([...drive.files.values()].filter((file) => file.title === 'backups').length, 1);
+  const lock = join(home, 'backup', 'queue', 'upload.lock');
+  await assert.rejects(stat(lock), { code: 'ENOENT' }, 'the holder removes its lock');
+
+  await other.enqueue();
+  await writeFile(lock, ''); // held and fresh: another process is uploading
+  await other.runOnce();
+  assert.equal((await other.status()).pending, 1);
+  const old = new Date(Date.now() - 10 * 60_000); // not refreshed for ten minutes: its holder died
+  await utimes(lock, old, old);
+  await other.runOnce();
+  assert.equal((await other.status()).pending, 0);
+  assert.equal(drive.uploads, 2);
+  await assert.rejects(stat(lock), { code: 'ENOENT' });
 });
 
 test('background worker retries without a caller awaiting Drive and stops its timer', async (t) => {
