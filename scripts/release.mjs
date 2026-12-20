@@ -3,6 +3,13 @@ import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+export function releaseRepository(repository, githubRepository) {
+  if (!githubRepository || repository?.type !== 'git' ||
+      repository.url !== `git+https://github.com/${githubRepository}.git`) {
+    throw new Error('Package repository must match GITHUB_REPOSITORY using its case-sensitive git+https URL.');
+  }
+}
+
 export function releaseMetadata(version, ref, dryRun) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?$/.exec(version);
   if (!match || (match[4] && match[4].split('.').some((part) =>
@@ -41,12 +48,13 @@ export function releaseArtifacts(pack, version, directory) {
 
 function main(command) {
   const root = new URL('../', import.meta.url);
-  const { version } = JSON.parse(readFileSync(new URL('packages/bellox/package.json', root), 'utf8'));
+  const { version, repository } = JSON.parse(readFileSync(new URL('packages/bellox/package.json', root), 'utf8'));
   let output;
   if (command === 'metadata') {
     if (!['true', 'false'].includes(process.env.RELEASE_DRY_RUN)) {
       throw new Error('RELEASE_DRY_RUN must be true or false.');
     }
+    releaseRepository(repository, process.env.GITHUB_REPOSITORY);
     output = releaseMetadata(version, process.env.GITHUB_REF ?? '', process.env.RELEASE_DRY_RUN === 'true');
   } else if (command === 'artifacts') {
     const directory = new URL('artifacts/', root);

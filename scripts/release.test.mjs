@@ -3,7 +3,18 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { releaseArtifacts, releaseMetadata } from './release.mjs';
+import { releaseArtifacts, releaseMetadata, releaseRepository } from './release.mjs';
+
+test('release preparation requires package metadata to name the publishing repository', () => {
+  const repository = { type: 'git', url: 'git+https://github.com/example/package.git' };
+  assert.doesNotThrow(() => releaseRepository(repository, 'example/package'));
+  for (const slug of ['example/other', 'example/Package', '', undefined]) {
+    assert.throws(() => releaseRepository(repository, slug), /must match GITHUB_REPOSITORY/);
+  }
+  for (const invalid of [undefined, {}, repository.url, { ...repository, type: 'svn' }]) {
+    assert.throws(() => releaseRepository(invalid, 'example/package'), /must match GITHUB_REPOSITORY/);
+  }
+});
 
 test('a stable release requires the matching existing tag ref', () => {
   assert.deepEqual(releaseMetadata('1.2.3', 'refs/tags/v1.2.3', false), {
