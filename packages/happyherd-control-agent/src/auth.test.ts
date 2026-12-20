@@ -41,6 +41,7 @@ vi.mock('chalk', () => ({
 }));
 
 import axios from 'axios';
+import qrcode from 'qrcode-terminal';
 import { authLogin, authLogout, authStatus } from './auth';
 
 const mockedAxiosPost = vi.mocked(axios.post);
@@ -62,6 +63,7 @@ describe('auth', () => {
         config = makeTestConfig();
         consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
         mockedAxiosPost.mockReset();
+        vi.mocked(qrcode.generate).mockClear();
     });
 
     afterEach(() => {
@@ -265,12 +267,18 @@ describe('auth', () => {
                 )),
             } }));
             await authLogin(config, { approveCommand });
-            const output = consoleSpy.mock.calls.flat().join('\n');
-            expect(output).toContain(approveCommand ?? 'bellox machine auth approve');
-            expect(output).toContain(config.serverUrl);
-            expect(output).toContain('account-wide control');
-            expect(output).not.toContain('HappyHerd app');
-            expect(output).not.toContain('QR');
+            const lines = consoleSpy.mock.calls.flat().map(String);
+            const { publicKey } = mockedAxiosPost.mock.calls[0][1] as { publicKey: string };
+            const approvalLine = `  ${approveCommand ?? 'bellox machine auth approve'} '${publicKey}'`;
+            expect(lines).toContain(approvalLine);
+            // The request key is random Base64 and can legitimately contain QR.
+            // Check instructions separately while preserving the exact command/key.
+            const instructions = lines.filter((line) => line !== approvalLine).join('\n');
+            expect(instructions).toContain(config.serverUrl);
+            expect(instructions).toContain('account-wide control');
+            expect(instructions).not.toContain('HappyHerd app');
+            expect(instructions).not.toContain('QR');
+            expect(qrcode.generate).not.toHaveBeenCalled();
         });
 
         it.each([31, 33])('rejects a decrypted secret of %i bytes', async (length) => {

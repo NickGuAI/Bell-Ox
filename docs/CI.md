@@ -126,6 +126,10 @@ with the existing encrypted approval payload, bounded login polling, invalid
 response refusal, and errors that do not expose transport details. Missing or
 invalid account-control credentials cannot approve a request.
 
+Presentation checks match the complete approval command and confirm the QR
+renderer is unused. Instruction checks exclude that command line so a valid
+random request key containing `QR` cannot be mistaken for a QR instruction.
+
 This slice exports the terminal approver and prints terminal login instructions.
 CLI routing waits for the CLI import; these tests do not prove an installed
 BellOx command or a live server/provider workflow.

@@ -312,7 +312,7 @@
       },
       {
         "path": "packages/happyherd-control-agent/src/auth.test.ts",
-        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors."
+        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors; checks the exact approval command and QR renderer separately from instruction text so random key bytes cannot trigger a false QR warning."
       },
       {
         "path": "packages/happyherd-control-agent/src/auth.ts",
