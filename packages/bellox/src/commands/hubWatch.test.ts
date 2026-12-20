@@ -65,13 +65,74 @@ async function fixture() {
     },
     google: account => createGwscli({ account, executable: fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url)),
       env: { ...process.env, FAKE_GWSCLI_DIR: home }, timeoutMs: 3000 }),
-    send, inspect, schedule: ensureHubWatchAutomation,
+    send, inspect, oldblue: vi.fn(async () => ({ sessionId: 'oldblue-fixture' })), schedule: ensureHubWatchAutomation,
   };
   const calls = async () => (await readFile(join(home, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[]);
   return { home, deps, calls };
 }
 
 describe('Hub watch command and runtime bridge', () => {
+  it('routes an authorized Projects start comment as text to existing OldBlue and posts exactly once', async () => {
+    const { home, deps, calls } = await fixture();
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    const document = scenario['docs read_doc'].stdout.content;
+    document.tabs[0].tabProperties = { tabId: 'actual-shared-tab', title: 'Projects' };
+    const sentinel = join(home, 'should-not-exist');
+    const userText = `Start a Project to compare plans. Literal command example: $(touch "${sentinel}")`;
+    document.comments[0].headPost.content = userText;
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    deps.schedule = vi.fn(async () => { throw new Error('No schedules in a watcher pass'); });
+    const run = () => runHubWatchDriver(home, true, hubWatchMethods(home, deps));
+    await expect(run()).resolves.toMatchObject({ sent: 1, posted: 1, pending: 0, errors: [] });
+    await expect(run()).resolves.toMatchObject({ sent: 0, posted: 0, pending: 0, errors: [] });
+    expect(deps.oldblue).toHaveBeenCalledExactlyOnceWith();
+    expect(deps.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      sessionId: 'oldblue-fixture', messageId: expect.stringMatching(/^hub-/), text: expect.stringContaining(userText),
+    }));
+    expect(deps.inspect).toHaveBeenCalledExactlyOnceWith('oldblue-fixture');
+    expect(deps.schedule).not.toHaveBeenCalled();
+    expect(execFile).not.toHaveBeenCalled();
+    await expect(readFile(sentinel, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    const replies = (await calls()).filter(args => args[1] === 'add_comment_reply');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toContain('--fileId=hub-fixture');
+    expect(replies[0]).toContain('--commentId=thread-question');
+    expect(replies[0].find(arg => arg.startsWith('--replyContent='))).toMatch(/^--replyContent=OldBlue-agent: The result is ready\.\n/);
+  }, 20_000);
+
+  it.each(['unauthorized', 'resolved', 'agent', 'unknown-tab', 'duplicate-tab'])(
+    'does not resolve OldBlue or perform a send/reply for a %s Projects comment', async (reason) => {
+      const { home, deps, calls } = await fixture();
+      const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+      const document = scenario['docs read_doc'].stdout.content;
+      document.tabs[0].tabProperties = { tabId: 'shared-tab', title: 'Projects' };
+      document.comments = [document.comments[0]];
+      if (reason === 'unauthorized') document.comments[0].headPost.author.displayName = 'Stranger';
+      if (reason === 'resolved') document.comments[0].status = 'RESOLVED';
+      if (reason === 'agent') document.comments[0].headPost.content = 'OldBlue-agent: Start a Project';
+      if (reason === 'unknown-tab') document.comments[0].anchorId = 'unknown';
+      if (reason === 'duplicate-tab') document.tabs.push({ tabProperties: { tabId: 'another-tab', title: 'Projects' } });
+      await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+      await expect(runHubWatchDriver(home, true, hubWatchMethods(home, deps))).resolves.toMatchObject({ sent: 0, posted: 0, pending: 0 });
+      expect(deps.oldblue).not.toHaveBeenCalled();
+      expect(deps.send).not.toHaveBeenCalled();
+      expect(deps.inspect).not.toHaveBeenCalled();
+      expect((await calls()).filter(args => args[1] === 'add_comment_reply')).toHaveLength(0);
+    });
+
+  it('reports unavailable OldBlue without fallback session creation or forwarding private errors', async () => {
+    const { home, deps } = await fixture();
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    scenario['docs read_doc'].stdout.content.tabs[0].tabProperties = { tabId: 'shared-tab', title: 'Projects' };
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    deps.oldblue = vi.fn(async () => { throw new Error('PRIVATE source error'); });
+    const result = await runHubWatchDriver(home, true, hubWatchMethods(home, deps));
+    expect(result).toMatchObject({ sent: 0, posted: 0, errors: [{ reason: 'oldblue-unavailable-run-bellox-oldblue-ensure' }] });
+    expect(JSON.stringify(result)).not.toContain('PRIVATE');
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.inspect).not.toHaveBeenCalled();
+  });
+
   it.each(['module-missing', 'export-missing', 'read-error', 'malformed', 'thrown'])(
     'sends nothing and never starts the default agent when access is %s', async (failure) => {
       const { home, deps } = await fixture();

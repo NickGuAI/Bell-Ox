@@ -4,10 +4,25 @@ import { daemonAutomationAction } from '@/daemon/controlClient';
 import { ensureDaemonRunning } from '@/daemon/ensureDaemonRunning';
 import { inspectLocalSession, sendLocalSessionMessage, type LocalSessionSendRequest } from '@/daemon/localSessionClient';
 import { projectPath } from '@/projectPath';
+import { DefaultAssistantApi } from '@/api/defaultAssistant';
+import { readCredentials } from '@/persistence';
 import { groupRootAssistantMessages } from './sideChatContext';
 
 export const HUB_WATCH_AUTOMATION_TAG = 'bellox-hub-watch';
 const HUB_SESSION_REQUEST_TIMEOUT_MS = 15_000;
+
+/** Read the account's reserved OldBlue identity; watching never creates or replaces a session. */
+export async function findHubOldBlue(read = async (): Promise<{ id: string } | null> => {
+  const credentials = await readCredentials();
+  if (!credentials) throw new Error('BellOx is not signed in. Run bellox setup before watching.');
+  return new DefaultAssistantApi(credentials).get();
+}): Promise<{ sessionId: string }> {
+  const existing = await read();
+  if (typeof existing?.id !== 'string' || !existing.id.trim()) {
+    throw new Error('OldBlue is unavailable. Run bellox oldblue ensure before watching Projects.');
+  }
+  return { sessionId: existing.id };
+}
 
 export async function inspectHubSession(sessionId: string, inspect = inspectLocalSession) {
   const receipt = await inspect({ sessionId, limit: 100 }, { signal: AbortSignal.timeout(HUB_SESSION_REQUEST_TIMEOUT_MS) });

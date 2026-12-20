@@ -79,12 +79,17 @@ def complete_answer(messages, request):
 
 
 def role_label(manager):
+    if manager["id"] == "oldblue":
+        return "OldBlue-agent"
     name = manager.get("projectName") or manager["id"]
     return (re.sub(r"[^\w.-]+", "-", name).strip("-.") or manager["id"]) + "-PM-agent"
 
 
 def marked_reply(content, manager):
     marked = agent_name({"content": content}, [])
+    if manager["id"] == "oldblue":
+        body = content[len(marked) + 1:].lstrip() if marked else content
+        return "OldBlue-agent: " + body
     if marked:
         return marked + ": " + content[len(marked) + 1:].lstrip()
     return role_label(manager) + ": " + content
@@ -169,6 +174,34 @@ def watch(snapshot, folder, rpc):
         summary[collection].append({"commentId": comment, "postId": post, "reason": reason})
 
     _pages, anchors = read_hub(document)
+    # The template's shared Projects tab is top-level. A PM header, an unknown
+    # tab, a nested namesake or an ambiguous title must never choose OldBlue.
+    projects = [(tab.get("tabProperties") or {}).get("tabId")
+                for tab in document.get("tabs") or []
+                if (tab.get("tabProperties") or {}).get("title") == "Projects"]
+    projects_tab = projects[0] if len(projects) == 1 and isinstance(projects[0], str) and projects[0] else None
+    if projects_tab in routes:
+        routes[projects_tab] = None  # A PM record claiming the shared tab is ambiguous.
+        projects_tab = None
+    oldblue_loaded, oldblue = False, None
+
+    def route(tab):
+        nonlocal oldblue_loaded, oldblue
+        if not projects_tab or tab != projects_tab:
+            return routes.get(tab)
+        if not oldblue_loaded:
+            oldblue_loaded = True
+            try:
+                result = rpc("oldblue", {})
+                session = result.get("sessionId") if isinstance(result, dict) else None
+                if isinstance(session, str) and session.strip():
+                    oldblue = {"id": "oldblue", "sessionId": session, "hubTabId": projects_tab}
+            except RpcError:
+                pass
+        if oldblue is None:
+            raise RpcError("OldBlue is unavailable; run bellox oldblue ensure before watching Projects")
+        return oldblue
+
     threads = {thread["commentId"]: thread for thread in document.get("comments") or []
                if isinstance(thread, dict) and isinstance(thread.get("commentId"), str)}
     posts = {}
@@ -178,7 +211,6 @@ def watch(snapshot, folder, rpc):
         posts[comment_id] = {post["postId"]: post for post in entries(thread)}
         if thread.get("status") == "RESOLVED":
             continue
-        manager = routes.get(state["places"].get(comment_id))
         for post_id, post in posts[comment_id].items():
             author = author_name(post)
             if not author or author not in allowed:
@@ -188,10 +220,17 @@ def watch(snapshot, folder, rpc):
                     or OWN_REPLY.search((post.get("content") or "").rstrip())):
                 note("ignored", comment_id, post_id, "agent-reply")
                 continue
+            token = token_for(hub["id"], comment_id, post_id)
+            if token in state["requests"]:
+                continue
+            try:
+                manager = route(state["places"].get(comment_id))
+            except RpcError:
+                note("errors", comment_id, post_id, "oldblue-unavailable-run-bellox-oldblue-ensure")
+                continue
             if not manager:
                 note("ignored", comment_id, post_id, "no-project-manager")
                 continue
-            token = token_for(hub["id"], comment_id, post_id)
             if token not in state["requests"]:
                 state["requests"][token] = {
                     "token": token, "commentId": comment_id, "postId": post_id,
@@ -216,9 +255,13 @@ def watch(snapshot, folder, rpc):
             note("ignored", comment_id, post_id, "request-no-longer-allowed-or-open")
             save()
             continue
-        manager = routes.get(state["places"].get(comment_id))
+        try:
+            manager = route(state["places"].get(comment_id))
+        except RpcError:
+            note("errors", comment_id, post_id, "oldblue-unavailable-run-bellox-oldblue-ensure")
+            continue
         if not manager or (manager["id"], manager["sessionId"]) != (request["pmId"], request["sessionId"]):
-            note("errors", comment_id, post_id, "project-manager-changed")
+            note("errors", comment_id, post_id, "oldblue-changed" if request["pmId"] == "oldblue" else "project-manager-changed")
             continue
         if "seq" not in request:
             try:

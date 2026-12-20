@@ -1,7 +1,10 @@
 import { createEnvelope, type HappyHerdAutomation } from '@happyherd/wire';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import axios from 'axios';
+import * as persistence from '@/persistence';
+import * as daemon from '@/daemon/controlClient';
 import type { inspectLocalSession } from '@/daemon/localSessionClient';
-import { ensureHubWatchAutomation, HUB_WATCH_AUTOMATION_TAG, inspectHubSession, sendHubMessage } from './hubWatchRuntime';
+import { ensureHubWatchAutomation, findHubOldBlue, HUB_WATCH_AUTOMATION_TAG, inspectHubSession, sendHubMessage } from './hubWatchRuntime';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -27,6 +30,36 @@ function automationFixture() {
 }
 
 describe('Hub session runtime', () => {
+  it('the default OldBlue reader uses the account GET and never calls ensure or a write API', async () => {
+    const credentials = vi.spyOn(persistence, 'readCredentials').mockResolvedValue({
+      token: 'fixture-token', encryption: { type: 'legacy', secret: new Uint8Array(32) },
+    });
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: { session: { id: 'existing-account-oldblue' } } });
+    const post = vi.spyOn(axios, 'post').mockRejectedValue(new Error('No account writes permitted'));
+    const ensure = vi.spyOn(daemon, 'ensureDaemonAssistant').mockRejectedValue(new Error('No session creation permitted'));
+    await expect(findHubOldBlue()).resolves.toEqual({ sessionId: 'existing-account-oldblue' });
+    expect(get).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/v1\/sessions\/default-assistant$/),
+      expect.objectContaining({ headers: { Authorization: 'Bearer fixture-token' } }));
+    expect(post).not.toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+    credentials.mockResolvedValue(null);
+    await expect(findHubOldBlue()).rejects.toThrow('bellox setup');
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the reserved account identity without ensuring or creating a session', async () => {
+    const read = vi.fn(async () => ({ id: 'existing-oldblue' }));
+    await expect(findHubOldBlue(read)).resolves.toEqual({ sessionId: 'existing-oldblue' });
+    expect(read).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('fails closed for a missing or malformed OldBlue identity', async () => {
+    for (const value of [null, { id: '' }, { id: ' ' }]) {
+      await expect(findHubOldBlue(async () => value)).rejects.toThrow('bellox oldblue ensure');
+    }
+    await expect(findHubOldBlue(async () => { throw new Error('Account lookup failed'); })).rejects.toThrow('Account lookup failed');
+  });
+
   it('reads at most 100 messages and returns only grouped root-assistant text', async () => {
     const signal = new AbortController().signal;
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(signal);

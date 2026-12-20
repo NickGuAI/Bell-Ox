@@ -27,6 +27,7 @@ class FakeBridge:
         self.receipts, self.history = {}, {}
         self.auto_answer, self.queued_success = True, True
         self.send_timeout_once, self.reply_timeout_once = False, False
+        self.oldblue_session = "oldblue-session"
         self.snapshot = {
             "hub": {"id": "fixture-hub", "account": "owner@example.invalid"},
             "allowedAuthors": ["Owner"],
@@ -52,6 +53,8 @@ class FakeBridge:
         self.calls.append((method, copy.deepcopy(params)))
         if method == "snapshot":
             return copy.deepcopy(self.snapshot)
+        if method == "oldblue":
+            return {"sessionId": self.oldblue_session}
         if method == "schedule":
             if self.snapshot["hub"] is None:
                 return copy.deepcopy(self.snapshot)
@@ -99,6 +102,141 @@ class RuntimeWatchTests(unittest.TestCase):
 
     def state(self):
         return json.loads(next(self.folder.glob("*.json")).read_text())
+
+    def use_projects_tab(self):
+        self.fake.snapshot["document"]["tabs"][0]["tabProperties"] = {
+            "tabId": "actual-projects-tab", "title": "Projects"}
+        self.fake.snapshot["projectManagers"] = []
+        self.fake.snapshot["document"]["comments"][0]["headPost"]["content"] = "Start a Project to compare garden plans."
+
+    def test_projects_routes_to_existing_oldblue_and_single_writer_replies_once(self):
+        self.use_projects_tab()
+        result = self.run_watch()
+        self.assertEqual((result["sent"], result["posted"], result["pending"]), (1, 1, 0))
+        delivery = self.fake.deliveries[0]
+        self.assertEqual(delivery["sessionId"], "oldblue-session")
+        self.assertIn("Start a Project to compare garden plans.", delivery["text"])
+        self.assertIn("OldBlue-agent: label; return the answer body only", delivery["text"])
+        self.assertIn("do not post to Google yourself", delivery["text"])
+        self.assertTrue(self.fake.replies[0]["content"].startswith("OldBlue-agent: The answer\n\n[bellox-hub:"))
+        self.assertEqual(self.fake.replies[0]["commentId"], "thread-a")
+        again = self.run_watch()
+        self.assertEqual((again["sent"], again["posted"]), (0, 0))
+        self.assertEqual([method for method, _ in self.fake.calls].count("oldblue"), 1)
+        self.assertEqual((len(self.fake.deliveries), len(self.fake.replies)), (1, 1))
+
+    def test_projects_refusals_never_look_up_or_send_to_oldblue(self):
+        for case in ("denied", "anonymous", "resolved", "deleted", "agent", "legacy-agent", "unknown", "nested", "duplicate", "claimed-by-pm"):
+            with self.subTest(case=case):
+                self.fake = FakeBridge()
+                self.use_projects_tab()
+                document = self.fake.snapshot["document"]
+                thread, tab = document["comments"][0], document["tabs"][0]
+                if case == "denied":
+                    thread["headPost"]["author"]["displayName"] = "Stranger"
+                elif case == "anonymous":
+                    thread["headPost"]["author"]["anonymous"] = True
+                elif case == "resolved":
+                    thread["status"] = "RESOLVED"
+                elif case == "deleted":
+                    thread["headPost"]["deleted"] = True
+                elif case in ("agent", "legacy-agent"):
+                    thread["headPost"]["content"] = ("OldBlue-agent: " if case == "agent" else "OldBlue: ") + "Start it"
+                elif case == "unknown":
+                    thread["anchorId"] = "unknown-anchor"
+                elif case == "nested":
+                    document["tabs"] = [{"tabProperties": {"tabId": "parent", "title": "Other"}, "childTabs": [tab]}]
+                elif case == "duplicate":
+                    document["tabs"].append({"tabProperties": {"tabId": "another-projects", "title": "Projects"}})
+                else:
+                    self.fake.snapshot["projectManagers"] = [{"id": "pm", "sessionId": "other-session", "hubTabId": "actual-projects-tab"}]
+                result = runtime.run(self.folder / case, self.fake)
+                self.assertEqual((result["sent"], result["posted"]), (0, 0))
+                self.assertEqual([method for method, _ in self.fake.calls], ["snapshot"])
+
+    def test_projects_and_project_pm_routes_remain_separate(self):
+        pm_tab = copy.deepcopy(self.fake.snapshot["document"]["tabs"][0])
+        pm_thread = copy.deepcopy(self.fake.snapshot["document"]["comments"][0])
+        manager = self.fake.snapshot["projectManagers"][0]
+        self.use_projects_tab()
+        shared_tab = self.fake.snapshot["document"]["tabs"][0]
+        shared_tab["documentTab"]["commentAnchors"] = {"projects-anchor": {}}
+        shared_thread = self.fake.snapshot["document"]["comments"][0]
+        shared_thread.update(commentId="projects-thread", anchorId="projects-anchor")
+        self.fake.snapshot["projectManagers"] = [manager]
+        self.fake.snapshot["document"]["tabs"].append(pm_tab)
+        self.fake.snapshot["document"]["comments"].append(pm_thread)
+        self.assertEqual(self.run_watch()["posted"], 2)
+        self.assertEqual([item["sessionId"] for item in self.fake.deliveries], ["oldblue-session", "session-a"])
+        self.assertEqual([item["content"].split(": ", 1)[0] for item in self.fake.replies], ["OldBlue-agent", "Project-A-PM-agent"])
+
+    def test_projects_uncertain_send_and_reply_reuse_ids_and_receipts(self):
+        for failure in ("send_timeout_once", "reply_timeout_once"):
+            with self.subTest(failure=failure):
+                self.fake = FakeBridge()
+                self.use_projects_tab()
+                setattr(self.fake, failure, True)
+                folder = self.folder / failure
+                self.assertEqual(runtime.run(folder, self.fake)["pending"], 1)
+                result = runtime.run(folder, self.fake)
+                self.assertEqual(result["pending"], 0)
+                self.assertEqual((len(self.fake.deliveries), len(self.fake.replies)), (1, 1))
+                sends = [params["messageId"] for method, params in self.fake.calls if method == "send"]
+                self.assertEqual(len(set(sends)), 1)
+
+    def test_projects_missing_oldblue_fails_closed_and_retries_without_creating(self):
+        self.use_projects_tab()
+        self.fake.oldblue_session = None
+        result = self.run_watch()
+        self.assertEqual(result["errors"][0]["reason"], "oldblue-unavailable-run-bellox-oldblue-ensure")
+        self.assertEqual((result["sent"], result["posted"]), (0, 0))
+        self.assertEqual([method for method, _ in self.fake.calls], ["snapshot", "oldblue"])
+        self.fake.oldblue_session = "existing-oldblue"
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(self.fake.deliveries[0]["sessionId"], "existing-oldblue")
+
+    def test_projects_pending_work_does_not_switch_oldblue_or_tab(self):
+        for change in ("session", "tab"):
+            with self.subTest(change=change):
+                self.fake = FakeBridge()
+                self.use_projects_tab()
+                self.fake.auto_answer = False
+                folder = self.folder / change
+                self.assertEqual(runtime.run(folder, self.fake)["pending"], 1)
+                self.fake.answer("oldblue-session")
+                if change == "session":
+                    self.fake.oldblue_session = "replacement-session"
+                else:
+                    self.fake.snapshot["document"]["tabs"][0]["tabProperties"]["title"] = "Other"
+                result = runtime.run(folder, self.fake)
+                self.assertEqual(result["errors"][0]["reason"], "oldblue-changed")
+                self.assertEqual(len(self.fake.deliveries), 1)
+                self.assertEqual(self.fake.replies, [])
+
+    def test_projects_pending_work_is_cancelled_if_author_is_revoked_or_thread_resolved(self):
+        for change in ("author", "resolved", "agent"):
+            with self.subTest(change=change):
+                self.fake = FakeBridge()
+                self.use_projects_tab()
+                self.fake.auto_answer = False
+                folder = self.folder / change
+                runtime.run(folder, self.fake)
+                self.fake.answer("oldblue-session")
+                if change == "author":
+                    self.fake.snapshot["allowedAuthors"] = []
+                elif change == "resolved":
+                    self.fake.snapshot["document"]["comments"][0]["status"] = "RESOLVED"
+                else:
+                    self.fake.snapshot["document"]["comments"][0]["headPost"]["content"] = "OldBlue-agent: Already handled"
+                self.fake.calls.clear()
+                self.assertEqual(runtime.run(folder, self.fake)["pending"], 0)
+                self.assertEqual(self.fake.calls[0][0], "snapshot")
+                self.assertEqual(len(self.fake.calls), 1)
+                self.assertEqual(self.fake.replies, [])
+
+    def test_projects_marker_is_always_oldblue_with_one_space(self):
+        for body in ("Answer", "OldBlue-agent:Answer", "OldBlue-agent:  Answer", "Review-agent: Answer"):
+            self.assertEqual(runtime.marked_reply(body, {"id": "oldblue"}), "OldBlue-agent: Answer")
 
     def test_no_hub_is_a_successful_noop_without_a_journal(self):
         for reason in ("not-created", "incomplete", "unavailable"):
