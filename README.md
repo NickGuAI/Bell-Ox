@@ -7,7 +7,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
 - **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank and is closed once its result is accepted.
 - **A memory that carries over.** OldBlue and each manager remember from one session to the next, in local Markdown files backed up to your Google Drive.
 
-**Pre-release: none of this runs yet, and there is nothing to install.** See [Status](#status).
+**Pre-release: there is nothing to install yet.** Built from this repository, most commands run and are tested offline with stand-ins, but the first run from install to a first reply is not finished, and live checks with real accounts wait for the clean-machine run. See [Status](#status).
 
 ## How the pieces fit
 
@@ -34,20 +34,20 @@ The full picture, with what BellOx reuses from HappyHerd and what it adds: [docs
 
 ## Status
 
-As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which keeps the state of every task point.
+As of 20 December 2026, read from the [roadmap](ROADMAP.md#task-points), which keeps the state of every task point.
 
 | State | Task points |
 | --- | --- |
-| Done | 0 Roadmap and command list · a CI/CD · m HTML artifacts with comments |
-| In progress | b Runtime import, BellOx name and home · c Terminal first run · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · h Memory · i Drive backup, checked restore · j CPU and memory guard for workers · l HappyHerd side |
-| Not started | d Data policy · g Who may trigger · k Clean-machine run · n Credentials |
-| Later | GitHub as a second store |
+| Done | 0 Roadmap and command list · a CI/CD · g Who may trigger · h Memory · m HTML artifacts with comments |
+| In progress | b Runtime import, BellOx name and home · c Terminal first run · d Data policy · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · i Drive backup, checked restore · j CPU and memory guard for workers · k Clean-machine run · l HappyHerd side · n Credentials |
+| Implemented; offline verified | 8 GitHub as a second store |
+| Implemented; offline launch verified | o UWA, the agents' private archive |
 
 What that means today:
 
-- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). The install flag keeps engine-download errors and recovery instructions visible; use it from the first install. Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
-- **In `main`:** the plan and the design documents; CI and the release pipeline; the Hub template, the role guides and their skills; and the runtime imported from HappyHerd under the BellOx name and home, whose last slice ([#15](https://github.com/NickGuAI/Bell-Ox/pull/15)) brought the `bellox` command line tool and daemon: HappyHerd's commands and coding-agent adapters, with the sync server, the control agent and the wire package. Command groups added since: `bellox artifact` (m), `bellox backup` (i), `bellox memory` (h), `bellox drive`, which replaces `context-folder` (e), and `bellox archive` for UWA (o); `bellox credentials` now uses the encrypted Google Sheet (n), and the daemon refuses new sessions above its CPU or memory limits (j). Code that no command reaches yet: the Hub comment watcher (f, g). [What CI proves](docs/CI.md#what-ci-proves) lists the code by task point.
-- **Next:** the commands for OldBlue, project managers, the Hub and who may trigger (f, g); [docs/COMMANDS.md](docs/COMMANDS.md) gives each command's state, and [docs/PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd. The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
+- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). The install flag keeps engine-download errors and recovery instructions visible; use it from the first install. The install does not work yet, as there is no package; from a build of this repository, `bellox setup` runs, with the gaps that [ONBOARDING.md](docs/ONBOARDING.md) lists. Do not install any package named `bellox` until a release in this repository links it.
+- **In `main`:** the plan and the design documents; CI and the release pipeline; the Hub template, the role guides and their skills; and the runtime imported from HappyHerd under the BellOx name and home, whose last slice ([#15](https://github.com/NickGuAI/Bell-Ox/pull/15)) brought the `bellox` command line tool and daemon: HappyHerd's commands and coding-agent adapters, with the sync server, the control agent and the wire package. Command groups added since: `bellox artifact` (m); `bellox backup` (i), which backs up to Drive or, since step 8, to a private GitHub repository, restores with checks and archives finished work (a GitHub selection saved before transfers existed needs one successful online repository check before backups can be captured offline; after that, failed uploads stay queued); `bellox memory` (h); `bellox drive`, which replaces `context-folder` (e); `bellox archive` for UWA (o); `bellox oldblue` (f); `bellox pm`, which creates, lists, shows and removes project managers (f); `bellox hub`, whose `hub watch` relays comments from allowed people to their project managers (f, g); and `bellox access`, which shows who may trigger agents and adds people mentioned on the Hub's README tab (g). `bellox setup` creates or restores an account from the terminal, and `bellox machine` approves terminals and pairs machines there (c). `bellox credentials` uses the encrypted Google Sheet (n), and the daemon refuses new sessions above its CPU or memory limits (j). A required CI job installs the packed package, runs setup, the Drive folder and the Hub copy against a stand-in for Google, and checks that hub watch sends nothing for a comment without a manager or from an unlisted author (k). [What CI proves](docs/CI.md#what-ci-proves) lists the code by task point.
+- **Next:** OldBlue's handover with the Hub's link, and comments on the Projects tab reaching OldBlue (f); then the clean-machine run (k), which a release needs; the roadmap lists what else is open in each task point; [docs/COMMANDS.md](docs/COMMANDS.md) gives each command's state, and [docs/PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd. The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 
 ## Documents
 

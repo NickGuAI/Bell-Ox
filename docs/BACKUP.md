@@ -61,7 +61,9 @@ follows returned download URLs or redirects, overwrites an existing file, or wri
 outside this repository. Existing content must match the captured bytes exactly.
 A changed default branch holds the old jobs; explicitly select the repository again
 to pin the new branch for new jobs. Earlier branchless selections are upgraded after
-one successful repository check. The migration writes only if the saved selection
+one successful repository check. Until that check has succeeded online, `now` and
+`archive` cannot capture for such a selection; after it, they capture offline and
+failed uploads stay queued. The migration writes only if the saved selection
 is still unchanged; all selection writes share a short local lock. A later explicit
 `store drive` selection cannot be replaced by an older lookup. An interrupted
 selection write can leave `backup/store.json.lock`: stop all selectors before

@@ -10,7 +10,7 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
                                               ▼
  hub/HANDOVER.md ───────────────────────────► OldBlue fills it in ──► the user
 
- hub/template/4-project-page ──► bellox pm create (not built yet) ──► one page per Project
+ hub/template/4-project-page ──► bellox pm create ──────────────────► one page per Project
  hub/template/pm-doc ──────────► the PM, at setup ─────────────────► one PM Doc per Project
 ```
 
