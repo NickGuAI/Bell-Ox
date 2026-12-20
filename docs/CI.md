@@ -112,7 +112,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Blocked engine downloads fail with a recovery command, then installation succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
+| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -360,7 +360,7 @@ the Node 20 matrix entry does not imply upstream security support. See the
 ## Clean installation and first use
 
 ```text
-npm ci → build → fresh built copy → npm ci → pack → global install → home unchanged
+npm ci → build → fresh built copy → npm ci → pack → global install with --foreground-scripts → home unchanged
                                                  └→ blocked engine download → fail with recovery command
                                                     restore engine access → repeat install → success
 --version → home unchanged
@@ -385,14 +385,24 @@ the server. Normal CLI entry seeds missing shared guides; `--version` remains
 read-only, and existing guides are preserved. Deferring seeding to CLI use also
 keeps a real global install from creating application state before first use.
 
+The documented initial install is `npm install --global bellox --foreground-scripts`.
+Both the blocked and recovered tarball installs use this flag. npm documents
+that [foreground scripts share its standard output and error](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+Without the flag, Windows npm can hide lifecycle failure output behind a debug-log
+path; a package cannot enable foreground output for its parent npm process.
+This check covers the documented command, not visible guidance from npm's
+default background mode. Existing plain-install packed checks remain unchanged.
+
 The global install also needs Prisma's platform-specific engines. Before the
 successful install, the job points the real Prisma downloader at a local HTTP
 503 fixture with no cached engine. It requires installation to fail after three
-server-preparation attempts, report the download host and recovery command, and
-leave the home unchanged. Restoring engine access and repeating the same install
-must succeed. Offline fixture tests additionally cover a transient failure that
-succeeds on retry and subprocess timeout handling. Existing packed server/daemon
-checks still run against the generated client.
+server-preparation attempts, report the download host and recovery command in
+the user's actual stdout/stderr, and leave the home unchanged. The debug log
+cannot substitute for that visible guidance. The mirror must record real engine
+requests. Restoring engine access and repeating the same install must succeed.
+Offline fixture tests additionally cover a transient failure that succeeds on
+retry and subprocess timeout handling. Existing packed server/daemon checks
+still run against the generated client.
 
 Server preparation retries `prisma generate` at most three times, with a
 120-second limit per attempt and one- then two-second delays. An unavailable

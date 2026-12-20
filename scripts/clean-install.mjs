@@ -115,13 +115,18 @@ async function blockedEngineInstall(tarball) {
     const engineCache = join(paths.cache, 'blocked-engines');
     mkdirSync(engineCache);
     console.log('[clean-install] Install with engine downloads blocked and no cached engine');
-    const result = spawnSync(process.execPath, [npmCli, 'install', '--global', '--prefix', paths.prefix, tarball], {
+    // Use the documented initial install command. npm can hide a failed
+    // background lifecycle's output on Windows; foreground scripts send the
+    // actual retry and recovery instructions to the installing user's terminal.
+    const result = spawnSync(process.execPath, [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball], {
       cwd: paths.work, env: { ...env, XDG_CACHE_HOME: engineCache, PRISMA_ENGINES_MIRROR: url },
       encoding: 'utf8', timeout: 10 * 60_000, maxBuffer: 32 * 1024 * 1024,
     });
     assert.ifError(result.error);
     assert.notEqual(result.status, 0, 'install must fail when the required engine cannot be downloaded');
     const output = `${result.stdout}\n${result.stderr}`;
+    // A debug-log-only message is insufficient: these are the streams the user
+    // sees, and must prove that BellOx's preparation failed for the expected reason.
     assert.match(output, /server preparation attempt 3\/3 failed/);
     assert.match(output, /npm installation has failed/);
     assert.match(output, /binaries\.prisma\.sh/);
@@ -131,7 +136,7 @@ async function blockedEngineInstall(tarball) {
       'the real Prisma downloader must contact the blocked mirror');
     assert.equal(readFileSync(guardLog, 'utf8'), '', 'failed install: unexpected filesystem writes');
     untouched('failed npm install -g');
-    console.log('[clean-install] Blocked download failed with recovery instructions after bounded retries');
+    console.log('[clean-install] Blocked download failed with visible recovery instructions after bounded retries');
     return engineCache;
   } finally {
     mirror.kill();
@@ -166,8 +171,8 @@ try {
   assert.equal(pack.length, 1);
   const tarball = join(paths.artifacts, pack[0].filename);
   env.XDG_CACHE_HOME = await blockedEngineInstall(tarball);
-  run('Install tarball globally with lifecycle scripts', process.execPath, [npmCli, 'install',
-    '--global', '--prefix', paths.prefix, tarball], { cwd: paths.work });
+  run('Install tarball globally with foreground lifecycle scripts', process.execPath, [npmCli, 'install',
+    '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball], { cwd: paths.work });
   untouched('npm install -g');
   const installed = windows ? join(paths.prefix, 'node_modules', 'bellox') : join(paths.prefix, 'lib', 'node_modules', 'bellox');
   const generated = dirname(createRequire(join(installed, 'package.json')).resolve('.prisma/client/default'));

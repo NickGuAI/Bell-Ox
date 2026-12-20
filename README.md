@@ -45,7 +45,7 @@ As of 19 December 2026, read from the [roadmap](ROADMAP.md#task-points), which k
 
 What that means today:
 
-- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install -g bellox`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
+- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup` (adapted in task points c, e and f, see [COMMANDS.md](docs/COMMANDS.md#setup-and-integrations)). The install flag keeps engine-download errors and recovery instructions visible; use it from the first install. Neither works yet. Do not install any package named `bellox` until a release in this repository links it.
 - **In `main`:** the plan and the design documents; CI and the release pipeline; the Hub template, the role guides and their skills; a `bellox` package skeleton that prints only its help and its version; and code that no command reaches yet: the first slice of the runtime import (b), HappyHerd's wire package, and code for Google (e), memory (h), the CPU and memory guard (j) and HTML artifacts (m). [What CI proves](docs/CI.md#what-ci-proves) lists that code by task point.
 - **Next:** the runtime import (b) continues slice by slice, and most commands arrive with its command line tool and daemon; [docs/PROVENANCE.md](docs/PROVENANCE.md) says what is imported so far. The path from install to a first reply, step by step, with what is built of it: [docs/ONBOARDING.md](docs/ONBOARDING.md).
 

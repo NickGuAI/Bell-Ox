@@ -24,3 +24,21 @@ says what was imported and how to verify it.
   [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links to it.
 
 It requires Node.js 20 or later.
+
+Once a release in this repository links its npm package, install with:
+
+```sh
+npm install --global bellox --foreground-scripts
+```
+
+Use `--foreground-scripts` from the first install. It makes npm share install
+scripts' output with your terminal, including engine-download errors and the
+recovery command. Without it, Windows npm can show only a debug-log path when
+installation fails. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+
+The local server needs a native Prisma engine. Preparation retries three times;
+if the engine remains unavailable, installation fails. Restore network/proxy
+access to `binaries.prisma.sh` or your configured `PRISMA_ENGINES_MIRROR`, then
+repeat your original install command with `--foreground-scripts`, keeping the
+same version or tarball and any `--prefix` option. Do not rely on running
+`bellox` to diagnose a failed install: npm may have removed its command.
