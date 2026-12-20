@@ -130,6 +130,27 @@ test('in an import manifest a worker label fails; the reason without it passes',
   ]) assert.deepEqual(manifestKinds(line), [], line);
 });
 
+// The label that signs an invented worker's comments, in the <role-name>-agent: form agents use.
+const agentLabel = `${['B', '999'].join('')}-agent`;
+const labels = (line) => scanLine(line, allow, { manifest: true })
+  .filter((finding) => finding.kind === 'worker label').map((finding) => finding.value).sort();
+
+test('in an import manifest a worker\'s agent label fails, once per use; other agents\' labels and look-alikes pass', () => {
+  for (const line of [
+    `        "reason": "${agentLabel}: keeps the fixture home apart."`,
+    `        "reason": "Keeps the fixture home apart. ${agentLabel}: adds one check."`,
+    `        "reason": "Signed by ${agentLabel}."`,
+    `        "reason": "${agentLabel.toUpperCase()}: adds one check."`,
+  ]) assert.equal(labels(line).length, 1, line);
+  assert.deepEqual(labels(`        "reason": "${agentLabel}: one. ${agentLabel}: two. ${label}: three."`),
+    [label, agentLabel, agentLabel]);
+  for (const line of [
+    '        "reason": "Replies start with OldBlue-agent: or Project-A-PM-agent: at character 0."',
+    '        "reason": "Keeps B64-encoded fields, B12-bit samples, B-agent text, AB999-agent and B2B names."',
+  ]) assert.deepEqual(labels(line), [], line);
+  assert.deepEqual(kinds(`        "reason": "${agentLabel}: adds one check."`), []);
+});
+
 test('worker labels are checked in import manifests only', () => {
   const line = `        "reason": "${label}: keeps the fixture home apart."`;
   assert.deepEqual(kinds(line), []);
@@ -252,6 +273,30 @@ test('the command fails on a worker label added to an import manifest, and passe
     const clean = check(directory, base, classify('Routes the fixture command.'));
     assert.equal(clean.status, 0, clean.stdout);
     assert.match(clean.summary, /No private literal found/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('the command fails on a worker\'s agent label in an import manifest, the same way on every run', () => {
+  const { directory, run } = repository();
+  try {
+    const base = run(['rev-parse', 'HEAD']);
+    mkdirSync(join(directory, 'scripts'));
+    writeFileSync(join(directory, 'scripts', 'upstream-import.json'), `${JSON.stringify({ cliImport: { changedPaths: [
+      { path: 'src/index.ts', reason: `${agentLabel}: routes the fixture command.` },
+      { path: 'src/other.ts', reason: 'Replies start with OldBlue-agent: at character 0.' },
+    ] } }, null, 2)}\n`);
+    run(['add', '.']);
+    run(['commit', '--quiet', '-m', 'Classify the router']);
+    const head = run(['rev-parse', 'HEAD']);
+    const first = check(directory, base, head);
+    assert.equal(first.status, 1);
+    assert.match(first.summary, /1 private literal\(s\) found/);
+    assert.match(first.summary, /\| scripts\/upstream-import\.json:6 \| worker label \| `B99…nt` \|/);
+    assert.doesNotMatch(first.stdout + first.summary, new RegExp(agentLabel));
+    const again = check(directory, base, head);
+    assert.deepEqual([again.status, again.stdout, again.summary], [first.status, first.stdout, first.summary]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

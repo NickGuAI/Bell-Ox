@@ -42,9 +42,14 @@ const SECRETS = [
   /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
 ];
 // In an import manifest only: a classification reason says why a file differs
-// from upstream, not who changed it, so a worker label (B and digits) fails there.
+// from upstream, not who changed it, so a worker label fails there: B and digits
+// as a word, or the agent label that signs a worker's comments (B and digits,
+// then -agent, in any case). Other agents' labels, such as OldBlue-agent, pass.
 export const IMPORT_MANIFEST = /(?:^|\/)upstream-import\.json$/;
-const WORKER_LABEL = /(?<![A-Za-z0-9_-])B\d+(?![A-Za-z0-9_-])/g;
+const WORKER_LABELS = [
+  /(?<![A-Za-z0-9_-])B\d+(?![A-Za-z0-9_-])/g,
+  /(?<![A-Za-z0-9_-])B\d+-agent(?![A-Za-z0-9_-])/gi,
+];
 
 const PLACEHOLDER_USER = /^(?:user|username|you|me|name|someone|alice|bob|foo|bar|runner|runneradmin|nobody|guest|shared|public|default)$/i;
 const count = (token, pattern) => (token.match(pattern) ?? []).length;
@@ -155,7 +160,9 @@ export function scanLine(line, allow = new Set(), { exempt = false, manifest = f
     }
   }
   if (manifest) {
-    for (const [value] of matches(WORKER_LABEL, line)) add('worker label', value);
+    for (const pattern of WORKER_LABELS) {
+      for (const [value] of matches(pattern, line)) add('worker label', value);
+    }
   }
   return found;
 }
