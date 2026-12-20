@@ -63,6 +63,23 @@ the publication checks and provenance.
 | npm permissions, package-name ownership, registry provenance acceptance | No |
 | Git tag, GitHub release or npm publication | No |
 
+### Recorded main rehearsal
+
+The [2026-12-20 Release dry run](https://github.com/NickGuAI/Bell-Ox/actions/runs/50584835503)
+passed through `workflow_dispatch` on `main` with `dry_run=true`, at commit
+`075f77e7b870f3ac3dfb8ccd9eeaa123f9112c5b8e68f8820fb7be6dca8348a6`.
+
+| Evidence | Result |
+| --- | --- |
+| Release preparation | Passed: metadata, lint, types, tests, build, packed-tarball installation, checksum verification and `release-package` artifact upload. |
+| GitHub release / npm publication | Both jobs skipped; neither publication occurred in this run. |
+| Main CI / live Workspace acceptance | Separate from this rehearsal; neither is established by the Release result. |
+
+This commit includes the CLI slice and PR 25's provenance metadata check.
+PR 40's installation changes were not yet merged. Repeat this dry run on main
+after those packaging changes merge. This result does not verify signing or npm
+registry acceptance.
+
 Even `npm publish --dry-run --provenance` is not a signing rehearsal:
 [npm's publish command](https://github.com/npm/cli/blob/v11.16.0/lib/commands/publish.js#L175-L187)
 skips the publish library in dry-run mode, and
