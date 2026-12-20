@@ -22,6 +22,28 @@ describe('generic Project manager role', () => {
     expect(projectManagerName('Fixture  Project')).toBe('Fixture  Project PM');
   });
 
+  it('keeps the installed role and linked skill on the watcher-only reply protocol', async () => {
+    const runtime = await readFile(new URL('../../hub/scripts/watch_runtime.py', import.meta.url), 'utf8');
+    expect(runtime).toContain('do not post to Google yourself');
+    expect(runtime).toContain('bellox-hub-reply');
+    const skill = await readFile(new URL('../../../../skills/bellox-project-manager/SKILL.md', import.meta.url), 'utf8');
+    const schedules = await readFile(new URL('../../../../skills/bellox-project-manager/references/automations.md', import.meta.url), 'utf8');
+    for (const guidance of [PROJECT_MANAGER_INSTRUCTIONS, skill, schedules]) {
+      expect(guidance).toContain('bellox-hub-reply');
+      expect(guidance).toContain('<projectName> PM-agent:');
+      expect(guidance).toContain('The watcher alone posts');
+      expect(guidance).toContain('Do not post to Google yourself');
+      expect(guidance).not.toContain('post the answer directly');
+    }
+    for (const guidance of [PROJECT_MANAGER_INSTRUCTIONS, skill]) {
+      expect(guidance).toContain('<bellox-hub-reply id="REQUEST_ID">');
+      expect(guidance).toContain('</bellox-hub-reply>');
+      expect(guidance).toContain('1900 characters');
+      expect(guidance).toContain('root assistant');
+    }
+    expect(PROJECT_MANAGER_INSTRUCTIONS).toContain('Leave user comments unprefixed and unchanged.');
+  });
+
   it('creates a separate role and memory for each Project without reading Hub or PM records', async () => {
     const first = await ensureProjectManagerRole(home, { projectId: 'fixture-alpha', projectName: 'Fixture Alpha', workspace: join(home, 'work-alpha') });
     const second = await ensureProjectManagerRole(home, { projectId: 'fixture-beta', projectName: 'Fixture Beta', workspace: join(home, 'work-beta') });
@@ -30,7 +52,9 @@ describe('generic Project manager role', () => {
       name: 'Fixture Alpha PM', workspace: join(home, 'work-alpha'), role: 'Project manager',
     });
     expect(markdown).toContain(PROJECT_MANAGER_INSTRUCTIONS);
-    expect(markdown).toContain('Your exact reply label is "Fixture Alpha PM:".');
+    expect(markdown).toContain('Your exact reply label is "Fixture Alpha PM-agent:".');
+    expect(markdown).toContain('Start the answer inside the matching reply envelope with this label.');
+    expect(markdown).not.toContain('Your exact reply label is "Fixture Alpha PM:".');
     expect(parseCommanderIdentity(await readFile(second.roleFile, 'utf8'))).toEqual({
       name: 'Fixture Beta PM', workspace: join(home, 'work-beta'), role: 'Project manager',
     });

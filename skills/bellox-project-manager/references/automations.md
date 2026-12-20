@@ -7,18 +7,18 @@ Load when you create, change, repair or check a schedule. Do not load for ordina
  ──────────────────────                      ───────────────────────────────────────
  bellox hub watch                            follow-up job of one Project
    reads new comments in the Hub               reads PM Doc, page, workers
-   page with a PM line ─► that PM              something waits ─► one reminder to the PM
-   other tabs ──────────► OldBlue              nothing waits ───► nothing
-   receiving session replies in the thread
+   active PM record ───► that PM              something waits ─► one reminder to the PM
+   unowned tabs ────────► no PM route              nothing waits ───► nothing
+   watcher posts the PM reply envelope in its thread
                                              one per Project · owned by its PM
 ```
 
 ## Comment delivery
 
-- A schedule runs `bellox hub watch` every minute, as an exec schedule (`--rail exec`) that starts no agent. `--rail exec` and `--tag` are options of `automation create` in the HappyHerd command it is carried over from; `docs/COMMANDS.md` shows only its short form. `bellox hub watch` is new, task point f, and not built yet. It is the comment watcher used with HappyHerd, carried over; whether one schedule serves the whole Hub or each page has its own, and how a page's start time is passed to it, are settled when it is built.
-- It delivers each new comment on a page to the session named on that page's first line, and comments on the other tabs to OldBlue. Only comments from people on the README's list are delivered (task point g). The receiving session posts its answer in the comment's thread with `gwscli`, starting with its name and a colon (`<Project> PM:` or `OldBlue:`). Comments made before your start time, in the PM Doc, are not delivered to you.
-- Make sure that delivery covers your page: when each page has its own schedule, create yours with your start time; when one schedule serves the Hub, check that it exists. Either way, check with `bellox automation list --json`, and that it ran with `bellox automation history ID --json`. If it is missing or failing and is not yours, tell OldBlue.
-- It finds a comment's page from the comment's anchor, so the text a comment is anchored on must stay, as [hub-page.md](hub-page.md#comments-on-the-page) says.
+- `bellox hub watch --json` ensures one Hub-wide automation that runs `bellox hub watch --once` every minute. Reuse it rather than creating a schedule for each PM. Check its definition with `bellox automation list --json` and completed passes with `bellox automation history ID --json`.
+- The active PM record supplies each tab's session, Hub and Google account. Only allowed-author comments are delivered. The first pass includes existing open comments it has not processed; a start time in the PM Doc does not filter them.
+- The PM returns a matching `bellox-hub-reply` envelope, with its answer beginning `<projectName> PM-agent:`. The watcher alone posts the answer in the original thread. Do not post to Google yourself or run `gwscli drive add_comment_reply` for that request. The watcher owns posting and retrying, preventing duplicate replies.
+- Preserve the text a comment is anchored on, as [hub-page.md](hub-page.md#comments-on-the-page) says. If comment delivery is missing or failing and not yours to repair, tell OldBlue.
 
 ## Follow-up job
 
@@ -39,6 +39,6 @@ bellox automation create --name "<Project> PM follow-up" --kind scheduled \
 ## Repair
 
 - Repair what a run shows, not what you suppose: read the failed run with `bellox automation history ID --json` and fix the fault it shows. Report a blocker that remains to OldBlue.
-- A missing first line on your page stops delivery to you: put the line back as [hub-page.md](hub-page.md) says.
+- A missing or inactive PM record, or a changed Hub/account/tab/session route, prevents delivery. Inspect `bellox pm list --json` and `bellox pm show PROJECT_ID --json`; repair the PM lifecycle through its commands, not by editing the tab header or registry files.
 - If comment delivery lost its record of what it already delivered, the user's comments may arrive twice or not at all. Tell OldBlue; do not reset delivery yourself.
 - Never copy a secret into an instruction, a brief or a log. A schedule that needs one uses `bellox credentials run` (task point n).

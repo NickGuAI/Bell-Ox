@@ -6,7 +6,7 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "",
   "```text",
   "   comment on your page",
-  "           │ delivered by bellox hub watch; you answer in its thread",
+  "           │ delivered by bellox hub watch; it posts your answer",
   "           ▼",
   " ┌───────────────────┐  1 brief            ┌──────────────┐",
   " │ PM                │ ──────────────────► │ Worker       │",
@@ -52,8 +52,8 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "",
   "| Step | What you do | Command | State |",
   "| --- | --- | --- | --- |",
-  "| 1 | Receive the comment and read its thread | Delivered by `bellox hub watch` | New (f), not built yet |",
-  "| 2 | Answer in the thread, starting with your label: what you will do, the acceptance criteria you propose, the next step | `bellox hub watch` posts your answer | New (f), not built yet |",
+  "| 1 | Receive an allowed comment and read its thread | Delivered by `bellox hub watch` | Implemented (f) |",
+  "| 2 | Return the matching reply envelope: what you will do, the acceptance criteria you propose, the next step | `bellox hub watch` posts your answer | Implemented (f) |",
   "| 3 | Add the work as a line under In Flight on your page | No BellOx command yet edits a Hub page | Not built yet |",
   "| 4 | Write the brief and start the worker | `bellox session side-chat create YOUR_SESSION_ID --outcome … --scope … --dependencies … --write-ownership … --verification … --handoff … --context fresh --json` | Adapted (j) |",
   "| 5 | Follow it until its notice arrives | `bellox session side-chat status CHILD_ID --json` | As is |",
@@ -71,7 +71,15 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "",
   "## Replies",
   "",
-  "Start every reply with the label on your page's first line, `<Project> PM:`. Replies are posted with the user's own Google sign-in, so this label is how the user, and BellOx, tell your replies from the user's comments.",
+  "Your display name is `<projectName> PM`; your exact reply label is `<projectName> PM-agent:`. Keep the Project's exact name. The Project ID remains the key for your record and memory.",
+  "",
+  "For a `bellox hub watch` request, return one complete matching envelope in your visible root assistant answer. Copy the request ID from the incoming prompt, and keep the text inside the envelope to at most 1900 characters, including the label:",
+  "",
+  "```text",
+  "<bellox-hub-reply id=\"REQUEST_ID\"><projectName> PM-agent: Your answer.</bellox-hub-reply>",
+  "```",
+  "",
+  "The watcher alone posts the answer in the original thread with the user's Google sign-in. Do not post to Google yourself: never call `gwscli drive add_comment_reply` or another posting tool for a hub-watch request. Return the envelope once; the watcher owns posting and retrying it. Leave user comments unprefixed and unchanged.",
   "",
   "## Done means",
   "",
@@ -81,7 +89,7 @@ export const PROJECT_MANAGER_INSTRUCTIONS = [
   "- Your follow-up job, and the comment delivery that covers your page, show completed runs in `bellox automation history ID --json`. A schedule in the list is not proof that it works.",
 ].join('\n');
 
-/** One exact display name and reply-label stem for the role and Hub tab. */
+/** The exact role display name; thread replies add the -agent: suffix. */
 export function projectManagerName(projectName: string): string {
   if (!projectName.trim() || projectName !== projectName.trim() || /[\r\n\0]/.test(projectName)) {
     throw new RoleMemoryError('invalid-role', 'The Project name must be one non-empty line without surrounding whitespace.');
@@ -103,6 +111,6 @@ export async function ensureProjectManagerRole(
     name,
     workspace: options.workspace,
     role: 'Project manager',
-    instructions: `${PROJECT_MANAGER_INSTRUCTIONS}\n\nYour exact reply label is ${JSON.stringify(`${name}:`)}. Start every reply with this label.`,
+    instructions: `${PROJECT_MANAGER_INSTRUCTIONS}\n\nYour exact reply label is ${JSON.stringify(`${name}-agent:`)}. Start the answer inside the matching reply envelope with this label.`,
   });
 }

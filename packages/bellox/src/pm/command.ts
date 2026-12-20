@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { HAPPYHERD_MACHINE_SESSION_PROVIDERS } from '@happyherd/wire';
+import { HAPPYHERD_MACHINE_SESSION_PROVIDERS, MessageContentSchema } from '@happyherd/wire';
 import { belloxHome } from '../artifacts/record.js';
 import { parseCommanderIdentity } from '../agentContext/commanderContext';
 import { ensureProjectManagerRole, projectManagerName } from '../agentContext/projectManager';
 import { readRoleMemory } from '../memory/roles.js';
 import type { Gwscli } from '../google/gwscli.js';
+import { readHub, type SavedHub } from '../google/hub.js';
 import { archiveProjectManagerTab, createProjectManagerTab, type ProjectManagerHub } from './hub.js';
 import { projectManagerPath, readProjectManager, readProjectManagers, withProjectManagerLock, writeProjectManager, type ProjectManagerRecord } from './records.js';
 import { archiveProjectManagerSession, createProjectManagerSession, inspectProjectManagerSession, resolveProjectManagerProject, ProjectManagerSessionError, type ProjectManagerSessionDependencies } from './sessions';
@@ -39,7 +40,7 @@ export interface ProjectManagerCommandIO {
   print?: (text: string) => void;
   error?: (text: string) => void;
   /** The shared Hub owner's SavedHub contract; this command never reads its file. */
-  readHub?: (home: string) => Promise<{ account: string; id: string; filled: boolean } | undefined>;
+  readHub?: (home: string) => Promise<SavedHub | undefined>;
   gwscli?: Gwscli;
   sessions?: ProjectManagerSessionDependencies;
 }
@@ -63,10 +64,13 @@ function parse(args: readonly string[]) {
 
 function lastTask(messages: Awaited<ReturnType<typeof inspectProjectManagerSession>>['messages']) {
   for (const message of [...messages].sort((a, b) => b.seq - a.seq)) {
-    const value = message.content as { role?: unknown; content?: { type?: unknown; text?: unknown } } | null;
-    if (value?.role === 'user' && value.content?.type === 'text' && typeof value.content.text === 'string') {
-      return { seq: message.seq, createdAt: message.createdAt, text: value.content.text };
-    }
+    const parsed = MessageContentSchema.safeParse(message.content);
+    if (!parsed.success || parsed.data.meta?.providerContinuationHandoff) continue;
+    const value = parsed.data;
+    const text = value.role === 'user' ? value.meta?.displayText ?? value.content.text
+      : value.role === 'session' && value.content.role === 'user' && !value.content.subagent
+        && value.content.ev.t === 'text' && !value.content.ev.thinking ? value.content.ev.text : undefined;
+    if (text?.trim()) return { seq: message.seq, createdAt: message.createdAt, text };
   }
   return null;
 }
@@ -170,7 +174,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
         return;
       }
       if (saved && saved.status !== 'removed') throw new CommandError('incomplete', `PM ${pmId} has an incomplete operation. Run bellox pm remove ${pmId} before creating a replacement.`);
-      const savedHub = await io.readHub?.(home);
+      const savedHub = await (io.readHub ?? readHub)(home);
       if (!savedHub?.filled) throw new CommandError('setup-required', 'No completed Hub is selected. Run bellox hub ensure first.');
       const hub: ProjectManagerHub = { documentId: savedHub.id, account: savedHub.account };
       const project = await resolveProjectManagerProject(pmId, io.sessions);

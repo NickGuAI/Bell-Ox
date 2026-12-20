@@ -85,6 +85,15 @@ afterEach(async () => {
 });
 
 describe('PM commands through the public CLI router', () => {
+  it('registers the four implemented commands once in the command map', async () => {
+    const registry = await readFile(new URL('../../../../docs/COMMANDS.md', import.meta.url), 'utf8');
+    for (const action of ['list', 'create', 'show', 'remove']) {
+      const rows = registry.split('\n').filter(line => line.startsWith(`| \`bellox pm ${action}\` |`));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toContain('registered');
+    }
+  });
+
   it('creates, lists, shows and removes a PM with the same record that Hub watch reads', async () => {
     const f = await fixture();
     vi.stubEnv('BELLOX_HOME_DIR', f.home);
@@ -125,7 +134,7 @@ describe('PM commands through the public CLI router', () => {
     const memory = rolePaths(f.home, projectId);
     const role = await readFile(memory.roleFile, 'utf8');
     expect(role).toContain(PROJECT_MANAGER_INSTRUCTIONS);
-    expect(role).toContain('Your exact reply label is "Fixture Project PM:".');
+    expect(role).toContain('Your exact reply label is "Fixture Project PM-agent:".');
     await writeFile(memory.working, 'Retain the current Project decisions.\n');
     await writeFile(memory.longTerm, 'Retain the durable Project history.\n');
     expect(await run(['show', projectId])).toMatchObject({ code: 0, receipt: {

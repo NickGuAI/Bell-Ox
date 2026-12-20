@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createEnvelope } from '@happyherd/wire';
 import { rolePaths } from '../memory/roles.js';
 import { handleProjectManagerCommand } from './command';
 import { readProjectManager, readProjectManagers } from './records.js';
@@ -67,8 +68,9 @@ describe('PM command handler with session and gwscli stand-ins', () => {
     const damaged = '{"account":';
     await writeFile(file, damaged);
     const result = await createUsingSavedHub(f);
-    expect(result).toMatchObject({ code: 1, receipt: { error: expect.any(String) } });
-    expect(result.receipt.code).not.toBe('setup-required');
+    expect(result).toMatchObject({ code: 1, receipt: {
+      code: 'damaged-record', error: expect.any(String), hint: expect.any(String),
+    } });
     expect(await readFile(file, 'utf8')).toBe(damaged);
     expect(f.createClient).not.toHaveBeenCalled();
     expect(f.createLocalSession).not.toHaveBeenCalled();
@@ -131,7 +133,7 @@ describe('PM command handler with session and gwscli stand-ins', () => {
       { id: projectId, projectName: 'Fixture Project', sessionId: 'fixture-session', hubTabId: tabId },
     ] });
     const paths = rolePaths(f.home, projectId);
-    expect(await readFile(paths.roleFile, 'utf8')).toContain('Your exact reply label is "Fixture Project PM:".');
+    expect(await readFile(paths.roleFile, 'utf8')).toContain('Your exact reply label is "Fixture Project PM-agent:".');
     const working = Buffer.from('Working memory: retain this decision.\n');
     const longTerm = Buffer.from('Long-term memory: retained lesson.\n');
     await writeFile(paths.working, working);
@@ -212,6 +214,23 @@ describe('PM command handler with session and gwscli stand-ins', () => {
     expect(await f.run(['show', projectId])).toMatchObject({ code: 0, receipt: {
       session: { id: 'fixture-session', available: false, error: 'Synthetic daemon offline' },
       memory: { working: { text: 'Local evidence stays available.\n' } }, lastTask: null,
+    } });
+  });
+
+  it('shows the latest actual user task without treating an internal continuation or agent answer as work', async () => {
+    const f = await fixture();
+    expect((await f.run(['create', '--project', projectId, '--path', f.workspace])).code).toBe(0);
+    const inspected = await f.inspect();
+    f.inspect.mockResolvedValue({ ...inspected, messages: [
+      { seq: 8, localId: 'fixture-user', createdAt: 8, content: { role: 'session',
+        content: createEnvelope('user', { t: 'text', text: 'Review the new plan.' }) } },
+      { seq: 9, localId: 'fixture-continuation', createdAt: 9, content: { role: 'user',
+        content: { type: 'text', text: 'Internal continuation.' }, meta: { providerContinuationHandoff: true } } },
+      { seq: 10, localId: 'fixture-agent', createdAt: 10, content: { role: 'session',
+        content: createEnvelope('agent', { t: 'text', text: 'Fixture Project PM-agent: Reviewing.' }) } },
+    ] });
+    expect(await f.run(['show', projectId])).toMatchObject({ code: 0, receipt: {
+      lastTask: { seq: 8, createdAt: 8, text: 'Review the new plan.' },
     } });
   });
 

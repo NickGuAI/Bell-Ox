@@ -26,8 +26,8 @@ bellox pm remove PROJECT_ID --json
 
 There is one active PM per Project on this machine. Its PM ID and memory role
 ID are the Project ID. The role's display name, Hub tab title and first-line
-label all use `<projectName> PM`. Replies start with `<projectName> PM:` so the
-watcher recognizes them as agent replies. The Project name is resolved before
+label all use `<projectName> PM`. Replies start with `<projectName> PM-agent:`
+to identify the speaker as an agent. The Project name is resolved before
 starting the session; the record keeps the original `projectName` field.
 `create` uses the existing session command with a local,
 persistent session and that role. The role embeds the checked-in
@@ -37,6 +37,8 @@ update_doc` and verifies the routing header by reading it back. Run the Google
 sign-in command printed by `bellox setup google-workspace` again if an older
 sign-in does not grant Docs editing. No task is sent during creation; send one
 with `bellox session send`, or comment on the tab once the Hub watcher is set up.
+For a watcher request, the PM returns the matching `bellox-hub-reply` envelope;
+the watcher alone posts it. The PM must not also call Google to post that reply.
 
 Repeating `create` with the same active PM, workspace and provider reuses its
 record. Different settings require removal first. The role file and memory
@@ -44,7 +46,7 @@ are preserved, including on recreation. To change the workspace, update the
 workspace field in the retained role file before recreating; BellOx refuses
 to launch with a workspace that disagrees with that file. The retained role's
 name must also match `<projectName> PM`; a mismatch is reported before launch
-so a custom or renamed role cannot cause the watcher to echo agent replies.
+so the roster and reply label stay consistent.
 After a Project rename, update the retained role's reply label as well as its
 name before recreating the PM; BellOx keeps user-edited instructions unchanged.
 
