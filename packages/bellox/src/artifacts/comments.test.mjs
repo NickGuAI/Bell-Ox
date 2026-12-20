@@ -115,8 +115,10 @@ test('resolve closes a thread, after an optional closing reply', async () => {
   assert.equal(closed.reply.text, 'Fixed in the new preview.');
   assert.deepEqual(vercel.state().threads.map((thread) => [thread.id, thread.resolved, thread.messages.length]), [[one, true, 2], [two, true, 1]]);
   const comments = vercel.calls().filter((args) => args[0] === 'comments');
-  assert.deepEqual(comments.map((args) => [args[1], args.at(-1)]), [['reply', one], ['resolve', one], ['resolve', two]]);
-  assert.ok(comments[1].includes('--yes'));
+  assert.deepEqual(comments.map((args) => [args[1], args.at(-1)]), [
+    ['inspect', one], ['reply', one], ['inspect', one], ['resolve', one], ['inspect', two], ['resolve', two],
+  ]);
+  assert.ok(comments[3].includes('--yes'));
   assert.deepEqual((await listComments('review', options)).threads, []);
 });
 
@@ -133,7 +135,8 @@ test('a thread ID that starts with "-" is passed after "--", never as an option'
   assert.deepEqual(newTexts(threads), [['-x7Kq', ['One', 'Two', 'Three']]]);
   const calls = vercel.calls().filter((args) => args.includes('-x7Kq'));
   assert.deepEqual(calls.map((args) => [args[1], args.slice(-2)]), [
-    ['inspect', ['--', '-x7Kq']], ['reply', ['--', '-x7Kq']], ['resolve', ['--', '-x7Kq']],
+    ['inspect', ['--', '-x7Kq']], ['inspect', ['--', '-x7Kq']], ['reply', ['--', '-x7Kq']],
+    ['inspect', ['--', '-x7Kq']], ['resolve', ['--', '-x7Kq']],
   ]);
   assert.deepEqual(vercel.state().threads[0].messages.at(-1).text, 'Answer');
   assert.equal(vercel.state().threads[0].resolved, true);
@@ -167,7 +170,7 @@ test('an error from vercel comes back with its message', async () => {
   const { options } = await published();
   await assert.rejects(replyToThread('review', 'thr_404', 'Hello', options), (error) => {
     assert.equal(error.code, 'failed');
-    assert.equal(error.message, '`vercel comments reply` failed: Thread not found');
+    assert.equal(error.message, '`vercel comments inspect` failed: Thread not found');
     return true;
   });
 });

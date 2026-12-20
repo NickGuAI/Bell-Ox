@@ -128,9 +128,15 @@ function main() {
         threads: threads.slice(start, start + size).map(listed),
       });
     }
-    const thread = state.threads.find((item) => item.id === positional[2] && item.projectId === project.id);
+    // Vercel 69.5.1 getThread/addMessage/updateThread take only team and thread IDs.
+    // --project selects context; it does NOT constrain a thread operation to that project.
+    const thread = state.threads.find((item) => item.id === positional[2]
+      && state.projects.some((owner) => owner.id === item.projectId && owner.orgId === team));
     if (!thread) return fail('not_found', 'Thread not found');
-    if (subcommand === 'inspect') return print(full(thread));
+    if (subcommand === 'inspect') {
+      if (state.inspectResponses?.length) return print(state.inspectResponses.shift());
+      return print(full(thread));
+    }
     if (subcommand === 'reply') {
       const text = options['--file'] === '-' ? input : options['--message'];
       const message = { id: nextId('msg'), text, body: [], timestamp: Date.UTC(2026, 11, 19, 12, 0, state.counter), author: { type: 'user', id: 'user_fixture', username: state.user } };
@@ -156,7 +162,7 @@ function main() {
 
 /** Writes the fake and a `vercel` shim into a new folder; `env` has that folder as its only PATH. */
 export function createFakeVercel({
-  version = '69.2.0', signedIn = true, whoamiFailure = '', alwaysProduction = false, pageSize = 100,
+  version = '69.5.1', signedIn = true, whoamiFailure = '', alwaysProduction = false, pageSize = 100,
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-fake-vercel-'));
   const bin = join(directory, 'bin');

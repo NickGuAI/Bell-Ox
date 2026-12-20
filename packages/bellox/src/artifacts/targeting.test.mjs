@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { listComments } from '../../dist/artifacts/index.js';
+import { ensureVercel, listComments, runVercel } from '../../dist/artifacts/index.js';
 import { createFakeVercel } from './fake-vercel.mjs';
 
 const launcher = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
@@ -128,7 +128,8 @@ for (const action of Object.keys(actions)) {
     assert.equal(result.json.code, 'failed');
     assert.match(result.json.error, /Not authorized/);
     assert.deepEqual(f.snapshot(), before);
-    assert.equal(f.vercel.calls().filter((args) => args[0] === 'comments').length, 1, 'no fallback or resolve after a failed closing reply');
+    const calls = f.vercel.calls().filter((args) => args[0] === 'comments').map((args) => args[1]);
+    assert.deepEqual(calls, action === 'comments' ? ['list'] : ['inspect', action], 'a failed request has no fallback');
     f.assertIsolated();
   });
 
@@ -167,38 +168,119 @@ test('failed sign-in also removes the isolated context and leaves the record unt
   f.assertIsolated();
 });
 
-test('resolve with a closing reply keeps both calls in the same context and stops if the reply fails', (t) => {
+for (const kind of ['neutral', 'linked']) test(`resolve with a closing reply from a ${kind} folder verifies each write and stops if the reply fails`, (t) => {
   const f = fixture(t);
   f.vercel.update((state) => { state.commentFailure = { reply: 'Not authorized' }; });
   const before = f.snapshot();
-  assert.equal(f.run('resolve', 'linked', 'review', {}, ['--message', 'Fixed. -agent']).status, 1);
+  assert.equal(f.run('resolve', kind, 'review', {}, ['--message', 'Fixed. -agent']).status, 1);
   assert.deepEqual(f.snapshot(), before);
-  assert.deepEqual(f.vercel.calls().filter((args) => args[0] === 'comments').map((args) => args[1]), ['reply']);
+  assert.deepEqual(f.vercel.calls().filter((args) => args[0] === 'comments').map((args) => args[1]), ['inspect', 'reply']);
   f.vercel.update((state) => { state.commentFailure = {}; state.calls = []; });
-  assert.equal(f.run('resolve', 'linked', 'review', {}, ['--message', 'Fixed. -agent']).status, 0);
+  assert.equal(f.run('resolve', kind, 'review', {}, ['--message', 'Fixed. -agent']).status, 0);
   const calls = f.vercel.state().calls.filter((call) => call.args[0] === 'comments');
-  assert.deepEqual(calls.map((call) => call.args[1]), ['reply', 'resolve']);
-  assert.equal(calls[0].cwd, calls[1].cwd);
+  assert.deepEqual(calls.map((call) => call.args[1]), ['inspect', 'reply', 'inspect', 'resolve']);
+  assert.equal(new Set(calls.map((call) => call.cwd)).size, 1);
   assert.equal(f.vercel.state().threads[0].messages.at(-1).text, 'Fixed. -agent');
   assert.equal(f.vercel.state().threads[0].resolved, true);
   f.assertIsolated();
 });
 
-for (const action of ['reply', 'resolve']) {
-  test(`${action} cannot act on a thread from a different project in the same team`, (t) => {
+const writes = [
+  { label: 'reply', action: 'reply', extra: [] },
+  { label: 'resolve', action: 'resolve', extra: [] },
+  { label: 'resolve with a closing reply', action: 'resolve', extra: ['--message', 'Fixed. -agent'] },
+];
+
+const writeCalls = (f) => f.vercel.calls().filter((args) => args[0] === 'comments' && ['reply', 'resolve'].includes(args[1]));
+
+test('the Vercel double models team-only inspect, reply and resolve despite --project', async (t) => {
+  const f = fixture(t);
+  f.vercel.update((state) => {
+    state.projects[1].orgId = 'team_fixture';
+    state.threads = state.threads.filter((thread) => thread.projectId === 'prj_other');
+  });
+  const vercel = await ensureVercel(f.vercel.env, { cwd: f.callers.neutral });
+  for (const action of ['inspect', 'reply', 'resolve']) {
+    const result = await runVercel(vercel, [
+      'comments', action, '--project=prj_review', '--scope=team_fixture', '--json',
+      ...(action === 'reply' ? ['--file=-'] : action === 'resolve' ? ['--yes'] : []), '--', 'thr_shared',
+    ], { input: 'Direct double reply. -agent' });
+    assert.equal(result.exitCode, 0, result.stdout);
+    if (action === 'inspect') assert.equal(JSON.parse(result.stdout).projectId, 'prj_other');
+  }
+  assert.equal(f.vercel.state().threads[0].messages.at(-1).text, 'Direct double reply. -agent');
+  assert.equal(f.vercel.state().threads[0].resolved, true);
+});
+
+for (const { label, action, extra } of writes) {
+  test(`${label} cannot act on a thread from a different project in the same team`, (t) => {
     const f = fixture(t);
     f.vercel.update((state) => {
       state.projects[1].orgId = 'team_fixture';
       state.threads = state.threads.filter((thread) => thread.projectId === 'prj_other');
     });
     const before = f.snapshot();
-    const result = f.run(action);
+    const result = f.run(action, 'linked', 'review', {}, extra);
+    assert.deepEqual(writeCalls(f), [], 'a foreign-project thread must not reach a write command');
     assert.equal(result.status, 1);
-    assert.match(result.json.error, /Thread not found/);
+    assert.match(result.json.error, /Cannot verify comment thread/);
+    assert.deepEqual(f.snapshot(), before);
+    f.assertIsolated();
+  });
+
+  test(`${label} refuses unverified inspect responses before any write`, async (t) => {
+    for (const [name, response] of [
+      ['missing project', { id: 'thr_shared' }],
+      ['missing thread', { projectId: 'prj_review' }],
+      ['wrong project', { id: 'thr_shared', projectId: 'prj_other' }],
+      ['wrong thread', { id: 'thr_second', projectId: 'prj_review' }],
+      ['non-string project', { id: 'thr_shared', projectId: 1 }],
+      ['non-string thread', { id: 1, projectId: 'prj_review' }],
+      ['nested identity', { thread: { id: 'thr_shared', projectId: 'prj_review' } }],
+      ['array', []],
+      ['null', null],
+    ]) {
+      await t.test(name, (t) => {
+        const f = fixture(t);
+        f.vercel.update((state) => { state.inspectResponses = [response]; });
+        const before = f.snapshot();
+        const result = f.run(action, 'linked', 'review', {}, extra);
+        assert.deepEqual(writeCalls(f), [], 'unverified identity must not reach a write command');
+        assert.equal(result.status, 1);
+        assert.equal(result.json.code, 'failed');
+        assert.deepEqual(f.snapshot(), before);
+        assert.deepEqual(f.vercel.calls().filter((args) => args[0] === 'comments').map((args) => args[1]), ['inspect']);
+        f.assertIsolated();
+      });
+    }
+  });
+
+  test(`${label} stops before writes when inspect fails`, (t) => {
+    const f = fixture(t);
+    f.vercel.update((state) => { state.commentFailure = { inspect: 'Not authorized' }; });
+    const before = f.snapshot();
+    const result = f.run(action, 'linked', 'review', {}, extra);
+    assert.equal(result.status, 1);
+    assert.match(result.json.error, /Not authorized/);
+    assert.deepEqual(writeCalls(f), []);
     assert.deepEqual(f.snapshot(), before);
     f.assertIsolated();
   });
 }
+
+test('resolve re-verifies identity after its closing reply and refuses an unverified resolve', (t) => {
+  const f = fixture(t);
+  f.vercel.update((state) => {
+    state.inspectResponses = [{ id: 'thr_shared', projectId: 'prj_review' }, { id: 'thr_shared', projectId: 'prj_other' }];
+  });
+  const result = f.run('resolve', 'linked', 'review', {}, ['--message', 'Fixed. -agent']);
+  assert.equal(result.status, 1);
+  assert.match(result.json.error, /Cannot verify comment thread/);
+  assert.deepEqual(writeCalls(f).map((args) => args[1]), ['reply'], 'the verified reply happened; the unverified resolve must not');
+  assert.deepEqual(f.vercel.calls().filter((args) => args[0] === 'comments').map((args) => args[1]), ['inspect', 'reply', 'inspect']);
+  assert.equal(f.vercel.state().threads[0].resolved, false);
+  f.assertIsolated();
+});
 
 test('concurrent calls keep separate project/team contexts without changing process.cwd', async (t) => {
   const first = fixture(t);

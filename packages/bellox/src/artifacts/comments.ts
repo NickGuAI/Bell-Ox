@@ -157,6 +157,7 @@ async function withContext<T>(reference: string, options: ArtifactOptions, actio
 }
 
 async function reply(context: Context, thread: string, text: string): Promise<Record<string, unknown>> {
+  await verifyThread(context.vercel, thread);
   const message = await vercelJson(
     context.vercel,
     { subcommand: 'reply', options: ['--file=-'], threads: [thread] },
@@ -166,6 +167,16 @@ async function reply(context: Context, thread: string, text: string): Promise<Re
   const id = message.id;
   if (typeof id === 'string') await updateArtifact(context.home, context.artifact.name, (current) => markSeen(current, thread, [id]));
   return message;
+}
+
+/** Vercel's thread APIs use only team/thread IDs; --project alone is not a write boundary. */
+async function verifyThread(vercel: CommentVercel, id: string): Promise<void> {
+  // `comments inspect --json` returns the Thread itself (not { thread }): id and projectId
+  // must both match exactly. Missing identity is a refusal, never permission to write.
+  const thread = await vercelJson(vercel, { subcommand: 'inspect', options: [], threads: [id] });
+  if (thread.id !== id || thread.projectId !== vercel.project) {
+    throw new VercelError('failed', 'Cannot verify comment thread belongs to the selected artifact. Refusing this write.');
+  }
 }
 
 function replyText(text: string): string {
@@ -225,6 +236,7 @@ export async function resolveThread(
   const text = options.message === undefined ? undefined : replyText(options.message);
   return withContext(reference, options, async (context) => {
     const closing = text === undefined ? null : await reply(context, id, text);
+    await verifyThread(context.vercel, id);
     await vercelJson(context.vercel, { subcommand: 'resolve', options: ['--yes'], threads: [id] });
     return { artifact: context.artifact.name, thread: id, resolved: true, reply: closing };
   });

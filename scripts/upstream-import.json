@@ -900,15 +900,15 @@
       },
       {
         "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: require the saved team alongside the explicit project when replying."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
       },
       {
         "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
       },
       {
         "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. B125: model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
       },
       {
         "path": "packages/bellox/src/artifacts/index.ts",
@@ -928,7 +928,7 @@
       },
       {
         "path": "packages/bellox/src/artifacts/targeting.test.mjs",
-        "reason": "B125: exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services."
+        "reason": "B125: exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.test.mjs",
