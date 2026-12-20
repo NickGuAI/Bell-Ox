@@ -430,6 +430,14 @@ its output, then one namespace is applied for comparison. This supports Node 20
 as well as newer versions and npm's `prefix/node_modules` layout. Regression
 tests cover already-namespaced paths longer than 260 characters: prefix writes
 and cleanup succeed, while home writes and junction escapes remain denied.
+During npm cleanup, native resolution can report a drive's `$Extend\$Deleted`
+object instead of the original path. Windows [POSIX deletion keeps open handles
+usable after removing the visible name](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_file_disposition_information_ex).
+Only for that exact same-volume directory, the guard checks the original lexical
+path against its allowed roots. It also refuses symbolic links and requires the
+nearest surviving parent to resolve inside the real roots. Regression tests
+simulate this race and retain outside-home, sibling, junction, cross-volume and
+lookalike-path denials; all other resolutions use the normal realpath check.
 During the CLI checks only
 `~/.bellox` is writable through those APIs; home and working-directory snapshots
 also catch unexpected files. This verifies the tested commands, not a kernel

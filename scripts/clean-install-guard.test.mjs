@@ -147,6 +147,60 @@ test('Windows namespace aliases use native realpath and keep prefix writes allow
   }
 });
 
+test('Windows deleted-object resolutions use an allowed lexical path without admitting outside writes', () => {
+  const prefix = String.raw`D:\fixture\prefix`;
+  const home = String.raw`D:\fixture\home`;
+  const deleted = String.raw`\\?\D:\$Extend\$Deleted\000100000002e1c839ec8879`;
+  const namespace = value => win32.toNamespacedPath(value).toLowerCase();
+  const inside = win32.join(prefix, 'node_modules', '@types', 'lodash');
+  const missing = win32.join(inside, 'new');
+  const redirected = new Map([
+    [inside, deleted],
+    [win32.join(home, 'deleted'), deleted],
+    [prefix + '-sibling', deleted],
+    [win32.join(prefix, 'other-volume'), String.raw`C:\$Extend\$Deleted\object`],
+    [win32.join(prefix, 'lookalike'), String.raw`D:\$Extend\$Deleted-other\object`],
+    [win32.join(prefix, 'nested'), String.raw`D:\outside\$Extend\$Deleted\object`],
+    [win32.join(prefix, 'escape'), home],
+    [win32.join(prefix, 'escape', 'deleted'), deleted],
+    [win32.join(prefix, 'deleted-link'), deleted],
+  ].map(([from, to]) => [namespace(from), to]));
+  const writes = [], violations = [];
+  const absent = () => { throw Object.assign(new Error('missing fixture path'), { code: 'ENOENT' }); };
+  const fs = {
+    promises: {},
+    openSync: () => 1,
+    appendFileSync: (_fd, message) => violations.push(message),
+    writeFileSync: value => writes.push(value),
+    lstatSync(value) {
+      if (namespace(value) === namespace(missing)) return absent();
+      return { isSymbolicLink: () => namespace(value) === namespace(win32.join(prefix, 'deleted-link')) };
+    },
+    realpathSync: Object.assign(() => { throw new Error('Windows must use native realpath'); }, {
+      native(value) {
+        if (namespace(value) === namespace(missing)) return absent();
+        return redirected.get(namespace(value)) ?? value;
+      },
+    }),
+  };
+  runInNewContext(readFileSync(guard, 'utf8'), {
+    require: name => ({ 'node:fs': fs, 'node:path': win32,
+      'node:module': { syncBuiltinESMExports() {} }, 'node:url': { fileURLToPath } })[name],
+    process: { platform: 'win32', env: { BELLOX_WRITE_ROOTS: JSON.stringify([prefix]), BELLOX_WRITE_LOG: 'fixture.log' } },
+    URL, Buffer,
+  });
+  for (const target of [inside, win32.toNamespacedPath(inside), missing]) fs.writeFileSync(target, 'ok');
+  assert.equal(writes.length, 3, 'deleted in-prefix paths and missing descendants remain allowed');
+  const denied = [win32.join(home, 'deleted'), prefix + '-sibling', deleted,
+    ...['other-volume', 'lookalike', 'nested', 'escape', 'deleted-link'].map(name => win32.join(prefix, name)),
+    win32.join(prefix, 'escape', 'deleted')];
+  for (const target of denied) {
+    assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' }, target);
+  }
+  assert.equal(writes.length, 3, 'denied paths never reach the filesystem');
+  assert.equal(violations.length, denied.length);
+});
+
 test('native Windows namespaced global install paths permit writes and cleanup but reject home and junction escapes', {
   skip: process.platform !== 'win32',
 }, t => {
