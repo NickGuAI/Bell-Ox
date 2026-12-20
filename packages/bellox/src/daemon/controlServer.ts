@@ -5,6 +5,8 @@
 
 import { DevicePairingCreateResponseSchema, DevicePairingCancelResponseSchema } from '@happyherd/wire';
 import type { DevicePairingService } from './devicePairing';
+import { ResourceGuardRefusalSchema } from '@happyherd/wire';
+import { resourceGuardFailure } from '@/daemon/resourceGuard';
 import fastify, { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -37,6 +39,7 @@ const LocalSessionCreationRequestSchema = z.object({
   commanderId: z.string().min(1).optional(),
   isSuperSession: z.boolean().optional(),
   approvedNewDirectoryCreation: z.boolean(),
+  overrideResourceGuard: z.boolean().optional(),
 }).strict();
 
 const LocalSessionCreationReceiptSchema = z.object({
@@ -140,7 +143,13 @@ export function startDaemonControlServer({
       schema: { body: LocalSessionCreationRequestSchema },
     }, async (request, reply) => {
       if (!createLocalSession) return reply.code(503).send({ error: 'Local session creation is unavailable' });
-      return LocalSessionCreationReceiptSchema.parse(await createLocalSession(request.body));
+      try {
+        return LocalSessionCreationReceiptSchema.parse(await createLocalSession(request.body));
+      } catch (error) {
+        const resourceGuard = resourceGuardFailure(error);
+        if (!resourceGuard) throw error;
+        return reply.code(429).send({ error: resourceGuard.message, resourceGuard });
+      }
     });
 
     typed.post('/session-send', { schema: { body: LocalSessionSendRequestSchema } }, async (request, reply) => {
@@ -325,6 +334,7 @@ export function startDaemonControlServer({
       schema: {
         body: z.object({
           directory: z.string(),
+          overrideResourceGuard: z.boolean().optional(),
           sessionId: z.string().optional(),
           agent: z.enum(['claude', 'codex', 'gemini', 'grok', 'dsh', 'agy']).optional(),
           permissionMode: z.string().optional(),
@@ -344,6 +354,7 @@ export function startDaemonControlServer({
             actionRequired: z.string().optional(),
             directory: z.string().optional()
           }),
+          429: z.object({ success: z.literal(false), error: z.string(), resourceGuard: ResourceGuardRefusalSchema }),
           500: z.object({
             success: z.boolean(),
             error: z.string().optional()
@@ -351,10 +362,10 @@ export function startDaemonControlServer({
         }
       }
     }, async (request, reply) => {
-      const { directory, sessionId, agent, permissionMode, modelMode, effortLevel, environmentVariables } = request.body;
+      const { directory, sessionId, agent, permissionMode, modelMode, effortLevel, environmentVariables, overrideResourceGuard } = request.body;
 
       logger.debug(`[CONTROL SERVER] Spawn session request: dir=${directory}, sessionId=${sessionId || 'new'}, agent=${agent || 'default'}`);
-      const result = await spawnSession({ directory, sessionId, agent, permissionMode, modelMode, effortLevel, environmentVariables });
+      const result = await spawnSession({ directory, sessionId, agent, permissionMode, modelMode, effortLevel, environmentVariables, overrideResourceGuard });
 
       switch (result.type) {
         case 'success':
@@ -382,6 +393,7 @@ export function startDaemonControlServer({
           };
 
         case 'error':
+          if (result.resourceGuard) return reply.code(429).send({ success: false, error: result.errorMessage, resourceGuard: result.resourceGuard });
           reply.code(500);
           return {
             success: false,

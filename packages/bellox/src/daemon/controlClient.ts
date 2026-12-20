@@ -9,6 +9,8 @@ import {
 } from '@happyherd/wire';
 import { stat } from 'node:fs/promises';
 import { logger } from '@/ui/logger';
+import { ResourceGuardError } from '@happyherd/wire';
+import { resourceGuardFailure } from '@/daemon/resourceGuard';
 import type { DaemonReadinessObservation } from './startupReadiness';
 import { readProcessIdentity } from './processStatus';
 import { clearDaemonState, readDaemonState, type DaemonInstance } from '@/persistence';
@@ -66,6 +68,8 @@ async function daemonPost(path: string, body?: any, timeoutOverride?: number): P
       let detail = '';
       try {
         const payload = await response.json() as { message?: unknown; error?: unknown };
+        const resourceGuard = resourceGuardFailure(payload);
+        if (resourceGuard) return { error: resourceGuard.message, resourceGuard };
         const message = typeof payload.message === 'string'
           ? payload.message
           : (typeof payload.error === 'string' ? payload.error : '');
@@ -214,6 +218,8 @@ export async function ensureDaemonAssistant(fresh = false): Promise<DefaultAssis
 
 export async function spawnLocalDaemonSession(options: LocalSessionCreationRequest): Promise<LocalSessionCreationReceipt> {
   const result = await daemonPost('/create-session', options, 120_000);
+  const resourceGuard = resourceGuardFailure(result);
+  if (resourceGuard) throw new ResourceGuardError(resourceGuard);
   if (result?.error) throw new Error(result.error);
   if (result?.success !== true || !result.sessionId || !result.settings || !result.machine) {
     throw new Error('Daemon did not return a confirmed local session; upgrade the daemon and inspect existing sessions before retrying.');

@@ -170,6 +170,7 @@ interface DifftasticResponse {
 export interface SpawnSessionOptions {
     machineId?: string;
     directory: string;
+    overrideResourceGuard?: boolean;
     sessionId?: string;
     approvedNewDirectoryCreation?: boolean;
     agent?: 'claude' | 'codex' | 'gemini' | 'grok' | 'dsh' | 'agy';
@@ -243,6 +244,7 @@ export type SpawnSessionResult =
     | {
         type: 'error';
         errorMessage: string;
+        resourceGuard?: import('@happyherd/wire').ResourceGuardRefusal;
         /**
          * True only when the daemon can prove no provider process was
          * started. Automation retries must remain off for ambiguous webhook

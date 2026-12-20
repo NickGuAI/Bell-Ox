@@ -1,5 +1,7 @@
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { cpus, freemem, loadavg, platform, totalmem } from 'node:os';
+import { promisify } from 'node:util';
 
 import {
   SIDE_CHAT_RESOURCE_CPU_SAMPLE_WINDOW_MS,
@@ -67,12 +69,51 @@ function parseLinuxMemory(source: string): Partial<{
   };
 }
 
-async function readMemory(): Promise<MemorySnapshot> {
-  let totalBytes = finiteNonNegative(totalmem());
-  let availableBytes = finiteNonNegative(freemem());
+function parseMacAvailableMemory(source: string): number | null {
+  const pageSize = Number(/^Mach Virtual Memory Statistics: \(page size of (\d+) bytes\)/m.exec(source)?.[1]);
+  if (!Number.isSafeInteger(pageSize) || pageSize <= 0) return null;
+  let pages = 0;
+  for (const name of ['free', 'inactive', 'speculative']) {
+    const matches = [...source.matchAll(new RegExp(`^Pages ${name}:\\s+(\\d+)\\.\\s*$`, 'gm'))];
+    const count = Number(matches[0]?.[1]);
+    if (matches.length !== 1 || !Number.isSafeInteger(count) || count < 0) return null;
+    pages += count;
+  }
+  const bytes = pages * pageSize;
+  return Number.isSafeInteger(bytes) ? bytes : null;
+}
+
+const memoryDefaults = {
+  platform, totalmem, freemem,
+  runCommand: async (command: string): Promise<string> => {
+    const { stdout } = await promisify(execFile)(command, [], {
+      encoding: 'utf8', timeout: 1000, maxBuffer: 64 * 1024,
+    });
+    return stdout;
+  },
+};
+
+export async function readMemory(overrides: Partial<typeof memoryDefaults> = {}): Promise<MemorySnapshot> {
+  const dependencies = { ...memoryDefaults, ...overrides };
+  const hostPlatform = dependencies.platform();
+  let totalBytes = finiteNonNegative(dependencies.totalmem());
+  let availableBytes = hostPlatform === 'darwin' ? null : finiteNonNegative(dependencies.freemem());
   let swapUsedBytes: number | null = null;
 
-  if (platform() === 'linux') {
+  if (hostPlatform === 'darwin') {
+    // vm_stat prints free_count minus speculative_count. Add speculative and
+    // inactive pages to match psutil's cache-aware available-memory estimate:
+    // https://github.com/apple-oss-distributions/system_cmds/blob/main/vm_stat/vm_stat.c
+    // https://github.com/giampaolo/psutil/blob/release-7.2.2/psutil/_psosx.py#L81-L95
+    // Do not add file-backed/purgeable counts again: they are overlapping views.
+    try {
+      availableBytes = parseMacAvailableMemory(await dependencies.runCommand('/usr/bin/vm_stat'));
+      if (totalBytes !== null && availableBytes !== null && availableBytes > totalBytes) availableBytes = null;
+    } catch {
+      // Free-only fallback includes reclaimable cache in used RAM and can
+      // refuse an idle Mac. Leave available/used unavailable on any failure.
+    }
+  } else if (hostPlatform === 'linux') {
     try {
       const linux = parseLinuxMemory(await readFile('/proc/meminfo', 'utf8'));
       totalBytes = finiteNonNegative(linux.totalBytes) ?? totalBytes;

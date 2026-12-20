@@ -385,7 +385,7 @@ export class ApiMachineClient {
 
         // Register spawn session handler
         this.rpcHandlerManager.registerHandler('spawn-happy-session', async (params: any) => {
-            const { directory, sessionId, machineId, approvedNewDirectoryCreation, agent, permissionMode, modelMode, effortLevel, commanderId, isSuperSession, environmentVariables, runtimeContext, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, continuedFromSessionId, isSideChat } = params || {};
+            const { directory, sessionId, machineId, approvedNewDirectoryCreation, overrideResourceGuard, agent, permissionMode, modelMode, effortLevel, commanderId, isSuperSession, environmentVariables, runtimeContext, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, continuedFromSessionId, isSideChat } = params || {};
             logger.debug('[API MACHINE] Spawning session', {
                 directory,
                 agent,
@@ -425,7 +425,7 @@ export class ApiMachineClient {
                 },
             );
 
-            const result = await spawnSession({ directory, sessionId, machineId, approvedNewDirectoryCreation, agent: provider, permissionMode, modelMode, effortLevel, effectiveSettings, commanderId, isSuperSession, environmentVariables, agentRuntimeContext: runtimeContext, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, continuedFromSessionId });
+            const result = await spawnSession({ directory, sessionId, machineId, approvedNewDirectoryCreation, overrideResourceGuard: overrideResourceGuard === true, agent: provider, permissionMode, modelMode, effortLevel, effectiveSettings, commanderId, isSuperSession, environmentVariables, agentRuntimeContext: runtimeContext, token, resumeClaudeSessionId, resumeCodexThreadId, parentSessionId, forkedFromMessageId, continuedFromSessionId });
 
             switch (result.type) {
                 case 'success':
@@ -442,6 +442,7 @@ export class ApiMachineClient {
                     return { type: 'requestToApproveDirectoryCreation', directory: result.directory };
 
                 case 'error':
+                    if (result.resourceGuard) return result;
                     throw new Error(result.errorMessage);
             }
         });

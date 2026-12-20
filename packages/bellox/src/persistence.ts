@@ -47,6 +47,7 @@ interface Settings {
   sandboxConfig?: SandboxConfig
   serverUrl?: string
   webappUrl?: string
+  resourceGuard?: Partial<import('./resourceGuard/index').ResourceGuardLimits>
   assistantName?: string
   contextFolder?: { name: string; id?: string; account?: string }
 }

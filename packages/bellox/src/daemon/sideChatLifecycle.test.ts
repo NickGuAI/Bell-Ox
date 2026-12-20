@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ResourceGuardError, type ResourceGuardRefusal } from '@happyherd/wire';
 
 import type {
   SideChatDelegationBrief,
@@ -295,6 +296,25 @@ describe('DaemonSideChatLifecycle', () => {
         phases: [{ phase: 'resolve', status: 'failed', message: 'parent unavailable' }],
         resource,
       });
+  });
+
+  it('retains the structured admission refusal in the failed side-chat receipt', async () => {
+    const { lifecycle, dependencies } = harness([]);
+    const resourceGuard: ResourceGuardRefusal = {
+      allowed: false, code: 'RESOURCE_LIMIT_EXCEEDED', retryable: true,
+      platform: 'linux', memoryCheck: 'enforced', sampledAt: '2026-01-01T00:00:00Z', readingStatus: 'ok',
+      observed: { cpuBusyPercent: 95, memoryUsedPercent: 50 },
+      limits: { maxCpuBusyPercent: 85, maxMemoryUsedPercent: 90 },
+      violations: [{ metric: 'cpuBusyPercent', observedPercent: 95, limitPercent: 85 }],
+      unavailableMetrics: [], message: 'CPU busy 95% exceeds 85%; wait or use another machine.',
+    };
+    vi.mocked(dependencies.create).mockRejectedValue(new ResourceGuardError(resourceGuard));
+    const receipt = await lifecycle.execute({ action: 'create', parentSessionId: 'parent', brief });
+    expect(JSON.parse(JSON.stringify(receipt))).toMatchObject({
+      schemaVersion: 2, success: false, sessionId: null, child: null, resource, resourceGuard,
+      phases: [{ phase: 'resolve', status: 'failed', message: resourceGuard.message }],
+    });
+    expect(dependencies.read).not.toHaveBeenCalled();
   });
 
   it('lists running, stopped/resumable, and archived children from read-back', async () => {

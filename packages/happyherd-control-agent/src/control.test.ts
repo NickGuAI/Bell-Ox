@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ResourceGuardError } from '@happyherd/wire';
 
 import type { DecryptedMachine, DecryptedSession } from './api';
 
@@ -138,7 +139,7 @@ describe('HappyHerdControlClient machine session creation', () => {
         expect(mocks.listSessions).not.toHaveBeenCalled();
     });
 
-    it('forwards the selected machine and returns its tracked HappyHerd session', async () => {
+    it.each([undefined, false, true])('forwards the selected machine and explicit guard override (%s)', async (overrideResourceGuard) => {
         const target = machine();
         const client = new HappyHerdControlClient({
             config: {
@@ -163,6 +164,7 @@ describe('HappyHerdControlClient machine session creation', () => {
             modelMode: 'grok-4.6',
             effortLevel: 'high',
             permissionMode: 'plan',
+            overrideResourceGuard,
         })).resolves.toMatchObject({ id: 'session-real' });
 
         expect(mocks.invokeSpawn).toHaveBeenCalledWith(
@@ -182,9 +184,42 @@ describe('HappyHerdControlClient machine session creation', () => {
                 resumeCodexThreadId: undefined,
                 parentSessionId: undefined,
                 isSideChat: undefined,
+                ...(overrideResourceGuard === true ? { overrideResourceGuard: true } : {}),
             },
         );
         expect(mocks.listSessions).not.toHaveBeenCalled();
+    });
+
+    it('retains a typed refusal before waiting for the requested session', async () => {
+        const resourceGuard = {
+            allowed: false, code: 'RESOURCE_LIMIT_EXCEEDED', retryable: true,
+            platform: 'linux', memoryCheck: 'enforced', sampledAt: null, readingStatus: 'partial',
+            observed: { cpuBusyPercent: 95, memoryUsedPercent: null },
+            limits: { maxCpuBusyPercent: 85, maxMemoryUsedPercent: 90 },
+            violations: [{ metric: 'cpuBusyPercent', observedPercent: 95, limitPercent: 85 }],
+            unavailableMetrics: ['memoryUsedPercent'], message: 'CPU busy 95% exceeds 85%; wait or use another machine.',
+        };
+        mocks.invokeSpawn.mockResolvedValue({ type: 'error', errorMessage: resourceGuard.message, resourceGuard });
+        const client = new HappyHerdControlClient({
+            config: { serverUrl: 'https://server.example', homeDir: '/tmp/fixture-home', credentialPath: '/tmp/fixture-key' },
+            credentials: { token: 'synthetic-token', secret: new Uint8Array(32), contentKeyPair: { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) } },
+        });
+        const pending = client.spawnSessionOnMachine(machine(), { directory: '/srv/project', approvedNewDirectoryCreation: false, agent: 'codex' });
+        await expect(pending).rejects.toBeInstanceOf(ResourceGuardError);
+        await expect(pending).rejects.toMatchObject({ resourceGuard });
+        expect(mocks.getSessionById).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, false, true])('forwards only explicit Codex overrides (%s)', async (overrideResourceGuard) => {
+        const client = new HappyHerdControlClient({
+            config: { serverUrl: 'https://server.example', homeDir: '/tmp/fixture-home', credentialPath: '/tmp/fixture-key' },
+            credentials: { token: 'synthetic-token', secret: new Uint8Array(32), contentKeyPair: { publicKey: new Uint8Array(32), secretKey: new Uint8Array(32) } },
+        });
+        mocks.listMachines.mockResolvedValue([machine()]);
+        await client.spawnCodexSession({ machineId: 'machine-1', directory: '/srv/project', commanderId: 'fixture-agent', overrideResourceGuard });
+        const options = mocks.invokeSpawn.mock.calls[0][3];
+        if (overrideResourceGuard === true) expect(options).toHaveProperty('overrideResourceGuard', true);
+        else expect(options).not.toHaveProperty('overrideResourceGuard');
     });
 
     it.each([undefined, { connectTimeoutMs: 4_000, responseTimeoutMs: 4_000 }])('forwards machine RPC calls with account authority and timeouts %j', async (timeouts) => {

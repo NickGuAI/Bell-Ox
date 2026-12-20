@@ -52,11 +52,22 @@ vi.mock('@/api/defaultAssistant', () => ({ DefaultAssistantApi: class {} }));
 vi.mock('@/persistence', () => ({
   acquireDaemonLock: vi.fn(async () => ({})),
   releaseDaemonLock: vi.fn(async () => undefined),
+  readSettings: vi.fn(async () => ({})),
   readDaemonState: vi.fn(async () => null),
   readPersistedSessions: vi.fn(() => ({})),
   persistSession: vi.fn(() => true),
   persistSessionRegistration: vi.fn(async () => undefined),
   writeDaemonState: vi.fn(),
+}));
+// Exercise the real admission policy with default limits, independent of host load.
+vi.mock('@/daemon/hostResourceUsage', () => ({
+  sampleHostResourceUsage: vi.fn(async () => ({
+    status: 'ok', sampledAt: '2026-01-01T00:00:00.000Z',
+    cpu: { busyPercent: 10, sampleWindowMs: 250 },
+    loadAverage: { oneMinute: 0, fiveMinutes: 0, fifteenMinutes: 0 },
+    memory: { usedBytes: 4 * 1024 ** 3, totalBytes: 16 * 1024 ** 3,
+      availableBytes: 12 * 1024 ** 3, swapUsedBytes: 0 },
+  })),
 }));
 vi.mock('@/daemon/controlClient', () => ({
   cleanupDaemonState: vi.fn(async () => undefined),
@@ -109,7 +120,8 @@ vi.mock('@/credentialPool/manager', () => ({
 }));
 
 import { cleanupDaemonState } from '@/daemon/controlClient';
-import { readDaemonState, writeDaemonState } from '@/persistence';
+import { readDaemonState, readSettings, writeDaemonState } from '@/persistence';
+import { sampleHostResourceUsage } from './hostResourceUsage';
 import { startDaemon } from './run';
 
 let root: string;
@@ -306,6 +318,8 @@ describe('daemon pre-spawn rejection evidence', () => {
     await expect(mocks.handlers!.spawnSession({ directory: root, agent })).resolves.toMatchObject({
       type: 'error', retrySafe: true, errorMessage: expect.stringContaining(`All ${agent} accounts are limited`),
     });
+    expect(sampleHostResourceUsage).toHaveBeenCalledOnce();
+    expect(readSettings).toHaveBeenCalledOnce();
     expectNoSpawn();
   });
 

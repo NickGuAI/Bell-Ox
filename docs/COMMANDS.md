@@ -132,7 +132,7 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI routes these commands to 
 | `happyherd project list` | List the account's Projects. | `happyherd project list [--json]` | As is. |
 | `happyherd project create` | Create a Project. | `happyherd project create --name NAME [--json]` | As is. |
 | `happyherd project rename` | Rename a Project; its sessions stay. | `happyherd project rename PROJECT_ID --name NAME [--json]` | As is. |
-| `happyherd session create` | Create a tracked session on this or another machine. | `happyherd session create --local --path ABSOLUTE_PATH --provider PROVIDER [--project PROJECT_ID] [--json]` | Adapted (f, j): no `--commander` or `--super-session`; roles come from `bellox oldblue` and `bellox pm`. CPU and memory are checked first. |
+| `bellox session create` | Create a tracked session on this or another machine after resource admission. | `bellox session create --local --path ABSOLUTE_PATH --provider PROVIDER [--project PROJECT_ID] [--override-resource-guard] [--json]` | Adapted (j): the daemon checks CPU and memory before launch; the override applies only to this request. Role routing changes (f) are separate. |
 | `happyherd session send` | Send a message from a file; the message ID makes a retry safe. | `happyherd session send SESSION_ID --text-file ABSOLUTE_FILE --message-id ID [--json]` | As is. |
 | `happyherd session inspect` | Show a session's recent messages. | `happyherd session inspect SESSION_ID [--limit 1..100] [--json]` | As is. |
 | `happyherd session set-settings` | Change a session's model, effort or permission mode. | `happyherd session set-settings SESSION_ID [--model MODEL] [--effort EFFORT] [--permission MODE] [--json]` | As is. |
@@ -141,13 +141,22 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI routes these commands to 
 | `happyherd session archive` | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
 | `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): becomes `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role and no Commander. |
 
+Resource refusal exits 1 and prints the reason and measured CPU/RAM against
+their limits. `--json` returns `type: "session-refused"`, `success: false`,
+`code: "RESOURCE_LIMIT_EXCEEDED"`, `retryable: true` and the full measurements.
+Wait before retrying or choose another machine; an agent must not add
+`--override-resource-guard` automatically. Defaults are 85% CPU and 90% memory;
+set `resourceGuard` in the BellOx home's `settings.json` to change them.
+`bellox machine list [--json]` reports capacity from the same sampler. Running
+sessions and existing-session resumes are unchanged. See [Resource guard](RESOURCE-GUARD.md).
+
 ## Workers: side chats
 
 A side chat is a child session started from a parent with a six-part brief: outcome, scope, dependencies, write ownership, verification and handoff. In BellOx this is how a project manager, which keeps its context, starts a short-lived worker.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd session side-chat create` | Start a child session from a parent, with the brief. `--context fresh` starts it without the parent's history. | `happyherd session side-chat create <parent-session-id> <brief-options> [--context inherit\|fresh] [--provider <provider>] [--json]` | Adapted (j): checks CPU and memory before it starts the worker. |
+| `happyherd session side-chat create` | Start a child session from a parent, with the brief. `--context fresh` starts it without the parent's history. | `happyherd session side-chat create <parent-session-id> <brief-options> [--context inherit\|fresh] [--provider <provider>] [--json]` | Adapted (j): uses the same daemon admission check and retains a structured resource refusal in a failed receipt. |
 | `happyherd session side-chat list` | List a parent's side chats. | `happyherd session side-chat list <parent-session-id> [--json]` | As is. |
 | `happyherd session side-chat status` | Show one side chat's state. | `happyherd session side-chat status <child-session-id> [--json]` | As is. |
 | `happyherd session side-chat inspect` | Same as `status`. | `happyherd session side-chat inspect <child-session-id> [--json]` | As is. |

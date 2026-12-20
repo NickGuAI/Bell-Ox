@@ -16,3 +16,4 @@ export * from './grokPermissionMode';
 export * from './credentialManager';
 export * from './devicePairing';
 export * from './contextWindow';
+export * from './resourceGuard';

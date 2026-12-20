@@ -126,6 +126,23 @@ vi.mock('@/daemon/controlClient', () => ({
   stopDaemon: vi.fn(async () => undefined),
 }));
 
+// Fresh spawns also exercise admission; host load must not affect continuity fixtures.
+vi.mock('@/daemon/hostResourceUsage', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/daemon/hostResourceUsage')>(),
+  sampleHostResourceUsage: vi.fn(async () => ({
+    status: 'ok',
+    sampledAt: '2026-12-19T00:00:00.000Z',
+    cpu: { busyPercent: 10, sampleWindowMs: 250 },
+    loadAverage: { oneMinute: 0, fiveMinutes: 0, fifteenMinutes: 0 },
+    memory: {
+      usedBytes: 1024 ** 3,
+      totalBytes: 8 * 1024 ** 3,
+      availableBytes: 7 * 1024 ** 3,
+      swapUsedBytes: 0,
+    },
+  })),
+}));
+
 vi.mock('@/daemon/controlServer', () => ({
   startDaemonControlServer: vi.fn(async (handlers: unknown) => {
     mocks.controlHandlers = handlers;
