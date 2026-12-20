@@ -765,7 +765,7 @@
       },
       {
         "path": "packages/bellox/src/api/api.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Verify explicit provider-token registration reaches only the configured server."
       },
       {
         "path": "packages/bellox/src/api/api.ts",
@@ -849,7 +849,7 @@
       },
       {
         "path": "packages/bellox/src/archive/router.test.mjs",
-        "reason": "Built BellOx launcher tests for archive registration, local help/setup/usage/refusal, private argument logging and JSON under debug flags."
+        "reason": "Built BellOx launcher tests for archive registration, local help/setup/usage/refusal, private argument logging and JSON under debug flags. Verify archive JSON and argument privacy remain intact with explicit remote logging opt-in, including dev mode."
       },
       {
         "path": "packages/bellox/src/artifacts/command.test.mjs",
@@ -1028,6 +1028,10 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/codex/happyherdMcpStdioBridge.dataPolicy.test.ts",
+        "reason": "Fake MCP tests verify lazy connection and explicitly selected bridge destinations."
+      },
+      {
         "path": "packages/bellox/src/codex/resumeExistingThread.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
@@ -1069,7 +1073,7 @@
       },
       {
         "path": "packages/bellox/src/commands/connect.accounts.test.ts",
-        "reason": "Uses native joins in staged account path expectations."
+        "reason": "Uses native joins in staged account path expectations. Require explicit server uploads while preserving named local accounts."
       },
       {
         "path": "packages/bellox/src/commands/connect.credentialFiles.test.ts",
@@ -1077,7 +1081,11 @@
       },
       {
         "path": "packages/bellox/src/commands/connect.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Require --upload-to-server before provider login or token upload and disclose its destination."
+      },
+      {
+        "path": "packages/bellox/src/commands/connect/oauth.dataPolicy.test.ts",
+        "reason": "Fake OAuth tests record explicit provider authorization and token destinations."
       },
       {
         "path": "packages/bellox/src/commands/contextFolder.test.ts",
@@ -1156,12 +1164,16 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/commands/setup.dataPolicy.test.ts",
+        "reason": "Verify bare setup does not probe integrations and explicit selections do. Records Google adapter calls and rejects OAuth-client options without an explicit Google selection."
+      },
+      {
         "path": "packages/bellox/src/commands/setup.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Isolates USERPROFILE, preserves Windows runtime location for ConPTY, and injects fixture mkdir denial so permission handling also runs under root and Windows. Accepts LF and CRLF skill frontmatter while preserving exact installed-file equality on native Windows checkout. Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Keep integration checks explicit through --all with BellOx fixtures. Retains gwscli adapter, OAuth-client and Windows launcher coverage with explicit all-integration selection."
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup."
       },
       {
         "path": "packages/bellox/src/commands/sideChat.test.ts",
@@ -1496,8 +1508,12 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/ui/logger.dataPolicy.test.ts",
+        "reason": "Verify default local logs and exact remote logging opt-in. Verify archive diagnostics still stay local and stdout stays quiet with remote logging opted in."
+      },
+      {
         "path": "packages/bellox/src/ui/logger.ts",
-        "reason": "Disables optional remote debug logging and its stdout banner for archive commands, preserving private input and JSON output."
+        "reason": "Disables optional remote debug logging and its stdout banner for archive commands, preserving private input and JSON output. Require BELLOX_REMOTE_LOGGING=1 for plaintext log uploads to the configured server."
       },
       {
         "path": "packages/bellox/src/userSafeguard/userSafeguard.test.ts",
@@ -1525,7 +1541,7 @@
       },
       {
         "path": "packages/bellox/src/voice/localVoiceService.test.ts",
-        "reason": "Uses explicit target speech states and portable Python-executable mocks; skips only the delayed POSIX SIGTERM-worker case on Windows."
+        "reason": "Uses explicit target speech states and portable Python-executable mocks; skips only the delayed POSIX SIGTERM-worker case on Windows. Fake voice checks record no default downloads and explicit installer/model arguments."
       },
       {
         "path": "packages/bellox/test/hub-package.test.mjs",

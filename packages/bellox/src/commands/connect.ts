@@ -21,6 +21,7 @@ import {
 import type { CredentialPoolPaths } from '@/credentialPool/store';
 import type { CredentialProvider } from '@/credentialPool/types';
 import { assertDaemonCredentialAccountMutationAllowed } from '@/daemon/controlClient';
+import { configuration } from '@/configuration';
 
 export type ConnectCommandDependencies = {
     credentialPoolPaths?: CredentialPoolPaths;
@@ -31,9 +32,7 @@ export type ConnectCommandDependencies = {
  * Handle connect subcommand
  *
  * Implements connect subcommands for storing AI vendor API keys:
- * - connect codex: Store OpenAI API key in HappyHerd cloud
- * - connect claude: Store Anthropic API key in HappyHerd cloud
- * - connect gemini: Store Gemini API key in HappyHerd cloud
+ * Server vendor registration requires an explicit --upload-to-server choice.
  * - connect help: Show help for connect command
  */
 export async function handleConnectCommand(
@@ -55,6 +54,14 @@ export async function handleConnectCommand(
         }
         await handleConnectNamedAccount(provider, accountOption.name, dependencies);
         return;
+    }
+
+    const vendor = ['codex', 'claude', 'gemini'].includes(subcommand.toLowerCase());
+    if (vendor && !accountOption.uploadToServer) {
+        throw new Error(`Provider token upload requires --upload-to-server. Destination: ${configuration.serverUrl}. Named local accounts use --acct <nickname> for claude, codex or grok.`);
+    }
+    if (accountOption.uploadToServer && !vendor) {
+        throw new Error('--upload-to-server applies only to claude, codex or gemini.');
     }
 
     switch (subcommand.toLowerCase()) {
@@ -87,9 +94,9 @@ ${chalk.bold('Usage:')}
   bellox connect claude --acct <nickname>
   bellox connect codex --acct <nickname>
   bellox connect grok --acct <nickname>
-  bellox connect codex        Register Codex OAuth tokens with the HappyHerd server
-  bellox connect claude       Register Anthropic OAuth tokens with the HappyHerd server
-  bellox connect gemini       Register Gemini OAuth tokens and update local Gemini credentials
+  bellox connect codex --upload-to-server
+  bellox connect claude --upload-to-server
+  bellox connect gemini --upload-to-server
   bellox connect status       Show server vendor connection status
   bellox connect help         Show this help message
 
@@ -99,9 +106,10 @@ ${chalk.bold('Named local accounts:')}
   This is separate from the server vendor connections shown by connect status.
 
 ${chalk.bold('Server vendor connections:')}
-  Without --acct, claude/codex/gemini require bellox auth login first.
-  Provider OAuth tokens are registered with the configured HappyHerd server.
-  Provider login may also update local provider credentials.
+  --upload-to-server sends provider OAuth tokens to: ${configuration.serverUrl}
+  It requires bellox auth login first. Without this flag no provider login
+  or token upload starts. It cannot be combined with --acct.
+  Gemini also updates local provider credentials.
 
 ${chalk.bold('Other authentication surfaces:')}
   bellox auth manages ordinary HappyHerd sign-in.
@@ -110,8 +118,12 @@ ${chalk.bold('Other authentication surfaces:')}
 `);
 }
 
-function readAccountOption(args: string[]): { name?: string } {
+function readAccountOption(args: string[]): { name?: string; uploadToServer?: true } {
     if (args.length === 0) return {};
+    if (args.length === 1 && args[0] === '--upload-to-server') return { uploadToServer: true };
+    if (args.includes('--upload-to-server')) {
+        throw new Error('--upload-to-server must be used alone; it cannot be combined with --acct or other options.');
+    }
 
     if (args.includes('-acct')) {
         throw new Error('Unknown option "-acct". Use --acct <nickname>.');
@@ -419,7 +431,7 @@ async function handleConnectNamedAccount(
 }
 
 async function handleConnectVendor(vendor: 'codex' | 'claude' | 'gemini', displayName: string): Promise<void> {
-    console.log(chalk.bold(`\n🔌 Connecting ${displayName} to HappyHerd cloud\n`));
+    console.log(chalk.bold(`\nUploading ${displayName} OAuth tokens to ${configuration.serverUrl}\n`));
 
     // Check if authenticated
     const credentials = await readCredentials();
@@ -517,8 +529,8 @@ async function handleConnectStatus(): Promise<void> {
     }
 
     console.log('');
-    console.log(chalk.gray('To connect a vendor, run: bellox connect <vendor>'));
-    console.log(chalk.gray('Example: bellox connect gemini'));
+    console.log(chalk.gray('To upload vendor tokens, run: bellox connect <vendor> --upload-to-server'));
+    console.log(chalk.gray(`Destination: ${configuration.serverUrl}`));
     console.log('');
 }
 

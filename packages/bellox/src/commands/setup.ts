@@ -433,13 +433,19 @@ const INTEGRATION_NAMES = 'Integrations (NAME): google-workspace (gwscli), githu
 const SETUP_HELP = `bellox setup - Connect Google Workspace, GitHub and TickTick on this machine
 
 Usage:
+  bellox setup --all [--tracker ticktick|github] [--json]
   bellox setup [NAME] [--tracker ticktick|github] [--json]
   bellox setup [NAME] --project PROJECT --place PLACE [--tracker ticktick|github] [--json]
   bellox setup google-workspace [--credentials FILE]
 
 ${INTEGRATION_NAMES}
 
-setup runs the tool's own check for each integration, or only NAME. It installs
+Without NAME or --all, setup lists choices without probing any integration.
+NAME selects one integration; --all explicitly selects all three. Their checks
+may contact Google, GitHub or TickTick. Tracker/place flags alone only change
+account settings and do not select integrations.
+
+For selected integrations, setup runs the tool's own check. It installs
 a missing tool with Homebrew or npm, or names the install step, and copies the
 tool's usage skill into the skills folder of Claude Code, and of Codex and
 Antigravity when they are on this machine. In a terminal it then asks before
@@ -448,9 +454,9 @@ skip it. Google Workspace is ready when gwscli, Google's Workspace CLI, names
 the signed-in account. Its one sign-in covers every Drive, Docs, Sheets and
 profile command BellOx runs.
 
-A full run in a terminal ends by asking for the task tracker, then for the
+A run with --all in a terminal ends by asking for the task tracker, then for the
 place of each account Project's tasks in it: a TickTick list, or a GitHub
-repository as OWNER/REPO. Run setup again to change them. --tracker sets the
+repository as OWNER/REPO. Run setup --all again to change them. --tracker sets the
 tracker, and --project with --place sets one Project's place (by Project ID or
 name), without a question. Both are kept with the account, so every machine
 reads the same values; listing the Projects and reading or saving these needs
@@ -494,7 +500,7 @@ repository. Both are kept with the account and read through the account-control
 link (bellox machine auth login). show prints the tracker and each Project's
 place, or one Project's (by Project ID or name), with null for what is not
 chosen. It changes nothing.
-Choose or change them by running bellox setup in a terminal, or with
+Choose or change them by running bellox setup --all in a terminal, or with
 bellox setup --tracker ticktick|github and --project PROJECT --place PLACE.
 Read and write tasks with the tracker's own tool: ticktick or gh.`;
 
@@ -507,6 +513,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
             options: {
                 json: { type: 'boolean' },
                 help: { type: 'boolean', short: 'h' },
+                all: { type: 'boolean' },
                 tracker: { type: 'string' },
                 project: { type: 'string' },
                 place: { type: 'string' },
@@ -519,13 +526,20 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
         }
         if (positionals.length > 1) throw new Error('Usage: bellox setup [NAME] [--tracker ticktick|github] [--json]');
         const name = positionals[0];
-        const selected = select(name);
+        if (name && values.all) throw new Error('Choose NAME or --all, not both.');
+        const selected = name ? select(name) : values.all ? select(undefined) : [];
         if (values.tracker !== undefined && !isTracker(values.tracker)) {
             throw new Error(`Unknown task tracker: ${values.tracker}. Choose ticktick or github.`);
         }
         const google: GoogleOptions = { credentials: values.credentials };
-        if (name && name !== 'google-workspace' && google.credentials !== undefined) {
-            throw new Error('--credentials applies to google-workspace.');
+        if (!selected.some((integration) => integration.name === 'google-workspace') && google.credentials !== undefined) {
+            throw new Error('--credentials requires google-workspace or --all.');
+        }
+        if (selected.length === 0 && values.tracker === undefined && values.project === undefined && values.place === undefined) {
+            const nextSteps = ['Choose an integration: bellox setup google-workspace, bellox setup github, or bellox setup ticktick. Use bellox setup --all to select all three.'];
+            console.log(json ? JSON.stringify({ status: 'action-required', integrations: [], tracker: null, nextSteps }) : nextSteps.join('\n'));
+            process.exitCode = 2;
+            return;
         }
         const listProjects = dependencies.listProjects ?? listAccountProjects;
 
@@ -553,7 +567,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
         const interactive = dependencies.interactive ?? (!json && process.stdin.isTTY === true && process.stdout.isTTY === true);
         const ask = dependencies.ask ?? askInTerminal;
         const say = (line: string) => { if (interactive) console.log(line); };
-        const folders = skillFolders();
+        const folders = selected.length ? skillFolders() : [];
         const results: Result[] = [];
         for (const integration of selected) {
             const label = `${integration.title} (${integration.tool})`;
@@ -580,7 +594,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
         if (account) {
             // In a terminal a full run always offers the pick, so running setup again changes it.
             // Options set the pick and a place without a question.
-            const askTracker = interactive && !name && values.tracker === undefined && values.project === undefined;
+            const askTracker = interactive && values.all === true && values.tracker === undefined && values.project === undefined;
             let pick = values.tracker as Tracker | undefined;
             if (askTracker) {
                 while (!pick) {

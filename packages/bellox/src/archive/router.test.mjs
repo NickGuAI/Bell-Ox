@@ -98,6 +98,8 @@ test('archive JSON remains one document with dev and remote-debug flags enabled'
     { HAPPYHERD_VARIANT: 'dev' },
     { DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING: '1' },
     { HAPPYHERD_VARIANT: 'dev', DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING: '1' },
+    { BELLOX_REMOTE_LOGGING: '1' },
+    { HAPPYHERD_VARIANT: 'dev', BELLOX_REMOTE_LOGGING: '1' },
   ]) {
     const result = fake.run(['search', privateMarker, '--json'], env);
     assert.equal(result.status, 1);

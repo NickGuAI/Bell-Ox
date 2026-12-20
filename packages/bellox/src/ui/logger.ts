@@ -52,12 +52,11 @@ class Logger {
   constructor(
     public readonly logFilePath = getSessionLogPath()
   ) {
-    // Remote logging enabled only when explicitly set with server URL
+    // Explicit per-process choice; legacy truthy switches cannot enable uploads.
     // Archive input stays local to its selected service; keep diagnostics from
     // forwarding it or preceding the command's single JSON result.
-    if (process.argv[2] !== 'archive' && process.env.DANGEROUSLY_LOG_TO_SERVER_FOR_AI_AUTO_DEBUGGING
-      && process.env.HAPPYHERD_SERVER_URL) {
-      this.dangerouslyUnencryptedServerLoggingUrl = process.env.HAPPYHERD_SERVER_URL
+    if (process.argv[2] !== 'archive' && process.env.BELLOX_REMOTE_LOGGING === '1') {
+      this.dangerouslyUnencryptedServerLoggingUrl = configuration.serverUrl.replace(/\/+$/, '')
       console.log(chalk.yellow('[REMOTE LOGGING] Sending logs to server for AI debugging'))
     }
   }

@@ -4,6 +4,10 @@ import axios from 'axios';
 import { connectionState } from '@/utils/serverConnectionErrors';
 import type { Session } from './types';
 
+// These API boundary tests do not start a daemon or register provider tools.
+vi.mock('./apiMachine', () => ({ ApiMachineClient: vi.fn() }));
+vi.mock('@/modules/common/registerCommonHandlers', () => ({ registerCommonHandlers: vi.fn() }));
+
 // Use vi.hoisted to ensure mock functions are available when vi.mock factory runs
 const { mockGet, mockPost, mockIsAxiosError, mockDecrypt } = vi.hoisted(() => ({
     mockGet: vi.fn(),
@@ -84,6 +88,24 @@ describe('Api server error handling', () => {
         };
 
         api = await ApiClient.create(mockCredential);
+    });
+
+    it('uploads synthetic provider tokens only to the configured server when registration is requested', async () => {
+        const providerTokens = { oauth: { access_token: 'synthetic-access-token', refresh_token: 'synthetic-refresh-token' } };
+        expect(mockPost).not.toHaveBeenCalled();
+        mockPost.mockResolvedValue({ status: 200 });
+
+        await api.registerVendorToken('openai', providerTokens);
+
+        expect(mockPost).toHaveBeenCalledExactlyOnceWith(
+            'https://api.example.com/v1/connect/openai/register',
+            { token: JSON.stringify(providerTokens) },
+            expect.objectContaining({
+                headers: expect.objectContaining({ Authorization: 'Bearer fake-token', 'Content-Type': 'application/json' }),
+                timeout: 5000,
+            }),
+        );
+        expect(mockGet).not.toHaveBeenCalled();
     });
 
     describe('getOrCreateSession', () => {

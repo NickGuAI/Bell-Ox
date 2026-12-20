@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { LocalVoiceService } from './localVoiceService';
+import { VOICE_RPC_METHODS } from '@happyherd/wire';
 
 const mocks = vi.hoisted(() => ({ execFileAsync: vi.fn() }));
 vi.mock('node:child_process', async (importOriginal) => {
@@ -78,6 +79,26 @@ describe('LocalVoiceService', () => {
         }
         throw new Error('Voice operation did not settle');
     }
+
+    it('does not install or fetch during construction, RPC registration or status checks', async () => {
+        const runInstall = vi.fn(async () => {});
+        const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected voice network request'));
+        const handlers = new Map<string, () => Promise<unknown>>();
+        const registerHandler = vi.fn((method: string, handler: () => Promise<unknown>) => handlers.set(method, handler));
+        const service = new LocalVoiceService({ homeDir, platform: 'darwin', architecture: 'arm64', runInstall });
+        try {
+            service.register({ registerHandler } as never);
+            expect(registerHandler).toHaveBeenCalled();
+            const expected = { stt: { state: 'not-installed' }, tts: { state: 'not-installed' } };
+            expect(await service.status()).toEqual(expected);
+            expect(await handlers.get(VOICE_RPC_METHODS.status)!()).toEqual(expected);
+            expect(runInstall).not.toHaveBeenCalled();
+            expect(fetch).not.toHaveBeenCalled();
+        } finally {
+            await service.shutdown();
+            fetch.mockRestore();
+        }
+    });
 
     it('returns an operation immediately and reports an opt-in install state', async () => {
         let finish!: () => void;
@@ -575,13 +596,21 @@ describe('LocalVoiceService', () => {
         internals.installDecoder = async () => {};
         internals.findPython = async () => '/fixture/python';
         const childSignals: Array<AbortSignal | undefined> = [];
-        internals.exec = async (_command, _args, _env, signal) => { childSignals.push(signal); return { stdout: '', stderr: '' }; };
+        const commands: Array<{ command: string; args: string[] }> = [];
+        internals.exec = async (command, args, _env, signal) => {
+            commands.push({ command, args });
+            childSignals.push(signal);
+            return { stdout: '', stderr: '' };
+        };
         const controller = new AbortController();
 
         await internals.installFeature('stt', () => {}, controller.signal);
 
         expect(childSignals).toHaveLength(3);
         expect(childSignals.every((signal) => signal === controller.signal)).toBe(true);
+        const python = join(homeDir, 'local-voice', 'stt', 'venv', 'bin', 'python');
+        expect(commands[1]).toEqual({ command: python, args: ['-m', 'pip', 'install', '--disable-pip-version-check', 'mlx-audio==0.5.8'] });
+        expect(commands[2]).toEqual({ command: python, args: ['-c', 'from mlx_audio.stt.utils import load_model; load_model("mlx-community/Qwen3-ASR-0.6B-8bit")'] });
         await service.shutdown();
     });
 
