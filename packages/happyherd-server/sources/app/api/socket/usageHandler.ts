@@ -139,6 +139,16 @@ export function preserveUsageOccurrenceTime(
 }
 
 export function usageHandler(userId: string, socket: Socket) {
+    if (process.env.BELLOX_USAGE_REPORTING !== '1') {
+        // Acknowledge receipt, not persistence. Older clients can stop retrying
+        // without this server validating, logging, storing or relaying usage.
+        // A reporting client may remove its outbox record after this receipt;
+        // both client and server must opt in for reports to be retained.
+        socket.on('usage-report', (_data: unknown, callback?: (response: { success: true; discarded: true }) => void) => {
+            callback?.({ success: true, discarded: true });
+        });
+        return;
+    }
     const receiveUsageLock = new AsyncLock();
     socket.on('usage-report', async (data: any, callback?: (response: any) => void) => {
         await receiveUsageLock.inLock(async () => {

@@ -4,6 +4,7 @@ import { decodeBase64, decrypt, decryptBlob, encodeBase64, encrypt } from './enc
 import type { Update } from './types';
 import { logger } from '@/ui/logger';
 import { DurableUsageOutbox } from '@/usage/usageOutbox';
+import type { ProviderUsageReport } from '@/usage/providerUsage';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -127,6 +128,22 @@ function encryptContent(session: ReturnType<typeof makeSession>, content: unknow
     return encodeBase64(encrypt(session.encryptionKey, session.encryptionVariant, content));
 }
 
+function makeUsageReport(): ProviderUsageReport {
+    return {
+        key: 'usage-v2:codex:synthetic-turn',
+        provider: 'codex',
+        model: 'test-model',
+        source: 'test',
+        occurredAt: 1_788_436_800_000,
+        tokens: { total: 3, input: 2, output: 1, cache_creation: 0, cache_read: 0 },
+        cost: { total: 0 },
+        costBasis: 'unavailable',
+        tokensAvailable: true,
+        costAvailable: false,
+        limitations: ['cost-not-reported-by-provider'],
+    };
+}
+
 function createNewMessageUpdate(seq: number, encryptedContent: string, localId: string | null = null): Update {
     return {
         id: `upd-${seq}`,
@@ -179,6 +196,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.stubEnv('BELLOX_ATTACHMENT_ORIGINS', undefined);
+        vi.stubEnv('BELLOX_USAGE_REPORTING', undefined);
         mockShouldReconnect.mockReturnValue(true);
         mockAxiosGet.mockResolvedValue({ data: { messages: [], hasMore: false } });
         testHappyHerdHomeDir = mkdtempSync(join(tmpdir(), 'happyherd-api-session-'));
@@ -790,7 +808,104 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(typeof (sessionUser as any).content.time).toBe('number');
     });
 
+    it.each([undefined, '', '0', 'false', 'true', 'yes', ' 1 '])(
+        'does no usage work without explicit opt-in (%s), while acknowledging local accounting', async (setting) => {
+            vi.stubEnv('BELLOX_USAGE_REPORTING', setting);
+            const load = vi.spyOn(DurableUsageOutbox.prototype, 'load');
+            const write = vi.spyOn(DurableUsageOutbox.prototype, 'write');
+            const mutateAgentState = vi.fn((state) => state);
+            let localCounter = 0;
+            const onDurable = vi.fn(() => { localCounter += 3; });
+            const client = new ApiSessionClient('fake-token', session);
+            try {
+                await client.sendProviderUsageReport(makeUsageReport(), { mutateAgentState, onDurable });
+                await client.sendProviderUsageLimitation(makeUsageReport());
+                expect(localCounter).toBe(3);
+                expect(onDurable).toHaveBeenCalledOnce();
+                expect(mutateAgentState).not.toHaveBeenCalled();
+                expect(load).not.toHaveBeenCalled();
+                expect(write).not.toHaveBeenCalled();
+                expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+                expect(client.getAgentState()).toBeNull();
+            } finally {
+                await client.close();
+            }
+        },
+    );
+
+    it('keeps stored usage untouched and does not replay it on connection, reconnection or flush while off', async () => {
+        const report = makeUsageReport();
+        const record = { report, usageCursors: { acpCostUsd: { 'provider-session': 0.25 } } };
+        const outbox = new DurableUsageOutbox(testHappyHerdHomeDir, session.id);
+        await outbox.write(record);
+        const load = vi.spyOn(DurableUsageOutbox.prototype, 'load');
+        const write = vi.spyOn(DurableUsageOutbox.prototype, 'write');
+        const remove = vi.spyOn(DurableUsageOutbox.prototype, 'remove');
+        const agentState = { pendingUsageReports: { [report.key]: report }, usageCursors: record.usageCursors };
+        const client = new ApiSessionClient('fake-token', { ...session, agentState });
+        try {
+            // The choice is captured at construction, not changed by reconnect.
+            vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
+            emitSocketEvent('connect');
+            emitSocketEvent('connect');
+            mockSocket.connected = false;
+            await client.flush();
+            expect(load).not.toHaveBeenCalled();
+            expect(write).not.toHaveBeenCalled();
+            expect(remove).not.toHaveBeenCalled();
+            expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+            expect(client.getAgentState()).toEqual(agentState);
+            expect(outbox.load()).toEqual([record]);
+        } finally {
+            await client.close();
+        }
+    });
+
+    it('sends normal Claude messages without deriving usage reports while off', async () => {
+        mockAxiosPost.mockResolvedValue({ data: { messages: [] } });
+        const load = vi.spyOn(DurableUsageOutbox.prototype, 'load');
+        const write = vi.spyOn(DurableUsageOutbox.prototype, 'write');
+        const client = new ApiSessionClient('fake-token', session);
+        try {
+            const report = vi.spyOn(client, 'sendProviderUsageReport');
+            client.sendClaudeSessionMessage({
+                type: 'assistant', uuid: 'synthetic-message',
+                message: {
+                    id: 'synthetic-provider-message', model: 'test-model',
+                    content: [{ type: 'text', text: 'completed local work' }],
+                    usage: { input_tokens: 2, output_tokens: 1 },
+                },
+            });
+            await waitForCheck(() => expect(mockAxiosPost).toHaveBeenCalled());
+            const messages = mockAxiosPost.mock.calls.flatMap(([, body]) => body.messages);
+            const decoded = messages.map((message) => decrypt(session.encryptionKey, session.encryptionVariant, decodeBase64(message.content)));
+            expect(JSON.stringify(decoded)).toContain('completed local work');
+            expect(report).not.toHaveBeenCalled();
+            expect(load).not.toHaveBeenCalled();
+            expect(write).not.toHaveBeenCalled();
+            expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+        } finally {
+            await client.close();
+        }
+    });
+
+    it('acknowledges opted-in accounting only after writing the local outbox', async () => {
+        vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
+        const client = new ApiSessionClient('fake-token', session);
+        const outbox = new DurableUsageOutbox(testHappyHerdHomeDir, session.id);
+        const report = makeUsageReport();
+        const onDurable = vi.fn(() => expect(outbox.load()[0]?.report).toEqual(report));
+        try {
+            await client.sendProviderUsageReport(report, { onDurable });
+            expect(onDurable).toHaveBeenCalledOnce();
+            expect(mockSocket.emitWithAck).toHaveBeenCalledWith('usage-report', { ...report, sessionId: session.id });
+        } finally {
+            await client.close();
+        }
+    });
+
     it('reports Claude transcript usage with a provider-stable key and can suppress backfill accounting', async () => {
+        vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
         const client = new ApiSessionClient('fake-token', session);
         const usageEnqueues = vi.spyOn(client, 'sendProviderUsageReport');
         const assistant = {
@@ -844,6 +959,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     });
 
     it('persists the usage event and cumulative cursor before reporting, then retains only the cursor', async () => {
+        vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
         const client = new ApiSessionClient('fake-token', session);
         const report = {
             key: 'usage-v2:grok:turn-1',
@@ -907,6 +1023,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     });
 
     it('replaces one Claude session cursor map while preserving other provider and session cursors', async () => {
+        vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
         const client = new ApiSessionClient('fake-token', session);
         const report = {
             key: 'usage-v2:claude:reset-map',
@@ -964,6 +1081,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     });
 
     it('restores a crash-pending local usage event and cursor before replaying it', async () => {
+        vi.stubEnv('BELLOX_USAGE_REPORTING', '1');
         const report = {
             key: 'usage-v2:grok:restart-turn',
             provider: 'grok' as const,
