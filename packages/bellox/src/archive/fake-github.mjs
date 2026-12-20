@@ -51,6 +51,13 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     if (!access) return { errors: [{ message: 'Fixture authorization denied' }] };
     const allowed = (repo) => repo && (access === 'broad' || repo === repositories[0]);
     const denied = () => ({ errors: [{ message: 'Fixture repository access denied' }] });
+    if (operationName === 'GitHubRepository') {
+      keys(vars, ['owner', 'name']);
+      const repo = repositories.find((item) => item.nameWithOwner.toLowerCase() === `${vars.owner}/${vars.name}`.toLowerCase());
+      if (!allowed(repo)) return denied();
+      const { id, nameWithOwner, isPrivate, visibility } = repo;
+      return { data: { repository: { id, nameWithOwner, isPrivate, visibility } } };
+    }
     if (operationName === 'ArchiveScope' || operationName === 'ArchiveShow') {
       keys(vars, operationName === 'ArchiveScope' ? ['owner', 'name', 'first', 'after'] : ['owner', 'name', 'number', 'first', 'after', 'replyAfter']);
       const repo = repositories.find((item) => item.nameWithOwner === `${vars.owner}/${vars.name}`);

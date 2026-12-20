@@ -17,6 +17,47 @@ failed uploads. `now`, `list` and `restore` use the Google account that
 setup saved; `status` works offline. Normal-work notifications still need
 integration, so nothing snapshots by itself, and there is no file watcher.
 
+## Choose a store
+
+```text
+backup store → Drive (default) → existing backup commands and worker
+             → GitHub         → private repository checked; transfers pending
+```
+
+```sh
+bellox backup store --json
+bellox backup store github --repository example-org/backups --credential backup-github --json
+bellox backup store drive --json
+```
+
+`store` without a destination reads the choice offline. Missing settings mean
+Drive, so existing users need no GitHub tool or account. Selecting Drive is
+also offline and keeps setup's saved Google account and folder.
+
+GitHub selection uses the same named credential mechanism as the agents'
+archive: first provision `backup-github` in BellOx's encrypted Google credential
+store, with its local key, under the Google account saved by setup. The credential
+must have access to the chosen private repository. BellOx reads repository
+metadata, refuses public or internal visibility and foreign replies, and saves
+its name, ID, credential name and Google account in `backup/store.json`. It
+never saves a token there, creates a repository, or starts sign-in. Credential
+lookup only reads existing Google files; it cannot initialize a missing Sheet. A failed
+check leaves the previous choice untouched. Discussions need not be enabled;
+`bellox archive` and `archive.json` are separate and remain unchanged.
+
+**This is the selection step only.** GitHub snapshot upload, list, checked
+restore, retention and retry are the next implementation step. While GitHub is
+selected, `now`, `list` and `restore` return `store-unavailable` before capturing
+or contacting Drive. The worker pauses new upload passes; a pass already in
+progress may complete. Existing queued Drive jobs and receipts stay intact.
+Select Drive again to resume them. `status` remains offline and includes the
+GitHub selection beside the existing local queue history; it does not prove a
+GitHub upload. Drive status output keeps its existing format.
+
+Damaged or linked backup settings fail closed. The selector is not part of a
+snapshot; select the store again on a new machine. The current snapshot format,
+checks and Drive behavior below are unchanged.
+
 ## What a snapshot contains
 
 Paths below are relative to the BellOx home: `~/.bellox` by default, or

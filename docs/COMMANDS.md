@@ -18,7 +18,7 @@ bellox
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
-├─ backup      now · status · list · restore · archive (proposed)         (new)
+├─ backup      store · now · status · list · restore · archive (proposed)         (new)
 ├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
@@ -35,7 +35,7 @@ pie showData
     title 122 command rows in this file
     "As is" : 55
     "Adapted" : 23
-    "New in BellOx" : 32
+    "New in BellOx" : 33
     "Not in BellOx" : 12
 ```
 
@@ -212,6 +212,7 @@ ID is not exposed.
 | `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. A weekly schedule runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script as it is; it always takes every role. |
 | `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
 | `bellox drive ensure` | Find or create the managed BellOx folder. | `bellox drive ensure [--account EMAIL] [--json]` | Adapted (e): through gwscli ([GOOGLE.md](GOOGLE.md)). |
+| `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): selection implemented. GitHub must be private and uses a named credential in the existing Google credential store. GitHub transfers remain pending; while selected, remote backup commands stop and new worker passes pause. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |
 | `bellox backup now` | Queue memory and the allowed local records for Drive. | `bellox backup now [--json]` | New (i): runs in `bellox` as the Google account that setup saved, and uploads right away; the daemon retries failed uploads. [Backup guide](BACKUP.md). |
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): runs in `bellox`, offline. |
 | `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): runs in `bellox` as the Google account that setup saved. |
