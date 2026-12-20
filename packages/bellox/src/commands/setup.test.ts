@@ -20,7 +20,7 @@ const googleLogin = ['gwscli', 'auth', 'login', ...BELLOX_COMMANDS];
 const notSignedIn = 'gwscli: no Google sign-in is stored for the commands BellOx runs';
 const skills = ['bellox-google-workspace', 'bellox-github', 'bellox-ticktick'];
 const tokenFragments = ['tkfixture', 'gho_'];
-const notLinked = 'Account-level machine control is not linked. Run `bellox machine auth login` and approve the one-time link in the HappyHerd app.';
+const notLinked = 'Account-level machine control is not linked. Run `bellox machine auth login` and approve its public key on a terminal holding this account.';
 const linkStep = `Link account control so the task tracker and each Project's place are kept with the account, then run \`bellox setup\` again. (${notLinked})`;
 const accountToken = 'fixture-account-token';
 let directory: string;
@@ -612,6 +612,8 @@ require('node:module').syncBuiltinESMExports();
       expect(result.stderr).toBe('');
     }
     const setupHelp = run(['setup', '--help']).stdout;
+    expect(setupHelp).toContain('--link-account');
+    expect(setupHelp).toContain('Bare bellox setup creates or restores the account');
     expect(setupHelp).toContain('Onboarding checklist: https://raw.githubusercontent.com/NickGuAI/HappyHerd/main/docs/onboarding.md');
     expect(setupHelp).toContain('bellox setup [NAME] --project PROJECT --place PLACE [--tracker ticktick|github] [--json]');
     expect(setupHelp).toContain('Both are kept with the account');

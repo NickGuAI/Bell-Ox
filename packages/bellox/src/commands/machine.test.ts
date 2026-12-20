@@ -330,6 +330,16 @@ describe('machine and session command parsing', () => {
     expect(createClient).not.toHaveBeenCalled();
   });
 
+  it('approves only the supplied account request through account auth', async () => {
+    const approve = vi.fn(async () => undefined);
+    const accountAuth = { login: vi.fn(), logout: vi.fn(), status: vi.fn(), approve };
+    await handleMachineCommand(['auth', 'approve', 'fixture-public-key'], { accountAuth });
+    expect(approve).toHaveBeenCalledWith(expect.objectContaining({ serverUrl: configuration.serverUrl }), 'fixture-public-key');
+    await expect(handleMachineCommand(['auth', 'approve'], { accountAuth })).rejects.toThrow('Usage:');
+    await expect(handleMachineCommand(['auth', 'approve', 'one', 'two'], { accountAuth })).rejects.toThrow('Usage:');
+    expect(approve).toHaveBeenCalledTimes(1);
+  });
+
   it('shows machine-auth help without linking and rejects extra arguments', async () => {
     const accountAuth = {
       login: vi.fn(async () => undefined),
