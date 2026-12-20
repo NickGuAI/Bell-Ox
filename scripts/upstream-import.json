@@ -589,7 +589,7 @@
       },
       {
         "path": "packages/bellox/scripts/packed-home-check.mjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive."
       },
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",

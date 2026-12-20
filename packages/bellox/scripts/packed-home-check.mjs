@@ -176,7 +176,8 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     HAPPYHERD_HOME_DIR: decoys[0],
     HAPPY_HOME_DIR: decoys[1],
     HAPPYHERD_DISABLE_CAFFEINATE: '1',
-    NODE_OPTIONS: `--require "${guard}"`,
+    // NODE_OPTIONS parses backslash escapes inside quoted arguments.
+    NODE_OPTIONS: `--require ${JSON.stringify(guard)}`,
     BELLOX_GUARD_PATHS: JSON.stringify(forbidden),
     BELLOX_GUARD_LOG: guardLog,
   });
