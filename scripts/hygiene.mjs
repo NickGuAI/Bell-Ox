@@ -41,6 +41,10 @@ const SECRETS = [
   /(?<![A-Za-z0-9])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g,
   /(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])/g,
 ];
+// In an import manifest only: a classification reason says why a file differs
+// from upstream, not who changed it, so a worker label (B and digits) fails there.
+export const IMPORT_MANIFEST = /(?:^|\/)upstream-import\.json$/;
+const WORKER_LABEL = /(?<![A-Za-z0-9_-])B\d+(?![A-Za-z0-9_-])/g;
 
 const PLACEHOLDER_USER = /^(?:user|username|you|me|name|someone|alice|bob|foo|bar|runner|runneradmin|nobody|guest|shared|public|default)$/i;
 const count = (token, pattern) => (token.match(pattern) ?? []).length;
@@ -106,8 +110,9 @@ function* matches(pattern, line) {
 }
 
 // Returns every private literal on one line of text, except allowed ones. On a
-// line of an exempt file, e-mail, home path and document link checks remain.
-export function scanLine(line, allow = new Set(), { exempt = false } = {}) {
+// line of an exempt file, e-mail, home path and document link checks remain. On
+// a line of an import manifest, worker labels are checked too.
+export function scanLine(line, allow = new Set(), { exempt = false, manifest = false } = {}) {
   const found = [];
   const add = (kind, value) => {
     const alwaysChecked = ['e-mail address', 'home path', 'document or session link'].includes(kind);
@@ -148,6 +153,9 @@ export function scanLine(line, allow = new Set(), { exempt = false } = {}) {
     for (const [value] of matches(pattern, line)) {
       if (value.startsWith('-----') || (isMixed(value) && !looksSynthetic(value))) add('secret', value);
     }
+  }
+  if (manifest) {
+    for (const [value] of matches(WORKER_LABEL, line)) add('worker label', value);
   }
   return found;
 }
@@ -297,7 +305,7 @@ export function fetchUpstreamTree(repository, commit) {
 // Exemptions for the files a change touches, from every upstream-import.json at head.
 export function readExemptions(head, changed, upstreams, upstreamTree = fetchUpstreamTree) {
   const headBlobs = lsTree(head);
-  const manifests = [...headBlobs.keys()].filter((path) => /(?:^|\/)upstream-import\.json$/.test(path)).map((path) => {
+  const manifests = [...headBlobs.keys()].filter((path) => IMPORT_MANIFEST.test(path)).map((path) => {
     try {
       return { path, data: JSON.parse(git(['show', `${head}:${path}`])) };
     } catch {
@@ -323,7 +331,7 @@ export function scanChange({ lines, paths, commits, title = '', body = '' }, all
   const record = (where, found, file, line) => {
     for (const finding of found) findings.push({ where, file, line, ...finding });
   };
-  const options = (file) => ({ exempt: exempt.has(file) });
+  const options = (file) => ({ exempt: exempt.has(file), manifest: IMPORT_MANIFEST.test(file) });
   for (const commit of commits) {
     const short = commit.sha.slice(0, 7);
     record(`commit ${short} author`, scanIdentity('author', commit.authorName, commit.authorEmail, allow));
@@ -368,6 +376,9 @@ export function summarize(findings, stats, notes = [], report = []) {
       ...findings.map((finding) => `| ${cell(finding.where)} | ${cell(finding.kind)} | \`${cell(mask(finding.value))}\` |`),
       '', 'Replace each literal with a placeholder, or rewrite the commit. A public or generic value can be',
       'added to `scripts/hygiene-allow.txt`. See `docs/CI.md`, section Hygiene.');
+    if (findings.some((finding) => finding.kind === 'worker label')) {
+      out.push('', 'In an import manifest, delete the worker label and keep the reason: it says why the file differs from upstream.');
+    }
   }
   return `${out.join('\n')}\n`;
 }
