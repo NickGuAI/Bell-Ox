@@ -1392,6 +1392,10 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/index.artifact.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
         "path": "packages/bellox/src/index.backup.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
