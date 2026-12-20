@@ -1,7 +1,7 @@
 /** Exercise the command with a fake gwscli on PATH, placed the way npm installs gwscli on each system. */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -206,8 +206,13 @@ describe('drive', () => {
     for (const command of ['bellox drive show --json', 'bellox drive ensure --account EMAIL --json']) expect(guide).toContain(command);
     expect(guide).not.toMatch(/\bgog\b/);
     // The command was renamed from context-folder: the router, the hints and what agents read name only bellox drive.
+    // Credentials sends the User to it before first use: every file in its folder, and its guide, names the new command.
+    const credentials = (await readdir(new URL('../credentials/', import.meta.url), { withFileTypes: true }))
+      .filter((entry) => entry.isFile()).map((entry) => `../credentials/${entry.name}`);
+    expect(credentials).toContain('../credentials/command.ts');
     for (const file of ['../index.ts', '../google/managedFolder.ts', '../agentContext/sharedKnowledgeTemplates.ts',
-      '../agentContext/defaultAssistantTemplate.ts', '../../skills/bellox-google-workspace/SKILL.md']) {
+      '../agentContext/defaultAssistantTemplate.ts', '../../skills/bellox-google-workspace/SKILL.md',
+      ...credentials, '../../../../docs/CREDENTIALS.md']) {
       expect(await read(file), file).not.toContain('context-folder');
     }
   });

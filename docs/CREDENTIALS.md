@@ -42,7 +42,7 @@ not an isolation boundary against that agent.
 ## What to type
 
 The CLI uses the Google account and managed BellOx folder selected by
-`bellox context-folder ensure --account EMAIL`. Without that selection,
+`bellox drive ensure --account EMAIL`. Without that selection,
 operations return `setup-required` before any Google call or value input. A
 damaged selection returns `failed` with a recovery instruction and leaves the
 record in place. Help works without setup.
@@ -53,7 +53,7 @@ commands. The credentials handler never starts a sign-in flow itself.
 
 ```sh
 bellox setup google-workspace
-bellox context-folder ensure --account you@example.com
+bellox drive ensure --account you@example.com
 bellox credentials add service-token
 bellox credentials list
 bellox credentials list --json
