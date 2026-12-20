@@ -40,7 +40,7 @@ PM: <Project> PM, session <session-id>. [PM Doc](<link>)
       1. <one short line with its link, or "None.">
 ```
 
-- **First line.** Comment delivery reads it to find your session, and its label tells your replies from the user's comments. Keep its form exactly.
+- **First line.** It displays your role and session. The current watcher routes through the active PM record, not an edited header; keep the line consistent with `bellox pm show PROJECT_ID --json`. The display name is `<projectName> PM`; return the answer body only in the matching watcher envelope. The watcher alone adds `<Project>-PM-agent: ` and posts that reply.
 - **Inbox** lists this Project's items that need the user's action or decision, each with its link. OldBlue sends you such items for your Project; add each with the link it came with. Keep the link on your page until its task or thread is closed: when an item leaves Inbox, add its line to its workstream, and remove the Inbox line only as [Comments on the page](#comments-on-the-page) allows.
 - **Message to post** holds drafts for the user to review; a draft may run longer than one line. The section gives no authority to write or send a message: writing one still comes from a request, and sending still needs the user's yes.
 - **Workstreams.** One `####` heading and one list per workstream. The four parts and the four groups keep these names and this order.

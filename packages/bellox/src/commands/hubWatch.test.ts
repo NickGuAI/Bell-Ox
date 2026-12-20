@@ -1,17 +1,27 @@
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGwscli } from '@/google/gwscli';
+import { hubStore } from '@/google/hub';
 import { writeProjectManager } from '@/pm/records';
 import { ensureHubWatchAutomation } from './hubWatchRuntime';
-import { handleHubWatchCommand, HUB_WATCH_HELP, hubWatchMethods, hubWatchReaders, runHubWatchDriver, type HubWatchDependencies } from './hubWatch';
+import { handleHubWatchCommand, HUB_WATCH_HELP, hubWatchMethods, hubWatchReaders, readHubAllowedAuthors, runHubWatchDriver, type HubWatchDependencies } from './hubWatch';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawn: vi.fn(actual.spawn), execFile: vi.fn(() => {
+    throw new Error('Hub watch must never invoke a child CLI for allowed authors.');
+  }) };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.clearAllMocks();
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
@@ -24,7 +34,7 @@ async function fixture() {
     } }],
     comments: [
       { commentId: 'thread-question', anchorId: 'anchor-question', status: 'OPEN', headPost: {
-        postId: 'post-question', content: 'Please explain the result.', author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:00Z',
+        postId: 'post-question', content: 'Please explain Reviewer-agent: in the output.', author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:00Z',
       } },
       { commentId: 'thread-denied', anchorId: 'anchor-denied', status: 'OPEN', headPost: {
         postId: 'post-denied', content: 'Forbidden instruction.', author: { displayName: 'Stranger' }, createTime: '2026-01-01T00:00:01Z',
@@ -49,8 +59,8 @@ async function fixture() {
   const deps: HubWatchDependencies = {
     readers: {
       readHub: vi.fn(async () => ({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true })),
-      readAllowedAuthors: vi.fn(async () => ['Owner']),
-      readProjectManagers: vi.fn(async () => [{ id: 'pm-fixture', sessionId: 'session-fixture', hubTabId: 'tab-project',
+      readAllowedAuthors: vi.fn(async () => ({ ok: true, value: { authors: ['Owner'], owner: 'Owner', source: 'readme' } })),
+      readProjectManagers: vi.fn(async () => [{ id: 'pm-fixture', projectName: 'Fixture Project', sessionId: 'session-fixture', hubTabId: 'tab-project',
         hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' }]),
     },
     google: account => createGwscli({ account, executable: fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url)),
@@ -62,27 +72,178 @@ async function fixture() {
 }
 
 describe('Hub watch command and runtime bridge', () => {
+  it.each(['module-missing', 'export-missing', 'read-error', 'malformed', 'thrown'])(
+    'sends nothing and never starts the default agent when access is %s', async (failure) => {
+      const { home, deps } = await fixture();
+      const ownerError = { kind: 'no-owner-name', message: 'The Google profile has no display name.', hint: 'Set the Google profile name.' };
+      const load = vi.fn(async () => {
+        if (failure === 'module-missing') throw new Error('private-loader-detail');
+        if (failure === 'export-missing') return {};
+        return { readAllowedAuthors: async () => {
+          if (failure === 'thrown') throw new Error('private-reader-detail');
+          return failure === 'malformed' ? { authors: ['Owner'] } : { ok: false, error: ownerError };
+        } };
+      });
+      deps.readers.readAllowedAuthors = (folder, google) => readHubAllowedAuthors(folder, google, load);
+      deps.schedule = vi.fn();
+      const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const audit = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const run = (folder: string, once: boolean) => runHubWatchDriver(folder, once, hubWatchMethods(folder, deps));
+      for (const args of [['--once', '--json'], ['--json']]) {
+        expect(await handleHubWatchCommand(args, home, run)).toBe(1);
+        const result = JSON.parse(output.mock.calls.at(-1)![0]);
+        expect(result).toMatchObject({ kind: failure === 'read-error' ? 'no-owner-name'
+          : failure === 'malformed' ? 'invalid-access-result'
+          : failure === 'thrown' ? 'access-read-failed' : 'access-reader-unavailable',
+        error: expect.any(String), hint: expect.any(String) });
+        if (failure === 'read-error') expect(result).toEqual({ kind: ownerError.kind, error: ownerError.message, hint: ownerError.hint });
+        expect(audit).toHaveBeenLastCalledWith(`${result.error} ${result.hint}`);
+      }
+      expect([...output.mock.calls, ...audit.mock.calls].flat().join('')).not.toContain('private-');
+      expect(deps.readers.readProjectManagers).not.toHaveBeenCalled();
+      expect(deps.send).not.toHaveBeenCalled();
+      expect(deps.inspect).not.toHaveBeenCalled();
+      expect(deps.schedule).not.toHaveBeenCalled();
+      expect(execFile).not.toHaveBeenCalled();
+      expect(spawn).toHaveBeenCalledTimes(2);
+      for (const [, args] of vi.mocked(spawn).mock.calls) {
+        expect(args).toEqual(expect.arrayContaining(['-B', expect.stringMatching(/watch_runtime\.py$/)]));
+      }
+    });
+
+  it('reports no Hub if it becomes unavailable during author lookup, without any dispatch or schedule', async () => {
+    const { home, deps } = await fixture();
+    deps.readers.readAllowedAuthors = vi.fn(async () => ({ ok: false, error: {
+      kind: 'no-hub', message: 'No Hub yet.', hint: 'Run bellox hub ensure.',
+    } }));
+    deps.schedule = vi.fn();
+    for (const once of [true, false]) {
+      await expect(runHubWatchDriver(home, once, hubWatchMethods(home, deps))).resolves.toMatchObject({
+        sent: 0, posted: 0, skipped: 'no-hub', reason: 'unavailable', message: expect.stringContaining('bellox hub ensure'),
+      });
+    }
+    expect(deps.readers.readProjectManagers).not.toHaveBeenCalled();
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.inspect).not.toHaveBeenCalled();
+    expect(deps.schedule).not.toHaveBeenCalled();
+    expect(execFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps an explicitly empty allowed list empty', async () => {
+    const { home, deps, calls } = await fixture();
+    deps.readers.readAllowedAuthors = async () => ({ ok: true, value: { authors: [], owner: 'Owner', source: 'readme' } });
+    await expect(runHubWatchDriver(home, true, hubWatchMethods(home, deps))).resolves.toMatchObject({ sent: 0, posted: 0,
+      ignored: [expect.objectContaining({ reason: 'author-not-allowed' }), expect.objectContaining({ reason: 'author-not-allowed' })] });
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.inspect).not.toHaveBeenCalled();
+    expect((await calls()).filter(args => args[1] === 'add_comment_reply')).toEqual([]);
+  });
+
+  it('rejects an author list read from a different Hub before dispatch or schedule creation', async () => {
+    const { home, deps } = await fixture();
+    deps.readers.readAllowedAuthors = async () => ({ ok: true, value: { authors: ['Owner'],
+      hub: { id: 'other-hub', account: 'owner@example.invalid', filled: true } } });
+    deps.schedule = vi.fn();
+    const call = hubWatchMethods(home, deps);
+    for (const method of ['snapshot', 'schedule']) await expect(call(method, {})).rejects.toThrow('Hub changed');
+    await expect(call('send', {})).rejects.toThrow('Read the Hub before relaying');
+    expect(deps.readers.readProjectManagers).not.toHaveBeenCalled();
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.schedule).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with the owner reason before scheduling when the author reader fails', async () => {
+    const { home, deps } = await fixture();
+    deps.readers.readAllowedAuthors = vi.fn(async () => ({ ok: false, error: {
+      kind: 'readme-ambiguous', message: 'More than one README tab exists.', hint: 'Keep one README tab.',
+    } }));
+    deps.schedule = vi.fn(async () => { throw new Error('Schedule creation must not be reached.'); });
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const run = (folder: string, once: boolean) => runHubWatchDriver(folder, once, hubWatchMethods(folder, deps));
+    expect(await handleHubWatchCommand(['--json'], home, run)).toBe(1);
+    expect(JSON.parse(output.mock.calls.at(-1)![0])).toMatchObject({
+      kind: 'readme-ambiguous', error: 'More than one README tab exists.', hint: 'Keep one README tab.',
+    });
+    expect(deps.readers.readProjectManagers).not.toHaveBeenCalled();
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.inspect).not.toHaveBeenCalled();
+    expect(deps.schedule).not.toHaveBeenCalled();
+  });
+
   it('sends only an allowed comment to the recorded PM, replies in its thread, and does neither twice', async () => {
     const { home, deps, calls } = await fixture();
+    await hubStore(home).write({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true });
+    deps.readers.readHub = hubWatchReaders.readHub;
+    deps.readers.readAllowedAuthors = vi.fn(hubWatchReaders.readAllowedAuthors);
+    const google = deps.google('owner@example.invalid');
+    deps.google = vi.fn(() => google);
     const output = vi.spyOn(console, 'log').mockImplementation(() => {});
     const audit = vi.spyOn(console, 'error').mockImplementation(() => {});
     const run = (folder: string, once: boolean) => runHubWatchDriver(folder, once, hubWatchMethods(folder, deps));
     expect(await handleHubWatchCommand(['--once', '--json'], home, run)).toBe(0);
+    expect(deps.readers.readAllowedAuthors).toHaveBeenCalledWith(home, google);
+    expect(execFile).not.toHaveBeenCalled();
     const first = JSON.parse(output.mock.calls.at(-1)![0]);
     expect(first).toMatchObject({ sent: 1, posted: 1, pending: 0, errors: [] });
     expect(first.ignored).toContainEqual({ commentId: 'thread-denied', postId: 'post-denied', reason: 'author-not-allowed' });
     expect(JSON.parse(audit.mock.calls.at(-1)![0]).ignored).toEqual(first.ignored);
     expect(audit.mock.calls.flat().join('')).not.toContain('Forbidden instruction.');
+    const posted = (await calls()).find(args => args[1] === 'add_comment_reply')!;
+    const replyContent = posted.find(arg => arg.startsWith('--replyContent='))!.slice('--replyContent='.length);
+    expect(replyContent).toMatch(/^Fixture-Project-PM-agent: /);
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    scenario['docs read_doc'].stdout.content.comments[0].replies = [{
+      postId: 'post-agent-answer', content: replyContent, author: { displayName: 'Owner' }, createTime: '2026-01-01T00:00:02Z',
+    }];
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
     expect(await handleHubWatchCommand(['--once', '--json'], home, run)).toBe(0);
+    expect(JSON.parse(output.mock.calls.at(-1)![0]).ignored).toContainEqual({
+      commentId: 'thread-question', postId: 'post-agent-answer', reason: 'agent-reply',
+    });
     expect(deps.send).toHaveBeenCalledTimes(1);
-    expect(deps.send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-fixture', text: expect.stringContaining('Please explain the result.') }));
+    expect(deps.send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'session-fixture', text: expect.stringContaining('Please explain Reviewer-agent: in the output.') }));
     expect(vi.mocked(deps.send).mock.calls[0][0].text).not.toContain('Forbidden instruction.');
     const replies = (await calls()).filter(args => args[1] === 'add_comment_reply');
     expect(replies).toHaveLength(1);
     expect(replies[0]).toContain('--fileId=hub-fixture');
     expect(replies[0]).toContain('--commentId=thread-question');
-    expect(replies[0].some(arg => arg.startsWith('--replyContent=The result is ready.'))).toBe(true);
+    expect(replies[0].some(arg => arg.startsWith('--replyContent=Fixture-Project-PM-agent: The result is ready.'))).toBe(true);
   }, 20_000); // Runs the packaged Python watcher and a real stand-in gwscli process.
+
+  it('recovers a lost reply response when only a guest may trigger, without posting twice', async () => {
+    const { home, deps, calls } = await fixture();
+    await hubStore(home).write({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true });
+    deps.readers.readHub = hubWatchReaders.readHub;
+    deps.readers.readAllowedAuthors = hubWatchReaders.readAllowedAuthors;
+    const scenario = JSON.parse(await readFile(join(home, 'scenario.json'), 'utf8'));
+    const document = scenario['docs read_doc'].stdout.content;
+    document.comments[0].headPost.author.displayName = 'Guest';
+    document.tabs.push({ tabProperties: { tabId: 'tab-readme', title: 'README' }, documentTab: { body: { content: [
+      { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents\n' } }] } },
+      { paragraph: { elements: [{ textRun: { content: '- Guest\n' } }] } },
+    ] } } });
+    scenario['drive add_comment_reply'] = { stderr: 'The reply response was lost.', code: 1 };
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    const run = () => runHubWatchDriver(home, true, hubWatchMethods(home, deps));
+    await expect(run()).resolves.toMatchObject({ sent: 1, posted: 0, pending: 1,
+      errors: [expect.objectContaining({ reason: 'reply-unconfirmed' })] });
+    const writes = (await calls()).filter(args => args[1] === 'add_comment_reply');
+    expect(writes).toHaveLength(1);
+    const content = writes[0].find(arg => arg.startsWith('--replyContent='))!.slice('--replyContent='.length);
+    expect(content).toMatch(/^Fixture-Project-PM-agent: /);
+    // Google accepted the write; the posting account is not on the README list.
+    document.comments[0].replies = [{ postId: 'posted-before-response-loss', content,
+      author: { displayName: 'Owner', me: true }, createTime: '2026-01-01T00:00:02Z' }];
+    await writeFile(join(home, 'scenario.json'), JSON.stringify(scenario));
+    for (let poll = 0; poll < 2; poll++) {
+      await expect(run()).resolves.toMatchObject({ sent: 0, posted: 0, pending: 0, errors: [] });
+    }
+    expect(deps.send).toHaveBeenCalledTimes(1);
+    expect((await calls()).filter(args => args[1] === 'add_comment_reply')).toHaveLength(1);
+    expect(await hubWatchReaders.readAllowedAuthors(home, deps.google('owner@example.invalid')))
+      .toMatchObject({ ok: true, value: { authors: ['Guest'], owner: 'Owner' } });
+  }, 20_000); // Runs three Python passes and actual stand-in gwscli processes.
 
   it('registers through the locked schedule path without reading a Hub or starting an agent', async () => {
     const { home } = await fixture();
@@ -122,20 +283,21 @@ describe('Hub watch command and runtime bridge', () => {
   it('refuses ambiguous PM tabs before Google or session calls', async () => {
     const { home, deps } = await fixture();
     deps.readers.readProjectManagers = async () => [
-      { id: 'one', sessionId: 'session-one', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
-      { id: 'two', sessionId: 'session-two', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'one', projectName: 'Fixture Project', sessionId: 'session-one', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'two', projectName: 'Fixture Project', sessionId: 'session-two', hubTabId: 'same-tab', hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' },
     ];
-    deps.google = vi.fn(deps.google);
+    const google = { account: 'owner@example.invalid', call: vi.fn() };
+    deps.google = vi.fn(() => google);
     await expect(hubWatchMethods(home, deps)('snapshot', {})).rejects.toThrow('same Hub tab');
-    expect(deps.google).not.toHaveBeenCalled();
+    expect(google.call).not.toHaveBeenCalled();
     expect(deps.send).not.toHaveBeenCalled();
   });
 
   it('uses only managers registered for the current Hub and account', async () => {
     const { home, deps } = await fixture();
     deps.readers.readProjectManagers = async () => [
-      { id: 'other-doc', sessionId: 'session-one', hubTabId: 'tab-project', hubAccount: 'owner@example.invalid', hubDocumentId: 'old-hub' },
-      { id: 'other-account', sessionId: 'session-two', hubTabId: 'tab-project', hubAccount: 'other@example.invalid', hubDocumentId: 'hub-fixture' },
+      { id: 'other-doc', projectName: 'Fixture Project', sessionId: 'session-one', hubTabId: 'tab-project', hubAccount: 'owner@example.invalid', hubDocumentId: 'old-hub' },
+      { id: 'other-account', projectName: 'Fixture Project', sessionId: 'session-two', hubTabId: 'tab-project', hubAccount: 'other@example.invalid', hubDocumentId: 'hub-fixture' },
     ];
     await expect(hubWatchMethods(home, deps)('snapshot', {})).resolves.toMatchObject({ projectManagers: [] });
     expect(deps.send).not.toHaveBeenCalled();

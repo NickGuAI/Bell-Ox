@@ -18,24 +18,24 @@ Keep the Project's work moving, and its state readable on its page without anyon
 
 | Step | Who | What happens | Command | State |
 | --- | --- | --- | --- | --- |
-| 1 | OldBlue | Creates the Project and you: your session and your page in the Hub | `bellox project create`, `bellox pm create` | As is; new (f), not built yet |
+| 1 | OldBlue | Creates the Project and you: a persistent session, memory role and Hub tab with a routing header | `bellox project create`, `bellox pm create` | Implemented |
 | 2 | OldBlue | Sends you the setup job | `bellox session send` | As is |
-| 3 | You | Setup: PM Doc, first line of your page, comment delivery, follow-up job | [setup.md](references/setup.md) | Creating the PM Doc and editing the page: not built yet. `bellox automation create`: adapted (h) |
+| 3 | You | Verify your PM record and tab; keep a local PM record; check comment delivery and the follow-up job | [setup.md](references/setup.md) | PM commands and Hub lookup work; full page layout and Google PM Doc creation remain manual |
 | 4 | User | Comments on your page | | |
-| 5 | BellOx | Delivers the comment to your session | `bellox hub watch` | New (f), not built yet |
-| 6 | You | Answer it; add its line under In Flight | [Comments on your page](#comments-on-your-page) | Page edits not built yet |
+| 5 | BellOx | Delivers an allowed comment to your session and posts your matching reply | `bellox hub watch` | Implemented (f) |
+| 6 | You | Return its reply envelope; record the work under In Flight | [Comments on your page](#comments-on-your-page) | Page edits not built yet |
 | 7 | You | Brief and start a worker | `bellox session side-chat create … --context fresh` | Adapted (j) |
 | 8 | Worker | Does the work, writes its handoff, sends you three lines | `bellox session send` | As is |
 | 9 | You | Start a reviewer with the brief and the result | `bellox session side-chat create … --context fresh` | Adapted (j) |
 | 10 | You | Accept against every criterion; line to Completed with its link; close both | `bellox session side-chat close` | As is; page edits not built yet |
 
-The commands and their states come from `docs/COMMANDS.md` of the BellOx repository: "As is" commands arrive with the runtime import, task point (b); an "Adapted" one takes its BellOx form in the task point its row names; "New" ones are not built yet. Steps 7 to 10 follow [bellox-coordinator](../bellox-coordinator/SKILL.md) and [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md).
+The commands and their states come from `docs/COMMANDS.md` of the BellOx repository: "As is" commands arrive with the runtime import, task point (b); an "Adapted" one takes its BellOx form in the task point its row names; "New" names a BellOx addition; each row states its implementation status. Steps 7 to 10 follow [bellox-coordinator](../bellox-coordinator/SKILL.md) and [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md).
 
-**Google Docs and Drive.** BellOx has no command yet that reads or writes a Hub tab (your page, the README, the Global Rules) or your PM Doc, creates a Doc or a folder, or moves a file to the trash. `docs/GOOGLE.md` lists what the Google adapter can do today: read a Doc and its comments, reply in a thread, create a folder, copy a file; it cannot write into a Doc. Every step below that reads or writes a Hub tab or the PM Doc, or tidies the Drive, is therefore not built yet. Until it is, keep the PM Doc's sections in a Markdown file, `PM-DOC.md`, in your working folder, and move them into the Doc when BellOx can write it.
+**Google Docs and Drive.** `bellox hub ensure` creates the Hub, `bellox hub show --json` prints its link, and `bellox pm create` creates your session, memory role and one Hub tab with its routing header and a short introduction. It does not create the full Project-page layout, a Google PM Doc or a Project Drive folder. Keep the PM Doc's sections in `PM-DOC.md` in your working folder until those resources are deliberately created. General page editing is still a separate step; do not claim that the tab already contains the page template.
 
 ## Start or resume
 
-- Read your page in the Hub and your PM Doc. Your page is the Hub tab whose first line names your session: `PM: <Project> PM, session <session-id>. [PM Doc](<link>)`. `bellox hub show --json` prints the Hub's link, and `bellox pm show <pm-id> --json` shows your session, memory and last task, with your PM ID from `bellox pm list --json` (all new, task point f, not built yet).
+- Read your PM record with `bellox pm show <project-id> --json`, your Hub tab and your PM Doc or local `PM-DOC.md`. `bellox pm list --json` lists active PMs; the PM ID is the Project ID. `bellox hub show --json` prints the Hub link. The tab's first line names your role and session, `PM: <projectName> PM, session <session-id>.`; the watcher routes through the registered PM record, not a manually edited header.
 - When OldBlue's setup job arrives, or your PM Doc has no start time yet, load [setup.md](references/setup.md). Otherwise continue from your records; do not repeat setup.
 - When you take over a Project from another PM, or hand it on, load [handover.md](references/handover.md).
 
@@ -53,9 +53,23 @@ The commands and their states come from `docs/COMMANDS.md` of the BellOx reposit
 
 ## Comments on your page
 
-- `bellox hub watch` delivers each new comment on your page to your session, when its author is on the README's list of people who may trigger agents (new, task point f, not built yet). The author check comes in task point g, which needs a way to identify an author: `docs/GOOGLE.md` notes that the adapter sees only a display name.
-- Act on it: read the thread, update the affected work, and answer. You, the receiving PM session, post the answer directly in the comment's thread with Google's official `gwscli drive add_comment_reply` ([Google commands](../../docs/GOOGLE.md#what-each-operation-runs)). The watcher only delivers comments to your session. Start the answer with your name and a colon, as on your page's first line, `<Project> PM:`, then one or two plain sentences: what you will do and the next step. When the request does not say how the result will be judged, propose acceptance criteria in this answer and delegate once the user agrees, as the `bellox-brief-and-acceptance` skill says; the user's reply in the thread reaches you like a new comment.
-- Post later replies in the same thread with `gwscli` too, and show each later stage on the item's line on your page.
+```text
+user comment → hub watch → PM reply envelope → hub watch → same thread
+                          no Google posting by the PM
+```
+
+- `bellox hub watch` delivers allowed comments on your registered tab to your session. The first pass includes existing open comments it has not processed. The allowed-author policy uses display names, not unique Google account IDs; see [Hub replies](../../docs/HUB-WATCH.md).
+- Act on the request and return a final answer in the exact `bellox-hub-reply` envelope supplied by the watcher. Copy its request ID unchanged. Put the complete envelope in visible root assistant text, not a tool result, thinking or worker output. Keep its inner answer at most 1900 characters, as answer body only. The watcher adds the `<Project>-PM-agent: ` label.
+
+```text
+<bellox-hub-reply id="REQUEST_ID">Your answer.</bellox-hub-reply>
+```
+
+- The watcher alone posts the answer in the original thread. Do not post to Google yourself: never call `gwscli drive add_comment_reply` or another posting tool for a hub-watch request. Return one matching envelope; let the watcher manage posting and retries, so a comment gets one reply.
+- Say what you will do and the next step. If the result has no agreed acceptance criteria, propose them in the answer and delegate once the user agrees, as [bellox-brief-and-acceptance](../bellox-brief-and-acceptance/SKILL.md) says. A later user comment arrives with its own request ID and needs its own envelope. Do not reuse a completed envelope to push another reply.
+- Keep later work stages in the Project record and on the page where editing is supported. Never add an agent label to user comments or change their text.
+- Every posted agent comment starts at character 0 with one `<role-name>-agent: ` token, using dashes between words: `Project A PM` becomes `Project-A-PM-agent: `. Keep Unicode letters/numbers, dots, dashes and underscores; replace other runs with dashes and use the Project ID if the name becomes empty. Preserve the role display name. Never add a second prefix to an already marked reply.
+- The legacy per-tab helper explicitly says it delivers only; for that helper, post with `gwscli drive add_comment_reply` and this label. Never post a second copy of an envelope response. A label prevents loops; it grants no permission and changes no author check.
 - Never resolve a thread; the user does. Keep the text a comment is anchored on, as [hub-page.md](references/hub-page.md#comments-on-the-page) says.
 - Send a comment about another Project to OldBlue. Do not answer it for that Project.
 

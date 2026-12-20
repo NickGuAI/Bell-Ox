@@ -189,15 +189,20 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Adapted (h): hidden from the help. The memory reflector reads the roster of role folders through `bellox commander list --json` ([MEMORY.md](MEMORY.md)). |
 | `happyherd commander create` | Install a new Commander from a manifest. | `happyherd commander create --manifest <file>` | Not in BellOx: Commander personas stay in HappyHerd. |
 | `happyherd commander guide` | Write missing shared guides; keep existing files. | `happyherd commander guide [--json]` | Adapted (f): `bellox setup` writes the OldBlue and project-manager guides. |
-| `bellox pm list` | List project managers, with their Project, session and Hub tab. | `bellox pm list [--json]` | New (f). |
-| `bellox pm create` | Create a project manager for a Project: its long-lived session and its Hub tab. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f). |
-| `bellox pm show` | Show one project manager: session, memory, last task. | `bellox pm show <pm-id> [--json]` | New (f). |
-| `bellox pm remove` | Stop a project manager and archive its session; its memory is kept. | `bellox pm remove <pm-id> [--json]` | New (f). |
+| `bellox pm list` | List active project managers, with their Project, session and Hub tab. | `bellox pm list [--json]` | New (f), registered. |
+| `bellox pm create` | Create or reuse a Project's persistent local session and verified Hub tab; providers: codex or claude. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f), registered. |
+| `bellox pm show` | Show the saved PM, memory, session and latest task in its 100 recent messages. | `bellox pm show <pm-id> [--json]` | New (f), registered. |
+| `bellox pm remove` | Stop and archive the session and workers; disable tab routing, keeping memory and discussion. | `bellox pm remove <pm-id> [--json]` | New (f), registered. |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
 | `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | New (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
 | `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one; it keeps one schedule every 5 minutes, which runs `sync --once`. |
+
+The PM ID is its Project ID. The Project, Hub, running daemon and account-control
+sign-in must exist before creation. [Project managers](PROJECT-MANAGERS.md)
+covers the shared watcher record, preserved memory, last-task window and
+recovery after a partial operation.
 
 ## Memory, Drive and backup
 
@@ -353,5 +358,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `store`, `restore` and `archive`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. Finished-work uploads use `backup archive`.
+2. **Names of new commands.** `pm`, `hub` and `access` are settled by task points (f) and (g). The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `store`, `restore` and `archive`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. Finished-work uploads use `backup archive`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

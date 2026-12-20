@@ -283,6 +283,11 @@ def quoted(thread):
 
 def agent_name(entry, names):
     content = entry.get("content") or ""
+    # A role marker is a leading label, never a mention later in human text.
+    # Keep commander-name labels for callers that already use the old helper.
+    marked = re.match(r"^([\w.-]+-agent):", content)
+    if marked:
+        return marked.group(1)
     return next((name for name in names if content.startswith(name + ":")), None)
 
 
@@ -372,6 +377,9 @@ class Watcher:
         lines += ["", 'Do what the section "Comments on your page" of the bellox-project-manager skill says.'
                   if self.args.tab else
                   "This is yours: act on it, or pass it on to the project manager it belongs to."]
+        lines += ["This legacy watcher delivers only: post the answer in this thread yourself. "
+                  "Start every agent comment or reply with <role-name>-agent: and a space; "
+                  "use dashes between role words (for example Project-A-PM-agent:)."]
         return "\n".join(lines)
 
     def message(self, items, pages):

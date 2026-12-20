@@ -1,36 +1,37 @@
 # PM setup
 
-Load when your page is missing or its first line names no session, such as the template's placeholder. A normal turn on a set-up page does not load this file. When you replace another PM, use [handover.md](handover.md) instead.
+```text
+Project → pm create → persistent session + memory role + recorded Hub tab
+                   → pm show / hub show → verify → local PM record + schedules
+```
+
+Load for a newly created PM or an incomplete setup. Use [handover.md](handover.md) when replacing a PM. A normal turn continues from the existing record.
 
 ## What you need
 
-OldBlue's setup job gives you these. If one is missing, ask OldBlue with `bellox session send OLDBLUE_SESSION_ID --text-file ABSOLUTE_FILE --message-id ID --json`; do not guess an identifier and do not create a second Project. Go on with work that does not depend on it.
+OldBlue's setup job supplies these. If an identifier is missing, ask OldBlue with `bellox session send OLDBLUE_SESSION_ID --text-file ABSOLUTE_FILE --message-id ID --json`; do not guess or create a second Project.
 
 | Input | Where it comes from | State |
 | --- | --- | --- |
-| The Project's ID and exact name | `bellox project list --json` | As is |
-| Your session ID and OldBlue's session ID | The setup job | |
-| Your PM ID | `bellox pm list --json` | New (f), not built yet |
-| Your working folder | The folder your session runs in, given to `bellox pm create --path` | |
-| The user's timezone | The setup job | |
-| The Hub's link and your page | `bellox hub show --json`; `bellox pm create` added your page from the page template | New (f), not built yet |
-| The BellOx Drive folder | `bellox drive show --json` | Adapted (e) |
-| The Global Rules | The Hub's Global Rules tab | |
+| The Project's ID and exact name | `bellox project list --json` | Implemented |
+| Your PM ID, session, workspace and Hub tab | `bellox pm list --json`; `bellox pm show <project-id> --json` | Implemented; PM ID equals Project ID |
+| OldBlue's session ID and the user's timezone | The setup job | Required for contact and follow-up scheduling |
+| The Hub's link | `bellox hub show --json` | Implemented |
+| The BellOx Drive folder | `bellox drive show --json` | Implemented |
+| The Global Rules | The Hub's Global Rules tab | Read before acting |
 
 ## Order
 
-The order matters: comment delivery starts from the time in step 2. Steps 1, 2, 3, 5 and 6 read or write Google Docs, which BellOx cannot do yet: until it can, use `PM-DOC.md` in your working folder, as the skill's note on Google Docs and Drive says.
-
-1. **PM Doc.** Reuse the Project's PM Doc if one exists, and keep any handover in it. Otherwise create your Project's folder inside the BellOx Drive folder, and in it the PM Doc, a Google Doc with these sections: Conventions (with the timezone from the setup job), Schedules, Workers and reviewers, Decisions, Evidence, Blockers, Next action, Pending removals. The Hub template holds a copy of this layout. BellOx has no command yet that creates a folder or a Doc.
-2. **Start time.** Write the current time, in UTC, into the PM Doc before your page names you. Comments made before this time are not delivered to you.
-3. **First line.** Make your page's first line `PM: <Project> PM, session <session-id>. [PM Doc](<link>)`, as [hub-page.md](hub-page.md) says. `<Project>` is the Project's name without commas or full stops, so the line can be read back. Only you write this line, after step 2: `bellox pm create` leaves the template's placeholder in place.
-4. **Schedules.** Make sure comment delivery covers your page, and create your follow-up job, as [automations.md](automations.md) says. Give this work to a worker with a brief, as the `bellox-brief-and-acceptance` skill says, and have it reviewed: it is your first full use of the worker loop.
-5. **Conventions.** Record in the PM Doc your Project's folder and how files are named, following the Hub README's "Files and folders" section. Ask OldBlue only where the README leaves a choice open.
-6. **Check.** Read back the page's first line, the PM Doc link, the schedule definitions (`bellox automation list --json`) and one completed run of each (`bellox automation history ID --json`; `bellox automation run-now ID --json` starts a run without waiting). Record their IDs and links in the PM Doc.
+1. **Verify creation.** OldBlue creates the manager with `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH --provider codex --json`. Read its active record with `bellox pm show PROJECT_ID --json`. The record and memory use that Project ID; the session has its own recorded ID; the role display name is `<projectName> PM` and its posted reply label is `<Project>-PM-agent: `, with dashes between role words. Re-running create with the same settings reuses the active PM. Do not create a replacement merely because setup is unfinished.
+2. **Record.** Reuse the Project's PM Doc if one exists. Otherwise keep `PM-DOC.md` in the working folder with Conventions, Schedules, Workers and reviewers, Decisions, Evidence, Blockers, Next action and Pending removals. Record the setup time in UTC and the user's timezone. The time is audit metadata, not a comment-delivery cutoff: the watcher may deliver older open comments it has not processed.
+3. **Hub tab.** Creation already adds `PM: <projectName> PM, session <session-id>.` as the tab's first line, plus a short introduction. Verify the saved tab link and read the tab. The watcher uses the active PM record's Hub/account/tab/session route. Do not edit the header to transfer routing. `pm create` does not create a full Project-page template, a Google PM Doc or a Project Drive folder; record these separately as missing until they are actually created. Keep existing discussion and anchors intact.
+4. **Schedules.** `bellox hub watch --json` ensures one comment-delivery automation for the Hub; `bellox hub watch --once --json` runs a pass. Reuse that Hub-wide job, and create or check this Project's follow-up job as [automations.md](automations.md) says. Give follow-up setup to a worker with a brief and have the result reviewed.
+5. **Conventions.** Record the existing Project folder and file naming rules, following the Hub README. Where the folder or Google PM Doc does not yet exist, name that gap in the local record. Do not invent links or claim creation. Ask OldBlue only where the README leaves a choice open.
+6. **Check.** Read back `bellox pm show PROJECT_ID --json`, the Hub tab, schedule definitions with `bellox automation list --json`, and completed runs with `bellox automation history ID --json`. For a delivered comment, return its matching `bellox-hub-reply` envelope containing the answer body only; the watcher alone adds `<Project>-PM-agent: ` and posts it. Record IDs, links and any incomplete steps in the PM record.
 
 ## Setup succeeds when
 
-- Your page's first line names your session and links your PM Doc.
-- The PM Doc records the start time, the timezone, the folder and naming conventions, and the IDs of both schedules.
-- Exactly one comment delivery schedule covers your page, this Project has exactly one follow-up job, and the history of each shows a completed run.
+- The active PM record names the intended Project, persistent session and Hub tab, and the tab's header agrees with that record.
+- The PM Doc or local `PM-DOC.md` records setup time, timezone, conventions, schedules and missing resources truthfully.
+- Exactly one comment-delivery automation covers the Hub and one follow-up job covers this Project, with a completed run of each.
 - The setup worker and reviewer are accepted and closed, as [bellox-coordinator](../../bellox-coordinator/SKILL.md) says.

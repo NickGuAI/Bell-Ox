@@ -620,19 +620,19 @@
       },
       {
         "path": "packages/bellox/hub/scripts/watch_comments.py",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Recognize leading role-name-agent reply markers while preserving known legacy labels and author checks; tell legacy recipients to post marked replies themselves."
       },
       {
         "path": "packages/bellox/hub/scripts/watch_runtime.py",
-        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode."
+        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode. Treat an access reader no-hub result as an unavailable Hub without touching the reply journal. Prefix posted PM answers with a role-name-agent marker, skip marked or legacy agent posts after authorization, cancel newly marked pending input and retain existing outbox deduplication. Recover lost write responses using the authenticated-account PostAuthor.me flag and a strict reply marker/ID check, independently of permission to trigger agents."
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_comments.py",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Prove leading agent markers are skipped while body mentions remain human input; preserve exact legacy delivery instructions and authorization cases."
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_runtime.py",
-        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later."
+        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later. Cover unavailable-Hub journal preservation, later resumption and no-op scheduling. Cover marked replies, unmarked humans, body mentions, unauthorized markers, pending-input cancellation and legacy outbox reconciliation without duplicate posts. Reproduce owner-excluded lost-response duplication and reject other-user, malformed, inline/quoted and invalid-marker receipts while retaining trigger authorization."
       },
       {
         "path": "packages/bellox/memory/.npmignore",
@@ -764,11 +764,19 @@
       },
       {
         "path": "packages/bellox/src/agentContext/oldBlue.test.ts",
-        "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f)."
+        "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f). Verify the seeded OldBlue guide carries the agent reply marker rule."
       },
       {
         "path": "packages/bellox/src/agentContext/oldBlue.ts",
-        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md)."
+        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md). Seed the OldBlue role with the leading OldBlue-agent marker rule for every Hub comment and reply."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/projectManager.test.ts",
+        "reason": "Embed the generic Project manager guide in its Project memory role; verify guide drift and preservation."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/projectManager.ts",
+        "reason": "Embed the generic Project manager guide in its Project memory role; verify guide drift and preservation."
       },
       {
         "path": "packages/bellox/src/agentContext/roleMemoryScope.test.ts",
@@ -1188,11 +1196,11 @@
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.test.ts",
-        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing."
+        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing. Cover shared access reader integration, missing/error/malformed reader results, no-Hub and empty-list behavior, and absence of CLI fallback or session writes. Run the shared-reader and Python bridge comment-through-reply flow twice with the actual posted reply included in the next poll, verifying marker suppression and human body mentions. Exercise a guest-only README list through the actual shared reader, Python bridge and fake gwscli; recover an accepted owner reply after response loss across repeated polls without a second write."
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.ts",
-        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration. Consume readHub(home) directly; absent or incomplete Hubs are reported without calls or schedule creation."
+        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration. Consume readHub(home) directly; absent or incomplete Hubs are reported without calls or schedule creation. Read allowed authors directly through the shared access reader and Google adapter; fail closed with actionable errors before dispatch or schedule creation, without a CLI fallback. Include the saved projectName in the PM snapshot for deterministic reply labels."
       },
       {
         "path": "packages/bellox/src/commands/hubWatchRuntime.test.ts",
@@ -1500,11 +1508,11 @@
       },
       {
         "path": "packages/bellox/src/google/gwscli.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/google/hub.test.mjs",
-        "reason": "Tests the Hub copy against a fake gwscli in a temporary BellOx home, with no Google call: one copy kept on later runs, a Hub already in the folder, two Hubs, a damaged record, a Hub in the trash, and a copy finished after it stopped part-way."
+        "reason": "Tests the Hub copy against a fake gwscli in a temporary BellOx home, with no Google call: one copy kept on later runs, a Hub already in the folder, two Hubs, a damaged record, a Hub in the trash, and a copy finished after it stopped part-way. Verify copied Hub templates carry the reply-marker rule alongside exact source parity."
       },
       {
         "path": "packages/bellox/src/google/hub.ts",
@@ -1512,7 +1520,7 @@
       },
       {
         "path": "packages/bellox/src/google/hubTemplate.ts",
-        "reason": "The Hub template's first three tabs, as hub/template/1-3 hold them, carried in the CLI because the package ships without that folder; hub.test.mjs checks that both stay the same."
+        "reason": "The Hub template's first three tabs, as hub/template/1-3 hold them, carried in the CLI because the package ships without that folder; hub.test.mjs checks that both stay the same. Keep the shipped Hub README and Global Rules in sync with the leading agent-marker convention."
       },
       {
         "path": "packages/bellox/src/google/managedFolder.test.mjs",
@@ -1560,7 +1568,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1611,12 +1619,56 @@
         "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
+        "path": "packages/bellox/src/pm/built-cli.test.ts",
+        "reason": "Built CLI PM lifecycle tests use temporary account, daemon, provider and Google stand-ins; cover default shared readers, permission failures and retained memory."
+      },
+      {
+        "path": "packages/bellox/src/pm/command.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/command.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/hub.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/hub.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
         "path": "packages/bellox/src/pm/records.test.ts",
         "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
       },
       {
         "path": "packages/bellox/src/pm/records.ts",
         "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+      },
+      {
+        "path": "packages/bellox/src/pm/router.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/sessions.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/sessions.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/testing.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/testing/builtCliFixture.ts",
+        "reason": "Built CLI PM lifecycle tests use temporary account, daemon, provider and Google stand-ins; cover default shared readers, permission failures and retained memory."
+      },
+      {
+        "path": "packages/bellox/src/pm/testing/gwscli.mjs",
+        "reason": "Built CLI PM lifecycle tests use temporary account, daemon, provider and Google stand-ins; cover default shared readers, permission failures and retained memory."
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
