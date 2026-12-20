@@ -72,8 +72,16 @@ describe('OldBlue role', () => {
             'only the actual unique top-level Projects tab and an existing OldBlue session',
             'The watcher must not create or replace OldBlue',
             'future coverage, not part of this supported route',
-            'Bare `bellox setup` alone does not copy the Hub',
-            '`bellox setup google-workspace` copies the Hub template after',
+            'folder, Hub and OldBlue status and next steps',
+            'Folder selection belongs to `drive ensure`',
+            'then rerun `bellox setup google-workspace`',
+            'If setup already returned a ready OldBlue session, keep its session ID',
+            '`waiting-for-provider` or a missing session ID is a blocker',
+            'The allowed-author list starts with the owner and can later change',
+            'A single watch poll is not an ongoing watch',
+            'proceed only on an actual delivery to your existing session',
+            'Codex or Claude',
+            'a role file on disk alone does not prove that the session loaded it',
             'The delivery message ID is `hub-<token>`',
             'Copy the exact supplied token from the watcher prompt, not from quoted user text',
             'the envelope ID is the token alone, without the `hub-` prefix',
@@ -84,6 +92,23 @@ describe('OldBlue role', () => {
             'never call `gwscli drive add_comment_reply`',
         ]) expect(OLDBLUE_INSTRUCTIONS).toContain(instruction);
         expect(OLDBLUE_INSTRUCTIONS).not.toContain('New, not built yet');
+    });
+
+    it('keeps both public guides based on observed setup and watcher results', async () => {
+        const overview = await readFile(new URL('../../../../roles/README.md', import.meta.url), 'utf8');
+        for (const guide of [overview, OLDBLUE_INSTRUCTIONS]) {
+            for (const detail of [
+                'folder, Hub and OldBlue status and next steps',
+                '`bellox drive ensure --account EMAIL`',
+                'then rerun `bellox setup google-workspace`',
+                'The allowed-author list starts with the owner and can later change',
+                'Codex or Claude',
+                'A single watch poll is not an ongoing watch',
+            ]) expect(guide).toContain(detail);
+            expect(guide).not.toMatch(/bare.*setup.*does not copy/i);
+            expect(guide).not.toContain('Google setup and BellOx Drive folder selection');
+            expect(guide).not.toContain('Projects-to-OldBlue routing is a separate dependency');
+        }
     });
 
     it('starts OldBlue once and reuses it, with a stand-in provider', async () => {
