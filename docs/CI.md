@@ -35,29 +35,102 @@ map naming a path that is gone; see [Sync guard](#sync-guard).
 ## What CI proves
 
 The map, task point by task point (see the [roadmap](../ROADMAP.md)). Each pull
-request extends its row. The sync guard reads the Module folders and Tests
-columns: every folder directly under `packages/*/src/` needs a row, and every
-path named must exist.
+request extends its area's table. Keep rows in byte order by the Task point
+column; separate area headings keep unrelated additions apart. The sync guard
+reads every area's Module folders and Tests columns: every folder directly
+under `packages/*/src/` needs a row, and every path named must exist.
+
+### a. CI/CD
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. Package phases report progress and bound pack/install/version subprocesses; the complete Windows job has time for prepack builds and clean-prefix installations without changing test deadlines. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes and unclassified files. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. Package phases report progress and bound pack/install/version subprocesses; the complete Windows job has time for prepack builds and clean-prefix installations without changing test deadlines. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes, unclassified files, unsorted path lists and duplicate paths within a list. A real two-branch Git merge proves unrelated manifest paths and CI-map rows merge without conflict and still pass both verifiers. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs`, `scripts/shared-metadata-merge.test.mjs` |
+
+### b. Runtime import
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | b. Runtime import: command line tool and daemon | `packages/bellox/src/agent/`, `packages/bellox/src/agentContext/`, `packages/bellox/src/agy/`, `packages/bellox/src/api/`, `packages/bellox/src/automations/`, `packages/bellox/src/capabilities/`, `packages/bellox/src/claude/`, `packages/bellox/src/codex/`, `packages/bellox/src/commands/`, `packages/bellox/src/contextWindow/`, `packages/bellox/src/credentialPool/`, `packages/bellox/src/daemon/`, `packages/bellox/src/gemini/`, `packages/bellox/src/modules/`, `packages/bellox/src/parsers/`, `packages/bellox/src/resume/`, `packages/bellox/src/sandbox/`, `packages/bellox/src/sessionProtocol/`, `packages/bellox/src/testing/`, `packages/bellox/src/ui/`, `packages/bellox/src/usage/`, `packages/bellox/src/userSafeguard/`, `packages/bellox/src/utils/`, `packages/bellox/src/voice/`, `packages/bellox/scripts/` | On every OS/Node matrix entry: lint and types of the imported runtime and of the BellOx modules beside it; the runtime's Vitest suites, including BellOx's home rules (only `$BELLOX_HOME_DIR` or `~/.bellox`, never a HappyHerd home, children and the daemon keep it); the modules' node:test suites; the build of runtime, modules and bundled server. From the packed tarball, in a clean prefix and an empty home: `--version`, `--help`, `doctor`, `bellox server`, a daemon start, registration and stop, all state in `~/.bellox`, and no HappyHerd home created or read. Portable path, home, fake-executable and PTY fixtures run on every host; quoted Commander paths round-trip and the packaged ripgrep fallback preserves JSON stdout. Skill frontmatter accepts native checkout line endings, and usage fixtures await both duplicate enqueue writes before cleanup; scheduled-recovery fixtures await real cron operations and drain reconciliation before resetting their homes. Exec-history and real-PTY fixtures await their actual completion and cleanup. Daemon-resume fixtures explicitly model exited and live saved PIDs while exercising the real duplicate-session guard. The packed-home filesystem guard uses an escaped Node preload path on every host. Windows provider discovery resolves executable paths without starting PowerShell or a provider. Windows exclusions apply only to the POSIX contracts named in Known gaps. | `packages/bellox/src/legacyCompatibility.test.ts`, `packages/bellox/src/distribution.test.ts`, `packages/bellox/scripts/packed-home-check.mjs`, `packages/bellox/src/agentContext/commanderContext.test.ts`, `packages/bellox/src/modules/ripgrep/index.test.ts`, `packages/bellox/src/api/apiSession.test.ts` |
-| b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
 | b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its Vitest suites including local-file access restrictions, attachment downloads and project-avatar activation/downloads on Windows, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
+| b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
+
+### c. Terminal first run
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | c. Terminal first run | `packages/happyherd-control-agent/src/terminalAuth/` | On every OS/Node matrix entry: account-control approval validates canonical request keys and matching account ownership, reuses the encrypted response contract, bounds login polling, refuses invalid responses, and hides transport details in errors. CLI routing awaits the CLI import; see [Terminal account-control approval](#terminal-account-control-approval). | `packages/happyherd-control-agent/src/auth.test.ts`, `packages/happyherd-control-agent/src/terminalAuth/approve.test.ts` |
+
+### d. Data policy
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | d. Data policy | `packages/happyherd-server/sources/app/monitoring/`, `packages/happyherd-server/sources/storage/`, `packages/happyherd-server/sources/modules/`, `packages/bellox/src/dataPolicy/`, `packages/bellox/src/api/` | On every OS/Node matrix entry, server metrics require exact `BELLOX_METRICS=1`: disabled collection constructs no collectors, reads no labels, runs no metric queries, monitoring hooks, summary or Redis-lag timers, and opens no metrics listener. Health routes remain available; explicit opt-in and timer cleanup work. Redis requires an explicit destination. On every OS/Node matrix entry, importing the server library does not initialize storage; startup selects local PGlite before loading storage and preserves an explicit provider. Fake-network tests prove local/selected GitHub completion redirects, explicit RevenueCat project selection, inactive default GitHub clients/avatar transfer and local file storage without a MinIO client or bucket probe. Offline tests cover attachment-origin selection, default refusal of external blob transfers, exact-origin server auth and disabled redirects. Broader data policy is pending; see `docs/DATA.md`. | `packages/happyherd-server/sources/app/monitoring/metrics2.policy.test.ts`, `packages/happyherd-server/sources/app/monitoring/metrics.test.ts`, `packages/happyherd-server/sources/app/api/socket.metrics.spec.ts`, `packages/happyherd-server/sources/app/api/utils/enableMonitoring.spec.ts`, `packages/happyherd-server/sources/index.defaults.spec.ts`, `packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts`, `packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts`, `packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts`, `packages/happyherd-server/sources/modules/github.defaults.spec.ts`, `packages/happyherd-server/sources/storage/files.defaults.spec.ts`, `packages/bellox/src/dataPolicy/attachmentDestination.test.ts`, `packages/bellox/src/api/apiSession.test.ts` |
+
+### e. Google route and Drive folder
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | e. Google route and Drive folder | `packages/bellox/src/google/` | Calls run only as the checked account; gwscli is found on PATH as npm installs it on each system; its errors become typed results; no prompt can hang a call, and a call past its time limit stops; flags are passed one by one. The managed BellOx folder is found, adopted or created once per account, reused by its saved ID, never chosen between two matches, and its record is readable only by its owner. Trash uses the shared sign-in and checked account, accepts an empty success response, and preserves access, missing-file, rate-limit and approval errors. | `packages/bellox/src/google/gwscli.test.mjs`, `packages/bellox/src/google/workspace.test.mjs`, `packages/bellox/src/google/managedFolder.test.mjs` |
+
+### f. Roles, skills, Hub
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
+
+### g. Who may trigger
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | g. Who may trigger | `packages/bellox/hub/` | The watcher reads the README display-name list each run, defaults to the signed-in owner, delivers allowed authors only, applies additions and removals on the next run, excludes denied posts from thread context, and preserves agent-label skipping and retry identities. Missing author names cannot dispatch. | `packages/bellox/hub/tests/test_watch_comments.py` |
+
+### h. Memory
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | h. Memory | `packages/bellox/src/memory/` | HappyHerd's memory observer and reflector, shipped unchanged in `packages/bellox/memory/`, pass their own tests with the oldest and the newest Python on Linux and macOS, and the package ships them without tests or Python caches; see [Memory jobs](#memory-jobs). A role folder has the shape the scripts and the session loader read and holds no persona; existing memory is kept and links are refused; the unchanged reflector accepts BellOx role folders as its roster. | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs` |
+
+### i. Drive backup
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | i. Drive backup | `packages/bellox/src/backup/` | Snapshot packing preserves allowed UTF-8 state byte for byte, records sizes and SHA-256 hashes, and verifies the full archive. Credentials, keys, caches, logs, unknown files, links and recognized secret content cannot enter a snapshot. Corruption, missing content, unsafe paths, duplicate names, incomplete roles and size limits are checked on every OS/Node matrix entry. The home `credentials.key` is excluded. The durable background queue uploads through the managed Drive folder, retries without blocking local work, resumes after restart, reconciles lost replies by checking bytes, and refuses account changes, duplicate folders and corrupt jobs. Awaited shutdown drains accepted captures, uploads, receipts and failure writes before cleanup; status reads create no folders. Fake Drive round trips prove restore checks every file before writing, refuses damaged or partial snapshots and unsafe paths, requires explicit overwrite, preserves unrelated state and rolls back failed publication. Rollback fault injections match canonical paths through directory aliases on every system; unavailable hard links are refused before destination changes. Retention keeps ten owned snapshots by default (configurable), rechecks metadata, preserves unowned or changed files, and retries failed trash operations. Backup handlers cover durable enqueue, read-only listing, checked restore and offline status with typed text/JSON results. | `packages/bellox/src/backup/snapshot.test.mjs`, `packages/bellox/src/backup/queue.test.mjs`, `packages/bellox/src/backup/restore.test.mjs`, `packages/bellox/src/backup/command.test.mjs` |
+
+### j. CPU and memory protection
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | j. CPU and memory protection | `packages/bellox/src/resourceGuard/` | The admission policy: defaults and config, each limit, override, failed and partial readings. An idle Mac is never refused for memory, and each CI machine's real memory reading passes; see [Resource guard](#resource-guard). | `packages/bellox/src/resourceGuard/index.test.mjs` |
+
+### k. Clean-machine run
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | k. Clean-machine run | – | Nothing yet. | – |
+
+### l. HappyHerd side
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | l. HappyHerd side | – | Checked in the HappyHerd repository. | – |
+
+### m. HTML artifacts
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | m. HTML artifacts | `packages/bellox/src/artifacts/` | vercel is found and checked (missing, too old, signed out) before anything runs; on Windows its `.cmd` shim gets only arguments that `cmd.exe` cannot misread. Publish makes a preview, never production, and keeps a local record; a new version keeps the comment state that a poll wrote meanwhile. Comments are returned once across polls, replies and resolves reach vercel unchanged, and a thread ID can never become an option. The `bellox artifact` commands print text or one JSON document, report each failure with a code, and exit 2 on wrong usage. | `packages/bellox/src/artifacts/vercel.test.mjs`, `packages/bellox/src/artifacts/publish.test.mjs`, `packages/bellox/src/artifacts/comments.test.mjs`, `packages/bellox/src/artifacts/command.test.mjs` |
+
+### n. Credentials
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | n. Credentials | `packages/bellox/src/credentials/` | Offline fake Google tests on every OS/Node matrix entry prove local authenticated encryption, private folder/Sheet checks, names-only listing, deletion, real-child environment injection, safe errors, and refusal of missing/wrong keys, damaged rows, duplicate Sheets and unsafe key files. The command handler reads stdin or a hidden prompt, restores terminal state, passes values only in the child environment, inherits child stdin/stdout/stderr, preserves exit status and reports safe text or JSON; the JSON status follows child output. Invalid arguments never echo input values. Without a selected Google account or managed-folder store, all four operations return `setup-required` with a Google setup instruction before any Google call or value input. Router tests prove Sheet-specific help, safe JSON usage errors and one-line JSON setup errors, with no CLI argument log or sync-server credential access. [Credentials](CREDENTIALS.md) documents the commands, key location and protection limits. | `packages/bellox/src/credentials/store.test.mjs`, `packages/bellox/src/credentials/command.test.mjs`, `packages/bellox/src/credentials/input.test.mjs`, `packages/bellox/src/credentials/router.test.mjs` |
+
+### o. UWA, agents' archive
+
+| Task point | Module folders | What CI proves | Tests |
+| --- | --- | --- | --- |
 | o. UWA, agents' archive | `packages/bellox/src/archive/` | The separate module build emits the archive before its automatically discovered node:test files run. Offline HTTP fake GraphQL tests prove search, ask, answer, accept and show; evidence-bearing accepted answers survive fresh-client reuse with citations. Two repositories and broad/restricted fake credentials prove scope refusal, including injected foreign results. Tests cover private visibility, category and ID checks, comments/replies pagination, incomplete search, bounded work, safe failures, acceptance readback and no automatic write retries. The real credential store runs over fake Google, preserves safe archive errors and refuses missing/shared credentials before GitHub access. Separate public lookup tests prove read-only requests, dedicated credential use without an ambient fallback, public-only results and citations, bounded failures, and sensitivity refusals before credentials or HTTP. The Linux/macOS launch example composes the real Hub watcher and Google adapter with shared fake Workspace state and the archive clients: allowed request, miss/ask, evidence/accept, fresh reuse/citations, Workspace change request and human acceptance, agent-label skip, repository B isolation and public refusal. It runs with restricted and broad fake credentials; Windows explicitly skips this POSIX-watcher example while running client tests. CLI registration remains planned; see [UWA.md](UWA.md). | `packages/bellox/src/archive/index.test.mjs`, `packages/bellox/src/archive/credentials.test.mjs`, `packages/bellox/src/archive/public.test.mjs`, `packages/bellox/src/archive/public-guard.test.mjs`, `packages/bellox/src/archive/launch.test.mjs` |
 
 The [backup guide](BACKUP.md) describes the tested storage allowlist, queue,
@@ -465,6 +538,16 @@ changed-file classification and private literals are unchanged. Tests cover
 all four head/upstream format pairs, binary and Unicode content, changed files,
 missing files and mode changes.
 
+### Import manifest order
+
+Keep every path list in `scripts/upstream-import.json` in UTF-8 byte order:
+`mappings` by `target`, object entries by `path`, and `packages` and
+`supportPaths` by their string values. Each list must have unique keys.
+`scripts/verify-import.sh` reports the list and offending paths before fetching
+upstream. The offline script tests also check the committed manifest, so CI
+rejects unsorted or duplicate entries without a network fetch. Insert new paths
+in place; do not append them to the end of a list.
+
 ## Sync guard
 
 The `Sync guard` job of the Guard workflow checks each pull request against
@@ -474,7 +557,7 @@ three rules. It runs again when the description is edited.
 | --- | --- |
 | Tests keep up | A file under `packages/<name>/src/` is added, changed or renamed, and no test in `packages/<name>/` is added or changed. |
 | This file keeps up | A new module folder (`packages/<name>/src/<folder>/`), a new package or a new workflow arrives without a change to `docs/CI.md`. |
-| The map is current | A folder directly under `packages/*/src/` has no row in [What CI proves](#what-ci-proves), or the map names a path that does not exist. |
+| The map is current | A folder directly under `packages/*/src/` has no row in [What CI proves](#what-ci-proves), the map names a path that does not exist, or an area's rows have duplicate Task points or are out of byte order. |
 
 The first two rules look at the pull request's own changes. The third looks at
 the result of merging it into `main`, so a branch made before a map change

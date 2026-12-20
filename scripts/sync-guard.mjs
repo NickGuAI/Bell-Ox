@@ -32,31 +32,52 @@ const splitRow = (line) => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, 
 const codeSpans = (cell = '') => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
 const withoutSlash = (path) => path.replace(/\/+$/, '');
 
-// The map: the table under "## What CI proves" in docs/CI.md. Returns the paths
-// named in its "Module folders" and "Tests" columns, or null without a table.
+// The map: area tables under "## What CI proves" in docs/CI.md. The old flat
+// table also works. Stop at the next level-one or level-two heading so tables
+// elsewhere in the document cannot supply missing map entries.
 export function readMap(markdown) {
   const lines = markdown.split(/\r?\n/);
   let index = lines.findIndex((line) => /^##\s+What CI proves/i.test(line));
   if (index < 0) return null;
-  while (++index < lines.length && !lines[index].startsWith('|') && !lines[index].startsWith('#'));
-  const rows = [];
-  for (; index < lines.length && lines[index].startsWith('|'); index += 1) rows.push(splitRow(lines[index]));
-  const header = (rows[0] ?? []).map((cell) => cell.toLowerCase());
-  const folders = header.findIndex((cell) => cell.includes('module folder'));
-  const tests = header.findIndex((cell) => cell === 'tests');
-  if (rows.length < 3 || folders < 0 || tests < 0) return null;
-  const entries = rows.slice(2);
-  return {
-    rows: entries.length,
-    folders: entries.flatMap((row) => codeSpans(row[folders])),
-    tests: entries.flatMap((row) => codeSpans(row[tests])),
-  };
+  const map = { rows: 0, folders: [], tests: [] };
+  const orderProblems = [];
+  let area = 'What CI proves';
+  for (index += 1; index < lines.length && !/^#{1,2}\s/.test(lines[index]);) {
+    if (/^###\s/.test(lines[index])) area = lines[index].replace(/^###\s+/, '');
+    if (!lines[index].startsWith('|')) {
+      index += 1;
+      continue;
+    }
+    const rows = [];
+    while (index < lines.length && lines[index].startsWith('|')) rows.push(splitRow(lines[index++]));
+    const header = (rows[0] ?? []).map((cell) => cell.toLowerCase());
+    const folders = header.findIndex((cell) => cell.includes('module folder'));
+    const tests = header.findIndex((cell) => cell === 'tests');
+    if (rows.length < 3 || folders < 0 || tests < 0) continue;
+    const entries = rows.slice(2);
+    const seen = new Set();
+    let previous;
+    for (const [key] of entries) {
+      if (seen.has(key)) orderProblems.push(`${CI_DOC} map area "${area}" has duplicate row "${key}"`);
+      else if (previous !== undefined && Buffer.compare(Buffer.from(previous), Buffer.from(key)) > 0) {
+        orderProblems.push(`${CI_DOC} map area "${area}" is not in byte order: "${key}" follows "${previous}"`);
+      }
+      seen.add(key);
+      previous = key;
+    }
+    map.rows += entries.length;
+    map.folders.push(...entries.flatMap((row) => codeSpans(row[folders])));
+    map.tests.push(...entries.flatMap((row) => codeSpans(row[tests])));
+  }
+  if (map.rows === 0) return null;
+  if (orderProblems.length > 0) map.orderProblems = orderProblems;
+  return map;
 }
 
 // Problems of the map against the tree at head: headPaths holds every file and directory.
 export function checkMap(map, headPaths) {
   if (map === null) return [`${CI_DOC} has no map: a "## What CI proves" section with a Module folders and a Tests column`];
-  const problems = [];
+  const problems = [...(map.orderProblems ?? [])];
   const mapped = new Set(map.folders.map(withoutSlash));
   const modules = [...headPaths].filter((path) => /^packages\/[^/]+\/src\/[^/]+$/.test(path) &&
     [...headPaths].some((other) => other.startsWith(`${path}/`)));

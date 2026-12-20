@@ -112,6 +112,57 @@ test('the map is read from the table under "What CI proves"', () => {
   assert.equal(readMap('## What CI proves\n\n| Task point | Proves |\n| --- | --- |\n| a | b |\n'), null);
 });
 
+const areaTable = (name, ...rows) => [
+  `### ${name}`, '', '| Task point | Module folders | What CI proves | Tests |',
+  '| --- | --- | --- | --- |', ...rows, '',
+].join('\n');
+
+test('every area table is checked, but later document tables cannot fill a missing area', () => {
+  const first = areaTable('a. Existing', '| a. Existing | `packages/demo/src/old/` | runs | `packages/demo/src/old/run.test.mjs` |');
+  const later = areaTable('b. Jobs', '| b. Jobs | `packages/demo/src/jobs/` | runs | `packages/demo/src/jobs/index.test.mjs` |');
+  const grown = new Set([...tree, 'packages/demo/src/jobs', 'packages/demo/src/jobs/index.test.mjs']);
+  const doc = `## What CI proves\n\n${first}\n${later}\n## Next\n\n${areaTable('c. Other', '| c. Other | `missing/` | x | `missing.test.mjs` |')}`;
+  const map = readMap(doc);
+  assert.equal(map.rows, 2);
+  assert.deepEqual(checkMap(map, grown), []);
+  assert.deepEqual(checkMap(readMap(`## What CI proves\n\n${first}\n## Next\n\n${later}`), grown), [
+    'packages/demo/src/jobs has no row in the map in docs/CI.md',
+  ]);
+  assert.deepEqual(checkMap(readMap(doc.replace('`packages/demo/src/jobs/index.test.mjs`', '`packages/demo/src/jobs/gone.test.mjs`')), grown), [
+    'The map in docs/CI.md names packages/demo/src/jobs/gone.test.mjs, which does not exist',
+  ]);
+});
+
+test('area rows must be unique and in UTF-8 byte order, without weakening path checks', () => {
+  const row = (key) => `| ${key} | \`packages/demo/src/old/\` | x | – |`;
+  const sorted = areaTable('a. Area', row('a. Z'), row('a. a'), row('a. é'));
+  assert.deepEqual(checkMap(readMap(`## What CI proves\n${sorted}`), tree), []);
+  const unsorted = readMap(`## What CI proves\n${areaTable('a. Area', row('a. a'), row('a. Z'))}`);
+  assert.match(checkMap(unsorted, tree)[0], /map area "a. Area" is not in byte order: "a. Z" follows "a. a"/);
+  const duplicate = readMap(`## What CI proves\n${areaTable('a. Area', row('a. Z'), row('a. Z'))}`);
+  assert.match(checkMap(duplicate, tree)[0], /map area "a. Area" has duplicate row "a. Z"/);
+  const result = evaluate({
+    changes: [], baseDirectories: base, body: 'Mechanical change: only moved existing code',
+    map: unsorted, headPaths: tree,
+  });
+  assert.equal(result.passed, false);
+});
+
+test('the committed map keeps one section per roadmap area and sorted rows', () => {
+  const doc = readFileSync(new URL('../docs/CI.md', import.meta.url), 'utf8');
+  const section = doc.split(/^## What CI proves\s*$/m)[1].split(/^## /m)[0];
+  const areas = [...section.matchAll(/^### ([a-z])\. [^\n]+\n([\s\S]*?)(?=^### |$(?![\s\S]))/gm)];
+  assert.deepEqual(areas.map((area) => area[1]), [...'abcdefghijklmno']);
+  for (const [, letter, body] of areas) {
+    const keys = body.split('\n').filter((line) => /^\| [a-z]\. /.test(line))
+      .map((line) => line.split('|')[1].trim());
+    assert.ok(keys.length > 0, `Area ${letter} needs a row`);
+    assert.ok(keys.every((key) => key.startsWith(`${letter}. `)), `Area ${letter} contains another area's row`);
+    assert.deepEqual(keys, [...new Set(keys)].sort((left, right) => Buffer.compare(Buffer.from(left), Buffer.from(right))));
+  }
+  assert.equal(readMap(doc).rows, areas.reduce((count, area) => count + (area[2].match(/^\| [a-z]\. /gm)?.length ?? 0), 0));
+});
+
 test('a planted module folder without a row, or a stale path in the map, fails and cannot be waived', () => {
   const good = readMap(mapDoc('| a | `packages/demo/src/old/` | x | `packages/demo/src/old/run.test.mjs` |'));
   assert.deepEqual(checkMap(good, tree), []);
