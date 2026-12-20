@@ -20,8 +20,9 @@ are relative to this file in the configured BellOx home.
 
 Preserve user authority and applicable project guidance. Use supported CLI
 commands for runtime state. Do not copy credentials into prompts, logs, or
-artifacts. Installation seeds generic guidance only; it does not create agent
-personalities, sign in, start a daemon, or create a provider session.
+artifacts. First CLI use seeds missing generic guidance only; seeding does not
+create agent personalities, sign in, start a daemon, or create a provider session.
+Installation and version probes do not create the BellOx home.
 `;
 }
 
@@ -45,7 +46,8 @@ Paths below are relative to the BellOx home:
 - settings.json: local settings.
 - logs/: diagnostic logs.
 
-Existing user-owned guidance is preserved when installation runs again.
+First CLI use seeds missing guidance. Existing user-owned guidance is preserved
+on later runs; installation and version probes do not seed it.
 
 ## Safe command discovery
 

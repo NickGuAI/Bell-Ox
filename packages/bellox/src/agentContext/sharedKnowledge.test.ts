@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 describe('shared knowledge seed', () => {
-  it('creates portable linked guides in a blank configured home and preserves them on reinstall', async () => {
+  it('creates portable linked guides in a blank configured home and preserves them on repeated use', async () => {
     const first = await ensureSharedKnowledge(root);
     expect(first.files.map(file => file.status)).toEqual(['created', 'created', 'created']);
     const contents = await Promise.all(first.files.map(file => readFile(file.path, 'utf8')));

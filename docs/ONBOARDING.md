@@ -19,7 +19,7 @@ The path of a new user, from installing BellOx to the first reply that a comment
 
 | # | Step | Owner | State |
 | --- | --- | --- | --- |
-| 1 | Install Node.js, then BellOx: `npm install -g bellox` | [Status](../README.md#status) | Not built yet (b, k): the package in `main` is a skeleton, and there is no release until the clean-machine run (k) passes |
+| 1 | Install Node.js, then BellOx: `npm install --global bellox --foreground-scripts`. Use the flag from the first install so engine-download errors and recovery instructions reach the terminal. | [Status](../README.md#status) | Not built yet (b, k): the package in `main` is a skeleton, and there is no release until the clean-machine run (k) passes |
 | 2 | Install Codex, or another coding agent such as Claude Code, and sign in to it | [Start an agent session](COMMANDS.md#start-an-agent-session) | Not built yet (b): the agent runners come with the runtime import |
 | 3 | Sign in to Google once, with Google's Workspace CLI | [GOOGLE.md](GOOGLE.md#how-you-sign-in) | Not built yet (e): the Google adapter is in `main`; no command calls it |
 | 4 | Run `bellox setup` (Adapted (c, e, f)). It does steps 5 to 8 | [Setup and integrations](COMMANDS.md#setup-and-integrations) | Not built yet (c, e, f) |

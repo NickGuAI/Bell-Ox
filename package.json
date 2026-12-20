@@ -16,6 +16,7 @@
     "build": "npm run build --workspaces",
     "test": "npm run test:scripts && npm run test --workspaces",
     "test:scripts": "cd scripts && node --test --test-concurrency=1",
+    "test:clean-install": "node scripts/clean-install.mjs",
     "typecheck": "npm run build --workspace @happyherd/wire && npm run build --workspace happyherd-control-agent && npm run typecheck --workspaces",
     "lint": "eslint scripts eslint.config.mjs && npm run lint --workspaces",
     "pack:check": "npm run pack:check --workspaces && npm run test:packed --workspace bellox",

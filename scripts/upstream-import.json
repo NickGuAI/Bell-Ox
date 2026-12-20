@@ -673,11 +673,11 @@
       },
       {
         "path": "packages/bellox/scripts/packed-home-check.mjs",
-        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines."
+        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines. Checks that install and version leave the BellOx home absent, first help seeds guides, and provider help cannot discover a host account."
       },
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx installed-server preparation retries failed or stalled Prisma generation and reports how to recover an engine download failure."
       },
       {
         "path": "packages/bellox/scripts/ripgrep_launcher.cjs",
@@ -689,11 +689,11 @@
       },
       {
         "path": "packages/bellox/scripts/seed-shared-knowledge.cjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Retained as an explicit guide-repair helper, not an install hook."
       },
       {
         "path": "packages/bellox/scripts/seed-shared-knowledge.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Checks that lifecycle scripts never invoke the built CLI and that first CLI use seeds guides while preserving user content and explicit guide receipts."
       },
       {
         "path": "packages/bellox/skills/bellox-github/SKILL.md",
@@ -1397,7 +1397,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",

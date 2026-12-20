@@ -113,7 +113,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | – | Nothing yet. | – |
+| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -358,6 +358,94 @@ Node 20 is end-of-life. Use a maintained LTS line for development and deployment
 the Node 20 matrix entry does not imply upstream security support. See the
 [Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
 
+## Clean installation and first use
+
+```text
+npm ci → build → fresh built copy → npm ci → pack → global install with --foreground-scripts → home unchanged
+                                                 └→ blocked engine download → fail with recovery command
+                                                    restore engine access → repeat install → success
+--version → home unchanged
+--help → seed missing guides → doctor → only ~/.bellox writes → uninstall
+```
+
+The separate `clean-install` job runs on standard Linux, macOS and Windows
+runners with Node 26. It is required by `CI required`; no existing check is
+removed. Run it locally with `npm run test:clean-install` before installing
+workspace dependencies. It uses only Node built-ins and npm.
+
+Both installs run lifecycle scripts. The second `npm ci` uses a fresh copy of
+the built checkout, retaining `dist` and server schemas but excluding every
+`node_modules` directory and Git metadata. Earlier children cannot hold engine
+DLLs in this new installation tree. It uses `--foreground-scripts` to run the
+workspace lifecycle scripts sequentially: after a build, three workspaces
+generate Prisma clients through the same installed engine, and concurrent
+generation can collide on Windows. No install retry or process-wide kill is
+used. The built outputs still cover the previous guide-seeding postinstall,
+which could write to the user's real home. Installation only prepares package-local tools and
+the server. Normal CLI entry seeds missing shared guides; `--version` remains
+read-only, and existing guides are preserved. Deferring seeding to CLI use also
+keeps a real global install from creating application state before first use.
+
+The documented initial install is `npm install --global bellox --foreground-scripts`.
+Both the blocked and recovered tarball installs use this flag. npm documents
+that [foreground scripts share its standard output and error](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+Without the flag, Windows npm can hide lifecycle failure output behind a debug-log
+path; a package cannot enable foreground output for its parent npm process.
+This check covers the documented command, not visible guidance from npm's
+default background mode. Existing plain-install packed checks remain unchanged.
+
+The global install also needs Prisma's platform-specific engines. Before the
+successful install, the job points the real Prisma downloader at a local HTTP
+503 fixture with no cached engine. It requires installation to fail after three
+server-preparation attempts, report the download host and recovery command in
+the user's actual stdout/stderr, and leave the home unchanged. The debug log
+cannot substitute for that visible guidance. The mirror must record real engine
+requests. Restoring engine access and repeating the same install must succeed.
+Offline fixture tests additionally cover a transient failure that succeeds on
+retry and subprocess timeout handling. Existing packed server/daemon checks
+still run against the generated client.
+
+Server preparation retries `prisma generate` at most three times, with a
+120-second limit per attempt and one- then two-second delays. An unavailable
+engine still fails installation; it never reports a usable server without a
+generated client. Restore access to `binaries.prisma.sh` (or configure Prisma's
+documented proxy or `PRISMA_ENGINES_MIRROR`), then rerun the original install
+command with `--foreground-scripts`, keeping the same version, tarball and
+prefix. See Prisma's [engine download and proxy settings](https://www.prisma.io/docs/orm/v6/reference/environment-variables-reference#downloading-engines).
+
+The job uses a fresh HOME/USERPROFILE without `BELLOX_HOME_DIR`, empty npm config,
+a clean prefix and working directory, and explicit temporary npm/tool caches
+and XDG configuration (including Prisma's command tracking). On macOS, where
+Prisma ignores XDG configuration, the fixture's `Library` is a symbolic link to
+the temporary config directory; its link is part of the unchanged home baseline.
+It removes repository paths and development CLI directories from PATH and
+resolves the installed command. Optional Claude help is supplied by a fixture
+that accepts only `--help`, so no installed provider or account is used.
+It checks that the fixture home matches its baseline after each install and
+version query, then verifies help, account-free doctor, seeded guides and no login.
+A Node preload guard rejects and records writes outside the allowed locations,
+including promise APIs and symbolic-link escapes. On Windows it compares both
+allowed roots and write paths in the same long-path namespace. Existing extended
+drive and UNC prefixes are removed before native realpath resolution, including
+its output, then one namespace is applied for comparison. This supports Node 20
+as well as newer versions and npm's `prefix/node_modules` layout. Regression
+tests cover already-namespaced paths longer than 260 characters: prefix writes
+and cleanup succeed, while home writes and junction escapes remain denied.
+During npm cleanup, native resolution can report a drive's `$Extend\$Deleted`
+object instead of the original path. Windows [POSIX deletion keeps open handles
+usable after removing the visible name](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddk/ns-ntddk-_file_disposition_information_ex).
+Only for that exact same-volume directory, the guard checks the original lexical
+path against its allowed roots. It also refuses symbolic links and requires the
+nearest surviving parent to resolve inside the real roots. Regression tests
+simulate this race and retain outside-home, sibling, junction, cross-volume and
+lookalike-path denials; all other resolutions use the normal realpath check.
+During the CLI checks only
+`~/.bellox` is writable through those APIs; home and working-directory snapshots
+also catch unexpected files. This verifies the tested commands, not a kernel
+sandbox or arbitrary native-program behavior. Uninstall removes the package and
+shim; it does not delete the user's application data. Cleanup removes only the
+job's own temporary fixture.
+
 ## Resource guard
 
 Resource-guard tests run through `npm test` on every OS/Node matrix entry.
@@ -460,7 +548,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations, the 3 clean-install jobs, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |
