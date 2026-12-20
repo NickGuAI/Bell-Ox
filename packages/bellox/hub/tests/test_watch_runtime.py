@@ -209,9 +209,78 @@ class RuntimeWatchTests(unittest.TestCase):
                 else:
                     self.fake.snapshot["document"]["tabs"][0]["tabProperties"]["title"] = "Other"
                 result = runtime.run(folder, self.fake)
-                self.assertEqual(result["errors"][0]["reason"], "oldblue-changed")
+                self.assertEqual(result["errors"][0]["reason"], "oldblue-changed" if change == "session" else "oldblue-tab-changed")
                 self.assertEqual(len(self.fake.deliveries), 1)
                 self.assertEqual(self.fake.replies, [])
+
+    def test_projects_pending_work_pins_tab_before_any_retry_dispatch_or_write(self):
+        for phase in ("send-unconfirmed", "answer-ready", "outbox-ready"):
+            for change in ("replacement", "rename", "missing-current", "missing-tab-id",
+                           "missing-pin", "empty-pin", "invalid-pin", "unchanged"):
+                with self.subTest(phase=phase, change=change):
+                    self.fake = FakeBridge()
+                    self.use_projects_tab()
+                    self.fake.auto_answer = phase == "outbox-ready"
+                    self.fake.send_timeout_once = phase == "send-unconfirmed"
+                    folder = self.folder / (phase + "-" + change)
+
+                    def first_pass(method, params):
+                        if method == "reply":
+                            raise runtime.RpcError("The initial write was not attempted")
+                        return self.fake(method, params)
+
+                    self.assertEqual(runtime.run(folder, first_pass)["pending"], 1)
+                    if phase != "outbox-ready":
+                        self.fake.answer("oldblue-session")
+                    path = next(folder.glob("*.json"))
+                    saved = json.loads(path.read_text())
+                    request = next(iter(saved["requests"].values()))
+                    original_tab = "actual-projects-tab"
+                    # A same-anchor replacement must not inherit the old pending work,
+                    # even though the OldBlue session and comment/post IDs stay the same.
+                    if change == "replacement":
+                        self.fake.snapshot["document"]["tabs"][0]["tabProperties"]["tabId"] = "replacement-projects-tab"
+                    elif change == "rename":
+                        self.fake.snapshot["document"]["tabs"][0]["tabProperties"]["title"] = "Other"
+                    elif change == "missing-current":
+                        self.fake.snapshot["document"]["tabs"] = []
+                    elif change == "missing-tab-id":
+                        self.fake.snapshot["document"]["tabs"][0]["tabProperties"].pop("tabId")
+                    elif change == "missing-pin":
+                        request.pop("hubTabId", None)
+                    elif change == "empty-pin":
+                        request["hubTabId"] = ""
+                    elif change == "invalid-pin":
+                        request["hubTabId"] = 7
+                    path.write_text(json.dumps(saved))
+                    self.fake.calls.clear()
+                    if change == "missing-tab-id":
+                        # The shared document reader rejects this malformed
+                        # snapshot before any routing. Keep that PM behavior.
+                        before = path.read_bytes()
+                        for _ in range(2):
+                            with self.assertRaises(KeyError):
+                                runtime.run(folder, self.fake)
+                            self.assertEqual([method for method, _ in self.fake.calls], ["snapshot"])
+                            self.assertEqual(path.read_bytes(), before)
+                            self.assertEqual((len(self.fake.deliveries), len(self.fake.replies)), (1, 0))
+                            self.fake.calls.clear()
+                        continue
+                    result = runtime.run(folder, self.fake)
+                    if change == "unchanged":
+                        self.assertEqual(request.get("hubTabId"), original_tab)
+                        self.assertEqual((result["posted"], result["pending"]), (1, 0))
+                        self.assertEqual((len(self.fake.deliveries), len(self.fake.replies)), (1, 1))
+                        again = runtime.run(folder, self.fake)
+                        self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
+                    else:
+                        self.assertEqual((result["sent"], result["posted"], result["pending"]), (0, 0, 1))
+                        self.assertEqual(result["errors"][0]["reason"], "oldblue-tab-changed")
+                        self.assertEqual([method for method, _ in self.fake.calls], ["snapshot"])
+                        self.assertEqual((len(self.fake.deliveries), len(self.fake.replies)), (1, 0))
+                        self.fake.calls.clear()
+                        self.assertEqual(runtime.run(folder, self.fake)["pending"], 1)
+                        self.assertEqual([method for method, _ in self.fake.calls], ["snapshot"])
 
     def test_projects_pending_work_is_cancelled_if_author_is_revoked_or_thread_resolved(self):
         for change in ("author", "resolved", "agent"):

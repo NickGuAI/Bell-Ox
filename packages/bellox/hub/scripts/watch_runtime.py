@@ -237,6 +237,8 @@ def watch(snapshot, folder, rpc):
                     "author": author, "pmId": manager["id"], "sessionId": manager["sessionId"],
                     "messageId": "hub-" + token, "prompt": prompt(post, token, manager),
                 }
+                if manager["id"] == "oldblue":
+                    state["requests"][token]["hubTabId"] = manager["hubTabId"]
     save()  # Requests and anchor locations survive an uncertain first send.
 
     for request in state["requests"].values():
@@ -255,6 +257,14 @@ def watch(snapshot, folder, rpc):
             note("ignored", comment_id, post_id, "request-no-longer-allowed-or-open")
             save()
             continue
+        if request["pmId"] == "oldblue":
+            # A replacement Projects tab must not inherit an old request,
+            # even when its comment anchor and OldBlue session are unchanged.
+            pinned_tab = request.get("hubTabId")
+            if (not isinstance(pinned_tab, str) or not pinned_tab
+                    or pinned_tab != projects_tab or pinned_tab != state["places"].get(comment_id)):
+                note("errors", comment_id, post_id, "oldblue-tab-changed")
+                continue
         try:
             manager = route(state["places"].get(comment_id))
         except RpcError:
