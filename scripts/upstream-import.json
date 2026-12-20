@@ -498,9 +498,7 @@
         "path": "packages/happyherd-wire/src/commanderContext.test.ts",
         "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
       }
-    ],
-    "repository": "https://github.com/NickGuAI/BellOx.git",
-    "commit": "d2822ad635337eda58955b80029b90aa6045ac80"
+    ]
   },
   "cliImport": {
     "target": "packages/bellox",
