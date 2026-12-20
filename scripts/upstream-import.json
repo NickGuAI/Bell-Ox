@@ -315,6 +315,14 @@
         "reason": "Retains main's offline UWA launch example through the real Hub watcher and Google adapter; platform limits are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/src/utils/detectCLI.test.ts",
+        "reason": "Exercises Windows-branch executable discovery, missing/directory results and provider non-execution with real isolated fixtures; retains POSIX and Antigravity cases on every host."
+      },
+      {
+        "path": "packages/bellox/src/utils/detectCLI.ts",
+        "reason": "Resolves Windows provider executables with the same PATH/PATHEXT resolver used by cross-spawn, avoiding five unbounded PowerShell startups before CLI and daemon readiness; POSIX detection and Antigravity lookup are unchanged."
+      },
+      {
         "path": "packages/happyherd-control-agent/eslint-suppressions.json",
         "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules. Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
       },

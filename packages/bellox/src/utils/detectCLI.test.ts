@@ -1,23 +1,29 @@
 import { execSync } from 'child_process';
-import { existsSync } from 'fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import os from 'os';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import which from 'which';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { findAgyBin } from '@/agy/constants';
 import { detectCLIAvailability } from './detectCLI';
 
 vi.mock('child_process', () => ({ execSync: vi.fn() }));
-vi.mock('fs', () => ({ existsSync: vi.fn() }));
-vi.mock('os', () => ({
-  default: {
-    homedir: vi.fn(() => '/home/example-user'),
-    platform: vi.fn(() => 'darwin'),
-  },
-}));
+vi.mock('os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>();
+  return {
+    ...actual,
+    default: {
+      ...actual,
+      homedir: vi.fn(() => '/home/example-user'),
+      platform: vi.fn(() => 'darwin'),
+    },
+  };
+});
 vi.mock('@/agy/constants', () => ({ findAgyBin: vi.fn() }));
 
 const mockedExecSync = vi.mocked(execSync);
-const mockedExistsSync = vi.mocked(existsSync);
 const mockedFindAgyBin = vi.mocked(findAgyBin);
 const mockedPlatform = vi.mocked(os.platform);
 
@@ -27,8 +33,6 @@ describe('CLI availability detection', () => {
     mockedExecSync.mockImplementation(() => {
       throw new Error('not installed');
     });
-    mockedExistsSync.mockReset();
-    mockedExistsSync.mockReturnValue(false);
     mockedFindAgyBin.mockReset();
     mockedFindAgyBin.mockReturnValue(undefined);
     mockedPlatform.mockReturnValue('darwin');
@@ -70,5 +74,97 @@ describe('CLI availability detection', () => {
       'command -v dsh >/dev/null 2>&1',
       { stdio: 'ignore' },
     );
+  });
+
+  describe('file lookup used by the Windows branch', () => {
+    const nativeWindows = process.platform === 'win32';
+    let root: string;
+    let bin: string;
+    let marker: string;
+
+    beforeEach(() => {
+      mockedPlatform.mockReturnValue('win32');
+      root = mkdtempSync(join(tmpdir(), 'bellox-cli-lookup-'));
+      bin = join(root, 'bin with spaces');
+      marker = join(root, 'provider-was-executed');
+      mkdirSync(bin);
+      vi.stubEnv('PATH', bin);
+      vi.stubEnv('PATHEXT', '.COM;.EXE;.BAT;.CMD');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    function commandFile(name: string, windowsExtension = '.CMD'): string {
+      return join(bin, `${name}${nativeWindows ? windowsExtension : ''}`);
+    }
+
+    function writeShim(name: string, windowsExtension = '.CMD'): void {
+      const file = commandFile(name, windowsExtension);
+      writeFileSync(file, nativeWindows
+        ? `@echo off\r\necho executed > "${marker}"\r\n`
+        : `#!/bin/sh\nprintf executed > '${marker}'\n`);
+      chmodSync(file, 0o755);
+    }
+
+    it('finds a real native executable without starting PowerShell or the provider', () => {
+      const executable = commandFile('claude', '.EXE');
+      copyFileSync(process.execPath, executable);
+      chmodSync(executable, 0o755);
+      mockedFindAgyBin.mockReturnValue(join(root, 'agy-override'));
+
+      expect(detectCLIAvailability()).toMatchObject({
+        claude: true, codex: false, gemini: false, grok: false, dsh: false, agy: true,
+      });
+      expect(mockedExecSync).not.toHaveBeenCalled();
+      expect(mockedFindAgyBin).toHaveBeenCalledOnce();
+    });
+
+    it('finds npm command shims in quoted PATH entries without running them', () => {
+      for (const name of ['codex', 'gemini', 'grok', 'dsh']) writeShim(name);
+      vi.stubEnv('PATH', [join(root, 'missing'), `"${bin}"`].join(delimiter));
+
+      expect(detectCLIAvailability()).toMatchObject({
+        claude: false, codex: true, gemini: true, grok: true, dsh: true, agy: false,
+      });
+      expect(mockedExecSync).not.toHaveBeenCalled();
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it('rejects directories, missing commands and different executable names', () => {
+      mkdirSync(commandFile('claude', '.EXE'));
+      writeShim('grok-other');
+
+      expect(detectCLIAvailability()).toMatchObject({
+        claude: false, codex: false, gemini: false, grok: false, dsh: false, agy: false,
+      });
+      expect(mockedExecSync).not.toHaveBeenCalled();
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it('honors native PATHEXT lookup for a configured command extension', () => {
+      vi.stubEnv('PATHEXT', '.BELLOX');
+      writeShim('codex', '.BELLOX');
+
+      expect(detectCLIAvailability().codex).toBe(true);
+      expect(mockedExecSync).not.toHaveBeenCalled();
+      expect(existsSync(marker)).toBe(false);
+    });
+
+    it('keeps optional providers unavailable when executable lookup throws', () => {
+      const lookup = vi.spyOn(which, 'sync').mockImplementation(() => {
+        throw Object.assign(new Error('working directory unavailable'), { code: 'ENOENT' });
+      });
+      try {
+        expect(detectCLIAvailability()).toMatchObject({
+          claude: false, codex: false, gemini: false, grok: false, dsh: false, agy: false,
+        });
+        expect(mockedExecSync).not.toHaveBeenCalled();
+      } finally {
+        lookup.mockRestore();
+      }
+    });
   });
 });

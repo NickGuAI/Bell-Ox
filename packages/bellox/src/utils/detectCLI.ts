@@ -1,5 +1,6 @@
 import { execSync } from 'child_process';
 import os from 'os';
+import which from 'which';
 import { findAgyBin } from '@/agy/constants';
 
 export interface CLIAvailability {
@@ -14,7 +15,7 @@ export interface CLIAvailability {
 
 /**
  * Detects which CLI tools are available on this machine.
- * Cross-platform: uses `command -v` on POSIX, `Get-Command` on Windows.
+ * Uses `command -v` on POSIX and the launcher's PATH/PATHEXT lookup on Windows.
  */
 export function detectCLIAvailability(): CLIAvailability {
   const isWindows = os.platform() === 'win32';
@@ -46,11 +47,13 @@ function detectPosix(): CLIAvailability {
 }
 
 function detectWindows(): CLIAvailability {
+  // cross-spawn uses this resolver too. Availability must not start a shell
+  // (or a provider) while the CLI and detached daemon are importing modules.
   const checkCommand = (name: string): boolean => {
     try {
-      execSync(`powershell -NoProfile -Command "Get-Command ${name} -ErrorAction SilentlyContinue"`, { stdio: 'ignore', windowsHide: true });
-      return true;
+      return which.sync(name, { nothrow: true }) !== null;
     } catch {
+      // An unavailable working directory must not prevent CLI startup.
       return false;
     }
   };
