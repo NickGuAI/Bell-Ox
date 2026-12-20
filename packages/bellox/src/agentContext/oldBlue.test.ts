@@ -1,0 +1,124 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DefaultAssistantRecord } from '@/api/defaultAssistant';
+import type { MachineMetadata, Metadata, Session } from '@/api/types';
+import { DefaultAssistantBootstrap } from '@/daemon/defaultAssistant';
+import { ensureOldBlueRole, OLDBLUE_INSTRUCTIONS } from './oldBlue';
+
+let root: string;
+let home: string;
+const savedHome = process.env.BELLOX_HOME_DIR;
+
+beforeEach(async () => {
+    root = await mkdtemp(path.join(os.tmpdir(), 'bellox-oldblue-'));
+    home = path.join(root, '.bellox');
+    process.env.BELLOX_HOME_DIR = home;
+});
+
+afterEach(async () => {
+    if (savedHome === undefined) delete process.env.BELLOX_HOME_DIR;
+    else process.env.BELLOX_HOME_DIR = savedHome;
+    await rm(root, { recursive: true, force: true });
+});
+
+describe('OldBlue role', () => {
+    it('creates the generic role folder once, with no Commander, and keeps it', async () => {
+        const first = await ensureOldBlueRole();
+        const folder = path.join(home, 'commanders', 'oldblue');
+        expect(first).toMatchObject({
+            id: 'oldblue',
+            name: 'OldBlue',
+            role: 'BellOx super agent',
+            workspace: os.homedir(),
+            commanderPath: path.join(folder, 'COMMANDER.md'),
+            agentContextPath: path.join(folder, 'agentcontext'),
+        });
+        expect(await readdir(path.join(home, 'commanders'))).toEqual(['oldblue']);
+        const roleFile = await readFile(first.commanderPath, 'utf8');
+        expect(roleFile.startsWith('---\nidentity_and_scope:\n  name: OldBlue\n')).toBe(true);
+        expect(roleFile).toContain(OLDBLUE_INSTRUCTIONS);
+        for (const file of ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md']) {
+            expect(await readFile(path.join(folder, 'agentcontext', 'memory', file), 'utf8')).toBe('');
+        }
+
+        await writeFile(first.commanderPath, `${roleFile}\nA line the user added.\n`);
+        expect(await ensureOldBlueRole()).toEqual(first);
+        expect(await readFile(first.commanderPath, 'utf8')).toBe(`${roleFile}\nA line the user added.\n`);
+    });
+
+    it('carries the role guide roles/oldblue.md below its title', async () => {
+        const guide = await readFile(new URL('../../../../roles/oldblue.md', import.meta.url), 'utf8');
+        expect(guide.startsWith('# OldBlue\n\n')).toBe(true);
+        expect(OLDBLUE_INSTRUCTIONS).toBe(guide.slice('# OldBlue\n\n'.length).trim());
+    });
+
+    it('starts OldBlue once and reuses it, with a stand-in provider', async () => {
+        const sessions: Session[] = [];
+        let published: DefaultAssistantRecord | null = null;
+        let running = false;
+        const catalog = {
+            detectedAt: 1, sources: { models: 'provider', effortLevels: 'provider', permissionModes: 'provider' },
+            models: [{ code: 'stand-in-model', value: 'Stand-in model', isDefault: true }],
+            effortLevels: [{ code: 'medium', value: 'Medium', isDefault: true }],
+            permissionModes: [{ code: 'safe-yolo', value: 'Safe', isDefault: true }],
+        };
+        // A machine that advertises one coding agent, so no real provider runs.
+        const machine = {
+            host: 'test', platform: 'linux', happyCliVersion: 'test', homeDir: os.homedir(), happyHomeDir: home, happyLibDir: '/app',
+            cliAvailability: { codex: true, claude: false, gemini: false, grok: false, dsh: false, agy: false, detectedAt: 1 },
+            agentCapabilities: { codex: catalog },
+        } as MachineMetadata;
+        const prepare = vi.fn((metadata: Metadata): Session => ({
+            id: 'oldblue-session', seq: 0, metadata, metadataVersion: 0, agentState: null,
+            agentStateVersion: 0, encryptionVariant: 'dataKey', encryptionKey: new Uint8Array(32).fill(7),
+        }));
+        const start = vi.fn(async () => { running = true; });
+        const bootstrap = new DefaultAssistantBootstrap({
+            machineId: 'machine-one',
+            api: {
+                get: vi.fn(async () => published),
+                prepare,
+                publish: vi.fn(async (session: Session) => {
+                    published = { id: session.id } as unknown as DefaultAssistantRecord;
+                    return { session: published, isRequestedSession: true };
+                }),
+                hydrate: vi.fn((_record: DefaultAssistantRecord, saved: Session) => saved),
+                retire: vi.fn(async () => ({ retired: true, session: null })),
+            },
+            sessions: () => sessions,
+            persist: (session: Session) => {
+                const index = sessions.findIndex((item) => item.id === session.id);
+                if (index < 0) sessions.push(session);
+                else sessions[index] = session;
+            },
+            readAuthoritative: async (session: Session) => session,
+            ensureCommander: ensureOldBlueRole,
+            machineMetadata: () => machine,
+            // The fields the daemon sets from the role (src/daemon/run.ts).
+            createMetadata: (commander, settings) => ({
+                path: commander.workspace, host: 'test', homeDir: os.homedir(), happyHomeDir: home, happyLibDir: '/app',
+                happyToolsDir: '/app/tools', machineId: 'machine-one', flavor: settings.provider, spawnSettings: settings,
+                isSuperSession: true, commanderId: commander.id, commanderName: commander.name,
+                commanderPath: commander.commanderPath, commanderWorkspace: commander.workspace,
+                commanderAgentContextPath: commander.agentContextPath,
+            }),
+            isRunning: () => running,
+            start,
+            stop: async () => { running = false; },
+            archive: async (session: Session) => session,
+        });
+
+        const [first, second] = await Promise.all([bootstrap.ensure(), bootstrap.ensure()]);
+        expect(first).toEqual(second);
+        expect(first).toMatchObject({ type: 'default-assistant', sessionId: 'oldblue-session', commanderId: 'oldblue', machineId: 'machine-one', status: 'created' });
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(prepare).toHaveBeenCalledTimes(1);
+        expect(prepare.mock.calls[0][0]).toMatchObject({ commanderId: 'oldblue', commanderName: 'OldBlue', path: os.homedir(), flavor: 'codex', isSuperSession: true });
+
+        expect(await bootstrap.ensure()).toMatchObject({ sessionId: 'oldblue-session', status: 'existing' });
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(prepare).toHaveBeenCalledTimes(1);
+    });
+});
