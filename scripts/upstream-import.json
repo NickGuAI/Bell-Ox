@@ -771,6 +771,14 @@
         "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md)."
       },
       {
+        "path": "packages/bellox/src/agentContext/projectManager.test.ts",
+        "reason": "Embed the generic Project manager guide in its Project memory role; verify guide drift and preservation."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/projectManager.ts",
+        "reason": "Embed the generic Project manager guide in its Project memory role; verify guide drift and preservation."
+      },
+      {
         "path": "packages/bellox/src/agentContext/roleMemoryScope.test.ts",
         "reason": "New BellOx test: the unchanged session loader loads only the session's own role memory, and none without a role (task point h)."
       },

@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { rolePaths } from '../memory/roles.js';
+import { PROJECT_MANAGER_INSTRUCTIONS } from '../agentContext/projectManager';
 import { readProjectManager, readProjectManagers } from './records.js';
 import type { ProjectManagerCommandIO } from './command';
 import { cleanupFixtures, fixture, projectId, tabId } from './testing';
@@ -105,6 +106,7 @@ describe('PM commands through the public CLI router', () => {
     } });
 
     const memory = rolePaths(f.home, projectId);
+    expect(await readFile(memory.roleFile, 'utf8')).toContain(PROJECT_MANAGER_INSTRUCTIONS);
     await writeFile(memory.working, 'Retain the current Project decisions.\n');
     await writeFile(memory.longTerm, 'Retain the durable Project history.\n');
     expect(await run(['show', projectId])).toMatchObject({ code: 0, receipt: {

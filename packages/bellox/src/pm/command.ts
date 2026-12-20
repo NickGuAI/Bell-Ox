@@ -5,7 +5,8 @@ import { parseArgs } from 'node:util';
 import { HAPPYHERD_MACHINE_SESSION_PROVIDERS } from '@happyherd/wire';
 import { belloxHome } from '../artifacts/record.js';
 import { parseCommanderIdentity } from '../agentContext/commanderContext';
-import { ensureRoleFolder, readRoleMemory } from '../memory/roles.js';
+import { ensureProjectManagerRole } from '../agentContext/projectManager';
+import { readRoleMemory } from '../memory/roles.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { archiveProjectManagerTab, createProjectManagerTab, type ProjectManagerHub } from './hub.js';
 import { projectManagerPath, readProjectManager, readProjectManagers, withProjectManagerLock, writeProjectManager, type ProjectManagerRecord } from './records.js';
@@ -161,8 +162,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
         hubAccount: hub.account, hubDocumentId: hub.documentId, hubTabId: null, hubTabUrl: null,
         createdAt: at, updatedAt: at };
       await writeProjectManager(home, pm);
-      const role = await ensureRoleFolder(home, { id: pmId, name: `${pmId} PM`, workspace: path,
-        role: 'Project manager', instructions: `Manage Project ${pmId}. Keep its memory, coordinate workers and answer authorized Hub comments. Follow the bellox-project-manager skill. Keep decisions and results in this Project's memory; workers do not inherit this role.` });
+      const role = await ensureProjectManagerRole(home, { projectId: pmId, workspace: path });
       if (parseCommanderIdentity(await readFile(role.roleFile, 'utf8')).workspace !== path) {
         throw new CommandError('workspace-mismatch', `The preserved role at ${role.roleFile} names a different workspace. Use that workspace or update its workspace field, then remove the incomplete PM record and create again. Its memory has not changed.`);
       }

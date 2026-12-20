@@ -26,7 +26,9 @@ bellox pm remove PROJECT_ID --json
 
 There is one active PM per Project on this machine. Its PM ID and memory role
 ID are the Project ID. `create` uses the existing session command with a local,
-persistent session and that role. It creates the Hub tab through `gwscli docs
+persistent session and that role. The role embeds the checked-in
+`roles/project-manager.md` guide; a drift test keeps the shipped text equal to
+the guide. It creates the Hub tab through `gwscli docs
 update_doc` and verifies the routing header by reading it back. Run the Google
 sign-in command printed by `bellox setup google-workspace` again if an older
 sign-in does not grant Docs editing. No task is sent during creation; send one
