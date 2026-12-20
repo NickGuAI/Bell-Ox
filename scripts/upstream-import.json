@@ -1029,7 +1029,7 @@
       },
       {
         "path": "packages/bellox/src/codex/codexAppServerClient.test.ts",
-        "reason": "Skips only four POSIX OS-sandbox cases on Windows; transport and other policy cases remain active."
+        "reason": "Skips only four POSIX OS-sandbox cases on Windows; transport and other policy cases remain active. Awaits the acknowledged initial turn before forcing its restart, preserving reconnect, same-thread resume and follow-up-turn assertions under delayed provider replies."
       },
       {
         "path": "packages/bellox/src/codex/codexAppServerClient.ts",

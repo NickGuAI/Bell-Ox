@@ -1079,6 +1079,8 @@ describe('CodexAppServerClient sandbox integration', () => {
 
         const pendingTurn = client.sendTurnAndWait('hang forever', { turnTimeoutMs: 5000 });
         await waitFor(() => firstProcessRequests.some((msg) => msg.method === 'turn/start'));
+        // Wait for the queued start reply so the forced restart interrupts an active turn.
+        await waitFor(() => client.turnId === 'turn-1');
 
         const abortResult = await client.abortTurnWithFallback({
             gracePeriodMs: 1,
