@@ -42,6 +42,7 @@ import { sanitizeSessionEnvironment } from './daemon/sessionEnvironment'
 import { handleAutomationCommand } from './commands/automation'
 import { handleCommanderCommand } from './commands/commander'
 import { handleMemoryCommand } from './commands/memory'
+import { handleHubWatchCommand } from './commands/hubWatch'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
 import { handleDriveCommand } from './commands/drive'
@@ -56,6 +57,11 @@ import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
 (async () => {
   const args = process.argv.slice(2)
+
+  if (args[0] === 'hub' && args[1] === 'watch') {
+    process.exitCode = await handleHubWatchCommand(args.slice(2));
+    return;
+  }
 
   // Credential arguments must never reach the general CLI argument logger.
   if (args[0] === 'credentials') {
@@ -826,6 +832,7 @@ ${chalk.bold('Usage:')}
   bellox dsh               Start dsh through ACP
   bellox acp               Start a generic ACP-compatible agent
   bellox memory            Show and keep what OldBlue and project managers remember
+  bellox hub watch         Relay allowed Hub comments and schedule the watcher
   bellox automation        Manage machine-local schedules and runs
   bellox server            Run a local sync server and web app
   bellox connect           Connect provider tokens or named local accounts

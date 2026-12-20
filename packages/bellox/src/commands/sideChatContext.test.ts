@@ -4,6 +4,7 @@ import {
   buildBoundedVisibleSideChatContext,
   findRetryableFreshSideChatHandoff,
   formatFreshSideChatResumePrompt,
+  groupRootAssistantMessages,
   SIDE_CHAT_CONTEXT_CHARACTER_LIMIT,
   type DecryptedSideChatMessage,
 } from './sideChatContext';
@@ -11,6 +12,44 @@ import {
 function row(seq: number, content: unknown, localId: string | null = null): DecryptedSideChatMessage {
   return { seq, localId, createdAt: seq * 1000, content };
 }
+
+describe('groupRootAssistantMessages', () => {
+  it('groups visible root text by turn and excludes other transcript content', () => {
+    const message = (text: string, options = {}) => ({
+      role: 'session',
+      content: createEnvelope('agent', { t: 'text', text }, options),
+    });
+    expect(groupRootAssistantMessages([
+      row(8, message('second turn', { turn: 'turn-two' })),
+      row(7, message('reply</bellox-hub-reply>', { turn: 'turn-one' })),
+      row(1, message('<bellox-hub-reply id="request-one">', { turn: 'turn-one' })),
+      row(2, { role: 'user', content: { type: 'text', text: 'user marker' } }),
+      row(3, message('child marker', { turn: 'turn-one', subagent: 'abcdefghijklmnopqrstuvwx' })),
+      row(4, { role: 'session', content: createEnvelope('agent', { t: 'text', text: 'thinking marker', thinking: true }) }),
+      row(5, { role: 'agent', content: { type: 'acp', data: { type: 'tool-result', message: 'tool marker' } } }),
+      row(6, { role: 'agent', content: { type: 'acp', data: { type: 'message', message: 'handoff marker' } },
+        meta: { providerContinuationHandoff: true } }),
+    ])).toEqual([
+      { key: 'session:agent:turn-one', seq: 7, role: 'Assistant', text: '<bellox-hub-reply id="request-one">reply</bellox-hub-reply>' },
+      { key: 'session:agent:turn-two', seq: 8, role: 'Assistant', text: 'second turn' },
+    ]);
+  });
+
+  it('retains complete legacy visible replies without handoff message or character limits', () => {
+    const messages = Array.from({ length: 6 }, (_, index) => row(index + 1, {
+      role: 'agent', content: { type: index % 2 ? 'codex' : 'acp', data: { type: 'message', message: 'x'.repeat(7_000) } },
+    }));
+    const result = groupRootAssistantMessages(messages);
+    expect(result).toHaveLength(6);
+    expect(result.every(message => message.text.length === 7_000)).toBe(true);
+    expect(result.map(message => message.seq)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(groupRootAssistantMessages([
+      row(7, { role: 'agent', content: { type: 'acp', data: { type: 'reasoning', message: 'hidden' } } }),
+      row(8, { role: 'session', content: createEnvelope('user', { t: 'text', text: 'user' }) }),
+      row(9, { role: 'unsupported', content: 'invalid' }),
+    ])).toEqual([]);
+  });
+});
 
 describe('buildBoundedVisibleSideChatContext', () => {
   it('keeps the latest four visible messages chronologically and prefers display text', () => {

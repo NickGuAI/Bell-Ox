@@ -84,6 +84,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
+| f. Hub watch | `packages/bellox/hub/`, `packages/bellox/src/commands/` | A real Python pass and stand-in gwscli route an allowed comment to its recorded PM, post the marked answer in the same thread, and do neither twice. Offline tests cover delayed answers, wrong-turn markers, uncertain sends/posts, private durable state, changed authorization/routes, lock contention and one reusable minute automation. Built help starts no provider or Google command. | `packages/bellox/src/commands/hubWatch.test.ts`, `packages/bellox/src/commands/hubWatchRuntime.test.ts`, `packages/bellox/src/commands/sideChatContext.test.ts`, `packages/bellox/src/daemon/localSessionClient.test.ts`, `packages/bellox/src/index.hubWatch.test.ts`, `packages/bellox/hub/tests/test_watch_runtime.py` |
 | f. Project-manager records | `packages/bellox/src/pm/` | Shared PM records are written atomically under the BellOx home. The watcher reader returns active managers only; incomplete and removed records remain available for inspection, and memory stays untouched. Tests cover deterministic ordering, strict record and path validation, damaged JSON, symlink refusal, exclusive lifecycle locks, and partial creation/removal. | `packages/bellox/src/pm/records.test.ts` |
 | f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/test/hub-package.test.mjs` |
 
@@ -91,6 +92,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
+| g. Hub watch | `packages/bellox/hub/` | The runtime consumes the shared allowed-author reader each pass; denied posts are audited by ID/reason and never forwarded, even inside a thread with an allowed reply. Removed authors cancel pending work before another send or post. | `packages/bellox/src/commands/hubWatch.test.ts`, `packages/bellox/hub/tests/test_watch_runtime.py` |
 | g. Who may trigger | `packages/bellox/hub/` | The watcher reads the README display-name list each run, defaults to the signed-in owner, delivers allowed authors only, applies additions and removals on the next run, excludes denied posts from thread context, and preserves agent-label skipping and retry identities. Missing author names cannot dispatch. | `packages/bellox/hub/tests/test_watch_comments.py` |
 
 ### h. Memory

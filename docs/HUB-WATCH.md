@@ -1,29 +1,70 @@
-# Hub comment watcher
+# Hub comment replies
 
-```text
-once a minute → check Google account → read Hub and README author list
-                                            │
-                         allowed new posts in open threads
-                                            │
-                         anchor → tab → PM session / OldBlue
-                                            │
-                         queue one batch → session answers in the thread
-```
+`bellox hub watch --once --json` runs one pass: read the Hub, send allowed
+comments to the project manager assigned to each tab, and post completed
+answers in the original threads. Use `bellox hub watch --json` to ensure one
+automation that repeats that pass every minute. Manage it with the existing
+`bellox automation` commands; its tag is `bellox-hub-watch`.
 
-The Python helper ships at `packages/bellox/hub/scripts/watch_comments.py`
-in this checkout, or `hub/scripts/watch_comments.py` inside the installed
-BellOx package. It reads once, runs no model and exits. The receiving session
-does the work and posts the answer; the watcher does not write or resolve
-Google comments.
+The watcher uses the saved Hub, the README's allowed-author display names and
+the registered project managers. Its first pass includes existing open
+comments that it has not processed before. Resolved threads and deleted posts
+are ignored. A denied author produces an `ignored` entry containing the thread
+and post IDs plus `author-not-allowed`; their text never reaches a session.
+These audit entries also go to stderr, which automation history retains.
+Display names follow the existing Hub policy and are not unique account IDs.
 
-**Integration is still open:** the current CLI is a skeleton. The helper calls
-`bellox commander list`, `bellox session ensure-assistant` and
-`bellox session send`, which still need the runtime import and command wiring.
-`bellox hub watch` and scheduler setup are not wired. Installing the package
-does not start polling. The behavior below is covered by offline tests;
-live Google-to-session delivery has not been validated here.
+Each allowed post gets a stable session message ID. The prompt asks the manager
+to return its answer in a request-specific `bellox-hub-reply` envelope and to
+let the watcher post it. Only a complete matching envelope in visible root
+assistant text after that message is eligible. Tool output, thinking and
+subagent output cannot become a reply. Answers not yet visible in the most
+recent 100 messages stay pending. The manager is asked for at most 1900
+characters; a longer answer stays pending with `answer-too-long`, without
+truncation. A later concise matching answer can finish it.
 
-## Run and schedule
+A private journal under the BellOx home's `hub/watch/` remembers each request
+and reply. Repeated passes reuse the same session message ID and never repost
+a completed request. If a Google response is lost, the next pass looks for
+the reply's trailing `[bellox-hub:…:1]` marker in the actual thread before
+trying again. Keep those markers and the journal. Pending records temporarily
+hold the allowed comment prompt and answer; completion or cancellation removes
+that text. The directory uses mode 0700 and its files mode 0600.
+
+Each pass rechecks the allowed list, thread state and PM route. Removed authors
+or deleted/resolved requests are cancelled. A changed PM route stays pending
+with `project-manager-changed`, rather than delivering an answer to another
+session. Errors are reported in `errors` and make the command exit 1; ordinary
+pending answers exit 0. The next scheduled pass resumes pending work. A lock
+prevents simultaneous passes and duplicate schedule creation.
+
+This command reuses the shipped Python watcher on Linux and macOS and requires
+Python 3.9 or newer (`python3`, or the executable named by `BELLOX_PYTHON`).
+
+## Shared reader boundary
+
+Hub and access commands own the Hub and allowed-author readers; PM commands own
+the project-manager reader. The watch adapter consumes the Hub/access JSON
+commands and the shared PM reader, without another reader or writer of their files:
+
+| Owner boundary | Fields consumed |
+| --- | --- |
+| `bellox hub show --json` | `id`, `account` |
+| `bellox access list --json` | `authors`: array of allowed display names |
+| `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`; only the selected Hub/account is routed |
+
+The single adapter validates these fields before any dispatch. Missing setup,
+invalid records or two managers claiming one tab fail the pass. The shared
+command implementations must be installed before using the watcher.
+
+## Legacy per-tab helper
+
+The unchanged `watch_comments.py` helper is still packaged for existing callers.
+It sends batches and expects the receiving session to post its answer. Its
+flags, start boundary and separate state format below apply only to that helper;
+`bellox hub watch` uses the command behavior above.
+
+### Run and schedule
 
 Use Python 3.9 or later on Linux or macOS; only its standard library is needed.
 The helper uses POSIX file locks, alarms and process groups, so it does not run
@@ -37,7 +78,7 @@ From the checkout root, `--help` works without Google or a running session:
 python3 packages/bellox/hub/scripts/watch_comments.py --help
 ```
 
-Once the runtime commands are available, preview a PM tab with the following
+Preview a PM tab with the following
 shape. All values here are synthetic; replace them with your Hub, account,
 tab and chosen start time:
 
@@ -64,7 +105,7 @@ seconds, a send at most 30, each capped by the remaining budget; timeout cleanup
 can take another two seconds. A concurrent run for the same tab skips with
 exit 0. Other tabs share a short lock when updating the Hub record.
 
-## Routing, start boundary and retries
+### Routing, start boundary and retries
 
 The first nonempty paragraph of each PM tab must begin
 `PM: <name>, session <session-id>.` as in the [page template](../hub/template/4-project-page.md).
@@ -87,7 +128,7 @@ pending batch before new work. Keep the state directory across restarts to
 preserve that behavior. Answers are the receiving session's responsibility,
 using the [Google comment commands](GOOGLE.md#what-each-operation-runs).
 
-## Who may trigger agents
+### Who may trigger agents
 
 The watcher rereads the tab named `README`, section **Who may trigger agents**,
 on every pass. The [README template](../hub/template/1-readme.md#who-may-trigger-agents)
@@ -112,7 +153,7 @@ are also removed from forwarded thread history, so they receive no answer
 through this watcher. Removing a name filters pending retries too, while
 keeping the retry ID. It cannot retract a message already queued.
 
-## What stays on disk
+### What stays on disk
 
 The default root is `~/.local/state/bellox-pm-comments`, separate from
 HappyHerd's state. Each Hub has its own `<hub-id>/` directory, created with
@@ -132,9 +173,9 @@ state to force a retry. Stop scheduling before inspecting a damaged record;
 keep it for diagnosis. Error exits return 1 and omit raw child output. A
 successful or overlapping skipped run returns 0; invalid CLI usage returns 2.
 
-## Verification
+### Verification
 
-[Hub CI jobs](CI.md#hub-jobs) run 84 offline Python tests on Linux and macOS,
+[Hub CI jobs](CI.md#hub-jobs) run the original 84 offline Python tests on Linux and macOS,
 using the same Python matrix as the memory jobs. They cover author changes,
 agent-label skips, routing, state, retries, time bounds and command failures.
 Package tests on the OS/Node matrix check that npm ships the helper without

@@ -1,0 +1,360 @@
+"""Offline tests for the runtime watcher and its Node bridge contract."""
+
+import copy
+import io
+import json
+from pathlib import Path
+import signal
+import stat
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import watch_runtime as runtime
+
+
+def post(identifier, text="Please answer", author="Owner", second=1):
+    return {"postId": identifier, "content": text, "author": {"displayName": author},
+            "createTime": "2026-01-02T00:00:%02dZ" % second}
+
+
+class FakeBridge:
+    def __init__(self):
+        self.calls, self.deliveries, self.replies = [], [], []
+        self.receipts, self.history = {}, {}
+        self.auto_answer, self.queued_success = True, True
+        self.send_timeout_once, self.reply_timeout_once = False, False
+        self.snapshot = {
+            "hub": {"id": "fixture-hub", "account": "owner@example.invalid"},
+            "allowedAuthors": ["Owner"],
+            "projectManagers": [{"id": "fixture-pm-a", "sessionId": "session-a", "hubTabId": "tab-a"}],
+            "document": {"tabs": [{
+                "tabProperties": {"tabId": "tab-a", "title": "Project A"},
+                "documentTab": {"body": {"content": [{"paragraph": {"elements": [
+                    {"textRun": {"content": "PM: Untrusted tab text, session wrong-session."}}]}}]},
+                    "commentAnchors": {"anchor-a": {}}},
+            }], "comments": [{"commentId": "thread-a", "anchorId": "anchor-a", "status": "OPEN",
+                               "headPost": post("post-a"), "replies": []}]},
+        }
+
+    def answer(self, session="session-a", text="The answer", token=None, sequence=None):
+        delivery = next(item for item in reversed(self.deliveries) if item["sessionId"] == session)
+        token = token or delivery["messageId"][4:]
+        history = self.history.setdefault(session, [])
+        sequence = sequence if sequence is not None else max(item["seq"] for item in history) + 1
+        history.append({"seq": sequence, "key": "answer-" + str(sequence), "role": "Assistant",
+                        "text": '<bellox-hub-reply id="' + token + '">' + text + '</bellox-hub-reply>'})
+
+    def __call__(self, method, params):
+        self.calls.append((method, copy.deepcopy(params)))
+        if method == "snapshot":
+            return copy.deepcopy(self.snapshot)
+        if method == "schedule":
+            return {"scheduled": True, "id": "fixture-hub-watch"}
+        if method == "send":
+            key = params["sessionId"], params["messageId"]
+            if key not in self.receipts:
+                sequence = 10 + len(self.receipts) * 10
+                self.receipts[key] = {"status": "queued", "success": self.queued_success, "seq": sequence}
+                self.deliveries.append(copy.deepcopy(params))
+                self.history.setdefault(params["sessionId"], []).append({
+                    "seq": sequence, "key": params["messageId"], "role": "User", "text": params["text"]})
+                if self.auto_answer:
+                    self.answer(params["sessionId"])
+            if self.send_timeout_once:
+                self.send_timeout_once = False
+                raise runtime.RpcError("accepted, response lost")
+            return self.receipts[key]
+        if method == "inspect":
+            return {"messages": copy.deepcopy(self.history.get(params["sessionId"], [])[-100:])}
+        if method == "reply":
+            identifier = "watcher-reply-" + str(len(self.replies) + 1)
+            self.replies.append(copy.deepcopy(params))
+            thread = next(item for item in self.snapshot["document"]["comments"]
+                          if item["commentId"] == params["commentId"])
+            thread["replies"].append(post(identifier, params["content"], second=50))
+            if self.reply_timeout_once:
+                self.reply_timeout_once = False
+                raise runtime.RpcError("posted, response lost")
+            return {"postId": identifier}
+        raise AssertionError("Unexpected method: " + method)
+
+
+class RuntimeWatchTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name) / "watch"
+        self.fake = FakeBridge()
+
+    def run_watch(self):
+        return runtime.run(self.folder, self.fake)
+
+    def state(self):
+        return json.loads(next(self.folder.glob("*.json")).read_text())
+
+    def test_allowed_comment_uses_record_route_and_replies_in_same_thread_once(self):
+        summary = self.run_watch()
+        self.assertEqual((summary["sent"], summary["posted"], summary["pending"]), (1, 1, 0))
+        self.assertEqual(self.fake.deliveries[0]["sessionId"], "session-a")
+        self.assertIn("do not post to Google yourself", self.fake.deliveries[0]["text"])
+        self.assertNotIn("wrong-session", self.fake.deliveries[0]["text"])
+        self.assertEqual(self.fake.replies[0]["documentId"], "fixture-hub")
+        self.assertEqual(self.fake.replies[0]["commentId"], "thread-a")
+        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n\n[bellox-hub:"))
+        again = self.run_watch()
+        self.assertEqual((again["sent"], again["posted"], again["pending"]), (0, 0, 0))
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(len(self.fake.replies), 1)
+        self.assertEqual(stat.S_IMODE(self.folder.stat().st_mode), 0o700)
+        self.assertTrue(all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in self.folder.iterdir()))
+
+    def test_denied_post_is_audited_without_text_or_dispatch(self):
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["headPost"] = post("stranger-post", "DO NOT LEAK", "Stranger")
+        summary = self.run_watch()
+        self.assertEqual(summary["ignored"], [{"commentId": "thread-a", "postId": "stranger-post",
+                                                "reason": "author-not-allowed"}])
+        self.assertEqual(self.fake.deliveries, [])
+        self.assertEqual(self.fake.replies, [])
+        self.assertNotIn("DO NOT LEAK", json.dumps(summary) + json.dumps(self.state()))
+
+    def test_an_allowed_reply_never_forwards_another_authors_comment(self):
+        thread = self.fake.snapshot["document"]["comments"][0]
+        thread["headPost"] = post("stranger-post", "STRANGER INSTRUCTION", "Stranger")
+        thread["replies"] = [post("allowed-reply", "Owner instruction", second=2)]
+        self.run_watch()
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertIn("Owner instruction", self.fake.deliveries[0]["text"])
+        self.assertNotIn("STRANGER INSTRUCTION", self.fake.deliveries[0]["text"])
+
+    def test_delayed_answer_and_limited_history_remain_pending_without_resend(self):
+        self.fake.auto_answer = False
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.fake.history["session-a"] = []  # A later 100-message window has no answer yet.
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.fake.history["session-a"] = [{"seq": 11, "key": "later-user", "role": "User", "text": "unrelated"}]
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_uncertain_send_reuses_message_id_and_never_duplicates_delivery(self):
+        self.fake.send_timeout_once = True
+        first = self.run_watch()
+        self.assertEqual(first["errors"][0]["reason"], "send-unconfirmed")
+        self.assertEqual(first["pending"], 1)
+        self.assertEqual(self.run_watch()["posted"], 1)
+        sends = [params for method, params in self.fake.calls if method == "send"]
+        self.assertEqual(len(sends), 2)
+        self.assertEqual(sends[0], sends[1])
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_a_queued_receipt_is_accepted_when_success_is_false(self):
+        self.fake.queued_success = False
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_uncertain_reply_is_reconciled_from_the_actual_thread(self):
+        self.fake.reply_timeout_once = True
+        first = self.run_watch()
+        self.assertEqual(first["errors"][0]["reason"], "reply-unconfirmed")
+        self.assertEqual(first["pending"], 1)
+        self.assertIn("outbox", next(iter(self.state()["requests"].values())))
+        second = self.run_watch()
+        self.assertEqual((second["posted"], second["pending"]), (0, 0))
+        self.assertEqual(len(self.fake.replies), 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_wrong_partial_user_or_pre_input_markers_do_not_reply(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        token = self.fake.deliveries[0]["messageId"][4:]
+        self.fake.history["session-a"] += [
+            {"seq": 9, "role": "Assistant", "text": '<bellox-hub-reply id="' + token + '">old</bellox-hub-reply>'},
+            {"seq": 11, "role": "Assistant", "text": '<bellox-hub-reply id="wrong">wrong</bellox-hub-reply>'},
+            {"seq": 12, "role": "User", "text": '<bellox-hub-reply id="' + token + '">user</bellox-hub-reply>'},
+            {"seq": 13, "role": "Assistant", "text": '<bellox-hub-reply id="' + token + '">unfinished'},
+        ]
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.assertEqual(self.fake.replies, [])
+        self.fake.answer(text="Complete answer")
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertTrue(self.fake.replies[0]["content"].startswith("Complete answer\n"))
+
+    def test_reply_marker_reconciles_google_text_normalization(self):
+        self.fake.reply_timeout_once = True
+        self.run_watch()
+        reply = self.fake.snapshot["document"]["comments"][0]["replies"][0]
+        marker = next(iter(self.state()["requests"].values()))["outbox"]["marker"]
+        reply["content"] = "Google-normalized answer text\n" + marker + "\n"
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(len(self.fake.replies), 1)
+
+    def test_denied_reply_cannot_acknowledge_a_pending_outbox(self):
+        def unavailable_reply(method, params):
+            if method == "reply":
+                raise runtime.RpcError("reply did not complete")
+            return self.fake(method, params)
+        self.assertEqual(runtime.run(self.folder, unavailable_reply)["pending"], 1)
+        marker = next(iter(self.state()["requests"].values()))["outbox"]["marker"]
+        self.fake.snapshot["document"]["comments"][0]["replies"].append(
+            post("denied-marker", "Not the manager's answer\n" + marker, "Stranger", second=2))
+        summary = self.run_watch()
+        self.assertEqual((summary["posted"], summary["pending"]), (1, 0))
+        self.assertEqual(summary["ignored"], [{"commentId": "thread-a", "postId": "denied-marker",
+                                                "reason": "author-not-allowed"}])
+        self.assertEqual(len(self.fake.replies), 1)
+        self.assertTrue(self.fake.replies[0]["content"].startswith("The answer\n"))
+
+    def test_two_project_managers_receive_only_their_own_posts(self):
+        self.fake.snapshot["projectManagers"].append({"id": "fixture-pm-b", "sessionId": "session-b", "hubTabId": "tab-b"})
+        self.fake.snapshot["document"]["tabs"].append({"tabProperties": {"tabId": "tab-b"},
+                                                       "documentTab": {"commentAnchors": {"anchor-b": {}}}})
+        self.fake.snapshot["document"]["comments"].append({
+            "commentId": "thread-b", "anchorId": "anchor-b", "headPost": post("post-b", "Project B request"), "replies": []})
+        self.assertEqual(self.run_watch()["posted"], 2)
+        self.assertEqual([item["sessionId"] for item in self.fake.deliveries], ["session-a", "session-b"])
+        self.assertNotIn("Project B request", self.fake.deliveries[0]["text"])
+        self.assertEqual([item["commentId"] for item in self.fake.replies], ["thread-a", "thread-b"])
+
+    def test_partial_markers_from_distinct_turns_are_never_stitched(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        token = self.fake.deliveries[0]["messageId"][4:]
+        self.fake.history["session-a"] += [
+            {"seq": 11, "key": "turn-one", "role": "Assistant",
+             "text": '<bellox-hub-reply id="' + token + '">Unfinished first turn'},
+            {"seq": 12, "key": "turn-two", "role": "Assistant",
+             "text": 'Different turn</bellox-hub-reply>'},
+        ]
+        self.assertEqual(self.run_watch()["pending"], 1)
+        self.assertEqual(self.fake.replies, [])
+
+    def test_remembered_anchor_still_routes_a_pending_answer(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.snapshot["document"]["tabs"][0]["documentTab"]["commentAnchors"] = {}
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+
+    def test_missing_or_duplicate_manager_never_uses_untrusted_tab_session(self):
+        self.fake.snapshot["projectManagers"] = []
+        self.assertEqual(self.run_watch()["ignored"][0]["reason"], "no-project-manager")
+        self.assertEqual(self.fake.deliveries, [])
+        manager = {"id": "duplicate", "sessionId": "session-a", "hubTabId": "tab-a"}
+        self.fake.snapshot["projectManagers"] = [manager, manager]
+        self.assertEqual(self.run_watch()["ignored"][0]["reason"], "no-project-manager")
+        self.assertEqual(self.fake.deliveries, [])
+
+    def test_a_changed_manager_does_not_receive_or_post_pending_work(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.answer()
+        self.fake.snapshot["projectManagers"][0]["sessionId"] = "replacement-session"
+        summary = self.run_watch()
+        self.assertEqual(summary["errors"][0]["reason"], "project-manager-changed")
+        self.assertEqual(summary["pending"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(self.fake.replies, [])
+
+    def test_revoked_author_cancels_pending_answer(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.answer()
+        self.fake.snapshot["allowedAuthors"] = []
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(self.fake.replies, [])
+        self.assertNotIn("prompt", next(iter(self.state()["requests"].values())))
+
+    def test_resolved_request_is_not_answered(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.answer()
+        self.fake.snapshot["document"]["comments"][0]["status"] = "RESOLVED"
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(self.fake.replies, [])
+
+    def test_deleted_request_is_not_answered(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.answer()
+        self.fake.snapshot["document"]["comments"][0]["headPost"]["deleted"] = True
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(self.fake.replies, [])
+
+    def test_oversized_answer_is_explicit_and_not_truncated(self):
+        self.fake.auto_answer = False
+        self.run_watch()
+        self.fake.answer(text="x" * (runtime.ANSWER_LIMIT + 1))
+        summary = self.run_watch()
+        self.assertEqual(summary["errors"][0]["reason"], "answer-too-long")
+        self.assertEqual(summary["pending"], 1)
+        self.assertEqual(self.fake.replies, [])
+        self.fake.answer(text="A concise replacement")
+        self.assertEqual(self.run_watch()["posted"], 1)
+
+    def test_schedule_and_watch_share_the_same_nonblocking_lock(self):
+        self.folder.mkdir()
+        with runtime.locked(self.folder / "watch.lock", wait=False):
+            self.assertEqual(self.run_watch()["skipped"], "already-running")
+            self.assertEqual(runtime.run(self.folder, self.fake, schedule=True)["skipped"], "already-running")
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(runtime.run(self.folder, self.fake, schedule=True), {"scheduled": True, "id": "fixture-hub-watch"})
+        self.assertEqual(self.fake.calls, [("schedule", {})])
+
+    def test_run_timer_failure_is_not_a_recoverable_callback_error(self):
+        def timer_expired(method, params):
+            if method == "inspect":
+                raise runtime.WatchError("Run time limit reached")
+            return self.fake(method, params)
+        with self.assertRaisesRegex(runtime.WatchError, "Run time limit reached"):
+            runtime.run(self.folder, timer_expired)
+        self.assertIn("seq", next(iter(self.state()["requests"].values())))
+        self.assertEqual(self.fake.replies, [])
+
+    def test_expiry_drains_a_pending_reply_before_releasing_the_lock(self):
+        drained = []
+        outer = self
+
+        class ReplyResponse:
+            def __init__(self, params):
+                self.params = params
+
+            def readline(self):
+                signal.raise_signal(signal.SIGALRM)
+                # The callback is still running: another pass must not post.
+                overlap = outer.run_watch()
+                outer.assertEqual(overlap["skipped"], "already-running")
+                receipt = outer.fake("reply", self.params)
+                drained.append(True)
+                return json.dumps({"id": 1, "result": receipt}) + "\n"
+
+        def pending_reply(method, params):
+            if method == "reply":
+                return runtime.Bridge(ReplyResponse(params), io.StringIO())(method, params)
+            return self.fake(method, params)
+
+        with self.assertRaisesRegex(runtime.WatchError, "Run time limit reached"):
+            runtime.run(self.folder, pending_reply)
+        self.assertEqual(drained, [True])
+        self.assertIn("outbox", next(iter(self.state()["requests"].values())))
+        self.assertEqual(self.run_watch()["pending"], 0)
+        self.assertEqual(len(self.fake.replies), 1)
+
+    def test_bridge_checks_ids_and_does_not_expose_error_payloads(self):
+        output = io.StringIO()
+        bridge = runtime.Bridge(io.StringIO('{"id":1,"result":{"value":3}}\n'), output)
+        self.assertEqual(bridge("snapshot", {}), {"value": 3})
+        self.assertEqual(json.loads(output.getvalue()), {"id": 1, "method": "snapshot", "params": {}})
+        bridge = runtime.Bridge(io.StringIO('{"id":1,"error":"PRIVATE COMMENT"}\n'), io.StringIO())
+        with self.assertRaisesRegex(runtime.RpcError, "^snapshot failed$"):
+            bridge("snapshot", {})
+        bridge = runtime.Bridge(io.StringIO('{"id":2,"result":{}}\n'), io.StringIO())
+        with self.assertRaises(runtime.WatchError):
+            bridge("snapshot", {})
+
+
+if __name__ == "__main__":
+    unittest.main()

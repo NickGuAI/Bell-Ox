@@ -74,6 +74,7 @@
   "files": [
     "dist",
     "hub/scripts/watch_comments.py",
+    "hub/scripts/watch_runtime.py",
     "bin",
     "native",
     "tools/archives",
