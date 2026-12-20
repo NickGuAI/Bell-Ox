@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { classify, createGwscli, findGwscli, toArgs } from '../../dist/google/gwscli.js';
+import { classify, createGwscli, findGwscli, gwscliCommand, signedInProfile, toArgs } from '../../dist/google/gwscli.js';
 import { FAKE_GWSCLI, OWNER, PROFILE, cleanup, failure, fakeGwscli, temporaryDirectory } from './testing/fake.mjs';
 
 after(cleanup);
@@ -47,6 +47,28 @@ describe('account', () => {
   });
 });
 
+describe('who is signed in', () => {
+  it('names the signed-in account without needing a selected one', async () => {
+    const { env, calls } = fakeGwscli({});
+    assert.deepEqual(await signedInProfile({ executable: FAKE_GWSCLI, env }), { ok: true, value: { emailAddress: OWNER, name: 'Owner' } });
+    assert.deepEqual(calls(), [PROFILE]);
+  });
+
+  for (const [what, reply, kind] of [
+    ['no sign-in', { stderr: 'Error: failed to obtain token source: no valid cached token found.', code: 1 }, 'not-signed-in'],
+    ['a profile without an email address', { stdout: { name: 'Owner' } }, 'failed'],
+  ]) {
+    it(`fails on ${what}`, async () => {
+      const { env } = fakeGwscli({ 'people get_user_profile': reply });
+      assert.equal(failure(await signedInProfile({ executable: FAKE_GWSCLI, env })).kind, kind);
+    });
+  }
+
+  it('reports not-installed when gwscli is not on PATH', async () => {
+    assert.equal(failure(await signedInProfile({ env: { PATH: temporaryDirectory() } })).kind, 'not-installed');
+  });
+});
+
 describe('finding gwscli', () => {
   it('reports not-installed without running anything when gwscli is missing', async () => {
     const empty = temporaryDirectory();
@@ -76,6 +98,15 @@ describe('finding gwscli', () => {
     const found = createGwscli({ account: OWNER, env: { ...withoutPath, PATH: bin } });
     assert.deepEqual(await found.call('drive', 'search_files', { query: 'x' }), { ok: true, value: { files: [] } });
     assert.deepEqual(calls(), [PROFILE, ['drive', 'search_files', '--query=x']]);
+  });
+
+  it('starts npm\'s Windows launcher with Node, and any other gwscli directly', () => {
+    const launcher = join('npm', 'node_modules', '@googleworkspace', 'gwscli', 'bin', 'gwscli.js');
+    assert.deepEqual(gwscliCommand(launcher, ['auth', 'login', 'people get_user_profile']),
+      [process.execPath, [launcher, 'auth', 'login', 'people get_user_profile']]);
+    for (const file of [join('bin', 'gwscli'), join('bin', 'gwscli.exe')]) {
+      assert.deepEqual(gwscliCommand(file, ['auth', 'login']), [file, ['auth', 'login']]);
+    }
   });
 });
 

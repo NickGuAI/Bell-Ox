@@ -1,21 +1,23 @@
 /**
- * Drives the built CLI in an isolated home with fake gog, gh, ticktick, brew
+ * Drives the built CLI in an isolated home with fake gwscli, gh, ticktick, brew
  * and npm, and a fake account server that keeps the app's sealed settings.
  */
 import { spawn as spawnProcess, spawnSync, type ChildProcess } from 'node:child_process';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn as spawnPty } from '@lydell/node-pty';
 import tweetnacl from 'tweetnacl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BELLOX_COMMANDS } from '@/google/gwscli';
 import type { SetupDependencies } from './setup';
 
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
 const packageSkills = fileURLToPath(new URL('../../skills/', import.meta.url));
-const services = 'gmail,calendar,drive,docs,sheets,slides,contacts';
+const googleLogin = ['gwscli', 'auth', 'login', ...BELLOX_COMMANDS];
+const notSignedIn = 'gwscli: no Google sign-in is stored for the commands BellOx runs';
 const skills = ['bellox-google-workspace', 'bellox-github', 'bellox-ticktick'];
 const tokenFragments = ['tkfixture', 'gho_'];
 const notLinked = 'Account-level machine control is not linked. Run `bellox machine auth login` and approve the one-time link in the HappyHerd app.';
@@ -35,33 +37,25 @@ let accountSecret: Uint8Array = new Uint8Array(32);
 const fakeTool = `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
-const tool = path.basename(process.argv[1]);
+// On Windows, gwscli runs as the launcher npm installs: gwscli.js.
+const tool = path.basename(process.argv[1]).replace(/\\.js$/, '');
 const args = process.argv.slice(2);
 const key = args.join(' ');
 const state = process.env.FAKE_STATE;
 fs.appendFileSync(path.join(state, 'calls.jsonl'), JSON.stringify([tool, ...args]) + '\\n');
 const signed = (name) => fs.existsSync(path.join(state, name + '.signed'));
 const sign = (name) => fs.writeFileSync(path.join(state, name + '.signed'), '');
-if (tool === 'gog' && key === 'auth doctor --check --json --no-input') {
-  const checks = [{ name: 'keyring.open', status: 'ok', detail: 'opened' }];
-  if (process.env.FAKE_GOG_DOCTOR === 'no-client') {
-    checks.push({ name: 'tokens', status: 'ok', detail: '1 readable OAuth token' },
-      { name: 'credentials.default', status: 'error', detail: 'OAuth client credentials missing', hint: 'run gog auth credentials FILE' });
-  } else if (signed('gog')) {
-    checks.push({ name: 'tokens', status: 'ok', detail: '1 readable OAuth token' },
-      { name: 'keyring.password', status: 'warn', detail: 'GOG_KEYRING_PASSWORD is not set' });
-  } else {
-    checks.push({ name: 'tokens', status: 'warn', detail: 'no OAuth tokens stored', hint: 'run gog auth add EMAIL' });
+if (tool === 'gwscli' && key === 'people get_user_profile') {
+  if (!signed('gwscli')) {
+    console.error('Error: failed to obtain token source: no valid cached token found. Run \`gwscli auth login people get_user_profile\` before rerunning this command');
+    process.exit(1);
   }
-  console.log(JSON.stringify({ checks, status: 'warn' }));
-} else if (tool === 'gog' && key === 'auth list --json --no-input') {
-  // The stored sign-in's services; all seven unless a test records fewer.
-  const file = path.join(state, 'gog.services');
-  const services = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split(',') : '${services}'.split(',');
-  console.log(JSON.stringify({ accounts: signed('gog') ? [{ email: 'fixture@example.com', services, auth: 'oauth' }] : [] }));
-} else if (tool === 'gog' && args[0] === 'auth' && args[1] === 'setup' && args.includes('--login')) {
-  sign('gog');
-  fs.writeFileSync(path.join(state, 'gog.services'), args[args.indexOf('--services') + 1]);
+  if (process.env.FAKE_GWSCLI_PROFILE === 'denied') { console.error('Error: PERMISSION_DENIED: the caller does not have permission'); process.exit(1); }
+  console.log(JSON.stringify({ emailAddress: 'fixture@example.com', name: 'Fixture' }));
+} else if (tool === 'gwscli' && args[0] === 'auth' && args[1] === 'setup') {
+  // Takes the OAuth client; the call itself is recorded.
+} else if (tool === 'gwscli' && args[0] === 'auth' && args[1] === 'login') {
+  sign('gwscli');
 } else if (tool === 'gh' && key === 'auth status --hostname github.com') {
   if (!signed('gh')) { console.error('You are not logged into any GitHub hosts.'); process.exit(1); }
   console.log('Logged in to github.com account fixture-user\\n  - Token: gho_fixturetoken');
@@ -73,10 +67,17 @@ if (tool === 'gog' && key === 'auth doctor --check --json --no-input') {
 } else if (tool === 'ticktick' && key === 'auth login') {
   sign('ticktick');
 } else if (tool === 'brew' || tool === 'npm') {
-  const installed = { 'install openclaw/tap/gogcli': 'gog', 'install gh': 'gh', 'install --global @ticktick/ticktick-cli': 'ticktick' }[key];
+  const installed = { 'install --global @googleworkspace/gwscli': 'gwscli', 'install gh': 'gh', 'install --global @ticktick/ticktick-cli': 'ticktick' }[key];
   if (!installed || process.env.FAKE_INSTALL_FAIL === installed) { console.log('install failed'); process.exit(1); }
   console.log('installing ' + installed);
-  const target = path.join(path.dirname(process.argv[1]), installed);
+  const bin = path.dirname(process.argv[1]);
+  let target = path.join(bin, installed);
+  if (installed === 'gwscli' && process.platform === 'win32') {
+    // As npm on Windows: gwscli.cmd on PATH, and the launcher behind it.
+    fs.writeFileSync(path.join(bin, 'gwscli.cmd'), '@exit /b 1\\r\\n');
+    target = path.join(bin, 'node_modules', '@googleworkspace', 'gwscli', 'bin', 'gwscli.js');
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+  }
   fs.copyFileSync(path.join(process.env.FAKE_TOOLS, 'tool'), target);
   fs.chmodSync(target, 0o755);
 } else {
@@ -148,10 +149,17 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
+/** Puts each fake tool where its installer would; on Windows, gwscli is npm's gwscli.cmd and the launcher behind it. */
 async function install(...names: string[]) {
   for (const name of names) {
-    await copyFile(path.join(tools, 'tool'), path.join(bin, name));
-    await chmod(path.join(bin, name), 0o755);
+    let target = path.join(bin, name);
+    if (name === 'gwscli' && process.platform === 'win32') {
+      await writeFile(path.join(bin, 'gwscli.cmd'), '@exit /b 1\r\n');
+      target = path.join(bin, 'node_modules', '@googleworkspace', 'gwscli', 'bin', 'gwscli.js');
+      await mkdir(path.dirname(target), { recursive: true });
+    }
+    await copyFile(path.join(tools, 'tool'), target);
+    await chmod(target, 0o755);
   }
 }
 
@@ -304,14 +312,14 @@ describe('bellox setup', () => {
     expect(status).toBe(2);
     expect(report.status).toBe('action-required');
     expect(report.integrations.map(({ name, tool, state: integrationState, skillInstalled }: Record<string, unknown>) => [name, tool, integrationState, skillInstalled])).toEqual([
-      ['google-workspace', 'gog', 'not-installed', false],
+      ['google-workspace', 'gwscli', 'not-installed', false],
       ['github', 'gh', 'not-installed', false],
       ['ticktick', 'ticktick', 'not-installed', false],
     ]);
     expect(report.tracker).toBeNull();
     expect(report.skillProviders).toEqual(['claude']);
     expect(report.nextSteps).toEqual([
-      'Install gog (brew install openclaw/tap/gogcli, or download gog from https://github.com/openclaw/gogcli/releases), then run `bellox setup google-workspace`.',
+      'Install gwscli (install Node.js 22 or later, then run npm install --global @googleworkspace/gwscli), then run `bellox setup google-workspace`.',
       'Install gh (see https://cli.github.com for your system), then run `bellox setup github`.',
       'Install ticktick (install Node.js 20 or later, then run npm install --global @ticktick/ticktick-cli), then run `bellox setup ticktick`.',
       linkStep,
@@ -320,9 +328,9 @@ describe('bellox setup', () => {
 
     const text = run(['setup']);
     expect(text.status).toBe(2);
-    expect(text.stdout).toContain('google-workspace  gog       not installed');
+    expect(text.stdout).toContain('google-workspace  gwscli    not installed');
     expect(text.stdout).toContain('Task tracker: unknown');
-    expect(text.stdout).toContain('Next steps:\n- Install gog');
+    expect(text.stdout).toContain('Next steps:\n- Install gwscli');
   }, 60_000);
 
   it('installs missing tools and skills without starting a sign-in when no terminal is attached', async () => {
@@ -330,15 +338,15 @@ describe('bellox setup', () => {
     await mkdir(path.join(home, '.codex'));
     const { status, report, stderr } = runJson(['setup']);
     expect(status).toBe(2);
-    expect(stderr).toContain('installing gog');
+    expect(stderr).toContain('installing gwscli');
     expect((await calls()).filter(([tool]) => tool === 'brew' || tool === 'npm')).toEqual([
-      ['brew', 'install', 'openclaw/tap/gogcli'],
+      ['npm', 'install', '--global', '@googleworkspace/gwscli'],
       ['brew', 'install', 'gh'],
       ['npm', 'install', '--global', '@ticktick/ticktick-cli'],
     ]);
     expect((await calls()).some(signInCall)).toBe(false);
     expect(report.integrations.map(({ state: integrationState }: { state: string }) => integrationState)).toEqual(['not-signed-in', 'not-signed-in', 'not-signed-in']);
-    expect(report.integrations[0].detail).toBe('gog: no OAuth tokens stored; run gog auth add EMAIL');
+    expect(report.integrations[0].detail).toBe(notSignedIn);
     expect(report.skillProviders).toEqual(['claude', 'codex']);
     for (const skill of skills) {
       const source = await readFile(path.join(packageSkills, skill, 'SKILL.md'), 'utf8');
@@ -348,7 +356,7 @@ describe('bellox setup', () => {
     }
     expect(existsSync(path.join(home, '.gemini'))).toBe(false);
     expect(report.nextSteps).toEqual([
-      'Run `bellox setup google-workspace` in a terminal on this machine and finish the Google Workspace sign-in in your browser. It asks for your Google account. If gog asks for an OAuth client, follow its steps, then run `bellox setup google-workspace --credentials FILE`. (gog: no OAuth tokens stored; run gog auth add EMAIL)',
+      'Run `bellox setup google-workspace` in a terminal on this machine and finish the Google Workspace sign-in in your browser. gwscli signs in with your own OAuth client: if it asks for one, create it as https://developers.google.com/workspace/guides/workspace-cli shows, then run `bellox setup google-workspace --credentials FILE`. (gwscli: no Google sign-in is stored for the commands BellOx runs)',
       'Run `bellox setup github` in a terminal on this machine and finish the GitHub sign-in in your browser. (gh: a github.com account has no working sign-in, or GitHub could not be reached)',
       'Run `bellox setup ticktick` in a terminal on this machine and finish the TickTick sign-in in your browser. (ticktick: no sign-in is stored)',
       linkStep,
@@ -364,8 +372,8 @@ describe('bellox setup', () => {
   }, 60_000);
 
   it('saves the tracker with the account, keeps the app settings, then skips what is ready', async () => {
-    await install('gog', 'gh', 'ticktick', 'brew', 'npm');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick', 'brew', 'npm');
+    await signIn('gwscli', 'gh', 'ticktick');
     await mkdir(path.join(home, '.gemini', 'antigravity'), { recursive: true });
     await mkdir(path.dirname(skillPath('.claude/skills', 'bellox-github')), { recursive: true });
     await writeFile(skillPath('.claude/skills', 'bellox-github'), 'an older copy');
@@ -386,7 +394,7 @@ describe('bellox setup', () => {
     expect(second.status).toBe(0);
     expect(second.report).toMatchObject({ status: 'ready', tracker: 'ticktick', nextSteps: [] });
     expect((await account()).version).toBe(2);
-    expect((await calls()).every(([, ...args]) => ['status', 'doctor', 'list'].some((action) => args.includes(action)))).toBe(true);
+    expect((await calls()).every(([, ...args]) => ['status', 'get_user_profile'].some((action) => args.includes(action)))).toBe(true);
 
     expect(runJson(['setup', '--tracker', 'github']).report.tracker).toBe('github');
     expect(await account()).toMatchObject({ settings: { experiments: true, taskTracker: 'github' }, version: 3 });
@@ -395,8 +403,8 @@ describe('bellox setup', () => {
   }, 60_000);
 
   it('saves onto the newest account settings when the app saved them meanwhile', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ schemaVersion: 2, experiments: true }, { schemaVersion: 2, experiments: false, viewInline: true });
     expect(runJson(['setup', '--tracker', 'github']).status).toBe(0);
     const stored = await account();
@@ -420,13 +428,13 @@ describe('bellox setup', () => {
     expect(await calls()).toEqual([['gh', 'auth', 'status', '--hostname', 'github.com']]);
   }, 60_000);
 
-  it('walks every integration in a terminal: sign-ins with the Google options, then the tracker', async () => {
-    await install('gog', 'gh', 'ticktick');
+  it('walks every integration in a terminal: sign-ins with the Google OAuth client, then the tracker', async () => {
+    await install('gwscli', 'gh', 'ticktick');
     await startAccount();
     const result = await runInTerminal(
-      ['setup', '--credentials', 'client.json', '--gcloud-project', 'fixture-project', '--enable-apis'],
+      ['setup', '--credentials', 'client.json'],
       [
-        [/Google account to sign in/, 'user@example.com'],
+        [/Start the Google sign-in in your browser\? \(Y\/n\)/, ''],
         [/Start the GitHub sign-in in your browser\? \(Y\/n\)/, ''],
         [/Start the TickTick sign-in in your browser\? \(Y\/n\)/, 'y'],
         [/Task tracker \(ticktick or github/, 'GitHub'],
@@ -434,19 +442,23 @@ describe('bellox setup', () => {
     );
     expect(result.status, result.output).toBe(0);
     expect((await calls()).filter(signInCall)).toEqual([
-      ['gog', 'auth', 'setup', 'user@example.com', '--services', services, '--login', '--gcloud-project', 'fixture-project', '--enable-apis', '--credentials', 'client.json'],
+      googleLogin,
       ['gh', 'auth', 'login', '--hostname', 'github.com', '--web'],
       ['ticktick', 'auth', 'login'],
     ]);
+    // The OAuth client goes to gwscli by its full path, just before the sign-in.
+    const googleCalls = (await calls()).filter(([tool]) => tool === 'gwscli');
+    expect(googleCalls.slice(1, 3)).toEqual([['gwscli', 'auth', 'setup', `--oauth_client_file=${path.join(realpathSync(directory), 'client.json')}`], googleLogin]);
     expect((await account()).settings).toEqual({ taskTracker: 'github' });
+    expect(result.output).toContain('Google Workspace (gwscli): ready');
     expect(result.output).toContain('GitHub (gh): ready');
     expect(result.output).toContain('Task tracker: github');
     expect(result.output).toContain('Usage skills installed for: claude');
   }, 60_000);
 
   it('keeps or changes the saved tracker when setup runs again in a terminal', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick' });
 
     const kept = await runInTerminal(['setup'], [[/Task tracker \(ticktick or github, empty keeps ticktick\)/, '']]);
@@ -461,15 +473,15 @@ describe('bellox setup', () => {
   }, 60_000);
 
   it('lets the User skip each sign-in in a terminal, and asks no tracker it cannot save', async () => {
-    await install('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
     const result = await runInTerminal(['setup'], [
-      [/Google account to sign in/, ''],
+      [/Start the Google sign-in/, 'n'],
       [/Start the GitHub sign-in/, '\x03'],
       [/Start the TickTick sign-in/, 'n'],
     ]);
     expect(result.status, result.output).toBe(2);
     expect((await calls()).some(signInCall)).toBe(false);
-    for (const label of ['Google Workspace (gog)', 'GitHub (gh)', 'TickTick (ticktick)']) {
+    for (const label of ['Google Workspace (gwscli)', 'GitHub (gh)', 'TickTick (ticktick)']) {
       expect(result.output.split(`${label}: not signed in`)).toHaveLength(2);
     }
     expect(result.output).not.toContain('Task tracker (');
@@ -494,7 +506,9 @@ describe('bellox setup', () => {
   it('rejects unknown names, trackers, misplaced options, and picks it cannot save', async () => {
     expect(runJson(['setup', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown integration: linear. Choose google-workspace, github or ticktick.' } });
     expect(runJson(['setup', '--tracker', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown task tracker: linear. Choose ticktick or github.' } });
-    expect(runJson(['setup', 'github', '--credentials', 'client.json']).status).toBe(1);
+    expect(runJson(['setup', 'github', '--credentials', 'client.json'])).toMatchObject({ status: 1, report: { error: '--credentials applies to google-workspace.' } });
+    // The Google Cloud project options are gone: gwscli takes only the OAuth client.
+    expect(runJson(['setup', 'google-workspace', '--gcloud-project', 'fixture-project']).status).toBe(1);
     expect(runJson(['setup', '--project', 'Alpha'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     expect(runJson(['setup', '--place', 'Work'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     // Without the account-control link nothing can be saved with the account, and nothing is saved on the machine.
@@ -523,8 +537,8 @@ describe('bellox setup', () => {
   }, 60_000);
 
   it('stops waiting for a Project list that does not come, and names it', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick' }, undefined, ['/v1/projects']);
     const started = Date.now();
     const { status, report } = runJson(['setup']);
@@ -539,26 +553,22 @@ describe('bellox setup', () => {
     expect(runJson(['tracker', 'show'])).toMatchObject({ status: 1, report: { error: 'The HappyHerd server did not answer within 15 seconds.' } });
   }, 60_000);
 
-  it('counts Google Workspace as ready only when the sign-in grants all seven services', async () => {
-    await install('gog');
-    await signIn('gog');
-    await writeFile(path.join(state, 'gog.services'), 'gmail,calendar,drive,docs,sheets,contacts');
-    const lacking = runJson(['integration', 'check', 'google-workspace']);
-    expect(lacking.status).toBe(2);
-    expect(lacking.report.integrations[0]).toMatchObject({ state: 'not-signed-in', detail: 'gog: the stored sign-in lacks slides' });
+  it('counts Google Workspace as ready once gwscli names the signed-in account, after one sign-in for every command BellOx runs', async () => {
+    await install('gwscli');
+    const unsigned = runJson(['integration', 'check', 'google-workspace']);
+    expect(unsigned.status).toBe(2);
+    expect(unsigned.report.integrations[0]).toMatchObject({ state: 'not-signed-in', detail: notSignedIn });
 
-    // Signing in again asks Google for a new consent that covers every service.
-    const result = await runInTerminal(['setup', 'google-workspace'], [[/Google account to sign in/, 'user@example.com']]);
+    const result = await runInTerminal(['setup', 'google-workspace'], [[/Start the Google sign-in in your browser\? \(Y\/n\)/, '']]);
     expect(result.status, result.output).toBe(0);
-    expect((await calls()).filter(signInCall)).toEqual([
-      ['gog', 'auth', 'setup', 'user@example.com', '--services', services, '--login', '--force-consent'],
-    ]);
+    const profile = ['gwscli', 'people', 'get_user_profile'];
+    expect(await calls()).toEqual([profile, profile, googleLogin, profile]);
     expect(runJson(['integration', 'check', 'google-workspace']).status).toBe(0);
   }, 60_000);
 
   it('reports a skills folder it cannot write and goes on', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount();
     const folder = path.join(home, '.claude', 'skills');
     await mkdir(folder, { recursive: true });
@@ -590,7 +600,7 @@ require('node:module').syncBuiltinESMExports();
       expect(integration).toMatchObject({ state: 'ready', skillInstalled: false });
       expect(integration.skillError).toMatch(/^EACCES: permission denied, mkdir '.+[\\/]bellox-/);
     }
-    expect(report.nextSteps.map((step: string) => step.split(':')[0])).toEqual(['Copy the gog usage skill', 'Copy the gh usage skill', 'Copy the ticktick usage skill']);
+    expect(report.nextSteps.map((step: string) => step.split(':')[0])).toEqual(['Copy the gwscli usage skill', 'Copy the gh usage skill', 'Copy the ticktick usage skill']);
     expect(report.nextSteps[1]).toMatch(/\. Make that folder writable, then run `bellox setup github`\.$/);
   }, 60_000);
 
@@ -615,8 +625,8 @@ describe("the place of each Project's tasks", () => {
   const beta = { id: 'p2', name: 'Beta' };
 
   it('asks for each place in a terminal, names the missing ones for agents, and shows them', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ schemaVersion: 2 });
     const listProjects = async () => [alpha, beta];
     const first = await setupInProcess([], {
@@ -657,8 +667,8 @@ describe("the place of each Project's tasks", () => {
   }, 60_000);
 
   it('keeps the places of each tracker apart and asks again until a GitHub place is OWNER/REPO', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick', taskPlaces: { ticktick: { p1: { name: 'Alpha', place: 'Work' } } } });
     const listProjects = async () => [alpha];
     const github = await setupInProcess([], {
@@ -690,8 +700,8 @@ describe("the place of each Project's tasks", () => {
   }, 60_000);
 
   it('saves a given place without asking, even in a terminal', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount({ taskTracker: 'ticktick' });
     const result = await setupInProcess(['--project', 'Alpha', '--place', 'Work'], { interactive: true, listProjects: async () => [alpha, beta], ask: answers([]) });
     expect(result.status).toBe(2);
@@ -700,8 +710,8 @@ describe("the place of each Project's tasks", () => {
   }, 60_000);
 
   it('names the Project list problem when the Projects cannot be listed', async () => {
-    await install('gog', 'gh', 'ticktick');
-    await signIn('gog', 'gh', 'ticktick');
+    await install('gwscli', 'gh', 'ticktick');
+    await signIn('gwscli', 'gh', 'ticktick');
     await startAccount();
     const result = await setupInProcess(['--tracker', 'ticktick', '--json'], {
       interactive: false,
@@ -728,7 +738,7 @@ describe('bellox integration', () => {
     ]);
     expect(report.integrations[0]).not.toHaveProperty('skillInstalled');
     expect(report.tracker).toBeNull();
-    expect(report.nextSteps[0]).toBe('Run `bellox setup google-workspace` to install gog and its usage skill.');
+    expect(report.nextSteps[0]).toBe('Run `bellox setup google-workspace` to install gwscli and its usage skill.');
     expect(report.nextSteps.at(-1)).toBe(linkStep);
     expect((await calls()).filter(([tool]) => tool === 'brew' || tool === 'npm')).toEqual([]);
     expect(existsSync(path.join(home, '.claude'))).toBe(false);
@@ -746,19 +756,20 @@ describe('bellox integration', () => {
   }, 60_000);
 
   it('checks one integration and exits 0 only when it is ready', async () => {
-    await install('ticktick', 'gog');
+    await install('ticktick', 'gwscli');
     expect(runJson(['integration', 'check', 'ticktick'])).toMatchObject({ status: 2, report: { status: 'action-required' } });
     await signIn('ticktick');
     expect(runJson(['integration', 'check', 'ticktick'])).toMatchObject({ status: 0, report: { status: 'ready', nextSteps: [] } });
     expect(run(['integration', 'check', 'ticktick']).stdout).toContain('ticktick          ticktick  ready');
 
-    await signIn('gog');
+    await signIn('gwscli');
     expect(runJson(['integration', 'check', 'google-workspace']).report.integrations[0].state).toBe('ready');
-    const missingClient = runJson(['integration', 'check', 'google-workspace'], { FAKE_GOG_DOCTOR: 'no-client' });
-    expect(missingClient.status).toBe(2);
-    expect(missingClient.report.integrations[0]).toMatchObject({
+    // Google refusing the profile is reported with its reason, not counted as ready.
+    const denied = runJson(['integration', 'check', 'google-workspace'], { FAKE_GWSCLI_PROFILE: 'denied' });
+    expect(denied.status).toBe(2);
+    expect(denied.report.integrations[0]).toMatchObject({
       state: 'not-signed-in',
-      detail: 'gog: OAuth client credentials missing; run gog auth credentials FILE',
+      detail: 'gwscli: PERMISSION_DENIED: the caller does not have permission',
     });
   }, 60_000);
 });

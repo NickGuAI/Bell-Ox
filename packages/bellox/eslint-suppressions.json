@@ -623,11 +623,6 @@
       "count": 1
     }
   },
-  "src/commands/contextFolder.ts": {
-    "preserve-caught-error": {
-      "count": 1
-    }
-  },
   "src/commands/credentials.ts": {
     "preserve-caught-error": {
       "count": 1
@@ -682,9 +677,6 @@
     }
   },
   "src/commands/setup.ts": {
-    "no-useless-assignment": {
-      "count": 2
-    },
     "preserve-caught-error": {
       "count": 1
     }

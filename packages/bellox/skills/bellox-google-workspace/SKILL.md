@@ -1,12 +1,13 @@
 ---
 name: bellox-google-workspace
-description: Use Google Workspace through the gog CLI on this machine for Gmail, Calendar, Drive, Docs, Sheets, Slides and Contacts. Use when a task reads or changes mail, events, files, documents, spreadsheets, presentations or contacts.
+description: Use Google Drive, Docs and Sheets through gwscli, Google's official Workspace CLI, on this machine. Use when a task finds, reads, creates or changes Drive files, documents, spreadsheets or their comments.
 ---
 
-# Google Workspace through gog
+# Google Workspace through gwscli
 
-`bellox setup google-workspace` installed this skill with `gog`. The sign-in
-belongs to `gog` on this machine; BellOx stores no Google token.
+`bellox setup google-workspace` installed this skill with `gwscli`, Google's
+official Workspace CLI. The sign-in belongs to `gwscli` on this machine;
+BellOx stores no Google token.
 
 ## Before the first call
 
@@ -14,64 +15,64 @@ belongs to `gog` on this machine; BellOx stores no Google token.
 2. When `state` is not `ready`, stop and give the User the `nextSteps` from that
    output. The sign-in runs in the User's own terminal and browser, never in
    this conversation.
-3. Add `--json --no-input` to every `gog` call, so the output parses and `gog`
-   fails instead of waiting for input. With several Google accounts, add
-   `--account EMAIL`.
+3. gwscli is signed in as one Google account. `gwscli people get_user_profile`
+   prints it as `emailAddress`; `bellox context-folder show --json` prints the
+   `account` BellOx uses. When they differ, stop and tell the User.
+4. Give every flag as `--name=value`, and run each call with its input closed
+   (for example `< /dev/null`), so a confirmation prompt fails instead of
+   waiting. Each command prints JSON.
 
 ## Read
 
 | Need | Command |
 |---|---|
-| Search mail (Gmail query syntax) | `gog gmail search 'newer_than:7d is:unread' --max 20 --json --no-input` |
-| Read a message or a thread | `gog gmail get MESSAGE_ID --json --no-input`, `gog gmail thread get THREAD_ID --json --no-input` |
-| List events | `gog calendar events primary --from 2026-01-05 --to 2026-01-12 --json --no-input` |
-| Find Drive files | `gog drive search 'quarterly plan' --max 20 --json --no-input` |
-| Read a Doc as text | `gog docs cat DOC_ID --no-input` |
-| Read a sheet range | `gog sheets get SHEET_ID 'Sheet1!A1:D20' --json --no-input` |
-| Inspect a presentation | `gog slides info PRESENTATION_ID --json --no-input` |
-| Find a contact | `gog contacts search 'name' --json --no-input` |
+| Find Drive files | `gwscli drive search_files --query="title contains 'plan'" --excludeContentSnippets` |
+| List a folder | `gwscli drive search_files --query="parentId = 'FOLDER_ID'" --excludeContentSnippets` |
+| A file's details | `gwscli drive get_file_metadata --fileId=FILE_ID --excludeContentSnippets` |
+| A Doc as text, with its comments | `gwscli drive read_file_content --fileId=DOC_ID --includeComments` |
+| A Doc as JSON | `gwscli docs read_doc --documentId=DOC_ID` |
+| A sheet range | `gwscli sheets get_values --spreadsheetId=SHEET_ID --range='Sheet1!A1:D20'` |
+| Download a file | `gwscli drive download_file_content --fileId=FILE_ID --destinationPath=/full/path/file` |
+
+Search results come a page at a time: pass `nextPageToken` back as
+`--pageToken=…` until it is gone.
 
 ## Write
 
 Show the User the exact change and get a clear yes before anything that other
-people see or that is hard to undo: sending mail, inviting people, sharing,
-deleting or overwriting.
+people see or that is hard to undo: replying, sharing, trashing or overwriting.
 
 | Need | Command |
 |---|---|
-| Send mail | `gog gmail send --to a@example.com --subject 'Subject' --body-file body.txt --json --no-input` |
-| Create an event | `gog calendar create primary --summary 'Review' --from 2026-01-06T10:00:00-08:00 --to 2026-01-06T10:30:00-08:00 --json --no-input` |
-| Append to a Doc | `gog docs write DOC_ID --append --markdown --file notes.md --no-input` |
-| Update a sheet range | `gog sheets update SHEET_ID 'Sheet1!A2' --values-json '[["done"]]' --no-input` |
-| Upload a file | `gog drive upload ./report.pdf --json --no-input` |
+| Upload a file | `gwscli drive create_file --title=report.pdf --parentId=FOLDER_ID --filePath=/full/path/report.pdf --contentMimeType=application/pdf --disableConversionToGoogleType` |
+| Make a folder | `gwscli drive create_file --title=Notes --parentId=FOLDER_ID --contentMimeType=application/vnd.google-apps.folder` |
+| Copy a file | `gwscli drive copy_file --fileId=FILE_ID --title=Copy --parentId=FOLDER_ID` |
+| Write a sheet range, one `--values` per row | `gwscli sheets update_values --spreadsheetId=SHEET_ID --range='Sheet1!A2:B3' --values='["done",1]' --values='["open",2]'` |
+| Reply to a comment | `gwscli drive add_comment_reply --fileId=DOC_ID --commentId=COMMENT_ID --replyContent='Text'` |
+| Move a file to the trash | `gwscli drive trash_file --fileId=FILE_ID` |
 
-### Docs that have comments
+BellOx keeps its files in the folder that `bellox context-folder show --json`
+names. Put new files there unless the User names another place.
 
-A comment thread, open or resolved, stays on its text only while at least one
-character it is anchored to remains. Replacing, retyping or moving that text,
-or rewriting the whole Doc or tab (`gog docs write --replace`), detaches the
-thread. Docs has no request that puts it back, so keep the anchored text rather
-than count on a repair.
+### Comments
 
-- Before the edit, read the anchors; each tab's `documentTab.commentAnchors`
-  holds the anchored ranges. Change only text outside them, or add beside them.
-  `gog api call docs v1 docs.documents.get --params '{"documentId":"DOC_ID","includeTabsContent":true,"suggestionsViewMode":"SUGGESTIONS_INLINE","commentsViewMode":"COMMENTS_VIEW_MODE_INCLUDED"}' --json --no-input`
-- After the edit, read again and tell the User about every anchor that is gone.
-  Never present retyped text or a new comment as the original.
-- A Drive `comments.update` that sets a thread's `anchor` to another live
-  thread's anchor ID places it on that thread's text in API reads and DOCX
-  exports, sharing that place. It is lost again when that thread, or all of its
-  text, is deleted. The HTML export links only one of the two threads to the
-  shared text; both comment bodies can still appear. What the Docs editor shows
-  is not verified. Use it only when the User asks to re-anchor a thread, and say
-  what it depends on. Otherwise never send `anchor`: it overwrites the thread's
-  anchor ID.
-- `gog docs comments add` and `gog drive comments create` go through Drive, and
-  Docs never pins those comments to text; a quoted one shows "Original content
-  deleted". A pinned comment needs the Docs API `insertComment` request
-  ([Google's guide](https://developers.google.com/workspace/docs/api/how-tos/suggestions)).
-  A pinned copy of an existing thread is a new thread: make one only when the
-  User asks, and mark it as a copy.
+- gwscli names a comment's author only by `authorName`, a display name and not
+  a verified identity: two people can have the same one.
+- A comment thread stays on its text only while at least one character it is
+  anchored to remains. Replacing, retyping or moving that text, or rewriting
+  the whole Doc, detaches the thread, and Docs cannot put it back. Before an
+  edit, read the Doc with its comments (`gwscli docs read_doc
+  --documentId=DOC_ID --commentsIncluded`) and change only text outside the
+  commented ranges, or add beside them. After the edit, read it again and tell
+  the User about every thread that lost its text. Never present retyped text
+  or a new comment as the original.
 
-`gog COMMAND --help` lists every option. Never print stored tokens or the OAuth
-client file.
+## Other commands
+
+The sign-in from `bellox setup` covers the commands above. `gwscli SERVICE
+--help` lists a service's commands, and `gwscli SERVICE COMMAND --help` a
+command's flags (Docs edits are `gwscli docs update_doc`). A command outside
+the sign-in fails with "no valid cached token found" and names the
+`gwscli auth login …` line it needs: give that line to the User to run in
+their own terminal. Never print or copy gwscli's tokens or the OAuth client
+file.

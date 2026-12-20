@@ -140,10 +140,19 @@ export function toArgs(service: string, tool: string, flags: Record<string, Flag
   return args;
 }
 
+/**
+ * The program and arguments that start gwscli at `file`: npm's Windows
+ * launcher runs with Node, so no shell reads the arguments. Setup starts the
+ * sign-in with it.
+ */
+export function gwscliCommand(file: string, args: readonly string[]): [string, string[]] {
+  return /\.[cm]?js$/i.test(file) ? [process.execPath, [file, ...args]] : [file, [...args]];
+}
+
 interface Exit { code: number | null; stdout: string; stderr: string; spawnError?: NodeJS.ErrnoException; timedOut?: boolean }
 
 function run(file: string, args: string[], env: NodeJS.ProcessEnv, timeoutMs: number): Promise<Exit> {
-  const [command, argv] = /\.[cm]?js$/i.test(file) ? [process.execPath, [file, ...args]] : [file, args];
+  const [command, argv] = gwscliCommand(file, args);
   return new Promise((resolve) => {
     let stdout = '';
     let stderr = '';
@@ -187,6 +196,53 @@ export interface Gwscli {
   call(service: string, tool: string, flags?: Record<string, FlagValue>, timeoutMs?: number): Promise<GoogleResult<unknown>>;
 }
 
+/** Who gwscli is signed in as. */
+export interface Profile {
+  emailAddress: string;
+  /** The display name, when Google gives one. */
+  name?: string;
+}
+
+function locate(options: Omit<GwscliOptions, 'account'>, env: NodeJS.ProcessEnv): GoogleResult<string> {
+  const file = options.executable ?? findGwscli(env);
+  if (!file) return fail('not-installed', 'gwscli was not found on PATH.');
+  if (!existsSync(file)) return fail('not-installed', `gwscli was not found at ${file}.`);
+  return { ok: true, value: file };
+}
+
+async function invoke(file: string, env: NodeJS.ProcessEnv, service: string, tool: string, flags: Record<string, FlagValue>, timeoutMs: number): Promise<GoogleResult<unknown>> {
+  const exit = await run(file, toArgs(service, tool, flags), env, timeoutMs);
+  if (exit.spawnError?.code === 'ENOENT') return fail('not-installed', `gwscli was not found at ${file}.`);
+  if (exit.spawnError) return fail('failed', `gwscli could not start: ${exit.spawnError.message}`);
+  if (exit.timedOut) return fail('failed', `gwscli ${service} ${tool} did not finish in time.`);
+  if (exit.code !== 0) {
+    const output = `${exit.stderr}\n${exit.stdout}`;
+    return fail(classify(output), firstError(exit.stderr, exit.stdout) ?? `gwscli exited with code ${exit.code}.`);
+  }
+  const text = exit.stdout.trim();
+  if (!text) return { ok: true, value: null };
+  try {
+    return { ok: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return fail('failed', `gwscli ${service} ${tool} printed output that is not JSON.`);
+  }
+}
+
+/**
+ * Asks gwscli who is signed in (`people get_user_profile`), without comparing
+ * it to a selected account. Setup uses it to check the sign-in itself.
+ */
+export async function signedInProfile(options: Omit<GwscliOptions, 'account'> = {}): Promise<GoogleResult<Profile>> {
+  const env = options.env ?? process.env;
+  const file = locate(options, env);
+  if (!file.ok) return file;
+  const profile = await invoke(file.value, env, 'people', 'get_user_profile', {}, options.timeoutMs ?? 120_000);
+  if (!profile.ok) return profile;
+  const { emailAddress, name } = (profile.value ?? {}) as { emailAddress?: unknown; name?: unknown };
+  if (typeof emailAddress !== 'string' || !emailAddress) return fail('failed', 'gwscli did not report which Google account is signed in.');
+  return { ok: true, value: { emailAddress, ...(typeof name === 'string' && name ? { name } : {}) } };
+}
+
 /**
  * One adapter per command or job: it checks the signed-in account once, at
  * its first call, and trusts that check for its lifetime.
@@ -194,51 +250,31 @@ export interface Gwscli {
 export function createGwscli(options: GwscliOptions): Gwscli {
   const env = options.env ?? process.env;
   const account = options.account?.trim() || undefined;
-  let verified: Promise<GoogleResult<string>> | undefined;
+  let verified: Promise<GoogleResult<Profile>> | undefined;
 
-  async function invoke(file: string, service: string, tool: string, flags: Record<string, FlagValue>, timeoutMs?: number): Promise<GoogleResult<unknown>> {
-    const exit = await run(file, toArgs(service, tool, flags), env, timeoutMs ?? options.timeoutMs ?? 120_000);
-    if (exit.spawnError?.code === 'ENOENT') return fail('not-installed', `gwscli was not found at ${file}.`);
-    if (exit.spawnError) return fail('failed', `gwscli could not start: ${exit.spawnError.message}`);
-    if (exit.timedOut) return fail('failed', `gwscli ${service} ${tool} did not finish in time.`);
-    if (exit.code !== 0) {
-      const output = `${exit.stderr}\n${exit.stdout}`;
-      return fail(classify(output), firstError(exit.stderr, exit.stdout) ?? `gwscli exited with code ${exit.code}.`);
-    }
-    const text = exit.stdout.trim();
-    if (!text) return { ok: true, value: null };
-    try {
-      return { ok: true, value: JSON.parse(text) as unknown };
-    } catch {
-      return fail('failed', `gwscli ${service} ${tool} printed output that is not JSON.`);
-    }
-  }
-
-  async function verify(file: string): Promise<GoogleResult<string>> {
-    const profile = await invoke(file, 'people', 'get_user_profile', {});
+  async function verify(file: string): Promise<GoogleResult<Profile>> {
+    const profile = await signedInProfile({ ...options, executable: file, env });
     if (!profile.ok) return profile;
-    const email = (profile.value as { emailAddress?: unknown } | null)?.emailAddress;
-    if (typeof email !== 'string' || !email) return fail('failed', 'gwscli did not report which Google account is signed in.');
+    const email = profile.value.emailAddress;
     if (email.toLowerCase() !== account?.toLowerCase()) {
       return fail('wrong-account', `gwscli is signed in as ${email}, but BellOx uses ${account}.`);
     }
-    return { ok: true, value: email };
+    return profile;
   }
 
   return {
     account,
     async call(service, tool, flags = {}, timeoutMs) {
       if (!account) return fail('no-account', 'No Google account is selected for BellOx, so nothing was run.');
-      const file = options.executable ?? findGwscli(env);
-      if (!file) return fail('not-installed', 'gwscli was not found on PATH.');
-      if (!existsSync(file)) return fail('not-installed', `gwscli was not found at ${file}.`);
-      verified ??= verify(file);
+      const file = locate(options, env);
+      if (!file.ok) return file;
+      verified ??= verify(file.value);
       const check = await verified;
       if (!check.ok) {
         verified = undefined; // check again next time, after the user fixes it
         return check;
       }
-      return invoke(file, service, tool, flags, timeoutMs);
+      return invoke(file.value, env, service, tool, flags, timeoutMs ?? options.timeoutMs ?? 120_000);
     },
   };
 }

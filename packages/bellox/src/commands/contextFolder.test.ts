@@ -1,91 +1,45 @@
-/** Exercise the command and built installer path with a recording gog executable. */
+/** Exercise the command with a fake gwscli on PATH, placed the way npm installs gwscli on each system. */
 import { spawnSync } from 'node:child_process';
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const fixture = vi.hoisted(() => ({ gog: '' }));
-vi.mock('node:child_process', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:child_process')>();
-  const { promisify } = await import('node:util');
-  const { existsSync } = await import('node:fs');
-  const execute = promisify(actual.execFile);
-  return {
-    ...actual,
-    execFile: Object.assign(actual.execFile.bind(actual), {
-      [promisify.custom]: (command: string, args: string[], options?: object) => {
-        if (command === 'gog') {
-          // Route the synthetic gog through the same native Node executable on
-          // every OS; Windows cannot execute its Unix shebang. The argv and
-          // real subprocess stay intact, and deleted fixtures still give ENOENT.
-          return existsSync(fixture.gog)
-            ? execute(process.execPath, [fixture.gog, ...args], options)
-            : execute(fixture.gog, args, options);
-        }
-        return execute(command, args, options);
-      },
-    }),
-  };
-});
-
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
-const root = fileURLToPath(new URL('../../../../../', import.meta.url));
-const mimeType = 'application/vnd.google-apps.folder';
-const missingAccount = 'missing --account (or set GOG_ACCOUNT, set default via `gog auth manage`, or store exactly one token)';
+const fake = fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url));
+const owner = 'owner@example.com';
+const folderType = 'application/vnd.google-apps.folder';
+const profile = ['people', 'get_user_profile'];
+const search = ['drive', 'search_files', `--query=title = 'BellOx' and mimeType = '${folderType}' and parentId = 'root' and owner = 'me' and trashed = false`, '--excludeContentSnippets'];
+const create = ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`];
+const get = (id: string) => ['drive', 'get_file_metadata', `--fileId=${id}`, '--excludeContentSnippets'];
+const folder = (id: string) => ({ id, title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false });
+const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
 let directory: string;
-let settingsPath: string;
-let env: NodeJS.ProcessEnv;
+let home: string;
+let bin: string;
+let state: string;
 
 beforeEach(async () => {
   vi.resetModules();
-  directory = await mkdtemp(path.join(tmpdir(), 'happyherd-context-folder-'));
-  const home = path.join(directory, 'home');
-  const bin = path.join(directory, 'bin');
-  await mkdir(path.join(home, '.happyherd'), { recursive: true });
-  await mkdir(bin);
-  settingsPath = path.join(home, '.happyherd/settings.json');
-  env = {
-    ...process.env,
-    HOME: home,
-    USERPROFILE: home,
-    BELLOX_HOME_DIR: path.join(home, '.happyherd'),
-    HAPPYHERD_VARIANT: 'stable',
-    PATH: bin,
-    GOG_TEST_CALLS: path.join(directory, 'calls.jsonl'),
-    GOG_TEST_NAME: 'MyContext',
-    GOG_TEST_SCENARIO: 'none',
-  };
-  fixture.gog = path.join(bin, 'gog');
-  await writeFile(fixture.gog, `#!${process.execPath}
-const fs = require('node:fs');
-const args = process.argv.slice(2);
-fs.appendFileSync(process.env.GOG_TEST_CALLS, JSON.stringify(args) + '\\n');
-const scenario = process.env.GOG_TEST_SCENARIO;
-const name = process.env.GOG_TEST_NAME;
-const folder = { id: 'fixture-folder', name, mimeType: '${mimeType}' };
-if (scenario === 'unsigned') { console.error('No Google account is signed in.'); process.exit(1); }
-if (scenario === 'denied') { console.error('Drive access denied.'); process.exit(1); }
-if (scenario === 'multi' && !args.includes('--account')) { console.error(${JSON.stringify(missingAccount)}); process.exit(1); }
-const commandIndex = args.indexOf('drive') + 1;
-switch (args[commandIndex]) {
-  case 'get':
-    console.log(JSON.stringify({ file: { ...folder, id: args[commandIndex + 1], mimeType: scenario === 'file' ? 'text/plain' : folder.mimeType } }));
-    break;
-  case 'ls':
-    console.log(JSON.stringify({
-      files: scenario === 'none' || scenario === 'multi' ? null : scenario === 'many'
-        ? [folder, { ...folder, id: 'fixture-other' }]
-        : scenario === 'paged' && args.includes('--page') ? [{ ...folder, id: 'fixture-other' }] : [folder],
-      nextPageToken: scenario === 'paged' && !args.includes('--page') ? 'fixture-page-2' : '',
-    }));
-    break;
-  case 'mkdir': console.log(JSON.stringify({ folder: { id: folder.id, name: args.at(-1) } })); break;
-  default: process.exit(2);
-}
-`);
-  await chmod(path.join(bin, 'gog'), 0o755);
+  directory = await mkdtemp(path.join(tmpdir(), 'bellox-context-folder-'));
+  home = path.join(directory, 'bellox-home');
+  bin = path.join(directory, 'bin');
+  state = path.join(directory, 'state');
+  for (const folder of [home, bin, state]) await mkdir(folder, { recursive: true });
+  if (process.platform === 'win32') {
+    // npm's gwscli.cmd needs a shell; the adapter runs the launcher behind it with Node.
+    await writeFile(path.join(bin, 'gwscli.cmd'), '@exit /b 1\r\n');
+    const launcher = path.join(bin, 'node_modules', '@googleworkspace', 'gwscli', 'bin');
+    await mkdir(launcher, { recursive: true });
+    await writeFile(path.join(launcher, 'gwscli.js'), `import(${JSON.stringify(pathToFileURL(fake).href)});\n`);
+  } else {
+    await writeFile(path.join(bin, 'gwscli'), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+    await chmod(path.join(bin, 'gwscli'), 0o755);
+  }
+  await scenario({});
 });
 
 afterEach(async () => {
@@ -95,12 +49,28 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-async function run(args: string[]) {
-  for (const key of ['HOME', 'USERPROFILE', 'BELLOX_HOME_DIR', 'PATH', 'GOG_TEST_CALLS', 'GOG_TEST_NAME', 'GOG_TEST_SCENARIO']) {
-    vi.stubEnv(key, env[key]);
-  }
+/** gwscli's replies by command; it is signed in as the owner unless a test says otherwise. */
+async function scenario(replies: Record<string, unknown>) {
+  await writeFile(path.join(state, 'scenario.json'), JSON.stringify({ 'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } }, ...replies }));
+}
+
+async function calls(): Promise<string[][]> {
+  const file = path.join(state, 'calls.jsonl');
+  return existsSync(file) ? (await readFile(file, 'utf8')).trim().split('\n').map((line) => JSON.parse(line)) : [];
+}
+
+/** The saved folder, in the BellOx home, where backups read it too. */
+const recordPath = () => path.join(home, 'google', 'drive-folder.json');
+const record = async () => JSON.parse(await readFile(recordPath(), 'utf8'));
+async function save(saved: { account: string; id: string; name: string }) {
+  await mkdir(path.dirname(recordPath()), { recursive: true });
+  await writeFile(recordPath(), JSON.stringify(saved));
+}
+
+async function run(args: string[], extra: Record<string, string> = {}) {
+  for (const [key, value] of Object.entries({ BELLOX_HOME_DIR: home, PATH: bin, FAKE_GWSCLI_DIR: state, ...extra })) vi.stubEnv(key, value);
   const output: string[] = [];
-  const log = vi.spyOn(console, 'log').mockImplementation((value) => output.push(value));
+  const log = vi.spyOn(console, 'log').mockImplementation((value) => { output.push(String(value)); });
   const previousExitCode = process.exitCode;
   process.exitCode = undefined;
   let stderr = '';
@@ -117,234 +87,122 @@ async function run(args: string[]) {
   return { status, stdout: output.join('\n'), stderr };
 }
 
-function runBuilt(args: string[]) {
-  return spawnSync(process.execPath, [cli, 'context-folder', ...args], { env, encoding: 'utf8' });
+/** What other commands read: the selection behind the command's record. */
+async function selection() {
+  const { readGoogleSelection } = await import('@/google/managedFolder');
+  return readGoogleSelection(home);
 }
 
-async function settings() {
-  return JSON.parse(await readFile(settingsPath, 'utf8'));
-}
-
-async function calls(): Promise<string[][]> {
-  return (await readFile(env.GOG_TEST_CALLS!, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+async function runJson(args: string[], extra: Record<string, string> = {}) {
+  const result = await run([...args, '--json'], extra);
+  return { status: result.status, report: JSON.parse(result.stdout) };
 }
 
 describe('context-folder', () => {
-  it.each([undefined, '', '  '])('shows the default without gog when the name is %s', async (name) => {
-    if (name !== undefined) await writeFile(settingsPath, JSON.stringify({ contextFolder: { name } }));
-    await rm(path.join(directory, 'bin/gog'));
-    const result = await run(['show', '--json']);
-    expect(result.status, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual({ name: 'MyContext', id: null, link: null, account: null });
-    expect((await run(['show'])).stdout).toContain('no folder is recorded yet');
-    await expect(readFile(env.GOG_TEST_CALLS!)).rejects.toThrow();
+  it('shows that no folder is recorded, without calling gwscli', async () => {
+    expect(await runJson(['show'])).toEqual({ status: 0, report: { name: 'BellOx', id: null, link: null, account: null } });
+    expect((await run(['show'])).stdout).toBe('BellOx: no folder is recorded yet. Run: bellox context-folder ensure --account EMAIL\nAccount: not recorded');
+    expect(await selection()).toMatchObject({ ok: false, error: { kind: 'not-set-up' } });
+    expect(await calls()).toEqual([]);
   });
 
-  it('confirms a recorded ID without searching, creating or rewriting settings', async () => {
-    const account = 'saved@example.com';
-    env.GOG_TEST_SCENARIO = 'multi';
-    const saved = JSON.stringify({ contextFolder: { name: 'Saved context', id: 'fixture-saved', account }, assistantName: 'River' });
-    await writeFile(settingsPath, saved);
-    const result = await run(['ensure', '--json']);
-    expect(result.status, result.stderr).toBe(0);
-    const receipt = { name: 'Saved context', id: 'fixture-saved', link: 'https://drive.google.com/drive/folders/fixture-saved', account };
-    expect(JSON.parse(result.stdout)).toEqual(receipt);
-    expect(JSON.parse((await run(['show', '--json'])).stdout)).toEqual(receipt);
-    expect((await run(['show'])).stdout).toContain(`Account: ${account}`);
-    expect(await calls()).toEqual([['--json', '--no-input', '--account', account, 'drive', 'get', 'fixture-saved', '--fields', 'id,name,mimeType']]);
-    expect(await readFile(settingsPath, 'utf8')).toBe(saved);
+  it('creates the folder for the chosen account, then reuses it by ID with the saved account', async () => {
+    await scenario({
+      'drive search_files': { stdout: { files: [] } },
+      'drive create_file': { stdout: folder('fixture-folder') },
+      'drive get_file_metadata': { stdout: folder('fixture-folder') },
+    });
+    const receipt = { name: 'BellOx', id: 'fixture-folder', link: 'https://drive.google.com/drive/folders/fixture-folder', account: owner };
+    expect(await runJson(['ensure', '--account', owner])).toEqual({ status: 0, report: { ...receipt, created: true } });
+    expect(await record()).toEqual({ account: owner, id: 'fixture-folder', name: 'BellOx' });
+    expect(await selection()).toMatchObject({ ok: true, value: { account: owner, folder: { id: 'fixture-folder', name: 'BellOx' } } });
+    expect(await runJson(['ensure'])).toEqual({ status: 0, report: { ...receipt, created: false } });
+    expect(await calls()).toEqual([profile, search, create, profile, get('fixture-folder')]);
+    expect((await runJson(['show'])).report).toEqual(receipt);
+    expect((await run(['show'])).stdout).toBe(`BellOx\nID: fixture-folder\n${receipt.link}\nAccount: ${owner}`);
+    expect(await calls()).toHaveLength(5);
   });
 
-  it('records the one matching root folder without creating anything', async () => {
-    env.GOG_TEST_SCENARIO = 'one';
-    const name = "Team's \\ context $(literal)";
-    env.GOG_TEST_NAME = name;
-    await writeFile(settingsPath, JSON.stringify({ contextFolder: { name }, assistantName: 'River' }));
-    const result = await run(['ensure', '--json']);
-    expect(result.status, result.stderr).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name, id: 'fixture-folder' });
-    expect((await settings()).assistantName).toBe('River');
-    expect(await calls()).toEqual([[
-      '--json', '--no-input', 'drive', 'ls', '--parent', 'root', '--no-all-drives',
-      '--query', `name = 'Team\\'s \\\\ context $(literal)' and mimeType = '${mimeType}' and trashed = false`,
-      '--fields', 'files(id,name),nextPageToken',
-    ]]);
+  it('switches to a newly chosen account and saves the folder of that account', async () => {
+    await save({ account: 'previous@example.com', id: 'fixture-previous', name: 'BellOx' });
+    await scenario({ 'drive search_files': { stdout: { files: [folder('fixture-folder')] } } });
+    expect((await runJson(['ensure', '--account', ` ${owner} `])).report).toMatchObject({ id: 'fixture-folder', account: owner, created: false });
+    expect(await record()).toEqual({ account: owner, id: 'fixture-folder', name: 'BellOx' });
+    expect(await calls()).toEqual([profile, search]);
   });
 
-  it('creates the missing folder once and reuses it on a second ensure', async () => {
-    expect((await run(['ensure', '--json'])).status).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name: 'MyContext', id: 'fixture-folder' });
-    expect((await run(['ensure', '--json'])).status).toBe(0);
-    const recorded = await calls();
-    expect(recorded.map((args) => args[3])).toEqual(['ls', 'mkdir', 'get']);
-    expect(recorded[1]).toEqual(['--json', '--no-input', 'drive', 'mkdir', '--parent', 'root', '--', 'MyContext']);
+  it('lists every match and saves nothing when two folders are named BellOx', async () => {
+    await scenario({ 'drive search_files': { stdout: { files: [folder('fixture-one'), folder('fixture-two')] } } });
+    const { status, report } = await runJson(['ensure', '--account', owner]);
+    expect(status).toBe(1);
+    expect(report.error).toContain('(fixture-one, fixture-two)');
+    expect(report.error).toContain('\nRename, move or delete all but one of them, then try again.');
+    expect(report.matches.map((match: { id: string }) => match.id)).toEqual(['fixture-one', 'fixture-two']);
+    const text = await run(['ensure', '--account', owner]);
+    expect(text.status).toBe(1);
+    expect(text.stdout).toContain('\nBellOx\tfixture-two\thttps://drive.google.com/drive/folders/fixture-two');
+    expect(existsSync(recordPath())).toBe(false);
+    expect(await calls()).toEqual([profile, search, profile, search]);
   });
 
-  it.each(['multi', 'one'])('records an account when ensuring a folder and reuses it (%s)', async (scenario) => {
-    env.GOG_TEST_SCENARIO = scenario;
-    const account = 'selected@example.com';
-    expect((await run(['ensure', '--account', account, '--json'])).status).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name: 'MyContext', id: 'fixture-folder', account });
-    expect(JSON.parse((await run(['show', '--json'])).stdout).account).toBe(account);
-    expect((await run(['ensure', '--json'])).status).toBe(0);
-    const recorded = await calls();
-    expect(recorded.map((args) => args[5])).toEqual(scenario === 'multi' ? ['ls', 'mkdir', 'get'] : ['ls', 'get']);
-    for (const args of recorded) expect(args.slice(0, 5)).toEqual(['--json', '--no-input', '--account', account, 'drive']);
+  it('runs nothing until an account is chosen', async () => {
+    expect(await runJson(['ensure'])).toEqual({
+      status: 1,
+      report: { error: 'No Google account is selected for BellOx, so nothing was run.\nChoose the Google account: bellox context-folder ensure --account EMAIL' },
+    });
+    expect((await run(['ensure'])).stderr).toContain('bellox context-folder ensure --account EMAIL');
+    expect(await calls()).toEqual([]);
   });
 
-  it('records an explicit account after confirming an already-saved folder', async () => {
-    env.GOG_TEST_SCENARIO = 'multi';
-    const saved = { name: 'Saved context', id: 'fixture-saved', account: 'previous@example.com' };
-    await writeFile(settingsPath, JSON.stringify({ contextFolder: saved }));
-    const account = 'selected@example.com';
-    expect((await run(['ensure', '--account', account, '--json'])).status).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ ...saved, account });
-    expect(await calls()).toEqual([['--json', '--no-input', '--account', account, 'drive', 'get', saved.id, '--fields', 'id,name,mimeType']]);
+  it('refuses to run when gwscli is signed in as another account, and keeps the saved folder', async () => {
+    const saved = { account: 'saved@example.com', id: 'fixture-saved', name: 'BellOx' };
+    await save(saved);
+    expect((await runJson(['ensure'])).report.error).toBe('gwscli is signed in as owner@example.com, but BellOx uses saved@example.com.\n'
+      + 'Run gwscli auth logout, then sign in again as the account BellOx uses.');
+    expect(await calls()).toEqual([profile]);
+    expect(await record()).toEqual(saved);
   });
 
-  it.each(['many', 'paged'])('lists all matches and leaves settings unchanged (%s)', async (scenario) => {
-    env.GOG_TEST_SCENARIO = scenario;
-    const saved = JSON.stringify({ contextFolder: { name: 'MyContext' }, assistantName: 'River' });
-    await writeFile(settingsPath, saved);
-    const result = await run(['ensure', '--account', 'selected@example.com', '--json']);
-    expect(result.status).toBe(1);
-    const receipt = JSON.parse(result.stdout);
-    expect(receipt.error).toContain('bellox context-folder set --id ID');
-    expect(receipt.matches.map((match: { id: string }) => match.id)).toEqual(['fixture-folder', 'fixture-other']);
-    expect(await readFile(settingsPath, 'utf8')).toBe(saved);
-    expect((await calls()).every((args) => args[5] === 'ls' && args[3] === 'selected@example.com')).toBe(true);
-    if (scenario === 'paged') expect((await calls())[1].slice(-2)).toEqual(['--page', 'fixture-page-2']);
-    else expect((await run(['ensure'])).stdout).toContain('fixture-other');
+  it.each([
+    ['not installed', { PATH: path.join(tmpdir(), 'bellox-no-such-folder') }, 'gwscli was not found on PATH.'],
+    ['not signed in', {}, 'failed to obtain token source: no valid cached token found.'],
+  ])('names the setup step when gwscli is %s, and keeps the saved folder', async (_, extra, message) => {
+    const saved = { account: owner, id: 'fixture-saved', name: 'BellOx' };
+    await save(saved);
+    await scenario({ 'people get_user_profile': { stderr: 'Error: failed to obtain token source: no valid cached token found.', code: 1 } });
+    expect((await runJson(['ensure'], extra)).report.error).toBe(`${message}\n${signInStep}`);
+    expect(await record()).toEqual(saved);
   });
 
-  it('sets a folder only after confirming its type and readable metadata', async () => {
-    env.GOG_TEST_SCENARIO = 'multi';
-    env.GOG_TEST_NAME = 'Selected context';
-    const account = 'selected@example.com';
-    const result = await run(['set', '--account', account, '--id', 'fixture-selected', '--json']);
-    expect(result.status, result.stderr).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name: 'Selected context', id: 'fixture-selected', account });
-    expect(JSON.parse(result.stdout).account).toBe(account);
-    expect((await run(['set', '--id', 'fixture-replacement', '--json'])).status).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name: 'Selected context', id: 'fixture-replacement', account });
-    for (const args of await calls()) expect(args.slice(0, 6)).toEqual(['--json', '--no-input', '--account', account, 'drive', 'get']);
-    expect(JSON.parse(result.stdout).link).toBe('https://drive.google.com/drive/folders/fixture-selected');
-  });
-
-  it.each(['file', 'denied'])('preserves a saved folder when the replacement is %s', async (scenario) => {
-    env.GOG_TEST_SCENARIO = scenario;
-    const saved = JSON.stringify({ contextFolder: { name: 'Saved context', id: 'fixture-saved', account: 'saved@example.com' } });
-    await writeFile(settingsPath, saved);
-    const result = await run(['set', '--id', 'fixture-selected', '--account', 'replacement@example.com', '--json']);
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout).error).toContain(scenario === 'file' ? 'not a folder' : 'Drive access denied');
-    expect(await readFile(settingsPath, 'utf8')).toBe(saved);
-  });
-
-  it('names account selection and preserves settings when gog has several sign-ins', async () => {
-    env.GOG_TEST_SCENARIO = 'multi';
-    const saved = JSON.stringify({ contextFolder: { name: 'MyContext' } });
-    await writeFile(settingsPath, saved);
-    for (const args of [['ensure'], ['set', '--id', 'fixture-selected']]) {
-      const result = await run([...args, '--json']);
-      expect(result.status).toBe(1);
-      const error = JSON.parse(result.stdout).error;
-      expect(error).toContain(missingAccount);
-      expect(error).toContain('Select a Google account, then run: bellox context-folder ensure --account EMAIL');
-      expect(error).not.toContain('Sign in to Google Workspace');
+  it('reports a damaged record for show and ensure, calls nothing, and leaves it as it is', async () => {
+    await mkdir(path.dirname(recordPath()), { recursive: true });
+    await writeFile(recordPath(), '{"id": 1}');
+    for (const args of [['show'], ['ensure', '--account', owner]]) {
+      const { status, report } = await runJson(args);
+      expect(status).toBe(1);
+      expect(report.error).toMatch(/^BellOx could not read its Google selection: .*\nFix or delete .*drive-folder\.json, then run: bellox context-folder ensure --account EMAIL$/s);
     }
-    expect(await readFile(settingsPath, 'utf8')).toBe(saved);
-    expect((await calls()).every((args) => !args.includes('--account'))).toBe(true);
+    expect(await calls()).toEqual([]);
+    expect(await readFile(recordPath(), 'utf8')).toBe('{"id": 1}');
   });
 
-  it.each(['missing', 'unsigned'])('explains the Google sign-in step when gog is %s', async (scenario) => {
-    if (scenario === 'missing') await rm(path.join(directory, 'bin/gog'));
-    else env.GOG_TEST_SCENARIO = scenario;
-    for (const args of [['ensure'], ['set', '--id', 'fixture-selected']]) {
-      const result = await run([...args, '--json']);
-      expect(result.status).toBe(1);
-      expect(JSON.parse(result.stdout).error).toContain('Sign in to Google Workspace with gog, then run: bellox context-folder ensure');
-    }
-    await expect(readFile(settingsPath)).rejects.toThrow();
+  it('rejects set, a misplaced or empty --account, and unknown actions, without calling gwscli', async () => {
+    expect((await runJson(['set', '--id', 'fixture-folder'])).report.error).toBe('BellOx does not let you choose its folder. Run: bellox context-folder ensure');
+    expect((await runJson(['show', '--account', owner])).report.error).toBe('Usage: bellox context-folder show [--json]');
+    expect((await runJson(['ensure', '--account', ' '])).report.error).toBe('Usage: bellox context-folder ensure [--account EMAIL] [--json]');
+    expect(await runJson(['rename'])).toEqual({ status: 1, report: { error: 'Unknown context-folder command: rename' } });
+    expect(await calls()).toEqual([]);
   });
 
-  it('documents all three actions in the built help and shared guide', async () => {
-    const result = runBuilt(['--help']);
+  it('documents both actions in the built help and the shared guide', async () => {
+    const result = spawnSync(process.execPath, [cli, 'context-folder', '--help'], {
+      env: { ...process.env, HOME: directory, BELLOX_HOME_DIR: home }, encoding: 'utf8',
+    });
     expect(result.status, result.stderr).toBe(0);
-    for (const action of ['show [--json]', 'ensure [--account EMAIL] [--json]', 'set --id ID [--account EMAIL] [--json]']) expect(result.stdout).toContain(action);
+    for (const usage of ['bellox context-folder show [--json]', 'bellox context-folder ensure [--account EMAIL] [--json]']) expect(result.stdout).toContain(usage);
+    expect(result.stdout).not.toContain('set --id');
     const guide = await readFile(new URL('../agentContext/sharedKnowledgeTemplates.ts', import.meta.url), 'utf8');
-    for (const action of ['show', 'ensure', 'set --id ID']) expect(guide).toContain(`bellox context-folder ${action}`);
-    expect(guide).toContain('bellox context-folder ensure --account EMAIL');
+    for (const command of ['bellox context-folder show --json', 'bellox context-folder ensure --account EMAIL --json']) expect(guide).toContain(command);
+    expect(guide).not.toMatch(/\bgog\b|context-folder set/);
   });
-});
-
-async function installerAsset(): Promise<string> {
-  const assetRoot = path.join(directory, 'asset/happyherd');
-  const runtime = path.join(assetRoot, 'runtime');
-  for (const folder of ['node/bin', 'runtime/bin', 'runtime/tools/unpacked', 'runtime/node_modules/happyherd-server-self-host/webapp']) {
-    await mkdir(path.join(assetRoot, folder), { recursive: true });
-  }
-  await symlink(process.execPath, path.join(assetRoot, 'node/bin/node'));
-  for (const file of ['node/LICENSE', 'runtime/node_modules/happyherd-server-self-host/package.json', 'runtime/node_modules/happyherd-server-self-host/webapp/index.html']) {
-    await writeFile(path.join(assetRoot, file), '{}');
-  }
-  await writeFile(path.join(runtime, 'tools/unpacked/rg'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  for (const file of ['uninstall.sh', 'cleanup-legacy.sh']) await copyFile(path.join(root, 'installers', file), path.join(assetRoot, file));
-  // Only the new command runs the real built CLI. Other installer probes use a
-  // fixture, so this test neither starts a daemon nor installs a server.
-  await writeFile(path.join(runtime, 'bin/happyherd.mjs'), `
-import { spawnSync } from 'node:child_process';
-if (process.argv[2] === 'context-folder') {
-  const result = spawnSync(process.execPath, [${JSON.stringify(cli)}, ...process.argv.slice(2)], { stdio: 'inherit' });
-  process.exit(result.status ?? 1);
-}
-console.log('HappyHerd installer fixture');
-`);
-  const archive = path.join(directory, 'asset.tar.gz');
-  expect(spawnSync('tar', ['-czf', archive, '-C', path.join(directory, 'asset'), 'happyherd']).status).toBe(0);
-  return archive;
-}
-
-function install(asset: string, options: string[] = []) {
-  return spawnSync('sh', [path.join(root, 'install.sh'), '--asset', asset, '--server', 'https://server.example', '--no-start', ...options], {
-    env, encoding: 'utf8', timeout: 15_000,
-  });
-}
-
-// The upstream native install.sh is outside this npm runtime import.
-describe.skip('installer context folder', () => {
-  it('creates the default on a fresh install, preserves it on rerun, and honors a new name', async () => {
-    const asset = await installerAsset();
-    const first = install(asset);
-    expect(first.status, first.stderr).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name: 'MyContext', id: 'fixture-folder' });
-    expect(install(asset).status).toBe(0);
-    expect((await calls()).map((args) => args[3])).toEqual(['ls', 'mkdir', 'get']);
-    const account = 'selected@example.com';
-    expect((await run(['ensure', '--account', account, '--json'])).status).toBe(0);
-    env.GOG_TEST_SCENARIO = 'multi';
-    const name = '--Team "context" \\ $(literal)';
-    const named = install(asset, ['--context-folder', name, '--assistant-name', 'River']);
-    expect(named.status, named.stderr).toBe(0);
-    expect((await settings()).contextFolder).toEqual({ name, id: 'fixture-folder', account });
-    expect((await settings()).assistantName).toBe('River');
-    expect((await calls()).at(-1)?.slice(-2)).toEqual(['--', name]);
-    for (const args of (await calls()).slice(-2)) expect(args.slice(0, 5)).toEqual(['--json', '--no-input', '--account', account, 'drive']);
-  }, 30_000);
-
-  it.each(['missing', 'unsigned', 'multi'])('completes and prints the later command when gog is %s', async (scenario) => {
-    if (scenario === 'missing') await rm(path.join(directory, 'bin/gog'));
-    else env.GOG_TEST_SCENARIO = scenario;
-    const result = install(await installerAsset(), ['--context-folder', 'Team context']);
-    expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('HappyHerd installed.');
-    expect(result.stdout).toContain('Next: bellox context-folder ensure');
-    if (scenario === 'multi') {
-      expect(result.stderr).toContain(missingAccount);
-      expect(result.stderr).toContain('bellox context-folder ensure --account EMAIL');
-      expect(result.stderr).not.toContain('Sign in to Google Workspace');
-    } else expect(result.stderr).toContain('Sign in to Google Workspace with gog');
-    expect((await settings()).contextFolder).toEqual({ name: 'Team context' });
-    expect(runBuilt(['ensure']).status).toBe(1);
-  }, 15_000);
 });

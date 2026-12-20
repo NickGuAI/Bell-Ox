@@ -1,35 +1,19 @@
-/** Machine-local Google Drive context folder, accessed through the user's gog. */
-import { execFile } from 'node:child_process';
-import { parseArgs, promisify } from 'node:util';
-import { z } from 'zod';
-import { readSettings, updateSettings } from '@/persistence';
+/**
+ * BellOx's one folder in Google Drive: the folder named BellOx at the top of
+ * My Drive. The user does not choose it. Google access goes through BellOx's
+ * Google adapter over Google's Workspace CLI (gwscli).
+ */
+import { parseArgs } from 'node:util';
+import { configuration } from '@/configuration';
+import { createGwscli, type GoogleErrorKind } from '@/google/gwscli';
+import { ensureManagedFolder, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
 
-const execFileAsync = promisify(execFile);
-const folderMimeType = 'application/vnd.google-apps.folder';
-const folderSchema = z.object({ id: z.string().min(1), name: z.string().min(1) });
-const nextStep = 'Sign in to Google Workspace with gog, then run: bellox context-folder ensure';
-
-async function gog(args: string[], account?: string): Promise<unknown> {
-  let stdout: string;
-  try {
-    ({ stdout } = await execFileAsync('gog', ['--json', '--no-input', ...(account ? ['--account', account] : []), 'drive', ...args]));
-  } catch (error) {
-    const failure = error as NodeJS.ErrnoException & { stderr?: string };
-    const detail = failure.code === 'ENOENT' ? 'gog was not found on PATH.' : failure.stderr?.trim() || 'gog failed.';
-    const step = detail.includes('missing --account')
-      ? 'Select a Google account, then run: bellox context-folder ensure --account EMAIL'
-      : nextStep;
-    throw new Error(`${detail}\n${step}`);
-  }
-  return JSON.parse(stdout);
-}
-
-async function getFolder(id: string, account?: string): Promise<z.infer<typeof folderSchema>> {
-  const { file } = z.object({ file: folderSchema.extend({ mimeType: z.string() }) })
-    .parse(await gog(['get', id, '--fields', 'id,name,mimeType'], account));
-  if (file.mimeType !== folderMimeType) throw new Error('The selected Drive item is not a folder.');
-  return { id: file.id, name: file.name };
-}
+const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
+const nextSteps: Partial<Record<GoogleErrorKind, string>> = {
+  'no-account': 'Choose the Google account: bellox context-folder ensure --account EMAIL',
+  'not-installed': signInStep,
+  'not-signed-in': signInStep,
+};
 
 function folderReceipt(folder: { name: string; id?: string; account?: string }) {
   return {
@@ -41,22 +25,22 @@ function folderReceipt(folder: { name: string; id?: string; account?: string }) 
 }
 
 function help(): string {
-  return `bellox context-folder - Manage this machine's Google Drive context folder
+  return `bellox context-folder - Show or create BellOx's folder in Google Drive
 
 Usage:
   bellox context-folder show [--json]
   bellox context-folder ensure [--account EMAIL] [--json]
-  bellox context-folder set --id ID [--account EMAIL] [--json]
 
+BellOx keeps its files in one folder named ${MANAGED_FOLDER_NAME} at the top of your
+My Drive. You do not choose it.
 show reads the saved name, ID, link and account without contacting Google.
-ensure confirms the saved folder, or finds it by name at the top of My Drive.
-It creates a folder only when none matches. Multiple matches require set --id.
-set confirms that the account can open the folder and saves its ID and name.
-ensure and set accept --account EMAIL and save it only after success.
-The saved account is used for later gog calls; otherwise gog chooses the account.
-The default name is MyContext; install.sh --context-folder NAME chooses a name.
-Google access uses your own gog on PATH. HappyHerd stores no Google token.
-${nextStep}`;
+ensure checks the saved folder, or finds the one folder named ${MANAGED_FOLDER_NAME},
+or creates it when there is none, and saves its ID with the account. When two
+or more match, it lists them and changes nothing: keep one, then run it again.
+--account EMAIL chooses the Google account BellOx uses; gwscli must be signed
+in as that account. It is saved on success and used by later runs.
+Google access uses Google's Workspace CLI (gwscli). BellOx stores no Google token.
+${signInStep}`;
 }
 
 export async function handleContextFolderCommand(args: string[]): Promise<void> {
@@ -67,60 +51,41 @@ export async function handleContextFolderCommand(args: string[]): Promise<void> 
       return;
     }
     const [action, ...options] = args.filter((arg) => arg !== '--json');
-    if (!['show', 'ensure', 'set'].includes(action)) throw new Error(`Unknown context-folder command: ${action}`);
-    const { values } = parseArgs({ args: options, options: { id: { type: 'string' }, account: { type: 'string' } } });
-    if ((action === 'set' ? !values.id?.trim() : values.id !== undefined)
-      || (values.account !== undefined && (action === 'show' || !values.account.trim()))) {
-      throw new Error(`Usage: bellox context-folder ${action}${action === 'set' ? ' --id ID' : ''}${action === 'show' ? '' : ' [--account EMAIL]'} [--json]`);
+    if (action === 'set') throw new Error('BellOx does not let you choose its folder. Run: bellox context-folder ensure');
+    if (!['show', 'ensure'].includes(action)) throw new Error(`Unknown context-folder command: ${action}`);
+    const { values } = parseArgs({ args: options, options: { account: { type: 'string' } } });
+    if (values.account !== undefined && (action === 'show' || !values.account.trim())) {
+      throw new Error(`Usage: bellox context-folder ${action}${action === 'show' ? '' : ' [--account EMAIL]'} [--json]`);
     }
 
-    const settings = await readSettings();
-    let folder = {
-      name: settings.contextFolder?.name?.trim() || 'MyContext',
-      id: settings.contextFolder?.id,
-      account: values.account?.trim() ?? settings.contextFolder?.account,
-    };
-    if (action === 'set') {
-      folder = { ...await getFolder(values.id!, folder.account), account: folder.account };
-      await updateSettings((current) => ({ ...current, contextFolder: folder }));
-    } else if (action === 'ensure') {
-      if (folder.id) {
-        await getFolder(folder.id, folder.account);
-        if (values.account !== undefined) await updateSettings((current) => ({ ...current, contextFolder: folder }));
-      } else {
-        // Drive query literals escape backslashes and apostrophes, independently of argv.
-        const name = folder.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-        const matches: z.infer<typeof folderSchema>[] = [];
-        let page = '';
-        do {
-          const result = z.object({ files: z.array(folderSchema).nullable(), nextPageToken: z.string().optional() })
-            .parse(await gog([
-              'ls', '--parent', 'root', '--no-all-drives',
-              '--query', `name = '${name}' and mimeType = '${folderMimeType}' and trashed = false`,
-              '--fields', 'files(id,name),nextPageToken',
-              ...(page ? ['--page', page] : []),
-            ], folder.account));
-          matches.push(...(result.files ?? []));
-          page = result.nextPageToken ?? '';
-        } while (page);
-        if (matches.length > 1) {
-          const error = 'Several folders match. Choose one with: bellox context-folder set --id ID';
-          console.log(json ? JSON.stringify({ error, matches: matches.map(folderReceipt) })
-            : [error, ...matches.map((match) => `${match.name}\t${match.id}\t${folderReceipt(match).link}`)].join('\n'));
-          process.exitCode = 1;
-          return;
-        }
-        const selected = matches[0] ?? z.object({ folder: folderSchema })
-          .parse(await gog(['mkdir', '--parent', 'root', '--', folder.name], folder.account)).folder;
-        folder = { ...selected, account: folder.account };
-        await updateSettings((current) => ({ ...current, contextFolder: folder }));
-      }
+    // The saved selection: the account and folder that other commands read with readGoogleSelection.
+    const selection = await readGoogleSelection(configuration.happyHomeDir);
+    if (!selection.ok && selection.error.kind === 'failed') throw new Error(`${selection.error.message}\n${selection.error.hint}`);
+    const saved = selection.ok ? { name: selection.value.folder.name, id: selection.value.folder.id, account: selection.value.account } : undefined;
+    if (action === 'show') {
+      const receipt = folderReceipt(saved ?? { name: MANAGED_FOLDER_NAME });
+      const display = receipt.id
+        ? `${receipt.name}\nID: ${receipt.id}\n${receipt.link}`
+        : `${receipt.name}: no folder is recorded yet. Run: bellox context-folder ensure --account EMAIL`;
+      console.log(json ? JSON.stringify(receipt) : `${display}\nAccount: ${receipt.account ?? 'not recorded'}`);
+      return;
     }
+
+    const result = await ensureManagedFolder(createGwscli({ account: values.account ?? saved?.account }), managedFolderStore(configuration.happyHomeDir));
+    if ('matches' in result) {
+      const error = `${result.error.message}\n${result.error.hint}`;
+      const matches = result.matches.map((match) => folderReceipt({ name: match.title, id: match.id }));
+      console.log(json ? JSON.stringify({ error, matches })
+        : [error, ...matches.map((match) => `${match.name}\t${match.id}\t${match.link}`)].join('\n'));
+      process.exitCode = 1;
+      return;
+    }
+    if (!result.ok) throw new Error(`${result.error.message}\n${nextSteps[result.error.kind] ?? result.error.hint}`);
+    const { folder, created, replaced } = result.value;
     const receipt = folderReceipt(folder);
-    const display = receipt.id
-      ? `${receipt.name}\nID: ${receipt.id}\n${receipt.link}`
-      : `${receipt.name}: no folder is recorded yet. Run: bellox context-folder ensure`;
-    console.log(json ? JSON.stringify(receipt) : `${display}\nAccount: ${receipt.account ?? 'not recorded'}`);
+    console.log(json
+      ? JSON.stringify({ ...receipt, created, ...(replaced ? { replaced } : {}) })
+      : `${receipt.name}\nID: ${receipt.id}\n${receipt.link}\nAccount: ${receipt.account}`);
   } catch (error) {
     if (!json) throw error;
     console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
