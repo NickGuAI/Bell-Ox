@@ -18,7 +18,7 @@ bellox
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure                                             ← was `context-folder`
-├─ backup      now · status · list        restore        archive         (new)
+├─ backup      now · status · list · restore             archive         (new)
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
@@ -183,10 +183,10 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd context-folder show` | Show the saved Drive folder without calling Google. | `happyherd context-folder show [--json]` | Adapted (e): becomes `bellox drive show`. Always the BellOx folder. |
 | `happyherd context-folder ensure` | Find the folder at the top of My Drive, or create it. | `happyherd context-folder ensure [--account EMAIL] [--json]` | Adapted (e): becomes `bellox drive ensure`, through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `happyherd context-folder set` | Save a folder the user picked, by ID. | `happyherd context-folder set --id ID [--account EMAIL] [--json]` | Not in BellOx: the user does not choose the folder. |
-| `bellox backup now` | Queue a snapshot of memory and settings for the BellOx Drive folder. | `bellox backup now [--json]` | New (i). |
-| `bellox backup status` | Show the last snapshot, the queue and any failure. | `bellox backup status [--json]` | New (i). |
-| `bellox backup list` | List the snapshots in Drive. | `bellox backup list [--json]` | New (i). |
-| `bellox restore` | Restore a snapshot into an empty folder and check every file against the snapshot's list. | `bellox restore <snapshot-id> [--into EMPTY_DIR] [--json]` | New (i). |
+| `bellox backup now` | Queue memory and the allowed local records for Drive. | `bellox backup now [--json]` | New (i): handler implemented; router wiring pending. [Backup guide](BACKUP.md). |
+| `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): handler implemented; router wiring pending. |
+| `bellox backup list` | List candidate snapshot IDs in Drive without downloading them. | `bellox backup list [--json]` | New (i): handler implemented; router wiring pending. |
+| `bellox backup restore` | Verify every file before restoring; nonempty destinations need explicit overwrite. | `bellox backup restore <snapshot-id> --to FOLDER [--overwrite] [--json]` | New (i): handler implemented; router wiring pending. [Restore limits](BACKUP.md#restore-on-a-new-machine). |
 | `bellox archive` | Upload finished work to the BellOx Drive folder. | `bellox archive <path>... [--project PROJECT_ID] [--json]` | New (i). |
 
 ## HTML artifacts (Vercel)
@@ -264,5 +264,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `drive`, `backup`, `restore` and `archive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md). Task point (m) settled `artifact`.
+2. **Names of new commands.** `oldblue`, `pm`, `hub`, `access`, `drive` and `archive` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (m) settled `artifact`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).
