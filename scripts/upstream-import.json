@@ -311,6 +311,14 @@
         "reason": "Uses npm workspace versions, build/test scripts and private package metadata for BellOx."
       },
       {
+        "path": "packages/happyherd-control-agent/src/auth.test.ts",
+        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/auth.ts",
+        "reason": "Shows terminal approval instructions, bounds authentication requests and polling, refuses invalid account secrets, and exports the terminal approver while retaining the existing account-link protocol."
+      },
+      {
         "path": "packages/happyherd-control-agent/src/cli-smoke.test.ts",
         "reason": "Uses BELLOX_HOME_DIR and the BellOx home in control-agent test isolation and assertions. Gives only the no-credentials smoke test that starts seven CLI processes a 30-second timeout to accommodate Windows startup time; its authentication assertions are unchanged."
       },
@@ -337,6 +345,14 @@
       {
         "path": "packages/happyherd-control-agent/src/session.test.ts",
         "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.test.ts",
+        "reason": "Tests account ownership agreement, encrypted response compatibility, invalid input and response refusal, and errors that hide transport details."
+      },
+      {
+        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.ts",
+        "reason": "Adds terminal account-control approval using canonical request keys, matching token and secret ownership, and the existing encrypted account-link response contract."
       },
       {
         "path": "packages/happyherd-control-agent/src/test-support/cliEnvironment.test.ts",
@@ -371,12 +387,28 @@
         "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so local attachment download tests run on Windows too."
       },
       {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts",
+        "reason": "Proves local and explicitly configured success/error completion destinations with fake GitHub provider responses."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.ts",
+        "reason": "Sends GitHub completion redirects to the configured public URL or loopback instead of a built-in hosted app."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/api/routes/projectRoutes.spec.ts",
         "reason": "Maps native filesystem paths to slash-separated object refs with path.relative in the mock, so both local project-avatar tests run on Windows too."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/routes/usageAggregation.spec.ts",
         "reason": "Passes UTC explicitly in the delayed-retry aggregation test to match its UTC midnight expectation on contributors' non-UTC machines."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts",
+        "reason": "Proves incomplete RevenueCat configuration sends no entitlement request and explicit configuration selects the requested project."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.ts",
+        "reason": "Requires an explicitly configured RevenueCat project as well as its key and uses that project in entitlement requests."
       },
       {
         "path": "packages/happyherd-server/sources/app/api/socket.metrics.spec.ts",
@@ -411,6 +443,10 @@
         "reason": "Registers temporary web-folder removal before app closure in the cleanup stack, so reverse-order teardown closes Fastify before removing the folder; rmSync retries transient Windows removal errors up to 10 times with retryDelay 50 ms."
       },
       {
+        "path": "packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts",
+        "reason": "Proves importing GitHub connection code performs no avatar transfer and explicit account connection downloads the selected profile avatar."
+      },
+      {
         "path": "packages/happyherd-server/sources/app/monitoring/metrics.test.ts",
         "reason": "Proves the disabled metrics policy does not construct routes or start a listener, and explicit private binding still works."
       },
@@ -431,6 +467,22 @@
         "reason": "Requires exact BELLOX_METRICS=1 before collector construction, label parsing, database metrics queries and updater startup."
       },
       {
+        "path": "packages/happyherd-server/sources/index.defaults.spec.ts",
+        "reason": "Proves import alone does not initialize storage, local PGlite is selected before storage import, and an explicitly chosen provider is preserved."
+      },
+      {
+        "path": "packages/happyherd-server/sources/index.ts",
+        "reason": "Sets the default local database provider and selected data directory before importing storage and its consumers."
+      },
+      {
+        "path": "packages/happyherd-server/sources/modules/github.defaults.spec.ts",
+        "reason": "Proves GitHub clients and webhook services remain unconstructed without complete explicit configuration, and configured services initialize."
+      },
+      {
+        "path": "packages/happyherd-server/sources/storage/files.defaults.spec.ts",
+        "reason": "Proves default local file storage constructs no MinIO client or bucket probe, and explicit S3 selection uses the chosen host and bucket."
+      },
+      {
         "path": "packages/happyherd-wire/eslint-suppressions.json",
         "reason": "Retains the imported ESLint suppression baseline while npm runs the shared lint rules."
       },
@@ -445,22 +497,6 @@
       {
         "path": "packages/happyherd-wire/src/commanderContext.test.ts",
         "reason": "Preserves upstream test cases using synthetic assistant and session fixtures."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/auth.ts",
-        "reason": "Shows terminal approval instructions, bounds authentication requests and polling, refuses invalid account secrets, and exports the terminal approver while retaining the existing account-link protocol."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/auth.test.ts",
-        "reason": "Tests terminal approval presentation, bounded polling, invalid response refusal and safe authentication errors."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.ts",
-        "reason": "Adds terminal account-control approval using canonical request keys, matching token and secret ownership, and the existing encrypted account-link response contract."
-      },
-      {
-        "path": "packages/happyherd-control-agent/src/terminalAuth/approve.test.ts",
-        "reason": "Tests account ownership agreement, encrypted response compatibility, invalid input and response refusal, and errors that hide transport details."
       }
     ],
     "repository": "https://github.com/NickGuAI/BellOx.git",
@@ -720,6 +756,14 @@
       {
         "path": "packages/bellox/src/automations/store.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
+        "path": "packages/bellox/src/backup/command.test.mjs",
+        "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions."
+      },
+      {
+        "path": "packages/bellox/src/backup/command.ts",
+        "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices."
       },
       {
         "path": "packages/bellox/src/backup/queue.test.mjs",

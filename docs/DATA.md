@@ -1,14 +1,26 @@
 # Data policy
 
-This page records the server monitoring policy implemented at this commit.
-The CLI data-policy changes are still pending; this is not yet a guarantee
-that a full installation makes only local requests.
+This page describes the imported server's monitoring, storage and optional
+service destinations at this commit. CLI endpoint, usage-report, push and
+upload policy changes are still pending; this is not yet a local-only
+installation guarantee.
 
 | Destination | What is sent or collected | When | Enable or disable |
 | --- | --- | --- | --- |
 | Prometheus scrape client (inbound request) | Server HTTP, socket, RPC and database counters and timings | Off by default: no collectors, label parsing, metrics queries/updater, monitoring hooks, summary timers or metrics listener | Set exact `BELLOX_METRICS=1` before server startup to enable. Unset it and restart to disable. `METRICS_ENABLED` does not enable collection. The bundled server requests a loopback listener; standalone callers can choose its host. |
 | Configured Redis | Socket event stream; optional stream-lag query | No Redis connection without `REDIS_URL`. Lag polling additionally requires metrics opt-in. | Choose `REDIS_URL` for shared event transport. Remove it to use local event transport; unset `BELLOX_METRICS` to stop lag queries while keeping configured transport. |
+| Local PGlite, or configured PostgreSQL | Application records and database queries | Library import does not initialize storage. Bundled startup selects PGlite before loading storage unless a provider is explicitly set. | Keep the default local storage, or set `DB_PROVIDER=postgres` with its connection configuration to select PostgreSQL. |
+| Local disk, or configured S3/MinIO | File/image bytes and bucket availability probe | No MinIO client or bucket probe without `S3_HOST` | Set the S3 host, bucket and access settings deliberately. Remove `S3_HOST` to use local disk. |
+| GitHub OAuth/API and the profile's avatar host | Authorization code exchange, account profile and avatar download | Explicit account connection with configured GitHub credentials; importing the connection owner sends nothing. The GitHub app/webhook SDK is initialized only with complete configuration. | Configure and request GitHub connection. Leave its settings unset to disable the optional service. |
+| Selected GitHub completion page (browser redirect) | Success/error status and username on success | After the requested OAuth callback | Set `PUBLIC_URL`, otherwise completion uses `http://127.0.0.1:` plus `PORT` (default 3005). A programmatic custom port must also set the URL or `PORT`. There is no built-in hosted completion destination. |
+| RevenueCat | Account ID and deployment key for entitlement lookup | Only the requested voice entitlement path, with both key and explicitly selected project | Set `REVENUECAT_API_KEY` and `REVENUECAT_PROJECT_ID`; unset either to prevent requests. No project is selected by default. |
+| ElevenLabs | Requested voice agent, derived user ID and usage window | Explicit voice request with its configured key; no startup request | Choose the voice feature and configure `ELEVENLABS_API_KEY`; unset the key to disable. |
+| OpenAI transcription and key validation | Requested audio/model/language, or a supplied key to `/v1/models` | Explicit authenticated transcription or key-save/test action | Configure and request the feature. No first-run or startup request is made by these owners. |
 
 Functional API health routes remain available with metrics disabled. Metrics
-are distinct from session usage reports and push notifications; this change
-does not disable those separate paths. It does not erase historical records.
+are distinct from session usage reports and push notifications; disabling
+metrics does not disable those separate paths.
+
+Disabling an optional service prevents new requests; it does not erase
+historical records. The table describes these server owners, not the traffic
+of a separately selected agent harness or dependency installer.

@@ -34,6 +34,7 @@ describe("voiceRoutes", () => {
         vi.stubEnv("ELEVENLABS_API_KEY", "test-elevenlabs-key");
         vi.stubEnv("HANDY_MASTER_SECRET", masterSecret);
         vi.stubEnv("REVENUECAT_API_KEY", undefined);
+        vi.stubEnv("REVENUECAT_PROJECT_ID", undefined);
         fetchMock.mockReset();
         // Unexpected network requests must fail, never reach a real service.
         fetchMock.mockRejectedValue(new Error("Unexpected provider request"));
@@ -184,8 +185,27 @@ describe("voiceRoutes", () => {
         expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
+    it.each([undefined, '', '   '])('does not contact RevenueCat with an API key but no project (%s)', async (project) => {
+        vi.stubEnv('REVENUECAT_API_KEY', 'test-revenuecat-key');
+        vi.stubEnv('REVENUECAT_PROJECT_ID', project);
+        mockUsage([1200]);
+        const response = await requestConversation();
+        expect(response.json()).toMatchObject({ allowed: false, reason: 'subscription_required' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(String(fetchMock.mock.calls[0][0])).toContain('api.elevenlabs.io');
+    });
+
+    it('does not contact RevenueCat with a project but no API key', async () => {
+        vi.stubEnv('REVENUECAT_PROJECT_ID', 'project-example');
+        mockUsage([1200]);
+        const response = await requestConversation();
+        expect(response.json()).toMatchObject({ allowed: false, reason: 'subscription_required' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("allows an active subscription above the free limit when RevenueCat is configured", async () => {
         vi.stubEnv("REVENUECAT_API_KEY", "test-revenuecat-key");
+        vi.stubEnv("REVENUECAT_PROJECT_ID", "project-example");
         mockUsage([1200]);
         fetchMock.mockResolvedValueOnce(Response.json({ items: [{ entitlement_id: "voice" }] }));
         mockToken();
@@ -204,7 +224,7 @@ describe("voiceRoutes", () => {
         });
         expect(fetchMock).toHaveBeenCalledTimes(3);
         expect(fetchMock).toHaveBeenNthCalledWith(2,
-            `https://api.revenuecat.com/v2/projects/proj493735ad/customers/${userId}/active_entitlements`,
+            `https://api.revenuecat.com/v2/projects/project-example/customers/${userId}/active_entitlements`,
             { method: "GET", headers: { Authorization: "Bearer test-revenuecat-key" } },
         );
     });
@@ -214,6 +234,7 @@ describe("voiceRoutes", () => {
         { name: "a failed subscription check", status: 503, body: {} },
     ])("requires a subscription with $name when RevenueCat is configured", async ({ status, body }) => {
         vi.stubEnv("REVENUECAT_API_KEY", "test-revenuecat-key");
+        vi.stubEnv("REVENUECAT_PROJECT_ID", "project-example");
         mockUsage([1200]);
         fetchMock.mockResolvedValueOnce(Response.json(body, { status }));
 
@@ -299,6 +320,7 @@ describe("voiceRoutes", () => {
 
     it.each([true, false])("crosses the free allowance on a later page before checking subscription (active=%s)", async (subscribed) => {
         vi.stubEnv("REVENUECAT_API_KEY", "test-revenuecat-key");
+        vi.stubEnv("REVENUECAT_PROJECT_ID", "project-example");
         mockUsage(Array.from({ length: 100 }, () => 11), "page+/2=");
         mockUsage([100]);
         fetchMock.mockResolvedValueOnce(Response.json({ items: subscribed ? [{ entitlement_id: "voice" }] : [] }));
@@ -347,6 +369,7 @@ describe("voiceRoutes", () => {
 
     it("stops fetching history once a later page reaches the actual hard duration limit", async () => {
         vi.stubEnv("REVENUECAT_API_KEY", "test-revenuecat-key");
+        vi.stubEnv("REVENUECAT_PROJECT_ID", "project-example");
         mockUsage([17900], "page-2");
         mockUsage([100], "page-3");
 
