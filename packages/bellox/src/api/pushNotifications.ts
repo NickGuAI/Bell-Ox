@@ -13,6 +13,10 @@ export interface PushToken {
 
 export type SessionNotificationKind = 'done' | 'permission' | 'question'
 
+function pushNotificationsEnabled(): boolean {
+    return process.env.BELLOX_PUSH_NOTIFICATIONS === '1'
+}
+
 function getSessionTitle(metadata: Metadata | null | undefined): string {
     const summaryText = metadata?.summary?.text?.trim()
     if (summaryText) {
@@ -74,12 +78,11 @@ export function getSessionNotificationCopy(
 export class PushNotificationClient {
     private readonly token: string
     private readonly baseUrl: string
-    private readonly expo: Expo
+    private expo: Expo | null = null
 
     constructor(token: string, baseUrl: string = 'https://api.cluster-fluster.com') {
         this.token = token
         this.baseUrl = baseUrl
-        this.expo = new Expo()
     }
 
     /**
@@ -87,6 +90,7 @@ export class PushNotificationClient {
      * Retries up to 3 times with exponential backoff on transient errors.
      */
     async fetchPushTokens(): Promise<PushToken[]> {
+        if (!pushNotificationsEnabled()) return []
         const maxAttempts = 3
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             try {
@@ -126,6 +130,7 @@ export class PushNotificationClient {
      * @param messages - Array of push messages to send
      */
     async sendPushNotifications(messages: ExpoPushMessage[]): Promise<void> {
+        if (!pushNotificationsEnabled()) return
         logger.debug(`Sending ${messages.length} push notifications`)
 
         // Filter out invalid push tokens
@@ -142,7 +147,8 @@ export class PushNotificationClient {
         }
 
         // Create chunks to respect Expo's rate limits
-        const chunks = this.expo.chunkPushNotifications(validMessages)
+        const expo = this.expo ??= new Expo()
+        const chunks = expo.chunkPushNotifications(validMessages)
 
         for (const chunk of chunks) {
             // Retry with exponential backoff for 5 minutes
@@ -152,7 +158,7 @@ export class PushNotificationClient {
             
             while (true) {
                 try {
-                    const ticketChunk = await this.expo.sendPushNotificationsAsync(chunk)
+                    const ticketChunk = await expo.sendPushNotificationsAsync(chunk)
                     
                     // Log any errors but don't throw
                     const errors = ticketChunk.filter(ticket => ticket.status === 'error')
@@ -199,6 +205,7 @@ export class PushNotificationClient {
      * @param data - Additional data to send with the notification
      */
     sendToAllDevices(title: string, body?: string, data?: Record<string, any>): void {
+        if (!pushNotificationsEnabled()) return
         logger.debug(`[PUSH] sendToAllDevices called with title: "${title}", body: "${body ?? ''}"`);
         
         // Execute async operations without awaiting
@@ -256,6 +263,7 @@ export class PushNotificationClient {
         metadata: Metadata | null | undefined
         data?: Record<string, any>
     }): void {
+        if (!pushNotificationsEnabled()) return
         const { title, body } = getSessionNotificationCopy(params.kind, params.metadata)
         const sessionTitle = getSessionNotificationBody(params.metadata)
         const url = getSessionNotificationUrl(params.data)

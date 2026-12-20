@@ -31,6 +31,9 @@ export interface PushTicket {
 }
 
 export async function sendPushNotifications(messages: PushMessage[]): Promise<PushTicket[]> {
+    if (process.env.BELLOX_PUSH_NOTIFICATIONS !== '1') {
+        return messages.map(() => ({ status: 'error', message: 'Push notifications disabled' }));
+    }
     if (messages.length === 0) {
         return [];
     }
