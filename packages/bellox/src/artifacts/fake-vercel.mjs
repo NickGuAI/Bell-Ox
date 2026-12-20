@@ -50,7 +50,11 @@ function main() {
   }
   const input = options['--file'] === '-' ? readFileSync(0, 'utf8') : '';
   const vercelVariables = Object.keys(process.env).filter((key) => key.toUpperCase().startsWith('VERCEL_'));
-  state.calls.push({ args, cwd: process.cwd(), input, vercelVariables });
+  let link;
+  try {
+    link = JSON.parse(readFileSync(join(process.cwd(), '.vercel', 'project.json'), 'utf8'));
+  } catch { /* An unlinked directory has no project context. */ }
+  state.calls.push({ args, cwd: process.cwd(), input, vercelVariables, link });
   const json = options['--json'] === true;
   const nextId = (prefix) => `${prefix}_${(state.counter += 1)}`;
   const print = (value) => process.stdout.write(typeof value === 'string' ? `${value}\n` : `${JSON.stringify(value, null, 2)}\n`);
@@ -103,6 +107,10 @@ function main() {
     const subcommand = positional[1] ?? 'list';
     const project = state.projects.find((item) => item.id === options['--project'] || item.name === options['--project']);
     if (!project) return fail('not_found', 'Project not found');
+    // --project does not discard the team's context selected by a linked checkout.
+    const team = options['--scope'] ?? link?.orgId ?? state.defaultTeam;
+    if (team !== project.orgId) return fail('not_authorized', 'Not authorized');
+    if (state.commentFailure?.[subcommand]) return fail('request_failed', state.commentFailure[subcommand]);
     // As the API does: a listed thread carries a short window of its messages and their count.
     const listed = (thread) => ({ ...thread, messageCount: thread.messages.length, messages: thread.messages.slice(0, MESSAGE_WINDOW) });
     const full = (thread) => ({ ...thread, messageCount: thread.messages.length });
@@ -120,9 +128,15 @@ function main() {
         threads: threads.slice(start, start + size).map(listed),
       });
     }
-    const thread = state.threads.find((item) => item.id === positional[2] && item.projectId === project.id);
+    // Vercel 69.5.1 getThread/addMessage/updateThread take only team and thread IDs.
+    // --project selects context; it does NOT constrain a thread operation to that project.
+    const thread = state.threads.find((item) => item.id === positional[2]
+      && state.projects.some((owner) => owner.id === item.projectId && owner.orgId === team));
     if (!thread) return fail('not_found', 'Thread not found');
-    if (subcommand === 'inspect') return print(full(thread));
+    if (subcommand === 'inspect') {
+      if (state.inspectResponses?.length) return print(state.inspectResponses.shift());
+      return print(full(thread));
+    }
     if (subcommand === 'reply') {
       const text = options['--file'] === '-' ? input : options['--message'];
       const message = { id: nextId('msg'), text, body: [], timestamp: Date.UTC(2026, 11, 19, 12, 0, state.counter), author: { type: 'user', id: 'user_fixture', username: state.user } };
@@ -148,14 +162,14 @@ function main() {
 
 /** Writes the fake and a `vercel` shim into a new folder; `env` has that folder as its only PATH. */
 export function createFakeVercel({
-  version = '69.2.0', signedIn = true, whoamiFailure = '', alwaysProduction = false, pageSize = 100,
+  version = '69.5.1', signedIn = true, whoamiFailure = '', alwaysProduction = false, pageSize = 100,
 } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'bellox-fake-vercel-'));
   const bin = join(directory, 'bin');
   const statePath = join(directory, 'state.json');
   mkdirSync(bin);
   store(statePath, {
-    version, signedIn, whoamiFailure, alwaysProduction, pageSize, user: 'fixture-user', counter: 0,
+    version, signedIn, whoamiFailure, alwaysProduction, pageSize, user: 'fixture-user', counter: 0, defaultTeam: 'team_fixture',
     projects: [], deployments: [], threads: [], calls: [],
   });
   const script = fileURLToPath(import.meta.url);

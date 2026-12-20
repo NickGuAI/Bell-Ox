@@ -8,7 +8,7 @@ import { createCredentialStore } from '../../dist/credentials/store.js';
 import { fakeCredentialsGoogle } from '../credentials/fake.mjs';
 import { fakeDrive } from './testing/fake-drive.mjs';
 import { handleBackupCommand } from '../../dist/backup/command.js';
-import { readBackupSelection } from '../../dist/backup/selection.js';
+import { readBackupSelection, writeBackupSelection } from '../../dist/backup/selection.js';
 import { createBackupQueue } from '../../dist/backup/queue.js';
 import { startBackupWorker } from '../../dist/backup/worker.js';
 
@@ -58,11 +58,10 @@ test('private choice persists repo identity and named credential; switching resu
   const calls = fake.state.calls.length;
   assert.deepEqual((await run(['store'], { home })).value, chosen.value);
   assert.equal(fake.state.calls.length, calls, 'display stays offline');
-  for (const args of [['now'], ['list'], ['restore', id, '--to', join(home, 'restored')]]) {
-    assert.equal((await run(args, io)).value.code, 'store-unavailable');
-  }
+  assert.deepEqual((await run(['list'], io)).value.snapshots, []);
+  assert.equal((await run(['restore', id, '--to', join(home, 'restored')], io)).value.code, 'not-found');
   assert.equal(drive.calls.length, 0);
-  const worker = startBackupWorker({ home, intervalMs: 3_600_000, gwscliFor: () => drive.gwscli });
+  const worker = startBackupWorker({ home, credentials: fake.credentials, fetch: fake.fetch, intervalMs: 3_600_000, gwscliFor: () => drive.gwscli });
   t.after(() => worker.stop());
   await worker.runOnce();
   assert.equal(drive.calls.length, 0, 'worker does not fall back to Drive');
@@ -89,7 +88,7 @@ test('public repositories, foreign replies and failed credential access preserve
   assert.equal(failed.value.code, 'credential-unavailable');
   assert.equal(JSON.stringify(failed).includes('secret value'), false);
   assert.deepEqual(await readFile(path), before);
-  assert.ok(fake.state.calls.every(({ operationName }) => operationName === 'GitHubRepository'));
+  assert.ok(fake.state.calls.every(({ operationName }) => ['GitHubRepository', 'BackupGetRepository'].includes(operationName)));
 });
 
 test('strict selection arguments and missing setup stop before GitHub', async (t) => {
@@ -153,4 +152,40 @@ test('selection reuses the real named credential store without creating remote G
   assert.equal((await run(select, real)).value.code, 'credential-unavailable');
   assert.equal(fake.state.calls.length, before);
   assert.ok(google.state.calls.every(({ command }) => !['create_file', 'update_values'].includes(command)));
+});
+
+test('branchless worker migration cannot overwrite a later explicit Drive selection', async (t) => {
+  const { home, fake, drive, io, select, path } = await fixture(t);
+  const saved = (await run(select, io)).value;
+  delete saved.branch;
+  await writeFile(path, JSON.stringify(saved));
+  let started, release;
+  const entering = new Promise(resolve => { started = resolve; });
+  const blocked = new Promise(resolve => { release = resolve; });
+  const worker = startBackupWorker({ home, credentials: fake.credentials, intervalMs: 3_600_000,
+    fetch: async (url, init) => { started(); await blocked; return fake.fetch(url, init); },
+    gwscliFor: () => drive.gwscli });
+  t.after(() => { release(); return worker.stop(); });
+  const migrating = worker.runOnce();
+  await entering;
+  assert.equal((await run(['store', 'drive'], io)).code, 0);
+  release(); await migrating; await worker.stop();
+  assert.deepEqual(await readBackupSelection(home), { version: 1, store: 'drive' });
+  const source = join(home, 'finished.txt'); await writeFile(source, 'Finished work.');
+  const archived = (await run(['archive', source], io)).value.archives[0];
+  assert.equal(archived.uploaded, true);
+  assert.equal(drive.uploads, 1);
+  assert.equal(fake.state.repositories[0].files.size, 0);
+});
+
+test('concurrent conditional selection writes have exactly one winner', async (t) => {
+  const { home, io, select, path } = await fixture(t);
+  const saved = (await run(select, io)).value;
+  delete saved.branch;
+  await writeFile(path, JSON.stringify(saved));
+  const updates = ['one', 'two', 'three'].map(branch => ({ ...saved, branch }));
+  const results = await Promise.all(updates.map(value => writeBackupSelection(home, value, saved)));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.deepEqual(await readBackupSelection(home), updates[results.indexOf(true)]);
+  await assert.rejects(stat(`${path}.lock`), { code: 'ENOENT' });
 });

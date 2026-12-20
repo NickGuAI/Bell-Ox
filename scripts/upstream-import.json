@@ -587,7 +587,7 @@
       },
       {
         "path": "scripts/e2e-journey.mjs",
-        "reason": "Runs the packed BellOx install, terminal setup, Drive ensure, Hub copy/show and daemon as real isolated processes."
+        "reason": "Runs the packed BellOx install, terminal setup, Drive and Hub setup, README access list, one-shot comment refusals and daemon as real isolated processes."
       },
       {
         "path": "scripts/e2e-network-guard.cjs",
@@ -912,15 +912,15 @@
       },
       {
         "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
       },
       {
         "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
       },
       {
         "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
       },
       {
         "path": "packages/bellox/src/artifacts/index.ts",
@@ -939,12 +939,16 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/artifacts/targeting.test.mjs",
+        "reason": "B125: exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
+      },
+      {
         "path": "packages/bellox/src/artifacts/vercel.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
         "path": "packages/bellox/src/artifacts/vercel.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. B125: carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
       },
       {
         "path": "packages/bellox/src/automations/service.test.ts",
@@ -979,6 +983,22 @@
         "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices."
       },
       {
+        "path": "packages/bellox/src/backup/driveStore.ts",
+        "reason": "Extract existing Drive remote operations behind the shared backup store interface."
+      },
+      {
+        "path": "packages/bellox/src/backup/githubSelection.ts",
+        "reason": "Resolve the selected GitHub backup store with read-only named credentials and pinned branch identity."
+      },
+      {
+        "path": "packages/bellox/src/backup/githubStore.test.mjs",
+        "reason": "Offline GitHub command transfer, queue retry, privacy, repository isolation and retention tests."
+      },
+      {
+        "path": "packages/bellox/src/backup/githubStore.ts",
+        "reason": "Optional private GitHub Contents store for shared backup queue, checked restore and owned retention."
+      },
+      {
         "path": "packages/bellox/src/backup/queue.test.mjs",
         "reason": "BellOx backup module test retained in the runtime import. Polls backup state to a monotonic 10-second Windows deadline for real file syncs and renames; all queue assertions remain."
       },
@@ -1009,6 +1029,14 @@
       {
         "path": "packages/bellox/src/backup/snapshot.ts",
         "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+      },
+      {
+        "path": "packages/bellox/src/backup/store.test.mjs",
+        "reason": "Offline non-Drive store contract tests for restore, retries, retention and destination isolation."
+      },
+      {
+        "path": "packages/bellox/src/backup/store.ts",
+        "reason": "Define backend operations and shared bounded input reads for the backup queue and checked restore."
       },
       {
         "path": "packages/bellox/src/backup/testing/fake-drive.mjs",
