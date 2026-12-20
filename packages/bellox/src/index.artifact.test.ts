@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -24,7 +24,7 @@ afterEach(async () => {
 function artifact(...args: string[]) {
     return spawnSync(
         process.execPath,
-        ['--import', require.resolve('tsx'), fileURLToPath(new URL('./index.ts', import.meta.url)), 'artifact', ...args],
+        ['--import', pathToFileURL(require.resolve('tsx')).href, fileURLToPath(new URL('./index.ts', import.meta.url)), 'artifact', ...args],
         {
             // tsx reads the package's tsconfig paths from the working folder.
             cwd: fileURLToPath(new URL('..', import.meta.url)),
