@@ -296,6 +296,9 @@
     "supportPaths": [
       "packages/bellox/scripts/check-internal-package.cjs",
       "patches/fix-pglite-prisma-bytes.cjs",
+      "scripts/e2e-codex.mjs",
+      "scripts/e2e-codex.test.mjs",
+      "scripts/e2e-google.mjs",
       "scripts/e2e-journey.mjs",
       "scripts/e2e-network-guard.cjs",
       "scripts/e2e-network-guard.test.mjs"
@@ -584,6 +587,18 @@
       {
         "path": "packages/happyherd-wire/src/resourceGuard.ts",
         "reason": "Enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+      },
+      {
+        "path": "scripts/e2e-codex.mjs",
+        "reason": "Offline Codex process boundary requiring delivered PM context and observer-supplied role, transcript and output paths."
+      },
+      {
+        "path": "scripts/e2e-codex.test.mjs",
+        "reason": "Reject missing delivered PM context, missing body-only directions and mismatched observer paths before the provider can fabricate success."
+      },
+      {
+        "path": "scripts/e2e-google.mjs",
+        "reason": "Reuse the shared Google and PM Docs fixtures for same-thread replies and a deliberate backup upload outage."
       },
       {
         "path": "scripts/e2e-journey.mjs",
