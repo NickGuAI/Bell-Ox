@@ -89,7 +89,7 @@ test('write guard rejects a symlink escape and permits an aliased allowed root',
   assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1);
 });
 
-test('Windows drive and UNC namespace aliases keep prefix writes allowed and home writes denied', () => {
+test('Windows namespace aliases use native realpath and keep prefix writes allowed and home writes denied', () => {
   // Exercise the real guard with Windows path rules on every host. The fake
   // filesystem models realpath preserving the namespace of an existing parent.
   for (const prefix of [String.raw`D:\fixture\prefix`, String.raw`\\server\share\fixture\prefix`]) {
@@ -98,17 +98,23 @@ test('Windows drive and UNC namespace aliases keep prefix writes allowed and hom
     const namespace = value => win32.toNamespacedPath(value).toLowerCase();
     const existing = new Set([prefix, home, sibling].map(namespace));
     const writes = [], violations = [];
+    function nativeRealpath(value) {
+      if (namespace(value) === namespace(win32.join(prefix, 'escape'))) return win32.toNamespacedPath(home);
+      if (existing.has(namespace(value))) return value;
+      throw Object.assign(new Error('missing fixture path'), { code: 'ENOENT' });
+    }
     const fs = {
       promises: {},
       openSync: () => 1,
       appendFileSync: (_fd, message) => violations.push(message),
       writeFileSync: value => writes.push(value),
       realpathSync(value) {
-        if (namespace(value) === namespace(win32.join(prefix, 'escape'))) return win32.toNamespacedPath(home);
-        if (existing.has(namespace(value))) return value;
-        throw Object.assign(new Error('missing fixture path'), { code: 'ENOENT' });
+        // Node 20's JS realpath can lstat a namespaced drive as "C:" and fail.
+        if (value.startsWith('\\\\?\\')) throw Object.assign(new Error('lstat drive fixture'), { code: 'EISDIR' });
+        return nativeRealpath(value);
       },
     };
+    fs.realpathSync.native = nativeRealpath;
     runInNewContext(readFileSync(guard, 'utf8'), {
       require: name => ({ 'node:fs': fs, 'node:path': win32,
         'node:module': { syncBuiltinESMExports() {} }, 'node:url': { fileURLToPath } })[name],

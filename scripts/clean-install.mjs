@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFile
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyBuiltCheckout } from './clean-install-copy.mjs';
 
 // Run before installing workspace dependencies: npm run test:clean-install.
 // All npm lifecycle scripts remain enabled, including in the global install.
@@ -14,7 +15,7 @@ const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, 'Run through npm run test:clean-install');
 const windows = process.platform === 'win32';
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-clean-install-')));
-const paths = Object.fromEntries(['home', 'prefix', 'cache', 'tmp', 'work', 'artifacts', 'config', 'node-bin']
+const paths = Object.fromEntries(['home', 'prefix', 'cache', 'tmp', 'work', 'artifacts', 'config', 'node-bin', 'checkout']
   .map((name) => [name, join(root, name)]));
 for (const path of Object.values(paths)) mkdirSync(path);
 // Prisma's macOS tooling ignores XDG_CONFIG_HOME. Redirect its Library tree
@@ -148,8 +149,17 @@ try {
   untouched('npm ci (source checkout)');
   run('Build all workspaces', process.execPath, [npmCli, 'run', 'build']);
   untouched('Build');
-  // The original side effect only appeared when dist already existed.
-  run('npm ci (built checkout)', process.execPath, [npmCli, 'ci']);
+  // Keep dist/schema output to exercise first-use seeding, but install into new
+  // dependency paths so no earlier build can retain a Windows DLL handle there.
+  copyBuiltCheckout(repository, paths.checkout);
+  for (const artifact of ['packages/bellox/dist/index.mjs', 'packages/bellox/vendor/server/prisma/schema.prisma',
+    'packages/happyherd-server-self-host/prisma/schema.prisma']) {
+    assert.ok(existsSync(join(paths.checkout, artifact)), `built checkout must retain ${artifact}`);
+  }
+  assert.ok(!existsSync(join(paths.checkout, 'node_modules')), 'built copy must start without dependencies');
+  // A built checkout has three workspace generators sharing the hoisted Prisma
+  // engine. Foreground scripts serialize them; no download/rename retry is used.
+  run('npm ci (built checkout)', process.execPath, [npmCli, 'ci', '--foreground-scripts'], { cwd: paths.checkout });
   untouched('npm ci (built checkout)');
   const pack = JSON.parse(run('Pack bellox', process.execPath, [npmCli, 'pack', '--workspace', 'bellox',
     '--json', '--foreground-scripts=false', '--pack-destination', paths.artifacts]));

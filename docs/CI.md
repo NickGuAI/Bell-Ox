@@ -112,7 +112,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Blocked engine downloads fail with a recovery command, then installation succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
+| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Blocked engine downloads fail with a recovery command, then installation succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -360,9 +360,9 @@ the Node 20 matrix entry does not imply upstream security support. See the
 ## Clean installation and first use
 
 ```text
-npm ci → build → npm ci again → pack → global install → home unchanged
-                              └→ blocked engine download → fail with recovery command
-                                 restore engine access → repeat install → success
+npm ci → build → fresh built copy → npm ci → pack → global install → home unchanged
+                                                 └→ blocked engine download → fail with recovery command
+                                                    restore engine access → repeat install → success
 --version → home unchanged
 --help → seed missing guides → doctor → only ~/.bellox writes → uninstall
 ```
@@ -372,9 +372,15 @@ runners with Node 26. It is required by `CI required`; no existing check is
 removed. Run it locally with `npm run test:clean-install` before installing
 workspace dependencies. It uses only Node built-ins and npm.
 
-Both installs run lifecycle scripts. The second `npm ci` covers a clone whose
-`dist` already exists, where the previous guide-seeding postinstall could write
-to the user's real home. Installation now only prepares package-local tools and
+Both installs run lifecycle scripts. The second `npm ci` uses a fresh copy of
+the built checkout, retaining `dist` and server schemas but excluding every
+`node_modules` directory and Git metadata. Earlier children cannot hold engine
+DLLs in this new installation tree. It uses `--foreground-scripts` to run the
+workspace lifecycle scripts sequentially: after a build, three workspaces
+generate Prisma clients through the same installed engine, and concurrent
+generation can collide on Windows. No install retry or process-wide kill is
+used. The built outputs still cover the previous guide-seeding postinstall,
+which could write to the user's real home. Installation only prepares package-local tools and
 the server. Normal CLI entry seeds missing shared guides; `--version` remains
 read-only, and existing guides are preserved. Deferring seeding to CLI use also
 keeps a real global install from creating application state before first use.
@@ -408,7 +414,8 @@ It checks that the fixture home matches its baseline after each install and
 version query, then verifies help, account-free doctor, seeded guides and no login.
 A Node preload guard rejects and records writes outside the allowed locations,
 including promise APIs and symbolic-link escapes. On Windows it compares both
-allowed roots and write paths in the same long-path namespace, including npm's
+allowed roots and write paths in the same long-path namespace, using native
+realpath resolution to support Node 20 as well as newer versions, including npm's
 `prefix/node_modules` layout; this does not grant writes to the fixture home.
 During the CLI checks only
 `~/.bellox` is writable through those APIs; home and working-directory snapshots

@@ -8,7 +8,9 @@ const path = require('node:path');
 const { syncBuiltinESMExports } = require('node:module');
 const { fileURLToPath } = require('node:url');
 
-const realpath = fs.realpathSync;
+// Node 20's JS realpath mishandles extended-length drive roots. The native
+// Windows implementation accepts them and still resolves junctions/symlinks.
+const realpath = process.platform === 'win32' ? fs.realpathSync.native : fs.realpathSync;
 const append = fs.appendFileSync;
 const log = fs.openSync(process.env.BELLOX_WRITE_LOG, 'a');
 
