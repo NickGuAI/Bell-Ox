@@ -1,6 +1,7 @@
 """Offline tests for the runtime watcher and its Node bridge contract."""
 
 import copy
+from contextlib import redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import watch_runtime as runtime
@@ -51,6 +53,8 @@ class FakeBridge:
         if method == "snapshot":
             return copy.deepcopy(self.snapshot)
         if method == "schedule":
+            if self.snapshot["hub"] is None:
+                return copy.deepcopy(self.snapshot)
             return {"scheduled": True, "id": "fixture-hub-watch"}
         if method == "send":
             key = params["sessionId"], params["messageId"]
@@ -93,6 +97,77 @@ class RuntimeWatchTests(unittest.TestCase):
 
     def state(self):
         return json.loads(next(self.folder.glob("*.json")).read_text())
+
+    def test_no_hub_is_a_successful_noop_without_a_journal(self):
+        for reason in ("not-created", "incomplete"):
+            with self.subTest(reason=reason):
+                self.fake.snapshot = {"hub": None, "reason": reason}
+                self.fake.calls.clear()
+                output = io.StringIO()
+                with patch.object(runtime, "Bridge", return_value=self.fake), redirect_stdout(output):
+                    status = runtime.main(["--state-dir", str(self.folder)])
+                self.assertEqual(status, 0)
+                summary = json.loads(output.getvalue())["result"]
+                self.assertEqual({key: value for key, value in summary.items() if key != "message"}, {
+                    "sent": 0, "posted": 0, "pending": 0, "ignored": [], "errors": [],
+                    "skipped": "no-hub", "reason": reason,
+                })
+                self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                self.assertEqual(self.fake.calls, [("snapshot", {})])
+                self.assertEqual(list(self.folder.glob("*.json")), [])
+
+    def test_no_hub_preserves_pending_journal_then_ready_hub_resumes(self):
+        self.fake.auto_answer = False
+        self.assertEqual(self.run_watch()["pending"], 1)
+        journal = next(self.folder.glob("*.json"))
+        original_bytes = journal.read_bytes()
+        ready_snapshot = self.fake.snapshot
+        for reason in ("not-created", "incomplete"):
+            with self.subTest(reason=reason):
+                self.fake.snapshot = {"hub": None, "reason": reason}
+                self.fake.calls.clear()
+                with patch.object(runtime, "read_json", side_effect=AssertionError("No journal read")), \
+                        patch.object(runtime, "write_json", side_effect=AssertionError("No journal write")):
+                    summary = self.run_watch()
+                self.assertEqual((summary["skipped"], summary["reason"], summary["errors"]),
+                                 ("no-hub", reason, []))
+                self.assertEqual(self.fake.calls, [("snapshot", {})])
+                self.assertEqual(journal.read_bytes(), original_bytes)
+        self.fake.snapshot = ready_snapshot
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(len(self.fake.replies), 1)
+
+    def test_no_hub_schedule_is_a_successful_noop_and_preserves_pending_work(self):
+        self.fake.auto_answer = False
+        self.assertEqual(self.run_watch()["pending"], 1)
+        journal = next(self.folder.glob("*.json"))
+        original_bytes = journal.read_bytes()
+        ready_snapshot = self.fake.snapshot
+        for reason in ("not-created", "incomplete"):
+            with self.subTest(reason=reason):
+                self.fake.snapshot = {"hub": None, "reason": reason}
+                self.fake.calls.clear()
+                output = io.StringIO()
+                with patch.object(runtime, "Bridge", return_value=self.fake), redirect_stdout(output), \
+                        patch.object(runtime, "read_json", side_effect=AssertionError("No journal read")), \
+                        patch.object(runtime, "write_json", side_effect=AssertionError("No journal write")):
+                    status = runtime.main(["--state-dir", str(self.folder), "--schedule"])
+                self.assertEqual(status, 0)
+                summary = json.loads(output.getvalue())["result"]
+                self.assertEqual({key: value for key, value in summary.items() if key != "message"}, {
+                    "sent": 0, "posted": 0, "pending": 0, "ignored": [], "errors": [],
+                    "skipped": "no-hub", "reason": reason,
+                })
+                self.assertTrue(summary["message"].startswith("No Hub yet; "))
+                self.assertEqual(self.fake.calls, [("schedule", {})])
+                self.assertEqual(journal.read_bytes(), original_bytes)
+        self.fake.snapshot = ready_snapshot
+        self.fake.answer()
+        self.assertEqual(self.run_watch()["posted"], 1)
+        self.assertEqual(len(self.fake.deliveries), 1)
+        self.assertEqual(len(self.fake.replies), 1)
 
     def test_allowed_comment_uses_record_route_and_replies_in_same_thread_once(self):
         summary = self.run_watch()

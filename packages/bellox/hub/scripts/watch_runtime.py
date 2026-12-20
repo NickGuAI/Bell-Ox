@@ -86,8 +86,19 @@ def prompt(post, token):
             "Comment:\n" + (post.get("content") or ""))
 
 
+def no_hub_summary(reason):
+    if reason not in ("not-created", "incomplete"):
+        raise WatchError("Invalid Hub record")
+    message = ("No Hub yet; create and fill the Hub before watching." if reason == "not-created"
+               else "No Hub yet; finish filling the Hub before watching.")
+    return {"sent": 0, "posted": 0, "pending": 0, "ignored": [], "errors": [],
+            "skipped": "no-hub", "reason": reason, "message": message}
+
+
 def watch(snapshot, folder, rpc):
     hub = snapshot["hub"]
+    if hub is None:
+        return no_hub_summary(snapshot.get("reason"))
     if not isinstance(hub.get("id"), str) or not hub["id"]:
         raise WatchError("Invalid Hub record")
     document = snapshot["document"]
@@ -231,7 +242,10 @@ def run(folder, rpc, schedule=False):
                         "skipped": "already-running"}
             os.chmod(folder / "watch.lock", 0o600)
             if schedule:
-                return rpc("schedule", {})
+                result = rpc("schedule", {})
+                if isinstance(result, dict) and "hub" in result and result["hub"] is None:
+                    return no_hub_summary(result.get("reason"))
+                return result
             return watch(rpc("snapshot", {}), folder, rpc)
 
 

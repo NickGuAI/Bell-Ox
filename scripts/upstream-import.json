@@ -609,7 +609,7 @@
       },
       {
         "path": "packages/bellox/hub/scripts/watch_runtime.py",
-        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal."
+        "reason": "Add the Hub watch runtime using the existing watcher lock, parsers and atomic state, with per-comment session/reply correlation and retry journal. Report a no-Hub pass without altering pending journal state, including schedule mode."
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_comments.py",
@@ -617,7 +617,7 @@
       },
       {
         "path": "packages/bellox/hub/tests/test_watch_runtime.py",
-        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins."
+        "reason": "Prove allowed-author routing, pending answers, uncertain writes, duplicate prevention and shared locks with offline stand-ins. Prove absent/incomplete Hub no-ops preserve pending journal bytes and resume later."
       },
       {
         "path": "packages/bellox/memory/.npmignore",
@@ -1121,11 +1121,11 @@
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.test.ts",
-        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures."
+        "reason": "Exercise the actual Python bridge and stand-in Google/provider path, denial audit, duplicate prevention and command failures. Check the shared Hub readiness gate and active PM owner records before routing."
       },
       {
         "path": "packages/bellox/src/commands/hubWatch.ts",
-        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration."
+        "reason": "Wire Hub watch to shared owner commands, Google adapter, durable Python pass and automation registration. Consume readHub(home) directly; absent or incomplete Hubs are reported without calls or schedule creation."
       },
       {
         "path": "packages/bellox/src/commands/hubWatchRuntime.test.ts",

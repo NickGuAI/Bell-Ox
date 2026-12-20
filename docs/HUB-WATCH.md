@@ -6,6 +6,12 @@ answers in the original threads. Use `bellox hub watch --json` to ensure one
 automation that repeats that pass every minute. Manage it with the existing
 `bellox automation` commands; its tag is `bellox-hub-watch`.
 
+If the shared Hub reader returns no record or `filled: false`, the command
+reports "No Hub yet" with `skipped: "no-hub"` and exits successfully. It reads
+no authors or PM roster, makes no Google/session calls and creates no schedule.
+Existing reply journals stay untouched, ready to resume once the Hub is complete.
+The notice also goes to stderr so an existing automation keeps it in its history.
+
 The watcher uses the saved Hub, the README's allowed-author display names and
 the registered project managers. Its first pass includes existing open
 comments that it has not processed before. Resolved threads and deleted posts
@@ -43,19 +49,20 @@ Python 3.9 or newer (`python3`, or the executable named by `BELLOX_PYTHON`).
 
 ## Shared reader boundary
 
-Hub and access commands own the Hub and allowed-author readers; PM commands own
-the project-manager reader. The watch adapter consumes the Hub/access JSON
-commands and the shared PM reader, without another reader or writer of their files:
+The Hub and PM owners supply their shared readers. The watch adapter consumes
+them directly, without another reader or writer of their files. The allowed-author
+reader is still being integrated; its owner command is the temporary boundary:
 
 | Owner boundary | Fields consumed |
 | --- | --- |
-| `bellox hub show --json` | `id`, `account` |
+| `readHub(home)` from `google/hub` | `undefined`, or `{ id, account, filled }`; only a filled Hub is watched |
 | `bellox access list --json` | `authors`: array of allowed display names |
 | `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`; only the selected Hub/account is routed |
 
-The single adapter validates these fields before any dispatch. Missing setup,
-invalid records or two managers claiming one tab fail the pass. The shared
-command implementations must be installed before using the watcher.
+The single adapter validates these fields before any dispatch. Invalid records
+or two active managers claiming one tab fail the pass. The PM reader excludes
+creating, removing and removed records. The shared reader and command
+implementations must be installed before using the watcher.
 
 ## Legacy per-tab helper
 

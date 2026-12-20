@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGwscli } from '@/google/gwscli';
+import { writeProjectManager } from '@/pm/records';
 import { ensureHubWatchAutomation } from './hubWatchRuntime';
-import { handleHubWatchCommand, HUB_WATCH_HELP, hubWatchMethods, runHubWatchDriver, type HubWatchDependencies } from './hubWatch';
+import { handleHubWatchCommand, HUB_WATCH_HELP, hubWatchMethods, hubWatchReaders, runHubWatchDriver, type HubWatchDependencies } from './hubWatch';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -47,7 +48,7 @@ async function fixture() {
   ] }));
   const deps: HubWatchDependencies = {
     readers: {
-      readHub: vi.fn(async () => ({ id: 'hub-fixture', account: 'owner@example.invalid' })),
+      readHub: vi.fn(async () => ({ id: 'hub-fixture', account: 'owner@example.invalid', filled: true })),
       readAllowedAuthors: vi.fn(async () => ['Owner']),
       readProjectManagers: vi.fn(async () => [{ id: 'pm-fixture', sessionId: 'session-fixture', hubTabId: 'tab-project',
         hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture' }]),
@@ -138,6 +139,52 @@ describe('Hub watch command and runtime bridge', () => {
     ];
     await expect(hubWatchMethods(home, deps)('snapshot', {})).resolves.toMatchObject({ projectManagers: [] });
     expect(deps.send).not.toHaveBeenCalled();
+  });
+
+  it('routes through the shared PM reader and excludes every inactive lifecycle state', async () => {
+    const { home, deps } = await fixture();
+    for (const status of ['active', 'creating', 'removing', 'removed'] as const) {
+      const id = `project-${status}`;
+      await writeProjectManager(home, {
+        schemaVersion: 1, id, projectId: id, projectName: 'Fixture Project',
+        sessionId: `session-${status}`, provider: 'codex', path: home, memoryRoleId: id,
+        hubAccount: 'owner@example.invalid', hubDocumentId: 'hub-fixture', hubTabId: 'tab-project',
+        hubTabUrl: 'https://example.invalid/hub', status,
+        createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+      });
+    }
+    deps.readers.readProjectManagers = hubWatchReaders.readProjectManagers;
+    await expect(runHubWatchDriver(home, true, hubWatchMethods(home, deps))).resolves.toMatchObject({
+      sent: 1, posted: 1, pending: 0, errors: [],
+    });
+    expect(deps.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: 'session-active' }));
+  });
+
+  it.each([
+    [undefined, 'not-created'],
+    [{ id: 'hub-fixture', account: 'owner@example.invalid', filled: false }, 'incomplete'],
+  ] as const)('reports an unavailable Hub without reading authors/PMs or doing external work (%s)', async (saved, reason) => {
+    const { home, deps } = await fixture();
+    deps.readers.readHub = vi.fn(async () => saved);
+    deps.google = vi.fn(deps.google);
+    deps.schedule = vi.fn();
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const audit = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const run = (folder: string, once: boolean) => runHubWatchDriver(folder, once, hubWatchMethods(folder, deps));
+    for (const args of [['--once', '--json'], ['--json']]) {
+      expect(await handleHubWatchCommand(args, home, run)).toBe(0);
+      expect(JSON.parse(output.mock.calls.at(-1)![0])).toMatchObject({
+        sent: 0, posted: 0, pending: 0, skipped: 'no-hub', reason,
+        message: expect.stringContaining('No Hub yet'),
+      });
+      expect(audit).toHaveBeenLastCalledWith(expect.stringContaining('No Hub yet'));
+    }
+    expect(deps.readers.readAllowedAuthors).not.toHaveBeenCalled();
+    expect(deps.readers.readProjectManagers).not.toHaveBeenCalled();
+    expect(deps.google).not.toHaveBeenCalled();
+    expect(deps.send).not.toHaveBeenCalled();
+    expect(deps.inspect).not.toHaveBeenCalled();
+    expect(deps.schedule).not.toHaveBeenCalled();
   });
 
   it('shows local help and rejects unsupported flags without running the watcher', async () => {

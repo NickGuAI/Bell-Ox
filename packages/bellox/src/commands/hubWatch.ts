@@ -21,12 +21,13 @@ Usage:
 
 Requires a saved Hub, its allowed-authors list, and project managers with Hub
 tabs. Uses Python 3.9 or later and the existing comment watcher on Linux/macOS.
+If the Hub is absent or its copy is incomplete, nothing runs until it is ready.
 Only allowed authors reach agents. Answers go back to the same comment thread.
 The watcher asks each manager for a marked answer and posts it itself; the
 manager must not also post a reply. Incomplete answers remain pending.
 `;
 
-const hubSchema = z.object({ id: z.string().min(1), account: z.string().min(1) });
+const hubSchema = z.object({ id: z.string().min(1), account: z.string().min(1), filled: z.boolean() });
 const managerSchema = z.object({
   id: z.string().min(1), sessionId: z.string().min(1), hubTabId: z.string().min(1),
   hubAccount: z.string().min(1), hubDocumentId: z.string().min(1),
@@ -37,8 +38,8 @@ export interface HubWatchReaders {
   readProjectManagers(home: string): Promise<unknown>;
 }
 
-// Hub/access commands call their owner readers; PM records expose their shared
-// reader directly. No second reader of google/hub.json or pm/*.json lives here.
+// Access still uses its owner command while its shared reader is being wired.
+// No second reader of google/hub.json or pm/*.json lives here.
 async function ownerCommand(home: string, args: string[]): Promise<unknown> {
   const { stdout } = await promisify(execFile)(process.execPath, [join(packageRoot(), 'bin', 'bellox.mjs'), ...args, '--json'], {
     env: { ...process.env, BELLOX_HOME_DIR: home }, timeout: 15_000, maxBuffer: 8 * 1024 * 1024,
@@ -47,7 +48,12 @@ async function ownerCommand(home: string, args: string[]): Promise<unknown> {
 }
 
 export const hubWatchReaders: HubWatchReaders = {
-  readHub: (home) => ownerCommand(home, ['hub', 'show']),
+  readHub: async (home) => {
+    const hub = await import(pathToFileURL(join(packageRoot(), 'dist', 'google', 'hub.js')).href) as {
+      readHub(home: string): Promise<unknown>;
+    };
+    return hub.readHub(home);
+  },
   readAllowedAuthors: async (home) => (await ownerCommand(home, ['access', 'list']) as { authors: unknown }).authors,
   readProjectManagers: async (home) => {
     // The PM module is separately built and shipped by its owner. Loading it
@@ -77,9 +83,14 @@ export function hubWatchMethods(home: string, deps: HubWatchDependencies = depen
   let google: Gwscli | undefined;
   let hubId: string | undefined;
   return async (method: string, params: unknown): Promise<unknown> => {
-    if (method === 'schedule') return deps.schedule(home);
-    if (method === 'snapshot') {
-      const hub = hubSchema.parse(await deps.readers.readHub(home));
+    if (method === 'snapshot' || method === 'schedule') {
+      google = undefined;
+      hubId = undefined;
+      const savedHub = await deps.readers.readHub(home);
+      if (savedHub === undefined) return { hub: null, reason: 'not-created' };
+      const hub = hubSchema.parse(savedHub);
+      if (!hub.filled) return { hub: null, reason: 'incomplete' };
+      if (method === 'schedule') return deps.schedule(home);
       const allowedAuthors = z.array(z.string().min(1)).parse(await deps.readers.readAllowedAuthors(home));
       const projectManagers = z.array(managerSchema).parse(await deps.readers.readProjectManagers(home))
         .filter(pm => pm.hubDocumentId === hub.id && pm.hubAccount.toLowerCase() === hub.account.toLowerCase());
@@ -152,10 +163,13 @@ export async function handleHubWatchCommand(args: string[], home = configuration
     const { values } = parseArgs({ args, options: { once: { type: 'boolean' }, json: { type: 'boolean' } } });
     const result = await run(home, values.once === true);
     console.log(JSON.stringify(result, null, json ? undefined : 2));
-    const { ignored, errors } = (result as { ignored?: unknown[]; errors?: unknown[] } | null) ?? {};
+    const { ignored, errors, skipped, message: notice } = (result as {
+      ignored?: unknown[]; errors?: unknown[]; skipped?: unknown; message?: unknown;
+    } | null) ?? {};
     // Exec automations retain stderr in their history and discard stdout.
     // Audit identifiers/reasons only, never comment or answer text.
     if (ignored?.length || errors?.length) console.error(JSON.stringify({ ignored, errors }));
+    if (skipped === 'no-hub' && typeof notice === 'string') console.error(notice);
     return Array.isArray(errors) && errors.length > 0 ? 1 : 0;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Hub watcher failed.';
