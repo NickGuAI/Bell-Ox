@@ -194,6 +194,8 @@ describe('drive', () => {
     expect(await calls()).toEqual([]);
   });
 
+  // This starts the built CLI; Windows runner load can make process startup
+  // exceed the ordinary five-second unit-test budget.
   it('documents both actions in the built help and the shared guide, and no guidance names context-folder', async () => {
     const result = spawnSync(process.execPath, [cli, 'drive', '--help'], {
       env: { ...process.env, HOME: directory, BELLOX_HOME_DIR: home }, encoding: 'utf8',
@@ -215,5 +217,5 @@ describe('drive', () => {
       ...credentials, '../../../../docs/CREDENTIALS.md']) {
       expect(await read(file), file).not.toContain('context-folder');
     }
-  });
+  }, process.platform === 'win32' ? 15_000 : 5_000);
 });

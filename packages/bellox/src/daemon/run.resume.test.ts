@@ -477,6 +477,12 @@ describe('daemon session continuity', () => {
     initialMachineMetadata.cliAvailability = defaultCLIAvailability;
     originalCodexHome = process.env.CODEX_HOME;
     process.env.CODEX_HOME = '/ambient/wrong-provider-home';
+    // Saved fixture PIDs are not host processes. The real saved-PID conflict
+    // guard calls process.kill(pid, 0), independently of processStatus, and a
+    // runner may happen to own that PID. Tests of live PIDs override this probe.
+    vi.spyOn(process, 'kill').mockImplementation(() => {
+      throw Object.assign(new Error('No such fixture process'), { code: 'ESRCH' });
+    });
     vi.spyOn(process, 'on').mockImplementation((() => process) as typeof process.on);
     vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
   });
@@ -1545,7 +1551,7 @@ describe('daemon session continuity', () => {
     }
   });
 
-  it('waits and accepts a fresh limit after recovery for a persistent heartbeat session', async () => {
+  it.each(['group', 'child'] as const)('waits and accepts a fresh limit after recovery for a persistent heartbeat session (%s kill)', async (killMode) => {
     const root = await mkdtemp(join(tmpdir(), 'daemon-new-limit-'));
     temporaryDirectories.push(root);
     const originalHome = configuration.happyHomeDir;
@@ -1563,10 +1569,16 @@ describe('daemon session continuity', () => {
       }, { paths, now: 1 });
       mocks.rotateProviderSessionAfterLimit.mockImplementation(rotation.rotateProviderSessionAfterLimit);
       vi.spyOn(process, 'kill').mockImplementation(((pid: number) => {
+        // Force the Windows-style child fallback on POSIX as well.
+        if (pid < 0 && killMode === 'child') throw Object.assign(new Error('No fixture process group'), { code: 'ESRCH' });
         mocks.exitedPids.add(Math.abs(pid));
         return true;
       }) as typeof process.kill);
       const { sessionId, metadata, encryption, control } = await localMessagingFixture();
+      // Windows signals the child directly; model its exit just as the group
+      // signal above does, so the real rotation can finish stopping it.
+      const childKill = vi.fn(() => { mocks.exitedPids.add(4321); return true; });
+      mocks.spawnHappyHerdCLI.mockReturnValue({ pid: 4321, kill: childKill, on: vi.fn() });
       const bound = { ...metadata, providerAccount: 'one', providerAccountId: account.id, providerAccountCredentialVersion: account.credentialVersion };
       control.onHappyHerdSessionWebhook(sessionId, { ...bound, hostPid: 7331 }, encryption);
       await mocks.heartbeatDependencies!.postMessage({ id: sessionId }, { automationId: 'heartbeat', text: 'heartbeat' });
@@ -1580,12 +1592,24 @@ describe('daemon session continuity', () => {
       expect(control.onProviderLimited(notice)).toBe(true);
       expect(mocks.rotateProviderSessionAfterLimit).toHaveBeenCalledOnce();
       await store.resetCredentialAccountCooldown('codex', 'one', paths, { id: account.id, credentialVersion: account.credentialVersion });
+      const recovered = quotaCancellation(sessionId);
       mocks.credentialOptions!.onCooldownReset!('codex');
       await vi.waitFor(() => expect(mocks.spawnHappyHerdCLI).toHaveBeenCalledOnce());
       control.onHappyHerdSessionWebhook(sessionId, { ...bound, hostPid: 4321, spawnSettings: codexAdvertisedDefaultSettings }, encryption);
+      // Registration precedes the continuation and durable removal of the old
+      // wait. Finish that recovery before delivering the next limit incident.
+      await recovered;
+      expect(mocks.postSessionTask).toHaveBeenCalledOnce();
+      expect(JSON.parse(readFileSync(join(root, 'provider-account-waits.json'), 'utf8'))).toHaveLength(0);
       expect(control.onProviderLimited(notice)).toBe(false);
       expect(control.onProviderLimited({ ...notice, sourcePid: 4321 })).toBe(true);
       await vi.waitFor(() => expect(mocks.rotateProviderSessionAfterLimit).toHaveBeenCalledTimes(2));
+      // The call is recorded before its async credential update writes the new
+      // wait. Await that operation before asserting the persisted incident ID.
+      await expect(mocks.rotateProviderSessionAfterLimit.mock.results[1].value)
+        .resolves.toMatchObject({ type: 'waiting' });
+      if (process.platform === 'win32' || killMode === 'child') expect(childKill).toHaveBeenCalledWith('SIGTERM');
+      else expect(childKill).not.toHaveBeenCalled();
       await vi.waitFor(async () => {
         const waits = JSON.parse(await readFile(join(root, 'provider-account-waits.json'), 'utf8'));
         expect(waits).toHaveLength(1);
