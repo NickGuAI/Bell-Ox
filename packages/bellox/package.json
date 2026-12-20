@@ -105,7 +105,7 @@
     "test": "vitest run --project unit && node scripts/run-module-tests.mjs && node scripts/test-capability-parent-lifetime.cjs",
     "test:integration": "npm run build && vitest run --project integration-empty --project integration-plan-mode --project integration-authenticated",
     "prepublishOnly": "npm test",
-    "postinstall": "node scripts/unpack-tools.cjs && node scripts/prepare-server.cjs && node scripts/seed-shared-knowledge.cjs",
+    "postinstall": "node scripts/unpack-tools.cjs && node scripts/prepare-server.cjs",
     "lint": "eslint src scripts bin test",
     "pack:check": "node ../../scripts/pack-check.mjs",
     "prepack": "npm run build",

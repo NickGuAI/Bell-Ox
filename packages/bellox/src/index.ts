@@ -50,6 +50,7 @@ import { configuration } from './configuration'
 import { activateCredentialAccount } from './credentialPool/activate'
 import { handleArchiveCommand } from './archive/command'
 import { handleBackupCommand } from './backup/command.js'
+import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
 
 (async () => {
@@ -73,6 +74,13 @@ import { handleBackupCommand } from './backup/command.js'
   if (args[0] === 'archive') {
     process.exitCode = await handleArchiveCommand(args.slice(1))
     return
+  }
+
+  // Installation prepares package files only. Seed user-owned guidance on
+  // first CLI use, preserving the side-effect-free version probe above.
+  // The explicit guide command owns its creation receipt (and help behavior).
+  if (!(args[0] === 'commander' && args[1] === 'guide')) {
+    await ensureSharedKnowledge(configuration.happyHomeDir)
   }
 
   // If --version is passed - do not log, its likely daemon inquiring about our version

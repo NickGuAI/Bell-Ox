@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Published packages include dist. Source checkouts may install dependencies
-// before building; their first context preparation seeds the generic guides.
+// Explicit guide-repair helper, not an npm lifecycle hook. Ordinary CLI use
+// seeds missing generic guides; installation must not touch the user's home.
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 const { spawnSync } = require('node:child_process');

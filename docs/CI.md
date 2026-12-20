@@ -112,7 +112,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | – | Nothing yet. | – |
+| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-guard.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -357,6 +357,44 @@ Node 20 is end-of-life. Use a maintained LTS line for development and deployment
 the Node 20 matrix entry does not imply upstream security support. See the
 [Node.js release schedule](https://github.com/nodejs/Release#release-schedule).
 
+## Clean installation and first use
+
+```text
+npm ci → build → npm ci again → pack → global install → home unchanged
+--version → home unchanged
+--help → seed missing guides → doctor → only ~/.bellox writes → uninstall
+```
+
+The separate `clean-install` job runs on standard Linux, macOS and Windows
+runners with Node 26. It is required by `CI required`; no existing check is
+removed. Run it locally with `npm run test:clean-install` before installing
+workspace dependencies. It uses only Node built-ins and npm.
+
+Both installs run lifecycle scripts. The second `npm ci` covers a clone whose
+`dist` already exists, where the previous guide-seeding postinstall could write
+to the user's real home. Installation now only prepares package-local tools and
+the server. Normal CLI entry seeds missing shared guides; `--version` remains
+read-only, and existing guides are preserved. Deferring seeding to CLI use also
+keeps a real global install from creating application state before first use.
+
+The job uses a fresh HOME/USERPROFILE without `BELLOX_HOME_DIR`, empty npm config,
+a clean prefix and working directory, and explicit temporary npm/tool caches
+and XDG configuration (including Prisma's command tracking). On macOS, where
+Prisma ignores XDG configuration, the fixture's `Library` is a symbolic link to
+the temporary config directory; its link is part of the unchanged home baseline.
+It removes repository paths and development CLI directories from PATH and
+resolves the installed command. Optional Claude help is supplied by a fixture
+that accepts only `--help`, so no installed provider or account is used.
+It checks that the fixture home matches its baseline after each install and
+version query, then verifies help, account-free doctor, seeded guides and no login.
+A Node preload guard rejects and records writes outside the allowed locations,
+including promise APIs and symbolic-link escapes. During the CLI checks only
+`~/.bellox` is writable through those APIs; home and working-directory snapshots
+also catch unexpected files. This verifies the tested commands, not a kernel
+sandbox or arbitrary native-program behavior. Uninstall removes the package and
+shim; it does not delete the user's application data. Cleanup removes only the
+job's own temporary fixture.
+
 ## Resource guard
 
 Resource-guard tests run through `npm test` on every OS/Node matrix entry.
@@ -459,7 +497,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations, the 3 clean-install jobs, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |

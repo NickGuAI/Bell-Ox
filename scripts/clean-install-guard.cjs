@@ -1,0 +1,83 @@
+'use strict';
+
+// Test instrumentation for Node filesystem calls, not an operating-system sandbox.
+// Each child inherits this preload through NODE_OPTIONS. Native programs are not
+// intercepted, so the clean-install test also checks its home and working tree.
+const fs = require('node:fs');
+const path = require('node:path');
+const { syncBuiltinESMExports } = require('node:module');
+const { fileURLToPath } = require('node:url');
+
+const realpath = fs.realpathSync;
+const append = fs.appendFileSync;
+const log = fs.openSync(process.env.BELLOX_WRITE_LOG, 'a');
+
+function canonical(value) {
+  let current = path.resolve(value);
+  const tail = [];
+  for (;;) {
+    try {
+      const resolved = path.join(realpath(current), ...tail);
+      return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+    } catch (error) {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) throw error;
+      const parent = path.dirname(current);
+      if (parent === current) throw error;
+      tail.unshift(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+const roots = JSON.parse(process.env.BELLOX_WRITE_ROOTS).map(canonical);
+if (roots.length === 0) throw new Error('BELLOX_WRITE_ROOTS must name allowed directories');
+
+function check(value) {
+  if (typeof value === 'number' || value == null) return; // open() checked descriptors.
+  if (value instanceof URL) value = fileURLToPath(value);
+  if (Buffer.isBuffer(value)) value = value.toString();
+  if (typeof value !== 'string') return; // Let Node validate unsupported inputs.
+  const resolved = canonical(value);
+  if (roots.some(root => resolved === root || resolved.startsWith(root + path.sep))) return;
+  const message = `Filesystem write outside allowed roots: ${value}`;
+  append(log, `${message}\n`);
+  throw Object.assign(new Error(message), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+}
+
+function guarded(original, validate, promise = false) {
+  const wrapper = promise
+    ? async function (...args) { validate(args); return original.apply(this, args); }
+    : function (...args) { validate(args); return original.apply(this, args); };
+  // Retain native variants and util.promisify metadata without leaving a callable
+  // function property as a route around the same check.
+  for (const key of Reflect.ownKeys(original)) {
+    if (['name', 'length', 'prototype', 'arguments', 'caller'].includes(key)) continue;
+    const descriptor = Object.getOwnPropertyDescriptor(original, key);
+    if (typeof descriptor.value === 'function') descriptor.value = guarded(descriptor.value, validate, promise);
+    Object.defineProperty(wrapper, key, descriptor);
+  }
+  return wrapper;
+}
+
+function wrap(names, validate) {
+  for (const name of names) {
+    for (const variant of [name, name + 'Sync']) {
+      if (typeof fs[variant] === 'function') fs[variant] = guarded(fs[variant], validate);
+    }
+    if (typeof fs.promises[name] === 'function') fs.promises[name] = guarded(fs.promises[name], validate, true);
+  }
+}
+
+wrap(['appendFile', 'chmod', 'chown', 'lchmod', 'lchown', 'lutimes', 'mkdir', 'mkdtemp',
+  'rm', 'rmdir', 'truncate', 'unlink', 'utimes', 'writeFile', 'createWriteStream'], args => check(args[0]));
+wrap(['copyFile', 'cp', 'symlink'], args => check(args[1]));
+wrap(['rename', 'link'], args => { check(args[0]); check(args[1]); });
+function checkOpen(value, flags = 'r') {
+  const writes = typeof flags === 'number'
+    ? Boolean(flags & (fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_APPEND))
+    : /[wa+]/.test(flags);
+  if (writes) check(value);
+}
+wrap(['open'], args => checkOpen(args[0], args[1]));
+wrap(['createReadStream'], args => checkOpen(args[0], args[1]?.flags));
+syncBuiltinESMExports();

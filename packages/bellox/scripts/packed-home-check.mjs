@@ -172,11 +172,13 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
   const forbidden = [join(home, '.happyherd'), join(home, '.happy'), ...decoys];
   const guard = join(root, 'guard.cjs');
   const guardLog = join(root, 'guard.log');
+  const providerHelp = join(root, 'provider-help.cjs');
   const traceLog = join(home, 'subprocess-trace.log');
   const belloxHome = join(home, '.bellox');
   mkdirSync(home);
   writeFileSync(guard, guardSource);
   writeFileSync(guardLog, '');
+  writeFileSync(providerHelp, "if (!process.argv.includes('--help')) process.exit(97); console.log('Isolated provider help fixture');\n");
   writeFileSync(traceLog, '');
   const children = [];
   t.after(() => {
@@ -225,6 +227,8 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     HAPPYHERD_HOME_DIR: decoys[0],
     HAPPY_HOME_DIR: decoys[1],
     HAPPYHERD_DISABLE_CAFFEINATE: '1',
+    // Help must not discover or execute a provider installed on this machine.
+    HAPPYHERD_CLAUDE_PATH: providerHelp,
     // NODE_OPTIONS parses backslash escapes inside quoted arguments.
     NODE_OPTIONS: `--require ${JSON.stringify(guard)}`,
     BELLOX_GUARD_PATHS: JSON.stringify(forbidden),
@@ -257,21 +261,23 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
     return result;
   };
 
-  // Installation seeds generic guidance only.
-  for (const file of ['AGENTS.md', join('agentcontext', 'README.md'), join('agentcontext', 'bellox-cli.md')]) {
-    assert.ok(existsSync(join(belloxHome, file)), `installation did not seed ${file}`);
-  }
-  assert.ok(!existsSync(join(belloxHome, 'commanders')), 'installation must not create agent definitions');
-  assert.ok(!existsSync(join(belloxHome, 'access.key')), 'installation must not sign in');
+  assert.ok(!existsSync(belloxHome), 'installation must not create the BellOx home');
 
   const { version } = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
   const versionResult = run('--version');
   assert.equal(versionResult.status, 0, versionResult.stderr);
   assert.equal(versionResult.stdout.trim(), `bellox version: ${version}`);
+  assert.ok(!existsSync(belloxHome), 'a version probe must not create the BellOx home');
 
   const help = run('--help');
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /bellox daemon/);
+
+  for (const file of ['AGENTS.md', join('agentcontext', 'README.md'), join('agentcontext', 'bellox-cli.md')]) {
+    assert.ok(existsSync(join(belloxHome, file)), `first CLI use did not seed ${file}`);
+  }
+  assert.ok(!existsSync(join(belloxHome, 'commanders')), 'first CLI use must not create agent definitions');
+  assert.ok(!existsSync(join(belloxHome, 'access.key')), 'first CLI use must not sign in');
 
   const doctor = run('doctor');
   assert.equal(doctor.status, 0, doctor.stderr);
