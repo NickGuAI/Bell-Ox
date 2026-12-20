@@ -16,7 +16,7 @@ import {
 import { ApiClient } from '@/api/api';
 import { DefaultAssistantApi } from '@/api/defaultAssistant';
 import { DefaultAssistantBootstrap, hasAssistantProviderIdentity, type DefaultAssistantReceipt } from './defaultAssistant';
-import { ensureDefaultAssistantCommander } from '@/agentContext/defaultAssistant';
+import { ensureOldBlueRole } from '@/agentContext/oldBlue';
 import { TrackedSession, SessionEncryptionData } from './types';
 import { MachineMetadata, DaemonState, Metadata, type Session } from '@/api/types';
 import { HAPPYHERD_MACHINE_SESSION_PROTOCOL_VERSION } from '@happyherd/wire';
@@ -2759,7 +2759,8 @@ export async function startDaemon(): Promise<void> {
       sessions: () => Object.keys(persisted).map(localSessionFromPersistence),
       persist: persistAuthoritativeSession,
       readAuthoritative: async (session) => (await api.findSessionAuthoritative(session))?.session ?? null,
-      ensureCommander: ensureDefaultAssistantCommander,
+      // OldBlue runs with its generic role folder, not a HappyHerd Commander.
+      ensureCommander: ensureOldBlueRole,
       machineMetadata: () => machine.metadata,
       createMetadata: (commander, settings) => ({
         path: commander.workspace,

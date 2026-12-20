@@ -43,6 +43,7 @@ import { handleAutomationCommand } from './commands/automation'
 import { handleCommanderCommand } from './commands/commander'
 import { handleMemoryCommand } from './commands/memory'
 import { handleHubWatchCommand } from './commands/hubWatch'
+import { handleOldBlueCommand } from './commands/oldblue'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
 import { handleDriveCommand } from './commands/drive'
@@ -198,6 +199,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       process.exit(1)
     }
+    return;
+  } else if (subcommand === 'oldblue') {
+    process.exitCode = await handleOldBlueCommand(args.slice(1));
     return;
   } else if (subcommand === 'memory') {
     try {
@@ -841,6 +845,7 @@ ${chalk.bold('Usage:')}
   bellox grok              Start GrokBuild through ACP
   bellox dsh               Start dsh through ACP
   bellox acp               Start a generic ACP-compatible agent
+  bellox oldblue           Make sure OldBlue, this account's assistant session, runs
   bellox memory            Show and keep what OldBlue and project managers remember
   bellox hub watch         Relay allowed Hub comments and schedule the watcher
   bellox automation        Manage machine-local schedules and runs

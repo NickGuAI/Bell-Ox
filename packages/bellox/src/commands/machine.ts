@@ -174,7 +174,8 @@ HappyHerd CLI daemon providers: ${DAEMON_PROVIDERS.join(', ')}
 ensure-assistant uses the local daemon's existing machine login and reuses the
 account's persistent Assistant session. It does not require machine auth login.
 With --fresh, this machine stops and archives its old Assistant, keeping its
-history, then starts a new conversation from the current default Commander.
+history, then starts a new conversation with OldBlue's role. bellox oldblue
+ensure does the same.
 Run --fresh on the machine that owns the Assistant.
 
 The selected machine must run a native HappyHerd CLI daemon that advertises the

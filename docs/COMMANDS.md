@@ -139,7 +139,7 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and man
 | `happyherd session set-commander` | Attach a Commander to a session, or detach it. | `happyherd session set-commander <session-id> <commander-id\|none> [--json]` | Not in BellOx: Commanders stay in HappyHerd. |
 | `happyherd session set-project` | Put a session in a Project, or take it out. | `happyherd session set-project <session-id> <project-id\|none> [--json]` | As is. |
 | `happyherd session archive` | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
-| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): becomes `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role and no Commander. |
+| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): runs as `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role in `commanders/oldblue` and no Commander; `bellox session ensure-assistant` does the same. |
 
 Resource refusal exits 1 and prints the reason and measured CPU/RAM against
 their limits. `--json` returns `type: "session-refused"`, `success: false`,
@@ -301,5 +301,5 @@ These exist in the source but are not listed by `--help`.
 ## Open decisions
 
 1. **Bare `bellox`.** `happyherd` with no arguments starts a Claude session. For `bellox` the choices are the same, opening OldBlue, or printing status and help. Proposed: status and help (server, sign-in, OldBlue, Hub link, next step).
-2. **Names of new commands.** `oldblue`, `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`, the renamed `context-folder`; (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
+2. **Names of new commands.** `pm`, `hub` and `access` are proposals. The task point that builds each one settles it here first. The `memory` group is settled in [MEMORY.md](MEMORY.md), and `backup` (including `restore`) in [BACKUP.md](BACKUP.md). Task point (e) settled `drive`, the renamed `context-folder`; (f) settled `oldblue`; (m) settled `artifact`; (o) reserves `archive` for UWA. The future Drive upload form is proposed as `backup archive`.
 3. **Saved credentials without the app — settled.** Values are encrypted locally before reaching the `credentials` Sheet, with a key kept in the BellOx home. This protects Sheet-only access; it does not isolate values from a same-user local agent. See [Credentials](CREDENTIALS.md).

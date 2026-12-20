@@ -748,6 +748,14 @@
         "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
       },
       {
+        "path": "packages/bellox/src/agentContext/oldBlue.test.ts",
+        "reason": "New BellOx test of OldBlue's role folder and of the Assistant bootstrap starting OldBlue once, with a stand-in provider (task point f)."
+      },
+      {
+        "path": "packages/bellox/src/agentContext/oldBlue.ts",
+        "reason": "New BellOx module: OldBlue's generic role folder, used by the Assistant bootstrap in place of a Commander (task point f, docs/MEMORY.md)."
+      },
+      {
         "path": "packages/bellox/src/agentContext/roleMemoryScope.test.ts",
         "reason": "New BellOx test: the unchanged session loader loads only the session's own role memory, and none without a role (task point h)."
       },
@@ -1157,7 +1165,7 @@
       },
       {
         "path": "packages/bellox/src/commands/machine.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. B123: ensure-assistant's help names OldBlue's role and bellox oldblue ensure."
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
@@ -1166,6 +1174,14 @@
       {
         "path": "packages/bellox/src/commands/memory.ts",
         "reason": "New BellOx command: `bellox memory list|show|observe|reflect` (task point h, docs/MEMORY.md)."
+      },
+      {
+        "path": "packages/bellox/src/commands/oldblue.test.ts",
+        "reason": "New BellOx test of `bellox oldblue` with a stand-in daemon call (task point f)."
+      },
+      {
+        "path": "packages/bellox/src/commands/oldblue.ts",
+        "reason": "New BellOx command: `bellox oldblue ensure`, adapted from `session ensure-assistant` (task point f)."
       },
       {
         "path": "packages/bellox/src/commands/project.test.ts",
@@ -1369,11 +1385,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions. Adds the check that a fresh side chat starts without its parent's role (task point h). Isolates saved fixture PIDs from host process liveness and awaits completed recovery and durable rotation before checking a fresh limit incident. Models resumed-child exit for both group and child kill routes, and observes cancellation completion before reading atomic wait-file state. B123: the Assistant tests stub OldBlue's role, which the daemon now ensures."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. A fresh side chat, a worker or reviewer, starts without its parent's role, so it loads no memory (task point h, docs/MEMORY.md). B123: start and stop the Drive backup worker beside the automations. B123: the Assistant bootstrap ensures OldBlue's generic role folder instead of a Commander."
       },
       {
         "path": "packages/bellox/src/daemon/sessionLiveness.test.ts",
@@ -1472,12 +1488,16 @@
         "reason": "Prove built Hub watch help is local and needs no provider, Python or Google startup."
       },
       {
+        "path": "packages/bellox/src/index.oldblue.test.ts",
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+      },
+      {
         "path": "packages/bellox/src/index.sharedGuideHelp.test.ts",
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
