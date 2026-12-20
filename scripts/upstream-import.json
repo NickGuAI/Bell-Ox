@@ -1209,11 +1209,11 @@
       },
       {
         "path": "packages/bellox/src/daemon/run.preSpawn.test.ts",
-        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it."
+        "reason": "Awaits real scheduled execute promises and drains deferred reconciliation before resetting the fixture home. Preserves all cases on Linux; skips only three scheduled-recovery cases on Windows because native CI confirms EPERM during POSIX-style atomic history replacement while reconciliation reads it. B124: supplies default settings and an under-limit host sample to keep unrelated pre-spawn tests deterministic through real resource admission; asserts both fixture dependencies are used."
       },
       {
         "path": "packages/bellox/src/daemon/run.resume.test.ts",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process."
+        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md. Windows CI: Observes completed quota/terminal persistence before reading files and uses native resolved Codex-home expectations; original lifecycle assertions remain. Models exited and live saved PIDs explicitly so the real duplicate-session guard never probes an uncontrolled runner process. B124: injects deterministic under-limit sampling for guarded fresh starts in continuity tests, preserving the real admission policy and existing assertions."
       },
       {
         "path": "packages/bellox/src/daemon/run.ts",
