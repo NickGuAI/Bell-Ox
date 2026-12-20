@@ -239,6 +239,42 @@
       {
         "path": "packages/happyherd-control-agent/eslint-suppressions.json",
         "reason": "Removes the two obsolete auth.ts error-handler suppressions after replacing transport details with safe authentication errors."
+      },
+      {
+        "path": "packages/happyherd-server/sources/index.ts",
+        "reason": "Sets the default local database provider and selected data directory before importing storage and its consumers."
+      },
+      {
+        "path": "packages/happyherd-server/sources/index.defaults.spec.ts",
+        "reason": "Proves import alone does not initialize storage, local PGlite is selected before storage import, and an explicitly chosen provider is preserved."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.ts",
+        "reason": "Sends GitHub completion redirects to the configured public URL or loopback instead of a built-in hosted app."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts",
+        "reason": "Proves local and explicitly configured success/error completion destinations with fake GitHub provider responses."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.ts",
+        "reason": "Requires an explicitly configured RevenueCat project as well as its key and uses that project in entitlement requests."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts",
+        "reason": "Proves incomplete RevenueCat configuration sends no entitlement request and explicit configuration selects the requested project."
+      },
+      {
+        "path": "packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts",
+        "reason": "Proves importing GitHub connection code performs no avatar transfer and explicit account connection downloads the selected profile avatar."
+      },
+      {
+        "path": "packages/happyherd-server/sources/modules/github.defaults.spec.ts",
+        "reason": "Proves GitHub clients and webhook services remain unconstructed without complete explicit configuration, and configured services initialize."
+      },
+      {
+        "path": "packages/happyherd-server/sources/storage/files.defaults.spec.ts",
+        "reason": "Proves default local file storage constructs no MinIO client or bucket probe, and explicit S3 selection uses the chosen host and bucket."
       }
     ]
   }
