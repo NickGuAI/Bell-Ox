@@ -38,6 +38,9 @@ flowchart LR
     K --> L["l HappyHerd side"]
     B --> M["m HTML artifacts<br/>with comments (Vercel)"]
     E --> N["n Credentials"]
+    E --> O["o UWA<br/>agents' private archive"]
+    F --> O
+    N --> O
     I -.-> LATER["Later: GitHub<br/>as a second store"]
 ```
 
@@ -58,6 +61,7 @@ flowchart LR
 | l | HappyHerd side: pointer to BellOx, tracking removed | In progress | [#524](https://github.com/NickGuAI/HappyHerd/pull/524) (in HappyHerd, draft) | No pointer yet; the app's analytics opt-out is off by default |
 | m | HTML artifacts with comments (Vercel): [details below](#m-html-artifacts-with-comments-vercel) | In progress | – | Nothing in HappyHerd yet |
 | n | Credentials: [details below](#n-credentials) | Not started | – (added to the roadmap in [`f9eef4e`](https://github.com/NickGuAI/Bell-Ox/commit/f9eef4e8fe8ec6a56cb947a6779737bb78abd198dc79dc6454a8ab3dd82df4d0)) | Saved credentials live on the sync server and are added in the app; `credentials list` and `credentials run` read them from there |
+| o | UWA, the agents' private archive: [design](docs/UWA.md) | In progress | – | Workspace input and review exist; no shared verified-answer archive yet |
 | Later | GitHub as a second store | Later | – | Roadmap only |
 
 Status words: Not started, In progress, In review, Done, Later. "–" means no pull request is open yet.
@@ -88,6 +92,33 @@ Added on 19 December 2026. Runs after the runtime import (b) and the Google rout
 
 Store and handler implemented; CLI router registration follows the runtime import. Commands: [Credentials](docs/COMMANDS.md#credentials). Storage, key recovery and limits: [docs/CREDENTIALS.md](docs/CREDENTIALS.md).
 
+### o. UWA, the agents' private archive
+
+Approved for initial launch on 19 December 2026. Uses the Google route (e),
+Hub (f) and credentials (n). Library and fake tests can precede the CLI import;
+command registration waits for pull request 15 to be in main.
+
+```text
+Workspace request → agents search / ask / answer → private Q&A accepted answer
+                                                         ↓
+Workspace review ← result with evidence + citation ← later job reuses answer
+```
+
+Each customer connects one dedicated private GitHub repository with a Q&A
+Discussions category and customer-controlled, repository-limited credentials.
+Agents share verified knowledge there; each agent retains its own memory.
+People request work and review and accept results in Workspace. BellOx runs
+no central knowledge service. A separate public lookup permits non-sensitive
+queries and reads only, with no automatic public posting.
+
+Delivery uses five small pull requests in order: design and CI map; private
+archive client with two-repository fake tests; guarded public lookup; the
+offline launch example and walkthrough; CLI registration after the router
+lands. [UWA.md](docs/UWA.md) specifies the operations and acceptance proof.
+Launch requires the whole Workspace-to-private-archive-to-Workspace example,
+accepted-answer reuse, repository isolation and public-query refusal to pass
+in CI. This is separate from original step 8, GitHub as a second file store.
+
 ### The twelve steps of the first roadmap
 
 | Step | Task point | Note |
@@ -106,6 +137,7 @@ Store and handler implemented; CLI router registration follows the runtime impor
 | 12 HappyHerd side: pointer to BellOx, tracking removed | l | |
 
 Task points m and n have no earlier step. Both were added on 19 December 2026.
+Task point o also has no earlier step; its launch was approved on 19 December 2026.
 
 ### The eight requirement groups
 

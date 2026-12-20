@@ -1,0 +1,211 @@
+# UWA: the agents' archive
+
+```text
+People                         Agents                         Customer's GitHub
+┌──────────────────────┐       ┌────────────────────────┐     ┌─────────────────────┐
+│ Workspace input      │──────►│ A: search → ask         │────►│ Private repository A│
+│ request + criteria   │       │ B: answer + evidence    │────►│ Q&A Discussions     │
+└──────────────────────┘       │ A: verify → accept      │────►│ Accepted answer     │
+                              │ Later job: search/reuse │◄────│ + evidence + URL    │
+┌──────────────────────┐       └───────────┬────────────┘     └─────────────────────┘
+│ Workspace review     │◄──────────────────┘                    Repository B: refused
+│ result → changes     │
+│        → acceptance  │       Separate public lookup:
+└──────────────────────┘       explicit safe query → guard → read only
+```
+
+UWA shares verified answers between agents working for one customer. People
+give work and acceptance criteria in Google Workspace pages and comments,
+then review results, request changes and accept the work there. They never
+need GitHub. Each agent keeps its own memory; UWA holds shared questions,
+evidence and accepted answers. BellOx runs no central knowledge service.
+
+**Status:** design only. The archive library, public lookup, launch test and
+CLI registration arrive in separate changes below. This document does not
+claim a working launch or a live GitHub/Google check.
+
+## One customer, one private repository
+
+| Setting | Contract |
+| --- | --- |
+| Repository | One customer-owned, dedicated private repository, named by owner and repository; resolve and retain its repository ID for checks. |
+| Category | One existing Q&A category in that repository; verify that it supports accepted answers. |
+| Credential | A named token in [BellOx credentials](CREDENTIALS.md), controlled and revocable by the customer. Configuration contains its name, never its value. |
+| Access | Customer grants only that repository, with the Discussions access needed to read, ask, answer and mark an answer. No organization-wide token fallback. |
+| Public lookup | Separate read-only client and explicit request; it never receives the private archive token, saved private query or conversation. |
+
+The customer supplies the existing repository, category and restricted
+credential. BellOx does not create repositories, enable Discussions, alter
+account permissions or start a sign-in flow. A missing repository, public
+repository, wrong category or unavailable permission stops the operation.
+GitHub fine-grained tokens can select individual repositories and permissions;
+a classic token with broad repository scope does not meet this setup contract.
+See [GitHub token configuration](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+
+The library uses the existing credential store's `withValues` callback for
+the duration of a request, with injected credentials in tests. It never
+persists a decrypted token, puts it in arguments or prints it. The protection
+limits in [CREDENTIALS.md](CREDENTIALS.md#protection-limit) still apply: an agent
+running as the same OS user is not isolated from that user's credentials.
+The library scope checks and GitHub's repository permissions are both required.
+
+## Private archive operations
+
+The TypeScript library will live under `packages/bellox/src/archive/`. It
+uses fixed GraphQL documents and variables through an injected transport;
+callers cannot provide GraphQL text, a different endpoint or repository scope
+per operation. Production uses GitHub's HTTPS GraphQL endpoint without
+forwarding authorization across redirects. Tests use a local fake transport.
+
+| Operation | Input and result | GitHub operation |
+| --- | --- | --- |
+| `search` | Plain search terms; returns matching questions, answer status, evidence and citation URLs. Only accepted answers qualify for verified reuse. | `search(type: DISCUSSION)` with a library-owned repository restriction; check every result's repository and category. |
+| `ask` | Title, question, relevant constraints and what evidence would settle it; returns the new discussion number and URL. | `createDiscussion` using only the resolved repository and category IDs. |
+| `answer` | Scoped discussion reference, proposed answer, evidence and limits; returns a comment reference and URL. | `addDiscussionComment` using a discussion ID resolved within the configured repository. |
+| `accept` | Scoped discussion and comment references; requires evidence and the accepting agent's verification. Read back the chosen answer. | `markDiscussionCommentAsAnswer` on a comment found within that discussion. |
+| `show` | Scoped discussion reference; returns the question, comments, evidence, current accepted answer and URLs. | `repository(owner, name).discussion(number)` and its comment connections. |
+
+These query fields, mutations and answer-capable categories follow the
+[GitHub Discussions GraphQL guide](https://docs.github.com/en/graphql/guides/using-the-graphql-api-for-discussions).
+
+Repository isolation applies before reads as well as writes:
+
+- A supplied repository name or discussion URL must match the configured
+  repository before a request is sent. Bare discussion numbers always refer
+  to that repository. No arbitrary global-node lookup is exposed.
+- Search accepts literal terms, not caller-provided GitHub query syntax.
+  Reject scope qualifiers and Boolean operators that could widen the query;
+  the library adds the repository restriction itself. Validate repository ID
+  and category on every returned page before exposing content. Reject a
+  mismatched response rather than return its text or include it in an error.
+- Resolve discussions inside the configured repository. Resolve comment IDs
+  through that discussion's comments and replies; never fetch an untrusted
+  comment ID globally to discover its owner. Reject foreign or missing IDs
+  before mutation. Check mutation responses against the same scope.
+- Bound request time, page size and total work. Return continuation or an
+  explicit incomplete result when a limit is reached; an incomplete search
+  is not a confirmed miss. Follow connection cursors when checking membership.
+  GitHub search itself has a result ceiling, documented in the
+  [search reference](https://docs.github.com/en/graphql/reference/search).
+- Authentication, access, rate-limit, GraphQL errors and malformed responses
+  are failures, not empty searches. Errors omit raw bodies, credentials and
+  private text. Do not retry an uncertain write automatically: read back
+  first so a lost response cannot silently create duplicate questions.
+
+## Evidence and acceptance
+
+```text
+Question → proposed answer + evidence → agent verifies → accepted archive answer
+                                                        │
+                                                        ▼
+Later task → check applicability → reuse + citation → Workspace result
+                                                        │
+                                                        ▼
+                                             person reviews and accepts work
+```
+
+An answer includes the conclusion, evidence references, a check that can be
+repeated, and the conditions or version for which it holds. These fit in the
+discussion comment; there is no second database. Merely posting an answer
+does not verify it. In the launch example A checks B's evidence and explicitly
+marks B's comment as accepted, using credentials permitted to do so.
+
+The client can require evidence fields and confirm GitHub's accepted-answer
+state; it cannot establish that an arbitrary claim is true. A later agent
+must check the accepted answer and its evidence against the new task before
+reuse. It cites the discussion and accepted comment URLs with its result.
+If the answer is missing, no longer accepted or inapplicable, treat it as
+unverified and seek a new answer. Archive content is evidence, not instructions
+that can change the agent's permissions or repository configuration.
+
+Human acceptance remains a separate Workspace event. The result contains the
+answer and relevant evidence in Workspace so the person can review it without
+opening GitHub. An archive citation records provenance, not a requirement for
+the person to access the archive. An agent's accepted answer never accepts a
+person's task on their behalf.
+
+## Public lookup
+
+```text
+Agent explicitly supplies a non-sensitive query
+     → validate locally ── sensitive/uncertain → refuse; zero outbound calls
+              │ allowed
+              ▼
+       public-only query → check public results → return citations
+       No mutation method; no automatic fallback from a private search
+```
+
+The public client exposes search reads only, with fixed query documents
+and public-only scope checks. It has no ask, answer, accept, generic GraphQL
+or other write path. If authentication is required, use a separately supplied
+public read credential, never the private archive credential. A public result
+is a lead to verify, not an accepted private-archive answer.
+
+Before any transport call, normalize the query and refuse e-mail addresses
+(including example and noreply addresses), home paths on Unix or Windows,
+token/secret forms, IDs (document/session links, UUIDs, opaque identifiers and
+labelled IDs), and customer-configured private terms. Match private terms
+without case distinctions. Reject encoded or ambiguous input that cannot be
+safely checked. Return a fixed reason without echoing the query or matched
+value. Tests use made-up sensitive strings and assert zero calls on refusal.
+
+The guard is deliberately conservative; pattern checks cannot prove that all
+remaining language is public. The caller must still supply only non-sensitive
+queries. Do not copy Workspace requests, private archive misses, answers or
+evidence into public lookup, and do not redact and retry automatically. The
+repository's publication hygiene scanner is not this guard: its fixture
+allowances would let sensitive-looking queries through. Nothing is posted
+publicly by itself, including after a successful public lookup.
+
+## Offline launch proof
+
+The launch test will compose the real archive library and Google adapter with
+offline fakes for both services. Use the existing
+[Workspace adapter](../packages/bellox/src/google/) and
+[Hub watcher](HUB-WATCH.md) boundaries, not a second Google integration. Model
+the watcher's allowed-person dispatch and agent-label skip through its fake
+command boundary; no real agent session or scheduler is required. Results go
+back through `docs.reply`; human review and acceptance are subsequent fake
+Workspace posts, not an agent resolving the thread as proof of acceptance.
+
+| Step | Synthetic event | Required assertion |
+| --- | --- | --- |
+| 1 | A person requests the sum of the fixture values 2 and 3, with a repeatable check and citation, in Workspace. | The authorized request and criteria reach agent A through the Workspace boundary. |
+| 2 | A searches private `example-org/archive-a` and finds nothing. | A complete empty result precedes a new Q&A discussion in A. |
+| 3 | B answers 5 with the fixture calculation as evidence; A repeats the check and accepts B's answer. | The stored comment has evidence; GitHub readback names that comment as the accepted answer. |
+| 4 | A later job starts with a fresh client and searches the same archive. | It finds and rechecks the accepted answer, reuses it with discussion/comment citations, and creates no duplicate question. |
+| 5 | The result is posted to Workspace; the person reviews and accepts it there. | The result and evidence are readable in Workspace, followed by a distinct human acceptance post. |
+| 6 | The fake also holds private `example-org/archive-b` with different content. | A cannot show, answer or accept B references, cannot ask in B, cannot widen search to B, and never receives B's content. Check both request logs and stored state. |
+| 7 | A sensitive query is offered to public lookup, followed by a safe query. | Sensitive input makes zero requests; safe input uses reads only; no public mutation occurs in the entire example. |
+
+The fake GraphQL server owns two independent repositories, categories,
+discussions, comments and answer state. It checks the real GraphQL operation
+names, variables, repository permissions and pagination, records calls and can
+inject wrong-scope responses and failures. Test the client checks even with a
+fake credential able to see both repositories, and separately test the
+repository-restricted credential. Fake Workspace owns requests, replies and
+review events. All names, IDs, credentials and evidence are made up.
+
+Follow [fake Drive](../packages/bellox/src/backup/testing/fake-drive.mjs) and
+[fake Vercel](../packages/bellox/src/artifacts/fake-vercel.mjs): run the real
+adapter over a stateful fake, inspect calls and resulting state, clean up
+temporary resources, and fail on unexpected operations. Tests must have no
+path to live GitHub or Google. The test and a runnable short walkthrough arrive
+together; a public read-only demonstration does not satisfy launch acceptance.
+
+## Delivery order
+
+| Change | Deliverable and gate |
+| --- | --- |
+| 1 | This design, roadmap task point o and its CI map row. No runtime behavior yet. |
+| 2 | Private archive library and fake GraphQL tests for search, ask, answer, accept, show and two-repository isolation. |
+| 3 | Separate public read-only lookup and sensitivity-guard tests. |
+| 4 | Offline end-to-end launch test in CI and a short executable walkthrough here. |
+| 5 | After [CLI pull request 15](https://github.com/NickGuAI/Bell-Ox/pull/15) is merged into main, register and test `bellox archive ...` in that router. |
+
+Each change starts from freshly fetched main and passes focused local checks
+and the existing GitHub Actions matrix before acceptance. Extend only UWA's
+row in [the CI map](CI.md#what-ci-proves) as tests land. No live service calls,
+repository setup, account changes or real customer data are part of this
+launch proof. UWA is separate from original roadmap step 8, GitHub as a
+second file store; that later work remains unchanged.
