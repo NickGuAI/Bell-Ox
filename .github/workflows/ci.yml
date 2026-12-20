@@ -36,6 +36,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+        env:
+          # Leave capacity for the CLI subprocesses started by Windows tests.
+          VITEST_MAX_FORKS: ${{ runner.os == 'Windows' && '2' || '' }}
       - run: npm run build
       - run: npm run pack:check
         env:
