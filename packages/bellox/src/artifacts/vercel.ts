@@ -31,6 +31,8 @@ export interface Vercel {
   readonly version: string;
   /** Environment of every run: the caller's, without a project chosen by variables. */
   readonly env: NodeJS.ProcessEnv;
+  /** Working directory for checks and commands, when the caller provides an isolated context. */
+  readonly cwd?: string;
 }
 
 export interface VercelRun {
@@ -97,7 +99,7 @@ export function outputTail(run: VercelRun): string {
 
 /** Runs `vercel` without a shell. On Windows a `.cmd` shim needs cmd.exe, so only plain arguments pass. */
 export function runVercel(
-  vercel: Pick<Vercel, 'path' | 'env'>,
+  vercel: Pick<Vercel, 'path' | 'env' | 'cwd'>,
   args: readonly string[],
   options: { cwd?: string; input?: string } = {},
 ): Promise<VercelRun> {
@@ -115,7 +117,7 @@ export function runVercel(
   }
   return new Promise((resolve, reject) => {
     const child = spawn(command, argv, {
-      cwd: options.cwd,
+      cwd: options.cwd ?? vercel.cwd,
       env: vercel.env,
       stdio: 'pipe',
       windowsHide: true,
@@ -176,7 +178,7 @@ export function runFailure(run: VercelRun, what: string): VercelError {
  * Finds the user's `vercel` and checks that it is recent enough and signed in.
  * Each failure has its own code and a message that says what to do.
  */
-export async function ensureVercel(env: NodeJS.ProcessEnv = process.env): Promise<Vercel> {
+export async function ensureVercel(env: NodeJS.ProcessEnv = process.env, options: { cwd?: string } = {}): Promise<Vercel> {
   const path = findVercel(env);
   if (path === undefined) {
     throw new VercelError(
@@ -184,7 +186,7 @@ export async function ensureVercel(env: NodeJS.ProcessEnv = process.env): Promis
       'The Vercel CLI (`vercel`) is not installed or not on PATH. Install it with `npm install -g vercel@latest`, then sign in with `vercel login`.',
     );
   }
-  const checked = { path, env: vercelEnv(env) };
+  const checked = { path, env: vercelEnv(env), cwd: options.cwd };
   const versionRun = await runVercel(checked, ['--version']);
   const version = /\d+\.\d+\.\d+/.exec(`${versionRun.stdout}\n${versionRun.stderr}`)?.[0];
   if (versionRun.exitCode !== 0 || version === undefined) {
