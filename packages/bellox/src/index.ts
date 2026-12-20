@@ -46,6 +46,7 @@ import { handleHubWatchCommand } from './commands/hubWatch'
 import { handleOldBlueCommand } from './commands/oldblue'
 import { handleMachineCommand, handleSessionCommand } from './commands/machine'
 import { handleProjectCommand } from './commands/project'
+import { handleProjectManagerCommand } from './pm/command'
 import { handleDriveCommand } from './commands/drive'
 import { handleHubCommand } from './commands/hub'
 import { handleAccessCommand } from './commands/access'
@@ -252,6 +253,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
     return;
   } else if (subcommand === 'backup') {
     process.exitCode = await handleBackupCommand(args.slice(1));
+    return;
+  } else if (subcommand === 'pm') {
+    process.exitCode = await handleProjectManagerCommand(args.slice(1));
     return;
   } else if (subcommand === 'machine' || subcommand === 'session' || subcommand === 'project') {
     try {
@@ -840,6 +844,7 @@ ${chalk.bold('Usage:')}
   bellox auth              Manage authentication
   bellox machine           Discover account machines
   bellox project           List existing account Projects
+  bellox pm                Create, list, show or remove a Project's manager
   bellox drive             Show or create BellOx's folder in Google Drive
   bellox hub               Copy your Hub into that folder once, and show its link
   bellox access            Show and update who may give agents work in the Hub

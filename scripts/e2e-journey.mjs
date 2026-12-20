@@ -11,6 +11,7 @@ import { performance } from 'node:perf_hooks';
 import { delimiter, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 
 const repository = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
 assert.equal(Number(process.versions.node.split('.')[0]), 24, 'The journey requires Node 24');
@@ -19,7 +20,7 @@ const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, 'Run through npm run test:e2e');
 const startedAt = performance.now();
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-e2e-')));
-const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google']
+const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google', 'provider', 'project']
   .map(name => [name, join(root, name)]));
 for (const directory of Object.values(paths)) mkdirSync(directory);
 const belloxHome = join(paths.home, '.bellox');
@@ -67,8 +68,18 @@ if (process.platform === 'darwin') {
   symlinkSync(join(paths.config, 'Library'), join(paths.home, 'Library'));
 }
 symlinkSync(process.execPath, join(paths.bin, 'node'));
-copyFileSync(join(repository, 'packages/bellox/src/google/testing/fake-gwscli.mjs'), join(paths.bin, 'fake-gwscli.mjs'));
-writeFileSync(join(paths.bin, 'gwscli'), '#!/bin/sh\nexec node "$(dirname "$0")/fake-gwscli.mjs" "$@"\n', { mode: 0o755 });
+for (const [source, destination] of [
+  ['packages/bellox/src/google/testing/fake-gwscli.mjs', 'google/testing/fake-gwscli.mjs'],
+  ['packages/bellox/src/pm/testing/gwscli.mjs', 'pm/testing/gwscli.mjs'],
+  ['scripts/e2e-google.mjs', 'e2e-google.mjs'],
+  ['scripts/e2e-codex.mjs', 'e2e-codex.mjs'],
+]) {
+  mkdirSync(join(paths.bin, destination, '..'), { recursive: true });
+  copyFileSync(join(repository, source), join(paths.bin, destination));
+}
+for (const [command, script] of [['gwscli', 'e2e-google'], ['codex', 'e2e-codex']]) {
+  writeFileSync(join(paths.bin, command), `#!/bin/sh\nexec node "$(dirname "$0")/${script}.mjs" "$@"\n`, { mode: 0o755 });
+}
 const owner = 'owner@example.com';
 const folderType = 'application/vnd.google-apps.folder';
 const hubId = 'fixture-hub';
@@ -86,7 +97,7 @@ const tab = (tabId, title, content) => ({
 const document = (...tabs) => ({ stdout: { content: { documentId: hubId, tabs } } });
 // Human comments intentionally have no agent label. Only external Google data
 // is supplied here: the harness never seeds a PM, session or watcher record.
-const humanRequest = 'Please calculate two plus three and explain the result.';
+const humanRequest = 'Please calculate 2 + 3. I quote "Example-agent: note" here as a person.';
 const deniedRequest = 'Please answer this request from an unlisted visitor.';
 const comment = (id, author, content) => ({
   commentId: `thread-${id}`, anchorId: `anchor-${id}`, status: 'OPEN', replies: [],
@@ -122,10 +133,11 @@ const env = {
   npm_config_cache: paths.cache, npm_config_userconfig: join(paths.config, 'npmrc'),
   npm_config_globalconfig: join(paths.config, 'global-npmrc'), npm_config_update_notifier: 'false',
   npm_config_audit: 'false', npm_config_fund: 'false', CHECKPOINT_DISABLE: '1',
-  UV_THREADPOOL_SIZE: '4', GOMAXPROCS: '4', HAPPYHERD_DISABLE_CAFFEINATE: '1',
+  UV_THREADPOOL_SIZE: '2', GOMAXPROCS: '2', HAPPYHERD_DISABLE_CAFFEINATE: '1',
   NODE_OPTIONS: `--require ${JSON.stringify(processTracker)} --require ${JSON.stringify(writeGuard)}`,
   BELLOX_WRITE_ROOTS: JSON.stringify(Object.entries(paths).filter(([key]) => key !== 'home').map(([, value]) => value)),
   BELLOX_WRITE_LOG: writeLog, BELLOX_NETWORK_LOG: networkLog, FAKE_GWSCLI_DIR: paths.google,
+  BELLOX_E2E_PROVIDER: paths.provider,
 };
 const children = [];
 const cancellation = new globalThis.AbortController();
@@ -292,7 +304,8 @@ try {
   assert.ok(realpathSync(join(paths.prefix, 'bin/bellox')).startsWith(`${installed}/`));
   assert.ok(existsSync(join(installed, 'vendor/server/dist/standalone.mjs')), 'Installed bundled server is required');
   env.NODE_OPTIONS += ` --require ${JSON.stringify(networkGuard)}`;
-  env.BELLOX_WRITE_ROOTS = JSON.stringify([belloxHome, paths.tmp, paths.google]);
+  env.BELLOX_WRITE_ROOTS = JSON.stringify([belloxHome, paths.tmp, paths.google, paths.provider,
+    paths.project, join(paths.home, '.codex')]);
   assert.equal((await cli(['--version'])).trim(), `bellox version: ${readJson(join(repository, 'packages/bellox/package.json')).version}`);
   assert.ok(!existsSync(belloxHome), 'Version must not initialize a home');
   // setup currently owns only the default port. Refuse any pre-existing service.
@@ -415,12 +428,15 @@ try {
   });
   assert.deepEqual(googleCalls(), callsBeforeShow, 'Hub show must use the saved record without contacting Google');
 
+  const documentFile = join(paths.google, 'document.json');
+  writeFileSync(documentFile, JSON.stringify({ ...hubComments.stdout.content, revisionId: '1' }));
+
   assert.deepEqual(JSON.parse(await cli(['access', 'list', '--json'])), {
     authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: hubId, link: hubLink },
   });
   const readsBeforeWatch = googleCalls().length;
   assert.ok(!existsSync(join(belloxHome, 'pm')), 'No PM may be fabricated before its creation command exists');
-  assert.ok(!humanRequest.includes('-agent'), 'A simulated human must remain unmarked');
+  assert.doesNotMatch(humanRequest, /^[\w.-]+-agent:/, 'A simulated human must remain unmarked');
   const noManager = { sent: 0, posted: 0, pending: 0, ignored: [
     { commentId: 'thread-human', postId: 'post-human', reason: 'no-project-manager' },
     { commentId: 'thread-denied', postId: 'post-denied', reason: 'author-not-allowed' },
@@ -446,6 +462,45 @@ try {
   assert.ok(!existsSync(join(belloxHome, 'pm')), 'Watching must not invent a PM');
   assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Refused requests must not start a daemon');
 
+  // Bare setup a third time, with a daemon whose PATH holds no coding agent, so
+  // the missing-provider case stays deterministic beside the Codex stand-in
+  // below. Setup keeps the folder and the Hub, only reads Google, reuses the
+  // daemon, and OldBlue waits for a coding agent; nothing OldBlue-related is kept.
+  const noProvider = join(root, 'no-provider');
+  mkdirSync(noProvider);
+  symlinkSync(process.execPath, join(noProvider, 'node'));
+  const withoutProvider = { ...env, PATH: [join(paths.prefix, 'bin'), noProvider, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter) };
+  await cli(['daemon', 'start'], { env: withoutProvider });
+  const quietState = join(belloxHome, 'daemon.state.json');
+  daemonPid = readJson(quietState).pid;
+  const quietPid = daemonPid;
+  assert.ok(validPid(quietPid) && alive(quietPid));
+  await until('the daemon without a coding agent to register', async () => {
+    assert.ok(alive(quietPid), 'Daemon exited before registration');
+    const machineId = readJson(join(belloxHome, 'settings.json')).machineId;
+    if (!machineId) return false;
+    const machines = await fetch(`${settings.serverUrl}/v1/machines`, {
+      headers: { Authorization: `Bearer ${access.token}` }, signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(5000)]),
+    });
+    assert.equal(machines.status, 200, 'Setup credentials must authorize the machine catalog');
+    return (await machines.json()).some(machine => machine.id === machineId);
+  });
+  const callsBeforeThird = googleCalls().length;
+  const thirdSetup = await cli(['setup'], { code: 2 });
+  for (const line of [
+    `BellOx Drive folder: ${folderLink} (kept)`,
+    `BellOx Hub: ${hubLink} (kept as it is)`,
+    'OldBlue: waiting for a coding agent on this machine',
+    `Your BellOx Hub is ready: ${hubLink}`,
+    '- Install a coding agent, such as Codex or Claude Code, and sign in to it.',
+  ]) assert.ok(thirdSetup.includes(line), `The third setup must print: ${line}`);
+  assert.deepEqual(googleCalls().slice(callsBeforeThird).map(call => call.slice(0, 2)), [
+    ['people', 'get_user_profile'], ['drive', 'get_file_metadata'], ['people', 'get_user_profile'], ['drive', 'get_file_metadata'],
+  ], 'A repeated setup only reads Google');
+  assert.equal(readJson(quietState).pid, quietPid, 'Setup must reuse the running daemon');
+  await cli(['daemon', 'stop']);
+  await until('the daemon without a coding agent to exit', () => !alive(quietPid));
+
   await cli(['daemon', 'start']);
   const stateFile = join(belloxHome, 'daemon.state.json');
   assert.ok(existsSync(stateFile), 'Successful daemon start must persist state');
@@ -461,36 +516,150 @@ try {
     assert.equal(machines.status, 200, 'Setup credentials must authorize the machine catalog');
     return (await machines.json()).some(machine => machine.id === machineId);
   });
-  // Bare setup a third time, with the daemon running: it keeps the folder and
-  // the Hub, only reads Google, reuses the daemon, and OldBlue waits for a coding agent.
-  const callsBeforeThird = googleCalls().length;
-  const thirdSetup = await cli(['setup'], { code: 2 });
-  for (const line of [
-    `BellOx Drive folder: ${folderLink} (kept)`,
-    `BellOx Hub: ${hubLink} (kept as it is)`,
-    'OldBlue: waiting for a coding agent on this machine',
-    `Your BellOx Hub is ready: ${hubLink}`,
-    '- Install a coding agent, such as Codex or Claude Code, and sign in to it.',
-  ]) assert.ok(thirdSetup.includes(line), `The third setup must print: ${line}`);
-  assert.deepEqual(googleCalls().slice(callsBeforeThird).map(call => call.slice(0, 2)), [
-    ['people', 'get_user_profile'], ['drive', 'get_file_metadata'], ['people', 'get_user_profile'], ['drive', 'get_file_metadata'],
-  ], 'A repeated setup only reads Google');
-  assert.equal(readJson(stateFile).pid, daemonPid, 'Setup must reuse the running daemon');
   assert.match(await cli(['daemon', 'status']), /✓ Daemon is running/);
+  const project = JSON.parse(await cli(['project', 'create', '--name', 'Project A', '--json'])).project;
+  assert.equal(project.name, 'Project A');
+  const created = JSON.parse(await cli(['pm', 'create', '--project', project.id,
+    '--path', paths.project, '--provider', 'codex', '--json']));
+  assert.equal(created.type, 'pm-created');
+  assert.equal(created.created, true);
+  const pm = created.projectManager;
+  assert.equal(pm.id, project.id);
+  assert.equal(pm.memoryRoleId, project.id);
+  assert.equal(pm.projectName, project.name);
+  assert.equal(pm.hubAccount, owner);
+  assert.equal(pm.hubDocumentId, hubId);
+  assert.deepEqual(JSON.parse(await cli(['pm', 'list', '--json'])).projectManagers, [pm]);
+  const providerCalls = () => existsSync(join(paths.provider, 'calls.jsonl'))
+    ? readFileSync(join(paths.provider, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+  assert.equal(providerCalls().filter(call => call.method === 'turn/start').length, 0,
+    'PM creation must not send any task');
+  const l1Relative = `commanders/${project.id}/agentcontext/memory/0-observations.jsonl`;
+  const l1 = join(belloxHome, l1Relative);
+  const memoryBefore = readFileSync(l1, 'utf8');
+  const liveDocument = readJson(documentFile);
+  const pmTab = liveDocument.tabs.find(tab => tab.tabProperties.tabId === pm.hubTabId);
+  assert.ok(pmTab, 'The real PM command must create its Hub tab');
+  delete liveDocument.tabs.find(tab => tab.tabProperties.tabId === 't.1').documentTab.commentAnchors;
+  pmTab.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
+  writeFileSync(documentFile, JSON.stringify(liveDocument));
+  const firstPoll = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
+  assert.deepEqual(firstPoll.errors, []);
+  assert.equal(firstPoll.sent, 1);
+  assert.equal(firstPoll.posted + firstPoll.pending, 1);
+  assert.ok(firstPoll.ignored.some(item => item.postId === 'post-denied' && item.reason === 'author-not-allowed'));
+  // Read readiness, not a second send. A pending outbox is completed by the
+  // next explicit poll only after the real session exposes its assistant turn.
+  const inspected = await until('the real PM session answer', async () => {
+    assert.deepEqual(providerCalls().filter(call => call.method === 'context/rejected'), [],
+      'Codex must accept the actually delivered PM context');
+    const receipt = JSON.parse(await cli(['session', 'inspect', pm.sessionId, '--limit', '100', '--json']));
+    assert.equal(receipt.session.id, pm.sessionId);
+    assert.equal(receipt.session.projectId, project.id);
+    assert.equal(receipt.session.metadata.commanderId, project.id);
+    assert.equal(receipt.session.metadata.commanderName, 'Project A PM');
+    assert.equal(receipt.session.metadata.path, paths.project);
+    return JSON.stringify(receipt.messages).includes('2 + 3 = 5.') && receipt;
+  }, 60_000);
+  const userMessages = inspected.messages.filter(message => message.content?.role === 'user');
+  assert.equal(userMessages.length, 1, 'The intended PM session must receive exactly one user task');
+  const decodedRequest = userMessages[0].content.content.text;
+  assert.equal(typeof decodedRequest, 'string');
+  assert.equal(decodedRequest.split('\n\nComment:\n')[1]?.split('\n\n<happyherd-system>')[0], humanRequest,
+    'The decoded user message must preserve the entire unmarked human comment and its interior quote');
+  const requests = Object.values(readJson(join(watchFolder, journals[0])).requests);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].sessionId, pm.sessionId);
+  assert.equal(requests[0].pmId, project.id);
+  assert.equal(requests[0].messageId, userMessages[0].localId);
+  assert.equal(requests[0].seq, userMessages[0].seq);
+  const contexts = providerCalls().filter(call => call.method === 'context/accepted');
+  assert.equal(contexts.length, 1);
+  assert.equal(contexts[0].roleId, project.id);
+  assert.equal(contexts[0].workspace, paths.project);
+  assert.equal(contexts[0].contextPath, join(belloxHome, 'commanders', project.id, 'agentcontext'));
+  assert.equal(providerCalls().find(call => call.method === 'turn/start').threadId, contexts[0].threadId);
+  if (firstPoll.pending) {
+    const completed = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
+    assert.deepEqual(completed.errors, []);
+    assert.equal(completed.sent, 0);
+    assert.equal(completed.posted, 1);
+    assert.equal(completed.pending, 0);
+  }
+  const replies = () => readJson(documentFile).comments.find(thread => thread.commentId === 'thread-human').replies;
+  assert.equal(replies().length, 1);
+  assert.equal(replies()[0].author.me, true, 'Follow-up reads must identify the posting account');
+  assert.match(replies()[0].content, /^Project-A-PM-agent: 2 \+ 3 = 5\.\n\n\[bellox-hub:[a-f0-9]{32}:1\]$/,
+    'The actual PM answer must have one canonical leading marker');
+  const repeat = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
+  assert.deepEqual({ sent: repeat.sent, posted: repeat.posted, pending: repeat.pending, errors: repeat.errors },
+    { sent: 0, posted: 0, pending: 0, errors: [] });
+  assert.ok(repeat.ignored.some(item => item.postId === 'fixture-posted-answer' && item.reason === 'agent-reply'));
+  assert.ok(repeat.ignored.some(item => item.postId === 'post-denied' && item.reason === 'author-not-allowed'));
+  assert.equal(replies().length, 1);
+  assert.equal(providerCalls().filter(call => call.method === 'turn/start').length, 1,
+    'Neither denied authors nor the PM reply nor repeat polls may send another task');
+  assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === 'thread-denied').replies.length, 0);
+  assert.equal(readFileSync(l1, 'utf8'), memoryBefore, 'Watching does not substitute for scheduled observation');
+  const transcriptFile = join(paths.home, '.codex/sessions', `${contexts[0].threadId}.jsonl`);
+  const transcript = readFileSync(transcriptFile, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
+  const recordedTurns = transcript.filter(record => record.type === 'response_item' && record.payload.role === 'assistant');
+  assert.equal(recordedTurns.length, 1, 'Observation must use the single recorded assistant turn');
+  const turnTimestamp = recordedTurns[0].timestamp;
+  assert.equal(typeof turnTimestamp, 'string');
+  // Observe the turn's Eastern date even if the observer starts after midnight.
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(turnTimestamp));
+  await cli(['memory', 'observe', day]);
+  const memoryAfter = readFileSync(l1, 'utf8');
+  assert.notEqual(memoryAfter, memoryBefore);
+  const observation = memoryAfter.trim().split('\n').map(JSON.parse).at(-1);
+  assert.equal(observation.source, `session-observer:codex:${day}`);
+  assert.equal(observation.text, 'Answered the authorized arithmetic request: 2 + 3 = 5.');
+  assert.equal(providerCalls().filter(call => call.method === 'observer/complete').length, 1);
+  const appends = providerCalls().filter(call => call.method === 'observer/append');
+  assert.equal(appends.length, 1);
+  assert.equal(appends[0].roleId, project.id);
+  assert.equal(appends[0].roleFile, join(belloxHome, 'commanders', project.id, 'COMMANDER.md'));
+  assert.equal(appends[0].native, transcriptFile);
+  assert.equal(appends[0].output, l1);
+  writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
+  const backup = JSON.parse(await cli(['backup', 'now', '--json']));
+  assert.equal(backup.queued, true);
+  assert.equal(backup.uploaded, false);
+  const queued = readJson(join(belloxHome, 'backup/queue', `${backup.snapshotId}.json`));
+  assert.equal(queued.account, owner);
+  const snapshot = JSON.parse(gunzipSync(Buffer.from(queued.archive, 'base64')).toString('utf8'));
+  const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === l1Relative);
+  assert.ok(memoryIndex >= 0, 'The durable backup must include the changed role memory');
+  assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memoryAfter);
+  assert.ok(JSON.parse(await cli(['backup', 'status', '--json'])).pending >= 1);
+  await cli(['pm', 'remove', project.id, '--json']);
   await cli(['daemon', 'stop']);
   await until('daemon exit', () => !alive(daemonPid));
   await stopSetup(setup);
   await portIsFree();
   guardsClean();
-  assert.deepEqual(readdirSync(paths.home).sort(), process.platform === 'darwin' ? ['.bellox', 'Library'] : ['.bellox']);
+  assert.deepEqual(readdirSync(paths.home).sort(), process.platform === 'darwin' ? ['.bellox', '.codex', 'Library'] : ['.bellox', '.codex']);
   assert.deepEqual(readdirSync(paths.work), [], 'CLI must not write into the working directory');
-  await until('every registered child to exit', () => registeredTargets().every(pid => !alive(pid)), 10_000);
 } catch (error) {
   failure = error;
+  // These logs belong only to the disposable fixture. Preserve bounded,
+  // redacted diagnostics before cleanup so a failed stage remains reviewable.
+  const logs = join(belloxHome, 'logs');
+  if (existsSync(logs)) for (const name of readdirSync(logs).filter(name => name.endsWith('.log')).sort().slice(-3)) {
+    console.error(`[e2e] Fixture log ${name}:\n${diagnostics(readFileSync(join(logs, name), 'utf8'))}`);
+  }
+  const providerLog = join(paths.provider, 'calls.jsonl');
+  if (existsSync(providerLog)) console.error(`[e2e] Provider fixture calls:\n${diagnostics(readFileSync(providerLog, 'utf8'))}`);
 } finally {
   clearTimeout(journeyDeadline);
 }
 const cleanupErrors = await cleanup();
+// Daemon stop intentionally leaves provider sessions alive. Close all owned
+// fixture processes first, then require the same zero-process postcondition.
+try {
+  await until('every registered child to exit', () => registeredTargets().every(pid => !alive(pid)), 10_000, null);
+} catch (error) { cleanupErrors.push(error); }
 process.off('SIGINT', onInterrupt);
 process.off('SIGTERM', onTerminate);
 if (!failure && cancellation.signal.aborted) failure = cancellation.signal.reason;
@@ -502,4 +671,4 @@ if (failure || cleanupErrors.length) {
   console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
   throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
 }
-console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account, naming the Google account it may not choose → Drive ensure → setup again: Hub copy and handover links, OldBlue needing the daemon → Hub kept/show → access list → one-shot watch refusal (unmarked human without PM, denied author, repeated poll) → daemon registration → setup a third time: Drive and Hub kept, OldBlue waiting for a coding agent → daemon status/stop; all children stopped. PM creation, provider answer, thread reply, memory and queued backup remain uncovered.`);
+console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/bundled server/account, naming the Google account it may not choose → Drive ensure → setup again: Hub copy and handover links, OldBlue needing the daemon → Hub kept/show → access list → watch refusal → daemon without a coding agent: setup a third time keeps Drive and Hub, only reads Google, OldBlue waits → daemon with the Codex stand-in → project/PM create → unmarked human comment with interior agent quote → one intended-PM answer and same-thread canonical reply → denied author/repeat-poll refusal → explicit memory observe CLI → explicit backup CLI/durable memory snapshot → cleanup; all children stopped.`);
