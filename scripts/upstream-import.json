@@ -1500,7 +1500,7 @@
       },
       {
         "path": "packages/bellox/src/google/gwscli.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Existing BellOx module or memory helper retained from main. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/google/hub.test.mjs",
@@ -1560,7 +1560,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). B123: routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. B123: routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1611,12 +1611,44 @@
         "reason": "B124: enforce resource admission at session start and preserve actionable refusals through callers; cover overrides, sampling, and transport contracts. Accepts an explicit home-scoped settings path while reusing the existing settings lock for account enrollment."
       },
       {
+        "path": "packages/bellox/src/pm/command.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/command.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/hub.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/hub.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
         "path": "packages/bellox/src/pm/records.test.ts",
-        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/pm/records.ts",
-        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests."
+        "reason": "Shared project-manager records for active Hub routing and retained memory, with offline tests. Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/router.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/sessions.test.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/sessions.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
+      },
+      {
+        "path": "packages/bellox/src/pm/testing.ts",
+        "reason": "Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",
@@ -1764,7 +1796,7 @@
       },
       {
         "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests."
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests. Project-manager commands, shared watcher records and offline lifecycle coverage."
       }
     ],
     "omittedPaths": [
