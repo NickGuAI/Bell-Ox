@@ -2,7 +2,7 @@
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => undefined) }));
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -13,6 +13,10 @@ import { NativeError, sessionPath, withSessionLock, writeSession } from './store
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, mkdir: vi.fn(fs.mkdir) };
+});
 const SESSION = 'synthetic-worker';
 const PM = '00000000-0000-0000-0000-000000000001';
 let home: string;
@@ -44,7 +48,7 @@ async function rejection(promise: Promise<unknown>): Promise<NativeError> {
 }
 
 beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), 'bellox-worker-test-'));
+  home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-worker-test-')));
   cwd = join(home, 'work space;$literal'); await mkdir(cwd);
   input = { home, projectId: 'project', taskId: 'task', provider: 'codex', brief: 'Private task: $(literal) `literal` 你好' };
   const at = new Date().toISOString();
@@ -79,6 +83,18 @@ afterEach(async () => {
 });
 
 describe('explicit local HappyHerd worker', () => {
+  it('creates missing worker folders only and leaves existing directories read-only on reuse', async () => {
+    vi.mocked(mkdir).mockClear();
+    await start();
+    expect(vi.mocked(mkdir).mock.calls.map(([path]) => path)).toEqual([
+      join(home, 'native', 'happyherd-workers'), await folder(),
+    ]);
+    vi.mocked(mkdir).mockClear();
+    await start();
+    expect(mkdir).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(2);
+  });
+
   it('uses fixed shell-free local argv, canonical PM path, a private disposable brief and durable reservation', async () => {
     behavior = async (call, receipt) => {
       const saved = await record();
