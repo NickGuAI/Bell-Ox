@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Gwscli, fail } from '../google/gwscli.js';
@@ -7,6 +7,7 @@ import { managedFolderStore } from '../google/managedFolder.js';
 import { hubStore } from '../google/hub.js';
 import { setupNative, type NativeSetupDependencies } from './setup.js';
 import { handleNativeSetup } from './command.js';
+import { installedNativeProvider } from './claudeProvider.js';
 import { NativeError, readSession, withSessionLock } from './store.js';
 import { withDeliveryStore } from './deliveryStore.js';
 
@@ -401,5 +402,73 @@ describe('plain native setup', () => {
     expect(lines.at(-1)).not.toContain('private data');
     expect(await handleNativeSetup(['setup', '--unknown', '--json'], io)).toBe(2);
     expect(await handleNativeSetup(['setup', '--account', ACCOUNT, '--account', ACCOUNT], io)).toBe(2);
+  });
+});
+
+describe('the engine bare setup picks for a new OldBlue', () => {
+  // A PATH with stand-in programs for the given engines, found the way setup looks.
+  async function onPath(...tools: string[]): Promise<() => ReturnType<typeof installedNativeProvider>> {
+    const folder = await mkdtemp(join(home, 'bin-'));
+    for (const tool of tools) {
+      const file = join(folder, process.platform === 'win32' ? `${tool}.exe` : tool);
+      await writeFile(file, '#!/bin/sh\nexit 0\n');
+      await chmod(file, 0o755);
+    }
+    return () => installedNativeProvider({ PATH: [folder, join(home, 'missing')].join(delimiter) });
+  }
+  const setup = (args: string[], extra: Partial<NativeSetupDependencies>, lines: string[]) =>
+    handleNativeSetup(['setup', ...args], { home, dependencies: { ...dependencies, ...extra },
+      print: line => { lines.push(line); }, error: line => { lines.push(line); } });
+
+  it('creates a Claude Code OldBlue when only Claude Code is installed, then reuses it', async () => {
+    const installedProvider = vi.fn(await onPath('claude'));
+    const lines: string[] = [];
+    expect(await setup(['--json'], { installedProvider }, lines)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue).toMatchObject({ created: true, session: { provider: 'claude' } });
+    expect(await readSession(home)).toMatchObject({ role: 'oldblue', provider: 'claude', threadId: 'oldblue-thread' });
+    expect(await setup(['--json'], { installedProvider }, lines)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue).toMatchObject({ created: false, session: { provider: 'claude' } });
+    expect(installedProvider).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it.each([['codex'], ['codex', 'claude']])('keeps Codex as before when Codex is installed (%j)', async (...tools) => {
+    const lines: string[] = [];
+    expect(await setup(['--json'], { installedProvider: await onPath(...tools) }, lines)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue).toMatchObject({ created: true, session: { provider: 'codex' } });
+  });
+
+  it('stops before any Google step when neither engine is installed, naming --provider claude', async () => {
+    const authorize = vi.fn(async () => ({ ok: true as const, value: { emailAddress: ACCOUNT } }));
+    const ensureWatch = vi.fn(async () => {});
+    const lines: string[] = [];
+    expect(await setup([], { authorize, ensureWatch, installedProvider: await onPath() }, lines)).toBe(1);
+    expect(lines.join('\n')).toMatch(/Neither Codex nor Claude Code[\s\S]*--provider codex or --provider claude/);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+    expect(ensureWatch).not.toHaveBeenCalled();
+    expect(await readSession(home)).toBeUndefined();
+  });
+
+  it('looks at the real PATH when nothing is injected, and stops there before Google', async () => {
+    // The plain CLI passes no dependencies. Nothing on this PATH, so a regression
+    // would reach Google's CLI or npm and fail on them instead of this stop.
+    vi.stubEnv('PATH', await mkdtemp(join(home, 'empty-path-')));
+    const lines: string[] = [];
+    try {
+      expect(await handleNativeSetup(['setup', '--json'], { home, print: line => { lines.push(line); }, error: line => { lines.push(line); } })).toBe(1);
+    } finally { vi.unstubAllEnvs(); }
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ code: 'provider-unavailable', error: expect.stringContaining('--provider claude') });
+    expect(await readSession(home)).toBeUndefined();
+  });
+
+  it('never looks when --provider is given or an OldBlue is saved', async () => {
+    const installedProvider = vi.fn(await onPath());
+    const lines: string[] = [];
+    expect(await setup(['--provider', 'claude', '--json'], { installedProvider }, lines)).toBe(0);
+    expect(await setup(['--json'], { installedProvider }, lines)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue).toMatchObject({ created: false, session: { provider: 'claude' } });
+    expect(installedProvider).not.toHaveBeenCalled();
   });
 });

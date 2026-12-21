@@ -45,7 +45,8 @@ Native commands:
   bellox cowork serve     Local connector started by Cowork after approval
 
 Provider and consent limits:
-  Native OldBlue/PMs use Codex by default or --provider claude (Claude Code).
+  Native OldBlue/PMs use Codex by default or --provider claude (Claude Code);
+  plain setup uses Claude Code when Codex is not on PATH.
   Saved sessions keep their engine; new PMs inherit OldBlue's unless selected.
   Native roles and direct workers are read-only. Hub-started workers inherit
   their PM's engine (Codex or Claude Code).

@@ -21,10 +21,11 @@ integration are not yet proved. Public installation awaits a package linked
 from a release in the [BellOx repository](https://github.com/NickGuAI/Bell-Ox).
 
 Use Node.js 24 (recommended). Linux requires Node.js 20.8 or later; macOS
-supports Node.js 20 or later. You need cron for the Hub check and Codex
-installed and signed in. Windows is not supported. Claude Code can run
-OldBlue and the PMs instead (`--provider claude`); workers started from Hub
-comments use their PM's engine.
+supports Node.js 20 or later. You need cron for the Hub check, and Codex or
+Claude Code installed and signed in. Windows is not supported. Setup uses
+Codex when it is installed, otherwise Claude Code; `--provider claude` picks
+Claude Code for OldBlue and the PMs even when Codex is installed. Workers
+started from Hub comments use their PM's engine.
 
 ## First run
 
@@ -39,7 +40,7 @@ bellox setup
 bellox setup
  ├─ Google's Workspace CLI   installed if missing; its browser sign-in runs here, or yours is reused
  ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
- ├─ OldBlue                  one persistent session: Codex, or Claude Code with --provider claude
+ ├─ OldBlue                  one persistent session: Codex; Claude Code if Codex is missing or with --provider claude
  ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
  └─ crontab                  one block that runs bellox hub watch --once every minute
 ```
@@ -55,7 +56,7 @@ without retry: keep the receipt and inspect the README before recovery.
 - Running setup again reuses everything it made. It never switches the saved Google account.
 - `--account EMAIL` pins the Google account.
 - `--credentials FILE` gives Google's CLI an OAuth client file, if it asks for one.
-- `--provider codex|claude` sets the engine of a new OldBlue. An existing OldBlue keeps its engine, and setup refuses another one.
+- `--provider codex|claude` sets the engine of a new OldBlue. Without it, a new OldBlue uses Codex when `codex` is on your PATH, otherwise Claude Code (`claude`); with neither, setup stops before any Google step. An existing OldBlue keeps its engine, and setup refuses another one.
 - `--json` prints one JSON result.
 
 The package contains no server and the install prepares none. Its install

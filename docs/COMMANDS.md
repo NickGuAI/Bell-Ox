@@ -340,8 +340,11 @@ Bare `bellox setup`, like bare `bellox`, is the native setup. It needs no BellOx
 server, daemon or second terminal, and running it again reuses everything it
 made. A saved Google account is never switched: `--account` must match it, and
 another signed-in account stops setup. `--credentials FILE` goes only to Google's
-CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue; an
-existing OldBlue keeps its engine, and setup refuses a different one. The Cowork
+CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue.
+Without it, a new OldBlue uses Codex when `codex` is on the PATH, otherwise
+Claude Code (`claude`); with neither, setup stops before any Google step and
+names both `--provider` values. An existing OldBlue keeps its engine, and setup
+refuses a different one. The Cowork
 plugin file (`cowork/bellox.plugin.zip`) is only written: you add it in Cowork
 and approve it yourself.
 
