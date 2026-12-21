@@ -473,29 +473,36 @@ try {
   const roleFolders = readdirSync(join(belloxHome, 'commanders'));
   assert.equal(roleFolders.length, 2);
   const pmRole = roleFolders.find(name => name !== 'oldblue');
-  const memoryRelative = `commanders/${pmRole}/agentcontext/memory/1-working-memory.md`;
-  const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
-  assert.ok(memory.trim(), 'Accepted native outcomes must have durable role memory');
   // Native delivery appends safe outcome metadata to the managed L2 block;
   // the on-demand L1 observer does not run during this scheduled journey.
-  const activity = /<!-- bellox:project-activity:v1 -->\n## Project activity \(managed by BellOx\)\n([\s\S]*?)\n<!-- \/bellox:project-activity:v1 -->/.exec(memory);
-  assert.ok(activity, 'Native delivery must record a managed activity block');
-  const outcomes = [...activity[1].matchAll(/^- [^\n]+ — Project `project-a`: (.+) <!-- activity:[a-f0-9]{64} -->$/gm)]
-    .map(match => match[1]);
-  assert.equal(activity[1].split('\n').length, 2, 'Repeated passes must not duplicate memory activity');
-  assert.deepEqual(outcomes, [
-    'project created; worker result delivered to the original thread.',
-    'PM response delivered to the original thread.',
-  ]);
+  const memories = new Map(), activityKeys = new Map();
+  for (const role of ['oldblue', pmRole]) {
+    const memoryRelative = `commanders/${role}/agentcontext/memory/1-working-memory.md`;
+    const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
+    assert.ok(memory.trim(), 'Accepted native outcomes must have durable role memory');
+    privateFile(join(belloxHome, memoryRelative));
+    const activity = /<!-- bellox:project-activity:v1 -->\n## Project activity \(managed by BellOx\)\n([\s\S]*?)\n<!-- \/bellox:project-activity:v1 -->/.exec(memory);
+    assert.ok(activity, `${role} must record a managed activity block`);
+    const outcomes = [...activity[1].matchAll(/^- [^\n]+ — Project `project-a`: (.+) <!-- activity:([a-f0-9]{64}) -->$/gm)];
+    const expected = ['project created; worker result delivered to the original thread.'];
+    if (role === pmRole) expected.push('PM response delivered to the original thread.');
+    assert.equal(activity[1].split('\n').length, expected.length, 'Repeated passes must not duplicate memory activity');
+    assert.deepEqual(outcomes.map(match => match[1]), expected);
+    activityKeys.set(role, outcomes.map(match => match[2]));
+    memories.set(memoryRelative, memory);
+  }
+  assert.equal(activityKeys.get('oldblue')[0], activityKeys.get(pmRole)[0], 'Both roles must record the same accepted project outcome');
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const backup = JSON.parse(await cli(['backup', 'now', '--json']));
   assert.equal(backup.queued, true); assert.equal(backup.uploaded, false);
   const queued = readJson(join(belloxHome, 'backup/queue', `${backup.snapshotId}.json`));
   assert.equal(queued.account, owner);
   const snapshot = JSON.parse(gunzipSync(Buffer.from(queued.archive, 'base64')).toString('utf8'));
-  const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === memoryRelative);
-  assert.ok(memoryIndex >= 0);
-  assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memory);
+  for (const [memoryRelative, memory] of memories) {
+    const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === memoryRelative);
+    assert.ok(memoryIndex >= 0, `Backup must contain ${memoryRelative}`);
+    assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memory);
+  }
   assert.ok(snapshot.manifest.files.every(file => !file.path.startsWith('native/') && !file.path.startsWith('.codex/')),
     'Provider transcripts and delivery requests must not enter curated-memory backups');
   assert.ok(JSON.parse(await cli(['backup', 'status', '--json'])).pending >= 1);
