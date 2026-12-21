@@ -11,9 +11,9 @@
     "src/credentials/**/*.ts",
     "src/google/**/*.ts",
     "src/memory/**/*.ts",
-    "src/native/command.ts",
-    "src/native/workerCommand.ts",
+    "src/native/**/*.ts",
     "src/pm/records.ts",
     "src/resourceGuard/**/*.ts"
-  ]
+  ],
+  "exclude": ["src/native/**/*.test.ts"]
 }
