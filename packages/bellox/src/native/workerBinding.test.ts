@@ -103,20 +103,22 @@ beforeEach(async () => {
 });
 afterEach(async () => { vi.restoreAllMocks(); await rm(home, { recursive: true, force: true }); });
 
-it.each(['worker', 'pm'] as const)('preserves the %s guard-port diagnostic and pending result through the worker wrapper', async role => {
+it.each(['worker', 'pm'] as const)('preserves the %s guard diagnostic and pending result through the worker wrapper', async role => {
   await setup('codex'); await ready('codex');
   const before = await record();
   const directory = role === 'worker' ? await folder() : join(home, 'native');
   const name = role === 'worker' ? 'lock' : 'pm-project.json.lock';
-  const { port } = nativeLockIdentity(await lstat(directory), name);
+  const { port, socketPath } = nativeLockIdentity(await lstat(directory), name);
+  const linux = process.platform === 'linux';
+  const address = linux ? `@${socketPath.slice(1)}` : `127.0.0.1:${port}`;
   const occupied = createServer(socket => { socket.destroy(); });
   await new Promise<void>((resolve, reject) => {
     occupied.once('error', reject);
-    occupied.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+    occupied.listen(linux ? { path: socketPath, exclusive: true } : { host: '127.0.0.1', port, exclusive: true }, resolve);
   });
   try {
     const blocked = finish('codex');
-    await expect(blocked).rejects.toMatchObject({ code: 'busy', message: expect.stringContaining(`127.0.0.1:${port}`) });
+    await expect(blocked).rejects.toMatchObject({ code: 'busy', message: expect.stringContaining(address) });
     await expect(blocked).rejects.toThrow('unrelated software');
     await expect(blocked).rejects.toThrow('Never remove a lock of an active owner');
     expect(await record()).toMatchObject(before);

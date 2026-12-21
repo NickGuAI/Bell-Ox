@@ -57,6 +57,9 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('lock process d
     const owner = contender();
     expect(await owner.first).toBe('entered');
     const record = JSON.parse(await readFile(file, 'utf8'));
+    expect(record).toMatchObject(process.platform === 'linux'
+      ? { version: 3, guard: 'abstract-unix-v1' }
+      : { version: 2, guard: 'loopback-v1' });
     const closed = once(owner.child, 'close');
     owner.child.kill(signal);
     await closed;
