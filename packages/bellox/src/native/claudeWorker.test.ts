@@ -3,14 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runClaudeWorker } from './claude.js';
-import { runCodexTurn } from './codex.js';
+import { runCodexWorker } from './codex.js';
 import { finishClaudeWorker, finishCodexWorker, finishHappyHerdWorker, startClaudeWorker, startCodexWorker, startHappyHerdWorker } from './happyherdWorker.js';
 import { guardNativeLaunch } from './resource.js';
 import { sendIndependent } from './sessions.js';
 import { NativeError, readSession, sessionPath, withSessionLock, writeSession } from './store.js';
 
 vi.mock('./claude.js', () => ({ runClaudeWorker: vi.fn() }));
-vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
+vi.mock('./codex.js', () => ({ runCodexWorker: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
 // PM integration belongs to the session lane; these tests exercise the worker lifecycle.
 vi.mock('./sessions.js', () => ({ sendIndependent: vi.fn() }));
@@ -72,7 +72,7 @@ describe('direct Claude worker lifecycle', () => {
     expect(await finish('accept')).toMatchObject({ status: 'accepted' });
     expect(await start()).toMatchObject({ status: 'accepted', reused: true });
     expect(runClaudeWorker).toHaveBeenCalledOnce(); expect(sendIndependent).toHaveBeenCalledOnce();
-    expect(runCodexTurn).not.toHaveBeenCalled(); expect(guardNativeLaunch).toHaveBeenCalledOnce();
+    expect(runCodexWorker).not.toHaveBeenCalled(); expect(guardNativeLaunch).toHaveBeenCalledOnce();
     expect(await readFile(sessionPath(home, 'project'), 'utf8')).toBe(pmBefore);
     expect(await readFile(sessionPath(home), 'utf8')).toBe(oldblueBefore);
   });
@@ -111,7 +111,23 @@ describe('direct Claude worker lifecycle', () => {
       await expect(operation()).rejects.toMatchObject({ code: 'create-uncertain', message: expect.stringContaining('Claude Code') });
     }
     expect((await record()).state).toBe('creating');
-    expect(runClaudeWorker).toHaveBeenCalledOnce(); expect(runCodexTurn).not.toHaveBeenCalled();
+    expect(runClaudeWorker).toHaveBeenCalledOnce(); expect(runCodexWorker).not.toHaveBeenCalled();
+  });
+
+  it('persists confirmed local failure and returns a stable verdict without PM delivery', async () => {
+    vi.mocked(runClaudeWorker).mockRejectedValueOnce(new NativeError('worker-failed', 'Private provider diagnostics'));
+    for (const operation of [start, start, () => finish(), () => finish('accept')]) {
+      await expect(operation()).rejects.toMatchObject({ code: 'worker-failed', message: expect.not.stringContaining('Private') });
+    }
+    expect(await record()).toMatchObject({ state: 'failed', failedAt: expect.any(String) });
+    expect(runClaudeWorker).toHaveBeenCalledOnce();
+    expect(sendIndependent).not.toHaveBeenCalled();
+    expect(runCodexWorker).not.toHaveBeenCalled();
+    await expect(startClaudeWorker({ ...input, brief: 'Changed' })).rejects.toMatchObject({ code: 'worker-mismatch' });
+    const pm = (await readSession(home, 'project'))!;
+    await writeSession(home, { ...pm, threadId: WORKER });
+    await expect(start()).rejects.toMatchObject({ code: 'owner-mismatch' });
+    await expect(finish()).rejects.toMatchObject({ code: 'owner-mismatch' });
   });
 
   it.each([PM, OLDBLUE])('rejects a worker that returns the existing role ID %s', async threadId => {
@@ -135,8 +151,8 @@ describe('direct Claude worker lifecycle', () => {
 
   it.each(['', 'x'.repeat(65537), 'bad\0text'])('rejects invalid worker output (%#)', async text => {
     vi.mocked(runClaudeWorker).mockResolvedValueOnce({ threadId: WORKER, text });
-    await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' });
-    await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' });
+    await expect(start()).rejects.toMatchObject({ code: 'worker-failed' });
+    await expect(start()).rejects.toMatchObject({ code: 'worker-failed' });
     expect(runClaudeWorker).toHaveBeenCalledOnce();
   });
 
@@ -148,7 +164,7 @@ describe('direct Claude worker lifecycle', () => {
       await expect(finishCodexWorker({ ...input, action })).rejects.toMatchObject({ code: 'route-mismatch' });
       await expect(finishHappyHerdWorker({ ...input, action })).rejects.toMatchObject({ code: 'route-mismatch' });
     }
-    expect(runClaudeWorker).toHaveBeenCalledOnce(); expect(runCodexTurn).not.toHaveBeenCalled();
+    expect(runClaudeWorker).toHaveBeenCalledOnce(); expect(runCodexWorker).not.toHaveBeenCalled();
   });
 
   it('rejects changed briefs and changed PM ownership', async () => {

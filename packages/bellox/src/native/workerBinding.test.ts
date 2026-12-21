@@ -7,7 +7,7 @@ import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runClaudeTurn, runClaudeWorker } from './claude.js';
 import type { NativeProvider } from './claudeProvider.js';
-import { runCodexTurn } from './codex.js';
+import { runCodexWorker } from './codex.js';
 import { runCodexAppServerTurn } from './providerCodex.js';
 import { runRemoteAgent } from './remoteTransport.js';
 import { guardNativeLaunch } from './resource.js';
@@ -19,7 +19,7 @@ import { startClaudeWorker, startCodexWorker, startHappyHerdWorker, startRemoteW
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('./claude.js', () => ({ runClaudeTurn: vi.fn(), runClaudeWorker: vi.fn() }));
-vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
+vi.mock('./codex.js', () => ({ runCodexWorker: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
 vi.mock('./roleMemory.js', async original => ({ ...await original<typeof import('./roleMemory.js')>(),
@@ -79,7 +79,7 @@ beforeEach(async () => {
   cwd = join(home, 'workspace'); await mkdir(cwd);
   input = { home, projectId: 'project', taskId: 'task', brief: 'Review the scoped task.' };
   vi.mocked(loadNativeRoleMemory).mockResolvedValue({ context: 'Only this project PM memory.' } as Awaited<ReturnType<typeof loadNativeRoleMemory>>);
-  vi.mocked(runCodexTurn).mockResolvedValue({ threadId: WORKER, text: RESULT });
+  vi.mocked(runCodexWorker).mockResolvedValue({ threadId: WORKER, text: RESULT });
   vi.mocked(runClaudeWorker).mockResolvedValue({ threadId: WORKER, text: RESULT });
   vi.mocked(runRemoteAgent).mockImplementation(async (_target, request) => ({ ...request, type: 'remote-worker-result', threadId: WORKER, text: RESULT }));
   vi.mocked(runCodexAppServerTurn).mockResolvedValue({ threadId: PM, text: ANSWER });

@@ -211,6 +211,38 @@ describe('standalone Claude Code native transport', () => {
         await expect(pending).resolves.toEqual({ threadId: SESSION, text: success.result });
     });
 
+    it('allows a read-only worker past two minutes and fails at its finite thirty-minute deadline', async () => {
+        const pending = runClaudeWorker(input);
+        const rejected = expect(pending).rejects.toMatchObject({ code: 'worker-failed' });
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(provider.kill).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(28 * 60_000);
+        await rejected;
+        expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+        expect(spawn).toHaveBeenCalledTimes(1);
+    });
+
+    it('can complete a worker after the role deadline', async () => {
+        const pending = runClaudeWorker(input);
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        close();
+        await expect(pending).resolves.toEqual({ threadId: SESSION, text: success.result });
+    });
+
+    it('keeps worker termination uncertain if the child could not be stopped', async () => {
+        provider.kill.mockReturnValue(false);
+        const pending = runClaudeWorker(input);
+        const rejected = expect(pending).rejects.toMatchObject({ code: 'claude-timeout' });
+        await vi.advanceTimersByTimeAsync(30 * 60_000);
+        await rejected;
+    });
+
+    it('reports an exited read-only worker failure as definitive', async () => {
+        const pending = runClaudeWorker(input);
+        close(success, 1);
+        await expect(pending).rejects.toMatchObject({ code: 'worker-failed' });
+    });
+
     it('refuses worker resume IDs instead of reusing a PM', async () => {
         const withSession: ClaudeTurnInput = { ...input, threadId: SESSION };
         await expect(runClaudeWorker(withSession)).rejects.toMatchObject({ code: 'usage' });

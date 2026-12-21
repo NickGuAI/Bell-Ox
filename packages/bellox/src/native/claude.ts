@@ -3,6 +3,7 @@ import { isAbsolute } from 'node:path';
 import { NativeError } from './store.js';
 
 const TURN_TIMEOUT_MS = 120_000;
+const WORKER_TIMEOUT_MS = 30 * 60_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 1024 * 1024;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,6 +21,10 @@ function sessionId(value: unknown): value is string {
 
 /** One installed Claude Code process per turn; callers persist and lock native IDs. */
 export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnResult> {
+    return runTurn(input, false);
+}
+
+async function runTurn(input: ClaudeTurnInput, worker: boolean): Promise<ClaudeTurnResult> {
     if (!input || typeof input.cwd !== 'string' || !isAbsolute(input.cwd) || /[\r\n\0]/.test(input.cwd)
         || typeof input.prompt !== 'string' || !input.prompt.trim() || input.prompt.includes('\0')
         || Buffer.byteLength(input.prompt, 'utf8') > MAX_PROMPT_BYTES
@@ -50,7 +55,7 @@ export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnR
                 detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
             });
         } catch {
-            reject(new NativeError('claude-unavailable', 'Could not start installed Claude Code. No fallback was attempted.'));
+            reject(new NativeError(worker ? 'worker-failed' : 'claude-unavailable', 'Could not start installed Claude Code. No fallback was attempted.'));
             return;
         }
 
@@ -58,7 +63,7 @@ export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnR
         let closed = false;
         let bytes = 0;
         const output: Buffer[] = [];
-        const timer = setTimeout(() => fail('claude-timeout', 'Claude Code timed out. The turn may have taken effect; do not automatically resend it.'), TURN_TIMEOUT_MS);
+        const timer = setTimeout(() => fail('claude-timeout', 'Claude Code timed out. The turn may have taken effect; do not automatically resend it.'), worker ? WORKER_TIMEOUT_MS : TURN_TIMEOUT_MS);
         const interrupted = () => fail('claude-interrupted', 'Claude Code was interrupted. The turn may have taken effect; do not automatically resend it.');
         process.once('SIGINT', interrupted);
         process.once('SIGTERM', interrupted);
@@ -69,14 +74,17 @@ export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnR
             process.removeListener('SIGTERM', interrupted);
         }
 
-        function fail(code: string, message: string) {
+        function fail(code: string, message: string, notStarted = false) {
             if (settled) return;
             settled = true;
             cleanup();
+            let stopped = closed || notStarted;
             if (!closed) {
                 try {
-                    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
-                    else child.kill('SIGKILL');
+                    if (process.platform !== 'win32' && child.pid) {
+                        process.kill(-child.pid, 'SIGKILL');
+                        stopped = true;
+                    } else stopped = child.kill('SIGKILL') || stopped;
                 } catch {
                     try { child.kill('SIGKILL'); } catch { /* Process may already have exited. */ }
                 }
@@ -85,7 +93,7 @@ export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnR
             child.stdout?.destroy();
             child.stderr?.destroy();
             // Never expose the prompt, raw output, filesystem paths or account data.
-            reject(new NativeError(code, message));
+            reject(new NativeError(worker && stopped ? 'worker-failed' : code, message));
         }
 
         function count(chunk: Buffer): boolean {
@@ -94,7 +102,7 @@ export async function runClaudeTurn(input: ClaudeTurnInput): Promise<ClaudeTurnR
             return !settled;
         }
 
-        child.on('error', () => fail('claude-unavailable', 'Could not start installed Claude Code. No fallback was attempted.'));
+        child.on('error', (error: NodeJS.ErrnoException) => fail('claude-unavailable', 'Could not start installed Claude Code. No fallback was attempted.', !child.pid && ['ENOENT', 'EACCES'].includes(error.code ?? '')));
         child.stdin!.on('error', () => fail('claude-input-failed', 'Could not send input to Claude Code. The turn may have taken effect.'));
         child.stdout!.on('error', () => fail('claude-output-failed', 'Could not read Claude Code output. The turn may have taken effect.'));
         child.stderr!.on('error', () => fail('claude-output-failed', 'Could not read Claude Code output. The turn may have taken effect.'));
@@ -150,5 +158,5 @@ export async function runClaudeWorker(input: { cwd: string; prompt: string }): P
     if (!input || 'threadId' in input) {
         throw new NativeError('usage', 'A native Claude Code worker must start a fresh session.');
     }
-    return runClaudeTurn({ cwd: input.cwd, prompt: input.prompt });
+    return runTurn({ cwd: input.cwd, prompt: input.prompt }, true);
 }

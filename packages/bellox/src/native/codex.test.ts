@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runCodexTurn } from './codex';
+import { runCodexTurn, runCodexWorker } from './codex';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 
@@ -71,6 +71,54 @@ describe('runCodexTurn', () => {
         await result;
         expect(done).toHaveBeenCalledExactlyOnceWith({ threadId: THREAD, text: 'answer' });
         expect(provider.kill).not.toHaveBeenCalled();
+    });
+
+    it('returns only the final model answer after a preamble and tool events', async () => {
+        const result = runCodexTurn(input);
+        const answer = '{"accepted":true,"reply":"Ready"}';
+        close([thread, started, message,
+            { type: 'item.completed', item: { type: 'command_execution', output: 'tool result' } },
+            { type: 'item.completed', item: { type: 'agent_message', text: answer } }, completed]);
+        await expect(result).resolves.toEqual({ threadId: THREAD, text: answer });
+    });
+
+    it('does not use a preamble when the final message is empty', async () => {
+        const result = runCodexTurn(input);
+        close([thread, started, message,
+            { type: 'item.completed', item: { type: 'agent_message', text: ' ' } }, completed]);
+        await expect(result).rejects.toThrow('incomplete');
+    });
+
+    it('allows a fresh worker past the role limit and fails at thirty minutes', async () => {
+        const result = runCodexWorker(input);
+        const rejected = expect(result).rejects.toMatchObject({ code: 'worker-failed' });
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(provider.kill).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(28 * 60_000);
+        await rejected;
+        expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+        expect(spawn).toHaveBeenCalledTimes(1);
+    });
+
+    it('can complete a worker successfully after the role deadline', async () => {
+        const result = runCodexWorker(input);
+        await vi.advanceTimersByTimeAsync(5 * 60_000);
+        close();
+        await expect(result).resolves.toEqual({ threadId: THREAD, text: 'answer' });
+    });
+
+    it('refuses a worker resume ID before spawning', async () => {
+        const supplied = { ...input, threadId: THREAD };
+        await expect(runCodexWorker(supplied)).rejects.toMatchObject({ code: 'usage' });
+        expect(spawn).not.toHaveBeenCalled();
+    });
+
+    it('does not call failure definitive when process termination cannot be confirmed', async () => {
+        provider.kill.mockReturnValue(false);
+        const result = runCodexWorker(input);
+        const rejected = expect(result).rejects.not.toHaveProperty('code', 'worker-failed');
+        await vi.advanceTimersByTimeAsync(30 * 60_000);
+        await rejected;
     });
 
     it('resumes only the supplied native ID', async () => {

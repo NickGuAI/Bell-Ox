@@ -118,7 +118,7 @@ describe('persistent Codex app-server turns', () => {
     await expect(promise).rejects.toMatchObject({ code: 'provider-turn-failed' });
   });
 
-  it('returns accumulated complete messages while ignoring raw reasoning and deltas', async () => {
+  it('returns the last complete answer while ignoring raw reasoning and deltas', async () => {
     const promise = runCodexAppServerTurn({ cwd, prompt: 'Continue' });
     start();
     notify('item/reasoning/textDelta', { threadId, turnId: 'turn-1', delta: 'do not expose' });
@@ -130,6 +130,28 @@ describe('persistent Codex app-server turns', () => {
     notify('turn/completed', { threadId, turn: { id: 'turn-1', status: 'completed' } });
     child.emit('close', 0, null);
     await expect(promise).resolves.toEqual({ threadId, text: '你好' });
+  });
+
+  it('returns JSON from the final answer without joining preambles', async () => {
+    const promise = runCodexAppServerTurn({ cwd, prompt: 'Decide' });
+    start();
+    notify('item/completed', { threadId, turnId: 'turn-1', item: { type: 'agentMessage', id: 'preamble', text: 'I will inspect this.' } });
+    const answer = '{"accepted":true,"reply":"Done"}';
+    notify('item/completed', { threadId, turnId: 'turn-1', item: { type: 'agentMessage', id: 'answer', text: answer } });
+    notify('item/completed', { threadId, turnId: 'turn-1', item: { type: 'commandExecution', id: 'tool', output: 'ignored' } });
+    notify('turn/completed', { threadId, turn: { id: 'turn-1', status: 'completed' } });
+    child.emit('close', 0, null);
+    await expect(promise).resolves.toEqual({ threadId, text: answer });
+  });
+
+  it('does not treat a preamble as the answer when the final answer is empty', async () => {
+    const promise = runCodexAppServerTurn({ cwd, prompt: 'Decide' });
+    start();
+    notify('item/completed', { threadId, turnId: 'turn-1', item: { type: 'agentMessage', id: 'preamble', text: 'Starting.' } });
+    notify('item/completed', { threadId, turnId: 'turn-1', item: { type: 'agentMessage', id: 'answer', text: ' ' } });
+    notify('turn/completed', { threadId, turn: { id: 'turn-1', status: 'completed' } });
+    child.emit('close', 0, null);
+    await expect(promise).rejects.toMatchObject({ code: 'provider-incomplete' });
   });
 
   it('does not retry unsupported methods as hidden exec or replacement sessions', async () => {
