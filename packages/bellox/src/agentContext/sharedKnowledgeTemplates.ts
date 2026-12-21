@@ -2,7 +2,7 @@
 export const SHARED_ENTRY_MARKDOWN = `# BellOx shared knowledge
 
 Read [BellOx operations and CLI](bellox-cli.md) before setup, working with
-OldBlue or project managers, or using integrations. Use the installed command's
+the coordinator or project managers, or using integrations. Use the installed command's
 help for exact options and the selected machine's provider capabilities.
 
 This directory is the shared context entry point for the configured BellOx
@@ -81,18 +81,18 @@ values rather than inventing settings.
 ## Default setup and native roles
 
 ~~~text
-bellox setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> cron Hub check
-Projects comment -> OldBlue -> Project tab + PM -> answer or worker -> PM review -> reply
+bellox setup -> Google sign-in -> Drive folder + Hub -> coordinator -> cron Hub check
+Projects comment -> coordinator -> Project tab + PM -> answer or worker -> PM review -> reply
 ~~~
 
 Bare bellox runs bellox setup. On Linux or macOS with cron, setup installs
 Google's Workspace CLI if needed, completes or reuses its sign-in, creates or
-reuses the BellOx Drive folder and Hub, prepares OldBlue, and installs a
+reuses the BellOx Drive folder and Hub, prepares the coordinator, and installs a
 once-per-minute Hub check. No BellOx account, server or daemon is required.
 BellOx neither ships nor starts a sync server; bellox server is retired.
 
 Install and sign in to Codex first, or use --provider claude with a signed-in
-Claude Code CLI. Saved sessions keep their engine. New PMs inherit OldBlue's
+Claude Code CLI. Saved sessions keep their engine. New PMs inherit the coordinator's
 engine unless explicitly selected. Google and the provider keep their own
 sign-in; setup never switches a saved Google account or engine.
 
@@ -109,9 +109,10 @@ bellox pm send --project PROJECT_ID --json < message.txt
 
 --independent prepares native sessions only: no Google, Hub or schedule. After
 normal setup, a Projects comment naming the exact Project ID attaches that PM
-and workspace to the Hub. oldblue status/show and pm list/show read saved
-native records; saved does not mean currently running. pm send reads stdin and
-resumes that PM's saved session. A busy session must finish before another turn.
+and workspace to the Hub. bellox oldblue status and bellox oldblue show read the
+saved native coordinator record; pm list/show read native PM records. Saved
+does not mean currently running. pm send reads stdin and resumes that PM's
+saved session. A busy session must finish before another turn.
 
 bellox hub watch installs the cron check; --once runs one pass. It checks the
 allowed authors, routes comments and worker results to the roles, and posts
@@ -130,9 +131,9 @@ an opted-in remote target. Use the same task ID and route throughout.
 Imported session, machine, account and automation commands are separate from
 native setup. They require an already configured HappyHerd service runtime.
 Ordinary sign-in, account-control approval and provider sign-in are distinct.
-Do not use legacy roles or service setup to repair a native PM or OldBlue.
+Do not use legacy roles or service setup to repair a native PM or coordinator.
 
-bellox oldblue ensure manages the runtime's OldBlue, not the native one.
+bellox oldblue ensure manages the runtime's coordinator, not the native one.
 Its --fresh option stops and archives that runtime conversation before creating
 a replacement; use it only with authority for that change on the owning machine.
 bellox pm create and pm remove likewise operate on runtime PMs. Use
