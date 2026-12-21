@@ -12,7 +12,11 @@ const separator = args.indexOf('--');
 const options = separator === -1 ? args : args.slice(0, separator);
 const independent = (args[0] === 'setup' || args[0] === 'pm') && options.includes('--independent');
 
-if (independent) {
+if (args[0] === 'worker') {
+  // Worker control is opt-in and must not initialize the legacy service entry.
+  const { handleWorkerCommand } = await import('../dist/native/workerCommand.js');
+  process.exitCode = await handleWorkerCommand(args);
+} else if (independent) {
   // The legacy entry has import-time side effects. Never load it for native commands.
   const { handleIndependentCommand } = await import('../dist/native/command.js');
   process.exitCode = await handleIndependentCommand(args);
