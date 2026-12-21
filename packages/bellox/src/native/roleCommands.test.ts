@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,12 +51,23 @@ describe('saved native role queries (no runtime)', () => {
     expect(await readdir(root)).toEqual([]);
   });
 
-  it('shows the saved OldBlue without reading its workspace or private fields', async () => {
-    await saved(undefined, { provider: 'claude', prompt: 'PRIVATE PROMPT' });
+  it('shows the saved OldBlue without reading its workspace or memory', async () => {
+    await saved(undefined, { provider: 'claude' });
     const { code, result } = await query('oldblue', 'show');
     expect(code).toBe(0);
     expect(result.oldblue).toMatchObject({ provider: 'claude', status: 'saved', threadId: 'thread-oldblue', memoryRoleId: 'oldblue' });
+    expect(await readdir(home)).toEqual(['native']);
+  });
+
+  it('rejects unknown private fields without echoing them or rewriting the record', async () => {
+    await saved(undefined, { provider: 'claude', prompt: 'PRIVATE PROMPT' });
+    const file = join(home, 'native', 'oldblue.json');
+    const before = await readFile(file, 'utf8');
+    const { code, result } = await query('oldblue', 'show');
+    expect(code).toBe(1);
+    expect(result).toMatchObject({ code: 'invalid-record' });
     expect(JSON.stringify(result)).not.toContain('PRIVATE PROMPT');
+    expect(await readFile(file, 'utf8')).toBe(before);
     expect(await readdir(home)).toEqual(['native']);
   });
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +6,7 @@ import { sendIndependent, sendOldBlue, setupIndependent, type TurnRunner } from 
 import { registerCodexDesktop } from './desktop.js';
 import { nativeSessionRunner } from './provider.js';
 import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
-import { NativeError, readSession, writeSession } from './store.js';
+import { NativeError, readSession, sessionPath, writeSession } from './store.js';
 import { guardNativeLaunch } from './resource.js';
 
 vi.mock('./desktop.js', () => ({ registerCodexDesktop: vi.fn() }));
@@ -89,6 +89,18 @@ describe('persistent native roles', () => {
     expect(claude).not.toHaveBeenCalled();
   });
 
+  it('refuses a direct store write that changes a saved provider and keeps the record unchanged', async () => {
+    const result = await setupIndependent({ home });
+    const before = await readFile(sessionPath(home), 'utf8');
+    vi.mocked(ensureNativeRoleMemory).mockClear();
+    await expect(writeSession(home, { ...result.oldblue.session, provider: 'claude' }))
+      .rejects.toMatchObject({ code: 'provider-mismatch' });
+    expect(await readFile(sessionPath(home), 'utf8')).toBe(before);
+    expect(ensureNativeRoleMemory).not.toHaveBeenCalled();
+    expect(codex).toHaveBeenCalledOnce();
+    expect(claude).not.toHaveBeenCalled();
+  });
+
   it.each([
     { expectedThreadId: 'another-thread' },
     { expectedPath: '/another/workspace' },
@@ -121,7 +133,9 @@ describe('persistent native roles', () => {
   it('treats an absent saved provider as Codex for a trusted delivery binding', async () => {
     const result = await setupIndependent({ home, path, projectId: 'sample' });
     const { provider: _provider, ...legacy } = result.pm!.session;
-    await writeSession(home, legacy);
+    // Seed the old on-disk format: writeSession intentionally adds a provider.
+    await writeFile(sessionPath(home, 'sample'), JSON.stringify(legacy));
+    expect(await readSession(home, 'sample')).toEqual(legacy);
     await expect(sendIndependent({ home, projectId: 'sample', prompt: 'result', expectedThreadId: legacy.threadId,
       expectedPath: path, expectedProvider: 'claude' })).rejects.toMatchObject({ code: 'owner-mismatch' });
     await expect(sendIndependent({ home, projectId: 'sample', prompt: 'result', expectedThreadId: legacy.threadId,
@@ -215,15 +229,23 @@ describe('persistent native roles', () => {
   });
 
   it('keeps pre-provider-field records on Codex even when OldBlue is Claude', async () => {
-    const first = await setupIndependent({ home, path, projectId: 'sample' });
+    await setupIndependent({ home, provider: 'claude' });
+    const first = await setupIndependent({ home, path, projectId: 'sample', provider: 'codex' });
     const { provider: _provider, ...legacy } = first.pm!.session;
-    await writeSession(home, legacy);
-    await writeSession(home, { ...first.oldblue.session, provider: 'claude' });
+    // Model a pre-provider-field PM without changing either role's identity.
+    await writeFile(sessionPath(home, 'sample'), JSON.stringify(legacy));
+    codex.mockClear(); claude.mockClear();
     const repeat = await setupIndependent({ home, path, projectId: 'sample' });
     expect(repeat.pm?.session).toEqual(legacy);
+    expect(repeat.oldblue.session).toEqual(first.oldblue.session);
+    expect(repeat.oldblue.session.provider).toBe('claude');
+    expect(codex).not.toHaveBeenCalled();
+    expect(claude).not.toHaveBeenCalled();
     await sendIndependent({ home, projectId: 'sample', prompt: 'Continue legacy' });
     expect(codex).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: legacy.threadId }));
+    expect(codex).toHaveBeenCalledOnce();
     expect(claude).not.toHaveBeenCalled();
+    expect(await readSession(home, 'sample')).toMatchObject({ ...legacy, provider: 'codex', updatedAt: expect.any(String) });
   });
 
   it.each(['codex', 'claude'] as const)('loads current own-role memory on every %s create and exact resume', async provider => {
