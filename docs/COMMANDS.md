@@ -260,6 +260,12 @@ ID is not exposed.
 
 ## UWA agent archive
 
+The native Workspace journey uses the existing `bellox hub watch --once --json`
+handler with an explicit local approval for the exact project/customer, original
+PM and source post. `archive.json` alone does not enable watched-comment offload.
+See [native UWA approval and installed usage](UWA.md#native-workspace-delivery-explicit-owner-approval).
+The standalone commands below remain explicit operator operations.
+
 Task point [(o)](../ROADMAP.md#o-uwa-the-agents-private-archive). These commands
 are registered in the BellOx router. People continue requesting work and
 reviewing results in Workspace; the private Q&A repository is for agents.

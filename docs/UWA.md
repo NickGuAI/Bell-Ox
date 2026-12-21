@@ -20,11 +20,13 @@ then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
-**Status:** the private archive library, separate public lookup and full offline
-Workspace launch example and `bellox archive` commands are implemented. The
-commands require customer-provided repository settings and an existing named
-Google-backed credential. This is an offline proof, not a live GitHub/Google
-check or a running agent scheduler.
+**Status:** the private archive library, public lookup, offline launch example,
+`bellox archive` commands and the opt-in native watcher controller are implemented.
+The controller requires a trusted local approval for each exact Workspace request;
+global `archive.json` settings and role-memory advice do not enable it. Offline
+regressions are not installed-product acceptance against live Google/GitHub.
+The release containing the controller must be installed and independently accepted
+before claiming that production journey works.
 
 ## One customer, one private repository
 
@@ -262,6 +264,154 @@ are refused. Operations cannot override the configured repository.
 Success exits 0, usage errors exit 2, and operational errors exit 1. `--json`
 prints one result object or `{ "error", "code" }`; safe failures do not echo
 input text, paths or credentials. An incomplete search stays incomplete.
+
+## Native Workspace delivery: explicit owner approval
+
+```text
+Original Workspace request ──► saved original PM
+                                   │ scope approval
+Local owner approval ───────────────┤ exact source + customer + project + PM
+                                   ▼
+                           private search → show
+                            │ miss          │ accepted evidence
+                            ▼               │
+                       approved question    │
+                            │               │
+                       native Worker        │
+                            │ evidence      │
+                            ▼               ▼
+                       original PM verifies applicability and evidence
+                            │               │
+                       answer → accept      │ reuse
+                            └───────┬───────┘
+                                    ▼
+                   original Workspace reply + actual citation
+                                    │
+                        person reviews / changes / accepts
+```
+
+This is part of the installed `bellox hub watch --once --json` path, not a new
+agent command, scheduler, or manual archive script. `native/delivery.ts` calls
+`native/archiveDelivery.ts` under the existing watch lock and source/PM guards.
+`happyherdWorker.ts` runs the normal read-only Worker, saves its real output,
+and sends that exact output to the original persistent PM for a structured
+archive review. The controller publishes the verified Worker evidence; the PM
+cannot replace it with another answer or choose another repository. Both the
+customer's GitHub permissions and the library's repository checks still apply.
+
+The trusted local owner provisions a private regular file at
+`BELLOX_HOME_DIR/native/archive-approvals/<projectId>.json`. Use real, owned
+directories (mode 0700) and a single-link file (mode 0600), with no symlinks.
+Only that project's file is read; absent settings preserve ordinary delivery.
+No Doc, discussion, model reply, or command string can provision or select this
+file. No token value belongs in it. All values below are **made-up examples**:
+
+```json
+{
+  "version": 1,
+  "approvals": [{
+    "id": "sample-question-1",
+    "customerId": "example-customer",
+    "hubId": "example-hub",
+    "account": "owner@example.invalid",
+    "projectId": "sample",
+    "provider": "codex",
+    "pmThreadId": "example-original-pm-thread",
+    "path": "/absolute/owner-approved/sample-workspace",
+    "source": {
+      "commentId": "example-comment",
+      "postId": "example-post",
+      "tabId": "example-project-tab",
+      "content": "Explain the fixture sum for this project."
+    },
+    "archive": {
+      "owner": "example-org",
+      "repository": "archive-a",
+      "category": "Q&A",
+      "credentialName": "archive-token"
+    },
+    "query": "fixture sum",
+    "question": {
+      "title": "Fixture sum",
+      "question": "What is 2 plus 3?",
+      "constraints": "Use only synthetic operands.",
+      "evidenceRequired": "Repeat the addition."
+    }
+  }]
+}
+```
+
+Use the already registered project's exact workspace, provider, and original PM
+thread; use the existing Hub/account and exact source post IDs/text. Keep these
+private local bindings out of shared discussions and documentation. The account
+must match the Hub account. The named credential and its local key must already
+exist; the controller neither provisions them nor changes permissions. It does
+not use global `archive.json`, environment tokens or public lookup as a fallback.
+
+Approval must exist **before the watcher consumes that source post**. The owner
+coordinates this with the existing watcher; this feature installs no automation.
+Previously consumed comments are never reopened. If necessary, the person adds
+a fresh Workspace follow-up, and the owner explicitly approves that new source.
+The runtime derives one task ID from the durable source receipt and binds the
+Worker and PM review to it. Approval IDs must be unique. Retained receipts prevent
+silent reassignment of a project/customer or an earlier approval to another task.
+
+The `query` and optional `question` are the owner's curated disclosure boundary.
+The controller never uploads the raw comment. It posts the question verbatim only
+after the original PM confirms scope and a complete search returns zero results.
+An incomplete search, unanswered existing question, or ambiguous accepted matches
+requires owner reconciliation/refined approval; it cannot cause another question.
+Remove `question` for **search/show/reuse only**. On a miss that mode stops without
+creating a Worker or writing to GitHub. A later approved request with the same
+query can reuse an accepted answer after the original PM verifies applicability;
+the Workspace reply receives its actual accepted-answer URL.
+
+For a permitted contribution, the Worker returns `conclusion`, nonempty `evidence`,
+`check`, `applicability`, and `limits`. The original PM must explicitly return both
+`accepted: true` and `publishable: true`, its verification check and the human
+reply. A negative, malformed, unsafe or unrelated result cannot authorize an
+answer or acceptance. Credential names, recognizable token material, email
+addresses, host paths and native session bindings are refused in contributions.
+This guard supplements the owner/PM disclosure review; it is not a general
+semantic privacy detector or a sandbox between processes of the same OS user.
+
+After installing the revision containing this controller, the existing operator
+invocation is:
+
+```sh
+BELLOX_HOME_DIR='/absolute/already-configured-bellox-home' bellox hub watch --once --json
+```
+
+This command performs the real configured watcher pass, including its existing
+README and queued-backup work. It is **not an offline test command**. Do not run it
+against live accounts without the owning acceptance authorization. No manual
+`bellox archive ask/answer/accept` or hand-written Worker result is part of this
+journey. People continue in their original Workspace thread; archive acceptance
+does not claim that the person accepted the delivered work.
+
+Each archive mutation saves intent before the request and a receipt afterward.
+Unknown outcomes are held, never replayed. A failed reply does not reopen the
+question/answer. Retained ask reservations also block a fresh request with the
+same question if search has not indexed the earlier write. Revoking/changing an
+approval, source, project route or original PM stops further work. Inspect the
+private `native/docs-watch.json` and Worker receipts and reconcile the existing
+discussion before authorizing any recovery; deleting receipts is not recovery.
+GitHub offers no conditional mark-answer operation: concurrent remote edits
+cannot be made atomic with PM review. Evidence is checked immediately before the
+mutation and on readback; a mismatch is held and no successful delivery is claimed.
+
+Focused offline regression (from `packages/bellox`, with dependencies installed):
+
+```sh
+../../node_modules/.bin/vitest run --config vitest.native-archive.config.ts
+```
+
+This exercises the installed watch **handler**, real native Worker lifecycle and
+archive clients with fake Docs, fake provider processes and the two-repository
+HTTP fixture. It does not build/install a package or prove live acceptance. The
+older `launch.test.mjs` remains a separate regression, not evidence of this native
+connection. Live installed invocation, human review and independent review remain
+the integrator's acceptance work.
 
 ## Public lookup
 

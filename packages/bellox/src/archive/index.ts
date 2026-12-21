@@ -248,7 +248,7 @@ export function createArchive(options: ArchiveOptions) {
       const data = await request('ArchiveAnswer', { input: { discussionId: discussion.id, body } }, work);
       return comment(object(data.addDiscussionComment).comment, scope, discussion);
     },
-    async accept(ref: DiscussionRef, commentId: string, verification: { verified: true; verifier: string; check: string }): Promise<ArchiveThread> {
+    async accept(ref: DiscussionRef, commentId: string, verification: { verified: true; verifier: string; check: string; expectedEvidence?: AnswerEvidence }): Promise<ArchiveThread> {
       const n = number(ref);
       try { id(commentId); } catch { throw new ArchiveError('invalid-input'); }
       if (verification?.verified !== true) throw new ArchiveError('evidence');
@@ -259,6 +259,7 @@ export function createArchive(options: ArchiveOptions) {
       const selected = before.comments.find((entry) => entry.id === commentId);
       if (!selected) throw new ArchiveError('not-found');
       if (!selected.evidence) throw new ArchiveError('evidence');
+      if (verification.expectedEvidence && JSON.stringify(selected.evidence) !== JSON.stringify(evidence(verification.expectedEvidence))) throw new ArchiveError('evidence');
       const data = await request('ArchiveAccept', { input: { id: commentId } }, work);
       const changed = summary(object(data.markDiscussionCommentAsAnswer).discussion, scope, n);
       if (changed.id !== before.id || changed.answer?.id !== commentId) throw new ArchiveError('not-accepted');
