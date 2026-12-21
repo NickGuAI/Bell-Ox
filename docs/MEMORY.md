@@ -6,6 +6,21 @@ OldBlue and each Project's project manager keep a memory between sessions. It is
 
 **Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine, with either engine (task point f).
 
+## Project preferences
+
+On a Project tab, start a comment with a direct instruction. BellOx checks the owner and the saved manager, then updates the preference before the manager answers or prepares a worker brief. There is no approval step and no need to wait for the next memory job.
+
+| Owner comment | Effect on this Project |
+| --- | --- |
+| 以后交稿都附来源。 | The manager gets the instruction to include sources on this turn and later turns. |
+| 以后只附原文。 | The original-source preference replaces the previous source instruction. |
+| 这次不用。 | Skip the latest preference once. The saved setting resumes on the next request. |
+| 恢复上一条约定。 | Undo the last saved change. Replaying the same request cannot undo another change. |
+
+The parser recognizes explicit Chinese and English preferences for sources, format, length, language and visuals. For instance, “From now on, include sources.” and “Always respond in English.” set independent preferences. Use a complete instruction first. Other wording stays in the ordinary conversation. The manager receives the preferences as guidance for its decision and its review. BellOx does not check whether a model actually supplied a good citation.
+
+The private local ledger is separate from the scheduled Markdown layers below. Its key binds the account, Hub, Project and saved manager thread. It stores fixed choices and source receipts. It does not copy the comment text into the ledger. A different Project or a replacement manager cannot load it. Guest posts, archive operations and model output cannot set preferences. Only the task brief goes to the worker. Preferences cannot authorize actions or change access. BellOx does not import a HappyHerd Commander or personal history. The local ledger is outside the existing Markdown backup.
+
 ## The three layers
 
 ```mermaid

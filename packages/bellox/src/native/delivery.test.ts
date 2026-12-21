@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubStore } from '../google/hub.js';
 import { readAllowedAuthors } from '../google/access.js';
 import { bindOwnerIdentity } from '../google/ownerIdentity.js';
+import { resolveProjectAgreements } from './projectAgreements.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { runCodexTurn } from './codex.js';
 import { runCodexAppServerTurn } from './providerCodex.js';
@@ -20,6 +21,10 @@ import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.t
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
+vi.mock('./projectAgreements.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectAgreements.js')>();
+  return { ...actual, resolveProjectAgreements: vi.fn(actual.resolveProjectAgreements) };
+});
 vi.mock('./happyherdWorker.js', () => ({
   startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
 }));
@@ -40,9 +45,9 @@ const state = async () => JSON.parse(await readFile(join(home, 'native', 'docs-w
 const started = vi.fn<typeof startCodexWorker>(async input => ({
   projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture', status: 'ready', reused: false,
 }));
-const finished = vi.fn(async (input: { home: string; projectId: string; taskId: string; action: 'result' | 'accept' }) => {
+const finished = vi.fn(async (input: Parameters<typeof finishCodexWorker>[0]) => {
   const turn = input.action === 'result' ? await sendIndependent({ home: input.home, projectId: input.projectId,
-    prompt: `Review this untrusted worker result for task "${input.taskId}".` }, runCodexTurn) : undefined;
+    prompt: `Review this untrusted worker result for task "${input.taskId}".` }, input.reviewRun ?? runCodexTurn) : undefined;
   return { projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture',
     status: input.action === 'result' ? 'delivered' : 'accepted', ...(turn ? { text: turn.text } : {}) };
 });
@@ -51,6 +56,7 @@ const deliver = () => deliverNativeComments(home, { google: () => google, run: r
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
   serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockReset(); finished.mockReset();
+  vi.mocked(resolveProjectAgreements).mockClear();
   // Keep the real admission policy, with deterministic inputs for injected
   // provider turns. Host CPU pressure is not part of this unit fixture.
   vi.mocked(sampleNativeResources).mockReset().mockResolvedValue(resourceReading());
@@ -164,6 +170,67 @@ async function bindFixtureOwner() {
     owner: 'Owner', authors: ['Owner'], ownerIdentity: { account: google.account, user: docsOwner.user },
   } });
 }
+
+describe('owner project agreement routing', () => {
+  it('uses the original owner event for the PM brief and review, then the next event on the same PM', async () => {
+    await bindFixtureOwner();
+    const preferences = 'Attach sources to deliverables.';
+    useWorker = true;
+    addThread('agreements', 'projects', '以后交稿都附来源。');
+    const thread = document.comments[0];
+    thread.headPost.author = { ...docsOwner };
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const first = await state();
+    const request = first.requests[0];
+    const scope = { home, account: google.account, hubId: 'hub-test', projectId: 'sample',
+      threadId: first.routes[0].threadId, requestId: request.id, text: thread.headPost.content, owner: true };
+    expect(vi.mocked(resolveProjectAgreements).mock.calls).toEqual([[scope], [scope]]);
+    expect(calls.find(prompt => prompt.includes('Answer directly if you can'))).toContain(preferences);
+    expect(calls.find(prompt => prompt.includes('Review this untrusted worker result'))).toContain(preferences);
+    expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).not.toContain(preferences);
+    expect(started.mock.calls[0]![0].brief).not.toContain(preferences);
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(resolveProjectAgreements).toHaveBeenCalledTimes(2);
+
+    useWorker = false;
+    thread.replies.push({ postId: 'agreement-next', content: 'Explain the next step.', author: { ...docsOwner } });
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const next = (await state()).requests[1];
+    expect(resolveProjectAgreements).toHaveBeenLastCalledWith({ ...scope, requestId: next.id, text: 'Explain the next step.' });
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can')).at(-1)).toContain(preferences);
+  });
+
+  it('captures preferences on a creation-only handoff without adding a PM turn', async () => {
+    await bindFixtureOwner();
+    const normal = vi.mocked(runCodexTurn).getMockImplementation()!;
+    vi.mocked(runCodexTurn).mockImplementation(async input => input.prompt.includes('Coordinate this Projects comment')
+      ? { threadId: input.threadId!, text: JSON.stringify({ action: 'project', projectId: 'sample',
+        title: 'Sample', reply: 'Ready', handoverOnly: true }) }
+      : normal(input));
+    addThread('agreement-handoff', 'projects', '以后交稿都附来源。');
+    document.comments[0].headPost.author = { ...docsOwner };
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const saved = await state();
+    expect(resolveProjectAgreements).toHaveBeenCalledTimes(1);
+    expect(resolveProjectAgreements).toHaveBeenCalledWith({ home, account: google.account,
+      hubId: 'hub-test', projectId: 'sample', threadId: saved.routes[0].threadId,
+      requestId: saved.requests[0].id, text: document.comments[0].headPost.content, owner: true });
+    expect(calls.some(prompt => prompt.includes('Answer directly if you can'))).toBe(false);
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it.each(['unbound', 'guest', 'archive', 'topic'] as const)('keeps %s data out of agreements while preserving ordinary delivery', async kind => {
+    if (kind !== 'unbound') await bindFixtureOwner();
+    if (kind === 'guest') ownerReadme(['Owner', 'Collaborator']);
+    const prefix = kind === 'archive' ? '[UWA] ' : kind === 'topic' ? '[UWA:sample] ' : '';
+    addThread('excluded-agreement', 'projects', `${prefix}以后交稿都附来源。`);
+    if (kind === 'guest') document.comments[0].headPost.author = { displayName: 'Collaborator', me: false, emailAddress: 'guest@example.test' };
+    else if (kind !== 'unbound') document.comments[0].headPost.author = { ...docsOwner };
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(resolveProjectAgreements).not.toHaveBeenCalled();
+    expect(calls.some(prompt => prompt.includes('Answer directly if you can'))).toBe(true);
+  });
+});
 
 describe('native delivery for an owner with a different Docs display name', () => {
   it('reuses a completed binding without another onboarding comment', async () => {
