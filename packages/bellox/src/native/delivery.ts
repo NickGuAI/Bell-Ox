@@ -151,7 +151,8 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const oldblue = await readSession(home);
     if (!oldblue) return safe('setup-required', 'Initialize native OldBlue with BellOx setup before watching.');
     if (state.routes.some(route => route.tabId === projectsId)) return safe('ambiguous-route', 'A project route claims the shared Projects tab.');
-    const { recoverHubRoutes, historicalReply, missingHubRoute } = await import('./hubRecovery.js');
+    const { recoverHubRoutes, historicalReply, missingHubRoute, hasLocalThread } = await import('./hubRecovery.js');
+    let recovery: { code: string; message: string } | undefined;
     try {
       const recovered = await recoverHubRoutes(home, state, document, projectsId);
       for (const route of recovered) {
@@ -167,6 +168,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         const route = state.routes.find(r => r.tabId === tabId);
         const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
         if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
+        // Snapshot before intake: dedup receipts created below must not make
+        // later posts in the same unknown thread eligible for dispatch.
+        const knownThread = hasLocalThread(state, string(thread.commentId));
         for (const post of posts(thread)) {
           if (!allowedPost(post, access.value.authors) || agentPost(post) || !string(post.content).trim()) {
             report.ignored++; continue;
@@ -175,21 +179,37 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (state.requests.some(r => r.commentId === thread.commentId && r.postId === postId(post))) continue;
           const previous = state.requests.find(r => r.commentId === thread.commentId && r.targetProjectId);
           const destination = route ?? (previous && state.routes.find(r => r.projectId === previous.targetProjectId));
-          const history = historicalReply(thread, post, hub.account);
-          // Unseen old posts only acquire a deduplication receipt. Never change
-          // a held local request based on a reply found in Docs.
-          if (!history.answeredBy && ((tabId !== projectsId && !route)
-            || (history.history && !destination))) missingHubRoute();
+          let answeredBy: string | undefined;
+          let held: NativeError | undefined;
+          if (!knownThread) {
+            try {
+              const history = historicalReply(thread, post, hub.account);
+              answeredBy = history.answeredBy;
+              if (!answeredBy && ((tabId !== projectsId && !route)
+                || (history.history && !destination))) missingHubRoute();
+            } catch (error) {
+              if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
+              held = error;
+            }
+          }
           // A Projects follow-up inherits the completed request's PM identity,
           // never a replacement PM that happens to reuse its project ID.
           const binding = previous && destination?.projectId === previous.targetProjectId ? previous : destination ?? oldblue;
-          state.requests.push({ id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
+          const request: DeliveryRequest = { id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
             tabId, anchorId: string(thread.anchorId), author: authorBinding(post), content: string(post.content),
             threadId: binding.threadId, provider: providerOf(binding), path: binding.path,
-            ...(history.answeredBy ? { posted: history.answeredBy, outcomeRecorded: true } : {}),
-            ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) });
-          if (history.answeredBy) report.ignored++;
+            ...(answeredBy ? { posted: answeredBy, outcomeRecorded: true } : {}),
+            ...(held ? { pending: 'hub-recovery-required' } : {}),
+            ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) };
+          state.requests.push(request);
+          if (answeredBy || held) report.ignored++;
           await save();
+          // Report each held post once. Its durable receipt prevents retries,
+          // while unrelated threads still reach the dispatch loop below.
+          if (held) {
+            report.errors.push({ requestId: request.id, code: held.code });
+            recovery ??= { code: held.code, message: held.message };
+          }
         }
       }
     } catch (error) {
@@ -201,7 +221,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         recovery: { code: error.code, message: error.message } };
     }
     for (const request of state.requests) {
-      if (request.posted) continue;
+      if (request.posted || request.pending === 'hub-recovery-required') continue;
       // Preserve conversation order, including multiple follow-ups first seen in one pass.
       const earlier = state.requests.slice(0, state.requests.indexOf(request)).filter(r => r.commentId === request.commentId);
       if (earlier.some(r => !attemptFinished(r))) continue;
@@ -476,7 +496,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       }
     }
     report.pending = state.requests.filter(r => !r.posted).length;
-    return report;
+    return { ...report, ...(recovery ? { recovery } : {}) };
 
     async function ensureTab(route: DeliveryRoute, recovering: boolean) {
       const { assertPageLabels, emptyProjectPage, pageText, projectsOverviewRequests,

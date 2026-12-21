@@ -47,8 +47,9 @@ beforeEach(async () => {
     if (service === 'people') return { ok: true, value: { name: 'Owner' } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(doc) } };
     if (operation === 'add_comment_reply') {
-      const reply = post(`reply-${doc.comments.length}`, args.replyContent);
-      doc.comments.find((thread: Raw) => thread.commentId === args.commentId).replies.push(reply);
+      const thread = doc.comments.find((thread: Raw) => thread.commentId === args.commentId);
+      const reply = post(`reply-${args.commentId}-${thread.replies.length}`, args.replyContent);
+      thread.replies.push(reply);
       return { ok: true, value: { postId: reply.postId, authorName: 'Owner', content: reply.content } };
     }
     throw new Error(`Unexpected Google operation: ${operation}`);
@@ -61,6 +62,25 @@ describe('default CLI delivery intake recovery', () => {
     addThread('first');
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+  it.each(['answer', 'failure notice'])('continues a known OldBlue thread after an %s without history metadata', async kind => {
+    const thread = addThread('known');
+    if (kind === 'failure notice') run.mockRejectedValueOnce(new Error('Synthetic provider failure'));
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0,
+      errors: kind === 'failure notice' ? [{ code: 'operation-failed' }] : [] });
+    // Existing local receipts suffice even if Google omits account and dates
+    // from the old reply. Publication still verifies the new reply's account.
+    thread.replies[0].author = { displayName: 'Owner' };
+    thread.replies.push(post('followup', 'Here is the clarification; please continue.'));
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1]![0]).toMatchObject({ threadId: 'saved-oldblue' });
+    expect((await saved()).requests[1]).toMatchObject({ commentId: 'known', postId: 'followup', threadId: 'saved-oldblue' });
+    expect((await saved()).routes).toEqual([]);
+    expect(thread.replies).toHaveLength(3);
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [] });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(start).not.toHaveBeenCalled(); expect(finish).not.toHaveBeenCalled();
   });
   it('persists old reply receipts without any provider turn or reply replay', async () => {
     const thread = addThread('old');
@@ -79,6 +99,40 @@ describe('default CLI delivery intake recovery', () => {
     expect(await deliver()).toMatchObject({ errors: [{ code: 'hub-recovery-required' }], recovery: { message: expect.stringContaining('Restore') } });
     expect(run).not.toHaveBeenCalled();
   });
+  it.each(['missing-time', 'equal-time', 'unverified-author', 'lost-destination'])
+    ('isolates unknown %s history and never promotes recovery receipts into a local thread', async reason => {
+      const thread = addThread('unknown');
+      const reply = post('old-reply', 'OldBlue-agent: Done.\n[bellox-native:11111111-1111-4111-8111-111111111111]',
+        reason === 'missing-time' ? undefined : '2026-01-01T00:01:00Z');
+      if (reason === 'unverified-author') Object.assign(reply, { author: { displayName: 'Owner' } });
+      thread.replies.push(reply, post('unknown-followup', 'An unseen historical request.',
+        reason === 'equal-time' ? '2026-01-01T00:01:00Z' : '2026-01-01T00:02:00Z'));
+      addThread('fresh');
+      const heldCount = reason === 'unverified-author' ? 2 : 1;
+      const result = await deliver();
+      expect(result).toMatchObject({ posted: 1, pending: heldCount,
+        recovery: { code: 'hub-recovery-required' } });
+      expect(result.errors).toHaveLength(heldCount);
+      const receipts = (await saved()).requests.filter((request: Raw) => request.commentId === 'unknown');
+      expect(receipts.find((request: Raw) => request.postId === 'unknown-followup').pending).toBe('hub-recovery-required');
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(thread.replies).toHaveLength(2);
+      expect(await deliver()).toMatchObject({ posted: 0, pending: heldCount, errors: [] });
+      expect((await saved()).requests.filter((request: Raw) => request.commentId === 'unknown')).toEqual(receipts);
+      // A later API read can expose another older post. Neither an answered
+      // root receipt nor a held follow-up may let it bypass recovery checks.
+      thread.replies.push(post('late-old-post', 'Another unseen old request.', '2026-01-01T00:00:30Z'));
+      addThread('fresh-again');
+      expect(await deliver()).toMatchObject({ posted: 1 });
+      const late = (await saved()).requests.find((request: Raw) => request.postId === 'late-old-post');
+      if (reason === 'missing-time' || reason === 'unverified-author') expect(late.pending).toBe('hub-recovery-required');
+      else expect(late).toMatchObject({ posted: 'old-reply', outcomeRecorded: true });
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(thread.replies).toHaveLength(3);
+      expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(start).not.toHaveBeenCalled(); expect(finish).not.toHaveBeenCalled();
+    });
   it('keeps held requests unchanged and creates no duplicate PM for an unbound existing project', async () => {
     doc.tabs.push(textTab('sample-tab', 'Sample (sample)', projectPage('sample', 'Sample')));
     const thread = addThread('held');
