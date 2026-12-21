@@ -1,7 +1,9 @@
 # Checks and releases
 
 ```text
-Pull request / main push → install lockfile → lint → types → tests → build → install tarball
+Other 11 OS/Node cells → install lockfile → lint → types → tests → build → install tarball
+Ubuntu / Node 20       → install lockfile → lint → types → tests ────────────┐
+                      → separate checkout + install → build → package ────┴→ CI required
 Pull request / main push → Linux / Node 24 → packed end-to-end journey (stand-ins, local server)
 Pull request / main push → hygiene scan of the change (Guard workflow, under a minute)
 Pull request            → sync guard: tests and this file keep up with the code
@@ -355,9 +357,18 @@ Each pull request and push to `main` runs the checks on `ubuntu-latest`,
 major. The lockfile fixes package dependencies; action references use full commit
 SHAs. CI has read-only repository permissions.
 
-The 12 OS/Node matrix entries run in parallel within GitHub's concurrency limits.
-Linux jobs have 15-minute budgets, macOS has 20 minutes, and Windows has 30 minutes for the
-complete pipeline, including prepack builds and two clean-prefix installations.
+All 12 OS/Node combinations keep lint, types, tests, build and one package check.
+Ubuntu/Node 20 splits that work between two parallel jobs: the existing `checks`
+entry runs lint/types/tests; `ubuntu20-package` runs the explicit build and package
+check in its own clean checkout after its own `npm ci`. It does not depend on the
+test job or reuse its build output. Both jobs retain a 15-minute budget and both
+must succeed for `CI required` to pass. Failure, cancellation or a skipped job on
+either side blocks the aggregate. The other eleven cells have the same steps,
+environments and deadlines as before; they receive no additional package job.
+
+Jobs run within GitHub's concurrency limits. Linux jobs have 15-minute budgets,
+macOS has 20 minutes, and Windows has 30 minutes, including prepack builds and
+two clean-prefix installations.
 Individual test deadlines are unchanged. Package verification reports its
 current phase and bounds its pack/install commands to five minutes each and
 installed-version startup to 30 seconds. The package step sets `TEMP`, `TMP`
@@ -627,7 +638,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations, the 3 clean-install jobs, the Linux/Node 24 end-to-end journey, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails or is skipped. |
+| `CI required` | All 12 OS/Node combinations (including both Ubuntu/Node 20 jobs), the 3 clean-install jobs, the Linux/Node 24 end-to-end journey, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails, is cancelled or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |
