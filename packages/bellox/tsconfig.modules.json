@@ -11,6 +11,7 @@
     "src/credentials/**/*.ts",
     "src/google/**/*.ts",
     "src/memory/**/*.ts",
+    "src/native/command.ts",
     "src/pm/records.ts",
     "src/resourceGuard/**/*.ts"
   ]

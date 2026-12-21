@@ -7,8 +7,16 @@ import { join, dirname } from 'path';
 // Check if we're already running with the flags
 const hasNoWarnings = process.execArgv.includes('--no-warnings');
 const hasNoDeprecation = process.execArgv.includes('--no-deprecation');
+const args = process.argv.slice(2);
+const separator = args.indexOf('--');
+const options = separator === -1 ? args : args.slice(0, separator);
+const independent = (args[0] === 'setup' || args[0] === 'pm') && options.includes('--independent');
 
-if (!hasNoWarnings || !hasNoDeprecation) {
+if (independent) {
+  // The legacy entry has import-time side effects. Never load it for native commands.
+  const { handleIndependentCommand } = await import('../dist/native/command.js');
+  process.exitCode = await handleIndependentCommand(args);
+} else if (!hasNoWarnings || !hasNoDeprecation) {
   // Get path to the actual CLI entrypoint
   const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
   const entrypoint = join(projectRoot, 'dist', 'index.mjs');
