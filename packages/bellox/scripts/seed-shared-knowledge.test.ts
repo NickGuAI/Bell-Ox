@@ -63,12 +63,11 @@ async function stageBuiltPackage() {
 describe('shared guidance starts with CLI use', () => {
   it('postinstall prepares package files without invoking the built CLI', async () => {
     // Run every command in the actual lifecycle chain. Package-only preparation
-    // is stubbed so this unit test does not unpack tools or generate Prisma.
+    // is stubbed so this unit test does not unpack tools.
+    expect(packageJson.scripts.postinstall).toBe('node scripts/unpack-tools.cjs');
     await mkdir(path.join(stagedPackage, 'dist'));
     await writeFile(path.join(stagedPackage, 'dist', 'index.mjs'), "throw new Error('postinstall must not start the CLI');\n");
-    for (const file of ['unpack-tools.cjs', 'prepare-server.cjs']) {
-      await writeFile(path.join(stagedPackage, 'scripts', file), '');
-    }
+    await writeFile(path.join(stagedPackage, 'scripts', 'unpack-tools.cjs'), '');
     for (const command of packageJson.scripts.postinstall.split(' && ')) {
       const [executable, ...args] = command.split(' ');
       expect(executable).toBe('node');
@@ -81,15 +80,24 @@ describe('shared guidance starts with CLI use', () => {
     expect(existsSync(path.join(root, 'os-home'))).toBe(false);
   });
 
-  it('seeds on first help, leaves version probes pure, and preserves guides and private state', async () => {
+  it('keeps root help and version pure, seeds on runtime help, and preserves guides and private state', async () => {
     // Reproduce the published layout using the exact build and installed
     // dependencies, without invoking npm or touching the user's package home.
     await stageBuiltPackage();
     expectSuccess(runCli('--version'));
     expect(existsSync(belloxHome)).toBe(false);
+    expect(existsSync(path.join(root, 'os-home'))).toBe(false);
     const help = runCli('--help');
     expectSuccess(help);
     expect(help.stdout).toContain('Usage:');
+    expect(help.stdout).toContain('Default journey:');
+    expect(help.stdout).not.toContain('Isolated Claude help fixture');
+    expect(existsSync(belloxHome)).toBe(false);
+    expect(existsSync(path.join(root, 'os-home'))).toBe(false);
+
+    // Imported runtime commands still seed missing guidance. Native root help
+    // must return before that initialization, without creating any home state.
+    expectSuccess(runCli('doctor', '--help'));
     const guides = ['AGENTS.md', 'agentcontext/README.md', 'agentcontext/bellox-cli.md'];
     const initial = await Promise.all(guides.map(file => readFile(path.join(belloxHome, file), 'utf8')));
     expect(initial[0]).toContain('agentcontext/README.md');
@@ -107,11 +115,12 @@ describe('shared guidance starts with CLI use', () => {
       await mkdir(path.dirname(path.join(belloxHome, file)), { recursive: true });
       await writeFile(path.join(belloxHome, file), `Owner content: ${file}\n`);
     }
+    expectSuccess(runCli('--help'));
     expectSuccess(runCli('doctor', '--help'));
     for (const file of existingFiles) {
       expect(await readFile(path.join(belloxHome, file), 'utf8')).toBe(`Owner content: ${file}\n`);
     }
-    for (const state of ['access.key', 'agent.key', 'daemon.state.json', 'sessions.json']) {
+    for (const state of ['access.key', 'agent.key', 'daemon.state.json', 'daemon.state.json.lock', 'sessions.json', 'server-data', 'native']) {
       expect(existsSync(path.join(belloxHome, state))).toBe(false);
     }
   }, 30_000);
