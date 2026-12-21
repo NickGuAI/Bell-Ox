@@ -10,7 +10,10 @@ cron, every minute → bellox hub watch --once → read the Hub and its comments
 `bellox hub watch` sends Hub comments to OldBlue and the project managers (PMs)
 and posts their accepted answers. It runs the sessions directly in Codex or
 Claude Code; no BellOx server, daemon or long-running process is involved.
-This is implemented and untested: its tests are written and have not run.
+The candidate has been built, unit-tested and packed; target acceptance is in
+progress. The complete real-user journey and desktop integration are not yet
+proved. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later,
+and macOS is supported with Node.js 20 or later.
 
 ## Schedule
 
@@ -28,7 +31,7 @@ This is implemented and untested: its tests are written and have not run.
 ## Who triggers work
 
 - A comment triggers work only when its author's display name is in the README's **Who may trigger agents** list. By default the list holds only you.
-- The author must not be anonymous. The thread must be open, and its anchor must sit on exactly one tab: the Projects tab or a Project's tab. Other comments are skipped.
+- The author must not be anonymous. The thread must be open, and its anchor must sit on exactly one tab: the Projects tab or a Project's tab. Other comments are skipped. Ordinary notes and unassigned tabs create no requests or recovery errors; a page with a project identity or prior local binding still needs a trusted route.
 - Agents' posts never trigger work: text that begins with `OldBlue:`, `<name> PM:` or `<label>-agent:`, or ends with a `[bellox-native:…]` marker.
 - **A display name is not a verified identity.** The Doc's sharing decides who can comment, and its edit access decides who can change the list.
 - The list is read on every pass. Each pass first adds people mentioned with @ on the README tab, once each, as `bellox access sync` does.
@@ -36,7 +39,7 @@ This is implemented and untested: its tests are written and have not run.
 ## Routing
 
 - **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. If the Project ID names a PM registered on this machine with `bellox setup --independent --project ID --path ABSOLUTE_PATH`, BellOx attaches that PM, with its engine, conversation and folder. Otherwise it creates the PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose or replace a folder, and a Project with a route reuses its PM. A name that matches more than one saved Project gets a reply asking for the exact ID. Later posts in the same Projects thread go to that PM.
-- **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only worker in the PM's engine. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused one gets no reply and no automatic rework.
+- **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only worker in the PM's engine. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused result gets no completion answer and no automatic rework; BellOx posts a failure notice when it can safely do so.
 - A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments use their PM's engine.
 - A worker's result goes back to the PM that briefed it, in that PM's saved engine; a PM whose saved engine changed is refused. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
 - Agents receive comments as data, with the thread's earlier allowed comments as context. They are told not to use tools, post or change access, and their sessions are read-only.
@@ -51,9 +54,23 @@ This is implemented and untested: its tests are written and have not run.
 - Each step is saved before it starts. Creating a Project, its tab, the worker start, the PM review and the acceptance keep their own receipts and resume on the next pass.
 - A request that fails gets one notice in its original thread, for example when the PM does not accept the result, the answer is invalid or unsafe, the worker stops, the registered folder is unavailable, or an earlier attempt was interrupted. The notice claims no completion; a new reply in that thread asks for another attempt, and the request never runs again by itself.
 - Changes to authorization, to the source comment or to the route, and unsafe or invalid local state, get no notice.
-- A provider turn or reply whose outcome is unknown is never repeated. If the reply with its marker already exists in the thread, it is recorded as posted.
+- A provider turn or reply whose outcome is unknown is never repeated. A reply is recorded as posted only when BellOx can verify its receipt in the original thread; a marker alone does not authorize recovery. If a write is unconfirmed, inspect that thread first. If the reply is absent, a new human reply can request a new attempt; the old turn and reply remain reserved.
 - A busy session or a CPU and memory refusal is tried again on the next pass, as is a pass that finds another one running (`watch-busy`).
-- Errors appear in the pass's `errors` list, and the command then exits 1.
+- Errors appear in the pass's `errors` list, and the command then exits 1. Recovery guidance also appears in the result when available. A pass can report an affected thread or Project while still delivering unrelated work.
+
+### Recovery holds
+
+```text
+Unknown thread or Project route → hold affected work → restore trusted local records
+Unrelated Projects and bound PMs → continue
+Ordinary notes / unassigned tabs → ignore
+Uncertain provider turn or reply → inspect original outcome → new request only after reconciliation
+```
+
+- `hub-recovery-required` holds the affected thread, tab or Project identity. Restore this Hub's `native/docs-watch.json` and matching `native/pm-ID.json` records from a trusted backup. Keep the pages and receipts; do not invent a route or recreate an old PM. A Hub page or reply marker alone cannot restore a local conversation. Held posts are not replayed automatically after recovery; submit a new request once the original state is reconciled.
+- A Project with an unresolved identity stays reserved, so a new comment cannot create a duplicate PM or page with that ID or title. Unrelated Projects comments and correctly bound Project pages can continue.
+- If PM creation is unconfirmed, reconcile the original PM and restore its record if it exists. Only after confirming that no PM was created, run `bellox setup --independent --project ID --path ABSOLUTE_PATH` with the reserved ID and your selected workspace. Then add a new Projects comment naming that ID.
+- Do not delete or hand-edit state to clear a hold or resend an uncertain action.
 
 ## State and privacy
 
@@ -70,9 +87,23 @@ These files contain comment text and answers; keep them private. The state
 file must be a regular file of yours that only you can access, or the pass
 stops with `unsafe-watch-state`. Do not edit it to force a retry.
 
-Locks are never reclaimed by age. After an interruption, check that no
-`bellox hub watch` and no Codex or Claude Code process of that session still
-runs, then remove the exact lock file the error names.
+Native locks use an OS-owned guard: a named abstract UNIX socket on Linux,
+and a fixed local TCP port on macOS. The OS releases the guard when its owner
+exits. BellOx can reclaim a matching abandoned lock record after proving that
+its owner is gone; age alone is never enough. Live, foreign, malformed or
+uncertain owners stay protected.
+
+**Never delete or rename a live or uncertain lock, change its guard address,
+or clear pending records to force progress.** On `busy` or `watch-busy`, wait
+for the active command to finish. If contention persists, inspect the owner
+of the socket or port named in the error; unrelated software can occupy the
+same guard. Keep uncertain files for diagnosis.
+
+`session-interrupted` means that invocation did not run. BellOx keeps a
+`.lock.interrupted` diagnostic receipt; it does not block later new requests.
+Reconcile the previous operation before submitting new work. Pending setup,
+worker and delivery records still govern whether that operation can proceed;
+recovering a lock never clears them or silently resends it.
 
 ## Earlier watchers
 

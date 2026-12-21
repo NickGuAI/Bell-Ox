@@ -15,16 +15,20 @@ workers as sessions of the Codex or Claude Code command line tool on your
 machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
 no BellOx account, server or daemon.
 
-**Pre-release, untested.** No package is published. Install only a package that
-a release in the [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links.
-The commands below are implemented; their tests are written and have not run yet.
+**Pre-release candidate.** The CLI has been built, unit-tested and packed;
+target acceptance is in progress. The complete real-user journey and desktop
+integration are not yet proved. Public installation awaits a package linked
+from a release in the [BellOx repository](https://github.com/NickGuAI/Bell-Ox).
 
-You need Node.js 20 or later, Linux or macOS with cron for the Hub check, and
-Codex installed and signed in. Windows is not supported. Claude Code can run
+Use Node.js 24 (recommended). Linux requires Node.js 20.8 or later; macOS
+supports Node.js 20 or later. You need cron for the Hub check and Codex
+installed and signed in. Windows is not supported. Claude Code can run
 OldBlue and the PMs instead (`--provider claude`); workers started from Hub
 comments use their PM's engine.
 
 ## First run
+
+After a release links the public package:
 
 ```sh
 npm install --global bellox --foreground-scripts
@@ -63,7 +67,9 @@ comment on a Project tab → its PM  → an answer, or one read-only worker → 
 - Only names in the README's **Who may trigger agents** list trigger work. By default that is only you. Agents' replies never trigger work.
 - Each pass checks the list, the thread and the route again before every step.
 - Each pass also adds people mentioned with @ on the README tab to the list, and uploads memory backups that are waiting in the queue.
-- An action with an unknown outcome is kept for you to inspect and is never repeated automatically.
+- An action with an unknown outcome is kept for you to inspect and is never repeated automatically. For an unconfirmed reply, inspect the original thread before requesting a new attempt.
+- Recovery holds apply to the affected thread or Project; unrelated work continues. Ordinary notes and unassigned tabs are ignored. Restore missing routes from trusted local backups; do not recreate an old PM.
+- Native locks recover only when BellOx can prove the previous owner is gone. Never delete a live or uncertain lock or clear pending records to force a retry. Linux uses an abstract UNIX socket guard; macOS uses a fixed local TCP guard.
 - `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
 - To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
 

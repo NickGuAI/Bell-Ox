@@ -7,7 +7,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
 - **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank, runs once and is accepted explicitly.
 - **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. The Hub check backs it up to your Google Drive.
 
-**Pre-release: there is nothing to install yet.** The default path, from `bellox setup` to a reply in your Hub, is implemented and untested: its tests are written and have not run, and the clean-machine run has not been done. See [Status](#status).
+**Pre-release candidate.** The default CLI has been built, unit-tested and packed, and target acceptance has begun. The complete real-user journey and desktop integration are not yet proved; public installation awaits a linked release. See [Status](#status).
 
 ## How the pieces fit
 
@@ -37,7 +37,7 @@ BellOx neither ships nor starts HappyHerd's sync server. The imported session, d
 
 ```text
  install  ──→  bellox setup  ──→  comment  ──→  OldBlue / manager  ──→  worker  ──→  reply in the thread
- no release    └─────────────── implemented; tests written, not run; no clean-machine run ───────────────┘
+ candidate     └──────── implemented; targeted tests run; full journey acceptance in progress ──────────┘
 ```
 
 Task point states, as of 20 December 2026, from the [roadmap](ROADMAP.md#task-points):
@@ -51,10 +51,10 @@ Task point states, as of 20 December 2026, from the [roadmap](ROADMAP.md#task-po
 
 What that means today:
 
-- **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
-- **The default path: implemented, untested.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
+- **Candidate available for acceptance.** Public installation awaits a release linked from this repository. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later, and macOS supports Node.js 20 or later. After a release, the first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
+- **The default path: implemented; acceptance in progress.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
 - **Also in this repository:** CI and the release pipeline; the Hub template, the role guides and their skills; the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups; and HappyHerd's runtime commands under the BellOx name, which need a HappyHerd server you run. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd.
-- **Open before a release:** run the tests, including the clean-install and end-to-end jobs ported to the server-free package ([CI.md](docs/CI.md#k-clean-machine-run)); then the clean-machine run (k).
+- **Open before a release:** complete verification of the delivery candidate, including the clean-install and end-to-end jobs for the server-free package ([CI.md](docs/CI.md#k-clean-machine-run)) and the full clean-machine journey (k). Targeted unit runs and candidate packing do not prove real desktop behavior or public installation.
 
 ## Documents
 
