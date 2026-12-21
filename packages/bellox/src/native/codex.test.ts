@@ -1,0 +1,208 @@
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runCodexTurn } from './codex';
+
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+
+const THREAD = '00000000-0000-0000-0000-000000000001';
+const OTHER_THREAD = '00000000-0000-0000-0000-000000000002';
+const input = { cwd: '/synthetic/workspace', prompt: 'synthetic prompt: $(never execute)\nsecond line' };
+const thread = { type: 'thread.started', thread_id: THREAD };
+const started = { type: 'turn.started' };
+const message = { type: 'item.completed', item: { type: 'agent_message', text: 'answer' } };
+const completed = { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } };
+const success = [thread, started, message, completed];
+const jsonl = (events: unknown[]) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
+
+function fakeProvider() {
+    return Object.assign(new EventEmitter(), {
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(() => true),
+    });
+}
+
+describe('runCodexTurn', () => {
+    let provider: ReturnType<typeof fakeProvider>;
+
+    beforeEach(() => {
+        vi.useFakeTimers();
+        provider = fakeProvider();
+        vi.mocked(spawn).mockReset().mockReturnValue(provider as unknown as ReturnType<typeof spawn>);
+    });
+
+    afterEach(() => {
+        expect(vi.getTimerCount()).toBe(0);
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    function close(events: unknown[] = success, code: number | null = 0, signal: string | null = null) {
+        provider.stdout.write(jsonl(events));
+        provider.emit('close', code, signal);
+    }
+
+    it('starts a read-only native turn with stdin and waits for clean process close', async () => {
+        const sent: Buffer[] = [];
+        provider.stdin.on('data', chunk => sent.push(chunk));
+        const done = vi.fn();
+        const result = runCodexTurn(input).then(done);
+        expect(spawn).toHaveBeenCalledExactlyOnceWith('codex', [
+            'exec', '-s', 'read-only', '--ignore-user-config', '--skip-git-repo-check', '--json', '-',
+        ], {
+            cwd: input.cwd, shell: false, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        expect(Buffer.concat(sent).toString()).toBe(input.prompt);
+        expect(provider.stdin.writableEnded).toBe(true);
+        provider.stdout.write(jsonl(success));
+        await Promise.resolve();
+        expect(done).not.toHaveBeenCalled();
+        provider.emit('close', 0, null);
+        await result;
+        expect(done).toHaveBeenCalledExactlyOnceWith({ threadId: THREAD, text: 'answer' });
+        expect(provider.kill).not.toHaveBeenCalled();
+    });
+
+    it('resumes only the supplied native ID', async () => {
+        const result = runCodexTurn({ ...input, threadId: THREAD });
+        expect(vi.mocked(spawn).mock.calls[0][1]).toEqual([
+            'exec', '-s', 'read-only', '--ignore-user-config', '--skip-git-repo-check', '--json',
+            'resume', THREAD, '-',
+        ]);
+        close();
+        await expect(result).resolves.toEqual({ threadId: THREAD, text: 'answer' });
+    });
+
+    it('decodes split UTF-8, CRLF, and the final line without a newline', async () => {
+        const result = runCodexTurn(input);
+        const output = Buffer.from(jsonl([
+            thread, started,
+            { type: 'item.started', item: { type: 'agent_message', text: 'partial' } },
+            { type: 'item.completed', item: { type: 'reasoning', text: 'not an answer' } },
+            { type: 'item.completed', item: { type: 'agent_message', text: '你好 🌱' } },
+            message, completed,
+        ]).trimEnd().replaceAll('\n', '\r\n'));
+        for (const byte of output) provider.stdout.write(Buffer.from([byte]));
+        provider.emit('close', 0, null);
+        await expect(result).resolves.toEqual({ threadId: THREAD, text: '你好 🌱\nanswer' });
+    });
+
+    it.each([
+        { cwd: '', prompt: 'prompt' },
+        { cwd: 'bad\0path', prompt: 'prompt' },
+        { ...input, prompt: '  ' },
+        { ...input, threadId: '' },
+        { ...input, threadId: '--last' },
+        { ...input, threadId: 'not-a-native-id' },
+    ])('rejects invalid input before spawning: %j', async value => {
+        await expect(runCodexTurn(value)).rejects.toThrow('Invalid native Codex turn input.');
+        expect(spawn).not.toHaveBeenCalled();
+    });
+
+    it('rejects a resume that silently starts another thread', async () => {
+        const result = runCodexTurn({ ...input, threadId: THREAD });
+        close([{ type: 'thread.started', thread_id: OTHER_THREAD }, started, message, completed]);
+        await expect(result).rejects.toThrow('Native Codex resumed a different thread.');
+        expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+    });
+
+    it.each([
+        'secret malformed JSON', 'null', '[]', '{}',
+        JSON.stringify({ type: 'thread.started', thread_id: 'secret-invalid-id' }),
+        jsonl([thread, started, { type: 'item.completed', item: null }]),
+        jsonl([thread, started, { type: 'item.completed', item: { type: 'agent_message', text: 12 } }]),
+    ])('rejects malformed provider output (%#)', async output => {
+        const result = runCodexTurn(input);
+        provider.stdout.write(output);
+        provider.emit('close', 0, null);
+        await expect(result).rejects.toThrow(/^Native Codex emitted (malformed output|an invalid thread)\.$/);
+    });
+
+    it.each([
+        [started], [thread, thread], [thread, completed], [thread, message],
+        [thread, started, started], [...success, message], [...success, completed],
+    ].map(events => ({ events })))('rejects invalid lifecycle ordering (%#)', async ({ events }) => {
+        const result = runCodexTurn(input);
+        close(events);
+        await expect(result).rejects.toThrow(/^Native Codex emitted /);
+    });
+
+    it.each([
+        [], [thread], [thread, started, message], [thread, started, completed],
+        [thread, started, { ...message, item: { type: 'agent_message', text: ' \n ' } }, completed],
+    ].map(events => ({ events })))('rejects incomplete turns even when exit code is zero (%#)', async ({ events }) => {
+        const result = runCodexTurn(input);
+        close(events);
+        await expect(result).rejects.toThrow('Native Codex turn was incomplete.');
+    });
+
+    it.each(['error', 'turn.failed'])('rejects %s without exposing provider error details', async type => {
+        const result = runCodexTurn(input);
+        provider.stderr.write('synthetic-private-stderr');
+        close([thread, started, message, { type, error: { message: 'synthetic-private-error' } }]);
+        await expect(result).rejects.toThrow(/^Native Codex turn failed\.$/);
+    });
+
+    it.each([[1, null], [null, 'SIGTERM']] as const)('rejects process failure after success events (%#)', async (code, signal) => {
+        const result = runCodexTurn(input);
+        provider.stderr.write('synthetic-private-stderr');
+        close(success, code, signal);
+        await expect(result).rejects.toThrow(/^Native Codex process failed\.$/);
+    });
+
+    it('sanitizes a synchronous launch error', async () => {
+        vi.mocked(spawn).mockImplementation(() => { throw new Error('synthetic-private-launch-error'); });
+        await expect(runCodexTurn(input)).rejects.toThrow(/^Could not start native Codex\.$/);
+    });
+
+    it('sanitizes an asynchronous spawn failure', async () => {
+        const result = runCodexTurn(input);
+        provider.emit('error', new Error('synthetic-private-launch-error'));
+        await expect(result).rejects.toThrow(/^Could not start native Codex\.$/);
+    });
+
+    it.each(['stdin', 'stdout', 'stderr'] as const)('handles %s stream errors without leaking input', async stream => {
+        const result = runCodexTurn(input);
+        provider[stream].emit('error', new Error('synthetic-private-stream-error'));
+        await expect(result).rejects.toThrow(/^Could not (send input to|read native Codex output\.|start)/);
+        expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+    });
+
+    it.each(['stdout', 'stderr'] as const)('bounds %s without needing a newline', async stream => {
+        const result = runCodexTurn(input);
+        provider[stream].write('x'.repeat(4 * 1024 * 1024 + 1));
+        await expect(result).rejects.toThrow('Native Codex output exceeded the size limit.');
+        expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+    });
+
+    it('counts output across both streams and chunks', async () => {
+        const result = runCodexTurn(input);
+        provider.stderr.write('x'.repeat(4 * 1024 * 1024));
+        provider.stdout.write('x');
+        await expect(result).rejects.toThrow('Native Codex output exceeded the size limit.');
+    });
+
+    it('times out even after a completed event if the process never closes', async () => {
+        const result = runCodexTurn(input);
+        const rejection = expect(result).rejects.toThrow('Native Codex turn timed out.');
+        provider.stdout.write(jsonl(success));
+        await vi.advanceTimersByTimeAsync(120_000);
+        await rejection;
+        expect(provider.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+        expect(provider.stdin.destroyed && provider.stdout.destroyed && provider.stderr.destroyed).toBe(true);
+        provider.emit('close', 0, null);
+    });
+
+    it.skipIf(process.platform === 'win32')('kills the isolated process group on timeout', async () => {
+        const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
+        Object.assign(provider, { pid: 12345 });
+        const result = runCodexTurn(input);
+        const rejection = expect(result).rejects.toThrow('Native Codex turn timed out.');
+        await vi.advanceTimersByTimeAsync(120_000);
+        await rejection;
+        expect(kill).toHaveBeenCalledExactlyOnceWith(-12345, 'SIGKILL');
+    });
+});
