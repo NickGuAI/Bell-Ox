@@ -770,7 +770,7 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
     for (const block of readme.documentTab.body.content) Object.assign(block.paragraph.elements[0], { startIndex: block.startIndex, endIndex: block.endIndex });
     document.tabs.push(readme);
     const original = google.call;
-    google.call = vi.fn(async (service, operation, args, timeout) => {
+    google.call = vi.fn<Gwscli['call']>(async (service, operation, args, timeout) => {
       if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
       if (operation === 'update_doc' && (args?.requests as string[]).some(raw => JSON.parse(raw).insertComment)) {
         return { ok: true, value: { replies: [{ errors: [], api_replies: [{ insertComment: { commentThread: {
