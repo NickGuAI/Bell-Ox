@@ -158,13 +158,14 @@ describe('arguments', () => {
   });
 });
 
-// Every `.call('service', 'tool'` in the package's own source, tests and test helpers left out.
+// Every `.call('service', 'tool'` in the package's own source, in any quotes; tests and test helpers left out.
 function commandsInSource(directory = fileURLToPath(new URL('..', import.meta.url))) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
     if (entry.isDirectory()) return entry.name === 'testing' ? [] : commandsInSource(path);
     if (!entry.name.endsWith('.ts') || /\.(?:test|d)\.ts$/.test(entry.name)) return [];
-    return [...readFileSync(path, 'utf8').matchAll(/\.call\(\s*'([a-z_]+)',\s*'([a-z_]+)'/g)].map(([, service, tool]) => `${service} ${tool}`);
+    return [...readFileSync(path, 'utf8').matchAll(/\.call\(\s*(['"`])([a-z_]+)\1,\s*(['"`])([a-z_]+)\3/g)]
+      .map(([, , service, , tool]) => `${service} ${tool}`);
   });
 }
 
