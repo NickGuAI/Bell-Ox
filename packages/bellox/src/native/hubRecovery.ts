@@ -58,6 +58,14 @@ export async function recoverHubRoutes(home: string, state: DeliveryState, docum
 const marker = /\[bellox-native:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\]\s*$/i;
 const time = (post: Raw) => Date.parse(string(post.createTime) || string(post.createdTime));
 
+/** Recovery receipts deduplicate remote history; they do not establish a local
+ * conversation. This also recognizes receipts saved before explicit holds. */
+export function hasLocalThread(state: DeliveryState, commentId: string): boolean {
+  return state.requests.some(request => request.commentId === commentId
+    && request.pending !== 'hub-recovery-required'
+    && !(request.posted && request.outcomeRecorded && !request.reply && !request.plan && !request.decision));
+}
+
 /** A marker is only a no-replay receipt, never project or execution authority.
  * The root precedes replies by definition; other ordering needs real dates. */
 export function historicalReply(thread: Raw, post: Raw, account: string): { answeredBy?: string; history: boolean } {
