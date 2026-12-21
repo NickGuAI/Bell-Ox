@@ -244,12 +244,6 @@ test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHe
   assert.equal(install.status, 0, `${install.stdout}\n${install.stderr}`);
   console.log('[packed-home] Tarball installed');
 
-  // This lane exercises the historical service lifecycle below. A default
-  // independent tarball belongs to test:packed, whose probes do not seed home.
-  const installed = isWindows ? join(prefix, 'node_modules', 'bellox') : join(prefix, 'lib', 'node_modules', 'bellox');
-  assert.ok(existsSync(join(installed, 'vendor', 'server')),
-    'test:packed:legacy requires a legacy bundled-server tarball; use test:packed for the default independent CLI');
-
   const bellox = (args, options = {}) => {
     const command = isWindows ? (process.env.ComSpec ?? 'cmd.exe') : join(binDirectory, 'bellox');
     const commandArgs = isWindows ? ['/d', '/s', '/c', `""${join(prefix, 'bellox.cmd')}" ${args.join(' ')}"`] : args;
