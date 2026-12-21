@@ -221,7 +221,7 @@ and `bellox worker --help`.
 | `bellox pm remove` | Stop and archive the session and workers; disable tab routing, keeping memory and discussion. | `bellox pm remove <pm-id> [--json]` | New (f), registered. |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself, and `bellox setup google-workspace` runs this command too. |
-| `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Without it, install the one-minute crontab entry if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
+| `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Without it, install the one-minute crontab block if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
 | `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--once] [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one. Without `--once` it keeps one schedule every 5 minutes, which runs `sync --once`; that schedule needs the daemon, so on the default path run `bellox access sync --once`. |
 | `bellox cowork serve` | The local connector that the BellOx Cowork plugin starts: it lists the PMs and, when you confirm, sends a message to OldBlue or a PM on this machine. It never creates a session. | `bellox cowork serve` | New (f): native, implemented, untested. Claude Cowork starts it after you add and approve the plugin file that setup prepares; you do not run it yourself. |
@@ -313,7 +313,7 @@ bellox setup --help
 ```
 
 ```text
-bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab entry
+bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab block
                installed if missing;      found or created      filled   Codex or   to add and     bellox hub watch
                sign-in here or reused                            tabs     Claude     approve        --once, each minute
 ```

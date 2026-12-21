@@ -36,7 +36,7 @@ bellox setup
  ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
  ├─ OldBlue                  one persistent session: Codex, or Claude Code with --provider claude
  ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
- └─ crontab                  one entry that runs bellox hub watch --once every minute
+ └─ crontab                  one block that runs bellox hub watch --once every minute
 ```
 
 Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
@@ -63,7 +63,7 @@ comment on a Project tab → its PM  → an answer, or one read-only Codex worke
 - Each pass checks the list, the thread and the route again before every step.
 - An action with an unknown outcome is kept for you to inspect and is never repeated automatically.
 - `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
-- To stop the schedule, delete its two lines with `crontab -e`.
+- To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
 
 [HUB-WATCH.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/HUB-WATCH.md)
 covers routing, the state files and recovery.
