@@ -1,5 +1,7 @@
 # Terminal first run and machine pairing
 
+This guide covers the older, service-backed path, which `bellox setup --legacy` selects. The default `bellox setup` is native and needs no server: see [Onboarding](ONBOARDING.md).
+
 BellOx account setup, account approval and machine pairing run in the terminal.
 This guide describes the commands in this source revision. The npm command below
 is the installation interface for a published package containing these commands;

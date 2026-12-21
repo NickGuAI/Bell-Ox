@@ -1,5 +1,7 @@
 # Google in BellOx
 
+The default `bellox setup` installs gwscli when it is missing and runs its sign-in itself: see [Onboarding](ONBOARDING.md), step 5.
+
 ```text
 BellOx code ──► packages/bellox/src/google ──► gwscli ──► Google's Workspace services
                (one module, typed results)    (Google's     Drive · Docs · Sheets · People

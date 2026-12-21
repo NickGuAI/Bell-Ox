@@ -1614,6 +1614,10 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/src/index.help.test.ts",
+        "reason": "Offline tests of the top-level CLI help text."
+      },
+      {
         "path": "packages/bellox/src/index.hubWatch.test.ts",
         "reason": "Prove built Hub watch help is local and needs no provider, Python or Google startup."
       },
@@ -1788,6 +1792,10 @@
       {
         "path": "packages/bellox/src/native/happyherdWorker.ts",
         "reason": "Native default path: worker lifecycle for the direct Codex and installed-HappyHerd routes: reservation, saved result, delivery to the same project manager and explicit acceptance."
+      },
+      {
+        "path": "packages/bellox/src/native/help.test.ts",
+        "reason": "Offline tests of the native commands' help text."
       },
       {
         "path": "packages/bellox/src/native/launcher.test.ts",
