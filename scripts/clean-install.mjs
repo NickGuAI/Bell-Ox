@@ -94,8 +94,8 @@ async function main() {
   const globalConfig = join(paths.config, 'global-npmrc');
   writeFileSync(userConfig, '');
   writeFileSync(globalConfig, '');
-  // Top-level help appends optional Claude help. Never discover or start a
-  // contributor's installed provider while testing BellOx's own CLI surface.
+  // Keep provider discovery pointed at a fixture, never a contributor's
+  // installed provider, while testing BellOx's own CLI surface.
   const providerHelp = join(paths.config, 'provider-help.cjs');
   writeFileSync(providerHelp, "if (process.argv.length !== 3 || process.argv[2] !== '--help') process.exit(97); console.log('Offline provider help fixture');\n");
 
@@ -244,8 +244,8 @@ async function main() {
     assert.equal(manifest.version, version, 'installed version must match the packed source');
     assert.equal(command(['--version']).trim(), `bellox version: ${version}`);
     untouched('--version');
-    // Exercise default native routes through the global shim, before legacy
-    // discovery seeds guides. Help must not authenticate, launch a provider,
+    // Exercise default native routes through the global shim, before doctor
+    // seeds guides. Help must not authenticate, launch a provider,
     // schedule work, create a Hub or initialize either application's home.
     for (const [args, expected] of [
       [['setup', '--help'], /No BellOx account, bundled server, daemon or second terminal/],
@@ -264,13 +264,33 @@ async function main() {
     assert.equal(managers.type, 'pm-list');
     assert.deepEqual(managers.projectManagers, []);
     untouched('pm list');
-    assert.match(command(['--help']), /bellox daemon/);
-    assert.match(command(['doctor']), /BellOx Home: .*\.bellox/);
+    const help = command(['--help']);
+    for (const text of ['Default journey:',
+      'setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> scheduled Hub checks',
+      'bellox setup', 'bellox oldblue status', 'bellox pm list', 'bellox pm send',
+      'bellox hub watch', 'bellox worker', 'bellox cowork serve',
+      'bellox setup google-workspace|github|ticktick']) {
+      assert.ok(help.includes(text), `Default help must describe ${text}`);
+    }
+    assert.match(help, /No BellOx\s+account, bundled server, daemon or second terminal is required\./);
+    for (const retired of ['Earlier service-backed commands', '--legacy', '--server',
+      '--recovery-file', '--link-account', 'bellox server', 'bellox daemon', '3005',
+      'Start the bundled server and create an account', 'Claude Code options (from claude --help)']) {
+      assert.ok(!help.includes(retired), `Default help must not advertise ${retired}`);
+    }
+    untouched('--help');
+    // Doctor still owns diagnostic initialization; default help must not seed it.
+    const doctor = command(['doctor']);
+    assert.match(doctor, /BellOx Home: .*\.bellox/);
+    assert.ok(doctor.includes(belloxHome), 'doctor must report the isolated BellOx home');
+    assert.match(doctor, /Not authenticated \(no credentials\)/);
+    assert.match(doctor, /Daemon is not running/);
     assert.deepEqual(readdirSync(paths.home).sort(), [...homeBefore.map(([name]) => name), '.bellox'].sort(), 'CLI wrote outside its own home');
     for (const file of ['AGENTS.md', 'agentcontext/README.md', 'agentcontext/bellox-cli.md']) {
-      assert.ok(existsSync(join(belloxHome, file)), `first CLI use must seed ${file}`);
+      assert.ok(existsSync(join(belloxHome, file)), `doctor must seed ${file}`);
     }
     assert.ok(!existsSync(join(belloxHome, 'access.key')), 'account-free commands must not sign in');
+    assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'diagnostics must not start a daemon');
     assert.deepEqual(readdirSync(paths.work), [], 'CLI wrote into the working directory');
     // Uninstall removes code, never the user's guides or saved records. Use only
     // fixture data; these paths must survive byte-for-byte, even when unfamiliar.
