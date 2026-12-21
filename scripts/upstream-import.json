@@ -1952,6 +1952,10 @@
         "reason": "Offline tests that setup installs the native Hub schedule without running a pass."
       },
       {
+        "path": "packages/bellox/src/native/workerBinding.test.ts",
+        "reason": "Offline tests that every worker result returns to the saved PM in its saved engine, treating older records as Codex and refusing a changed PM engine."
+      },
+      {
         "path": "packages/bellox/src/native/workerCommand.test.ts",
         "reason": "Offline tests of the native worker command parser and routes."
       },
