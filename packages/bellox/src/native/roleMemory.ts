@@ -214,3 +214,54 @@ export async function loadNativeRoleMemory(home: string, scope: NativeMemoryScop
   ].join('\n\n');
   return { roleId: paths.id, paths, working, longTerm, context };
 }
+
+const ACTIVITY_BEGIN = '<!-- bellox:project-activity:v1 -->';
+const ACTIVITY_END = '<!-- /bellox:project-activity:v1 -->';
+const ACTIVITY_HEADING = '## Project activity (managed by BellOx)';
+const ACTIVITY_LIMIT_BYTES = 8192;
+const ACTIVITY_LIMIT_ENTRIES = 32;
+
+/** Caller holds the role's session lock. Only the delimited machine block is replaced. */
+export async function appendNativeRoleActivity(home: string, scope: NativeMemoryScope, event: {
+  key: string; projectId: string; worker: boolean; projectCreated: boolean;
+}): Promise<void> {
+  if (!/^[a-f0-9]{64}$/.test(event.key) || !isRoleId(event.projectId)
+    || (scope.role === 'pm' && scope.projectId !== event.projectId)
+    || (scope.role === 'oldblue' && !event.projectCreated)) throw new RoleMemoryError('invalid-role', 'Activity does not belong to this role.');
+  const paths = await ensureNativeRoleMemory(home, scope);
+  const current = await readBounded(paths.working);
+  if (current.truncated) throw new RoleMemoryError('unsafe-path', 'Working memory exceeds its load limit; activity was not appended.');
+  const text = current.text, start = text.indexOf(ACTIVITY_BEGIN), end = text.indexOf(ACTIVITY_END);
+  let prefix: string, suffix: string, entries: string[] = [];
+  if (start === -1 && end === -1) {
+    prefix = text + (text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n');
+    suffix = '\n';
+  } else {
+    if (start < 0 || end < start || text.indexOf(ACTIVITY_BEGIN, start + 1) !== -1 || text.indexOf(ACTIVITY_END, end + 1) !== -1) {
+      throw new RoleMemoryError('unsafe-path', 'The managed activity block is damaged; working memory was kept unchanged.');
+    }
+    const body = text.slice(start + ACTIVITY_BEGIN.length, end);
+    const heading = `\n${ACTIVITY_HEADING}\n`;
+    if (!body.startsWith(heading) || !body.endsWith('\n')) throw new RoleMemoryError('unsafe-path', 'The managed activity block was edited; working memory was kept unchanged.');
+    entries = body.slice(heading.length, -1).split('\n').filter(Boolean);
+    // Unknown text inside the block may be a user note. Never delete or reinterpret it.
+    const entry = /^- \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z — Project `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`: (?:project created; )?(?:worker result|PM response) delivered to the original thread\. <!-- activity:[a-f0-9]{64} -->$/;
+    if (entries.some(line => !entry.test(line))) throw new RoleMemoryError('unsafe-path', 'The managed activity block contains user edits; working memory was kept unchanged.');
+    if (entries.some(line => line.endsWith(`<!-- activity:${event.key} -->`))) return;
+    prefix = text.slice(0, start);
+    suffix = text.slice(end + ACTIVITY_END.length);
+  }
+  // Only a one-way local deduplication key is included; never the delivery ID or conversation IDs.
+  entries.push(`- ${new Date().toISOString()} — Project \`${event.projectId}\`: ${event.projectCreated ? 'project created; ' : ''}${event.worker ? 'worker result' : 'PM response'} delivered to the original thread. <!-- activity:${event.key} -->`);
+  const block = () => `${ACTIVITY_BEGIN}\n${ACTIVITY_HEADING}\n${entries.join('\n')}\n${ACTIVITY_END}`;
+  while (entries.length > 1 && (entries.length > ACTIVITY_LIMIT_ENTRIES
+    || Buffer.byteLength(block(), 'utf8') > ACTIVITY_LIMIT_BYTES
+    || Buffer.byteLength(prefix + block() + suffix, 'utf8') > MEMORY_LOAD_LIMIT_BYTES)) entries.shift();
+  const updated = prefix + block() + suffix;
+  if (Buffer.byteLength(updated, 'utf8') > MEMORY_LOAD_LIMIT_BYTES) throw new RoleMemoryError('unsafe-path', 'Working memory has no room for activity without removing user notes.');
+  checkText(Buffer.from(updated, 'utf8'));
+  await inspect(home, paths);
+  const latest = await readBounded(paths.working);
+  if (latest.truncated || latest.text !== text) throw new RoleMemoryError('unsafe-path', 'Working memory changed during the activity update; retry.');
+  await writeNativeFile(paths.working, updated);
+}
