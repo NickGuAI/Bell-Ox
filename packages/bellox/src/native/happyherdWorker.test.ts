@@ -1,3 +1,5 @@
+// Resource policy is exercised separately with injected offline samples.
+vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => undefined) }));
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';

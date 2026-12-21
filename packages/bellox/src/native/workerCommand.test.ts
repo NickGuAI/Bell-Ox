@@ -3,8 +3,11 @@ import { handleWorkerCommand, MAX_BRIEF_BYTES, readWorkerBrief } from './workerC
 import { NativeError } from './store.js';
 
 const worker = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
+const remote = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 const codex = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
+  startRemoteWorker: remote.start,
+  finishRemoteWorker: remote.finish,
   startHappyHerdWorker: worker.start,
   finishHappyHerdWorker: worker.finish,
   startCodexWorker: codex.start,
@@ -360,5 +363,37 @@ describe('direct Codex CLI contract (mocked worker)', () => {
       expect(codex.start).not.toHaveBeenCalled();
       expect(codex.finish.mock.calls.every(([input]) => input.action === action)).toBe(true);
     }
+  });
+});
+
+
+describe('explicit SSH worker selection', () => {
+  it('routes the configured target without a host or executable from stdin', async () => {
+    remote.start.mockResolvedValue({ ...identity, status: 'ready', reused: false });
+    const args = ['worker', 'start', '--via', 'ssh', '--target', 'chosen', '--project', 'project-a', '--task', 'task-001'];
+    const call = invoke([...args, '--json'], 'brief $(literal)');
+    expect(await call.done).toBe(0);
+    expect(remote.start).toHaveBeenCalledWith({ home: '/test-only/bellox', projectId: 'project-a', taskId: 'task-001', target: 'chosen', brief: 'brief $(literal)' });
+    expect(worker.start).not.toHaveBeenCalled(); expect(codex.start).not.toHaveBeenCalled();
+  });
+  it.each(['result', 'accept'])('keeps %s bound to the explicitly selected target', async action => {
+    remote.finish.mockResolvedValue({ ...identity, status: 'accepted' });
+    const call = invoke(['worker', action, '--via', 'ssh', '--target', 'chosen', '--project', 'project-a', '--task', 'task-001', '--json']);
+    expect(await call.done).toBe(0); expect(call.readStdin).not.toHaveBeenCalled();
+    expect(remote.finish).toHaveBeenCalledWith({ home: '/test-only/bellox', projectId: 'project-a', taskId: 'task-001', target: 'chosen', action });
+  });
+  it.each([
+    ['--via', 'ssh'], ['--via', 'ssh', '--target', '../escape'],
+    ['--via', 'ssh', '--target', 'chosen', '--host', 'example.invalid'],
+    ['--via', 'codex', '--target', 'chosen'],
+    ['--via', 'ssh', '--target', 'chosen', '--provider', 'codex'],
+  ])('rejects missing or arbitrary remote selectors (%j)', async selection => {
+    const call = invoke(['worker', 'start', ...selection, '--project', 'p', '--task', 't', '--json']);
+    expect(await call.done).toBe(2); expect(call.readStdin).not.toHaveBeenCalled();
+    expect(remote.start).not.toHaveBeenCalled();
+  });
+  it('rejects remote command arguments before reading stdin', async () => {
+    const call = invoke(['worker', 'remote-run', '--json', '--host', 'example.invalid']);
+    expect(await call.done).toBe(2); expect(call.readStdin).not.toHaveBeenCalled();
   });
 });
