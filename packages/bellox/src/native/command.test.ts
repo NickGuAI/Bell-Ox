@@ -76,7 +76,8 @@ describe('independent CLI', () => {
     ['setup', '--independent', '--project', 'a'],
     ['setup', '--independent', '--project', 'a', '--path', 'relative'],
     ['setup', '--independent', '--path', '/unused'],
-    ['setup', '--independent', '--provider', 'codex'],
+    ['setup', '--independent', '--provider', 'unknown'],
+    ['pm', 'send', '--project', 'a', '--provider', 'claude'],
     ['setup', '--independent', '--independent'],
     ['pm', 'send', '--independent'],
     ['pm', 'send', '--independent', '--project', 'a', '--path', '/unused'],
@@ -95,6 +96,25 @@ describe('independent CLI', () => {
     expect(call.readStdin).not.toHaveBeenCalled();
     expect(turn).not.toHaveBeenCalled();
     await expect(stat(home)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('accepts the default PM send spelling and resumes its saved thread', async () => {
+    await setupIndependent({ home, projectId: 'a', path }, turn);
+    const saved = await readSession(home, 'a');
+    const call = invoke(['pm', 'send', '--project', 'a', '--json'], 'Continue');
+    expect(await call.done).toBe(0);
+    expect(JSON.parse(call.lines[0])).toMatchObject({ threadId: saved!.threadId, text: 'Ready' });
+    expect(turn).toHaveBeenLastCalledWith({ cwd: path, threadId: saved!.threadId, prompt: 'Continue' });
+  });
+
+  it('forwards the setup engine and preserves it when the next setup omits a choice', async () => {
+    const first = invoke(['setup', '--independent', '--provider', 'claude', '--json']);
+    expect(await first.done).toBe(0);
+    expect(JSON.parse(first.lines[0]).oldblue.session).toMatchObject({ provider: 'claude' });
+    const next = invoke(['setup', '--independent', '--json']);
+    expect(await next.done).toBe(0);
+    expect(JSON.parse(next.lines[0]).oldblue).toMatchObject({ created: false, session: { provider: 'claude' } });
+    expect(turn).toHaveBeenCalledOnce();
   });
 
   it('refuses a missing workspace, changed workspace, empty message, and unknown PM', async () => {

@@ -58,6 +58,82 @@ afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 const creates = () => call.mock.calls.filter(([, tool]) => tool === 'create_file');
 
 describe('plain native setup', () => {
+  it('completes injected authorization before Google work and schedules only after OldBlue exists', async () => {
+    const events: string[] = [];
+    const authorize = vi.fn(async () => {
+      expect(call).not.toHaveBeenCalled();
+      events.push('google');
+      return { ok: true as const, value: { emailAddress: ACCOUNT } };
+    });
+    const prepareCoworkPlugin = vi.fn(async (selectedHome: string) => {
+      expect(selectedHome).toBe(home);
+      expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
+      events.push('cowork');
+      return { path: '/connectors/bellox' };
+    });
+    const ensureWatch = vi.fn(async (selectedHome: string) => {
+      expect(selectedHome).toBe(home);
+      expect(await hubStore(home).read()).toMatchObject({ filled: true });
+      events.push('schedule');
+    });
+    const result = await setupNative({ home, account: ACCOUNT }, { ...dependencies, authorize, prepareCoworkPlugin, ensureWatch });
+    expect(result.cowork).toEqual({ path: '/connectors/bellox', consentRequired: true });
+    expect(authorize).toHaveBeenCalledWith({ account: ACCOUNT, credentials: undefined });
+    expect(events).toEqual(['google', 'cowork', 'schedule']);
+    expect(ensureWatch).toHaveBeenCalledOnce();
+  });
+
+  it('does not announce absent Cowork and preserves resources when scheduling fails', async () => {
+    const prepareCoworkPlugin = vi.fn(async () => undefined);
+    const ensureWatch = vi.fn(async () => { throw new Error('schedule unavailable'); });
+    await expect(setupNative({ home }, { ...dependencies, prepareCoworkPlugin, ensureWatch })).rejects.toThrow('schedule unavailable');
+    expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
+    const result = await setupNative({ home }, { ...dependencies, prepareCoworkPlugin, ensureWatch: async () => {} });
+    expect(result.cowork).toBeUndefined();
+    expect(result.oldblue.created).toBe(false);
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('prints Cowork consent only when preparation returns a connector', async () => {
+    const lines: string[] = [];
+    const print = (line: string) => { lines.push(line); };
+    const io = { home, print, error: print, dependencies };
+    expect(await handleNativeSetup(['setup'], io)).toBe(0);
+    expect(lines.join('\n')).not.toContain('Cowork');
+    lines.length = 0;
+    expect(await handleNativeSetup(['setup'], { ...io, dependencies: { ...dependencies, prepareCoworkPlugin: async () => ({ path: '/connectors/bellox' }) } })).toBe(0);
+    expect(lines.join('\n')).toContain('approve its requested access');
+  });
+
+  it('passes the selected engine to OldBlue and does not reset it on retry', async () => {
+    const lines: string[] = [];
+    const io = { home, dependencies, print: (line: string) => { lines.push(line); } };
+    expect(await handleNativeSetup(['setup', '--provider', 'claude', '--json'], io)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue.session).toMatchObject({ provider: 'claude' });
+    expect(await handleNativeSetup(['setup', '--json'], io)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!).oldblue).toMatchObject({ created: false, session: { provider: 'claude' } });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('rejects unknown engines without authorization, Drive changes or turns', async () => {
+    const authorize = vi.fn(async () => ({ ok: true as const, value: { emailAddress: ACCOUNT } }));
+    expect(await handleNativeSetup(['setup', '--provider', 'unknown'], { home, dependencies: { ...dependencies, authorize }, error: () => {} })).toBe(2);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('renews missing command grants once while retaining the selected account', async () => {
+    call.mockImplementationOnce(async () => fail('not-signed-in', 'missing command grant'));
+    const authorize = vi.fn(async () => ({ ok: true as const, value: { emailAddress: ACCOUNT } }));
+    await setupNative({ home }, { ...dependencies, authorize });
+    expect(authorize.mock.calls).toEqual([
+      [{ account: undefined, credentials: undefined }],
+      [{ account: ACCOUNT, credentials: undefined, force: true }],
+    ]);
+    expect(creates()).toHaveLength(2);
+  });
+
   it('fills a real template through the adapter, persists OldBlue and reuses all resources on retry', async () => {
     const afterSetup = vi.fn(async () => {});
     const first = await setupNative({ home }, { ...dependencies, afterSetup });

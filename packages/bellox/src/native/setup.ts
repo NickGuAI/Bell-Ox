@@ -6,6 +6,7 @@ import { ensureManagedFolder, managedFolderStore, type EnsuredFolder } from '../
 import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
 import { setupIndependent, type TurnRunner } from './sessions.js';
 import { NativeError, readSession } from './store.js';
+import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
 
 export interface NativeSetupResult {
   account: string;
@@ -13,12 +14,16 @@ export interface NativeSetupResult {
   hub: EnsuredHub;
   oldblue: Awaited<ReturnType<typeof setupIndependent>>['oldblue'];
   pm: null;
+  cowork?: { path: string; consentRequired: true };
 }
 
 export interface NativeSetupDependencies {
   profile?: () => Promise<GoogleResult<Profile>>;
   google?: (account: string) => Gwscli;
   run?: TurnRunner;
+  authorize?: (input: GoogleAuthorizationInput) => Promise<GoogleResult<Profile>>;
+  ensureWatch?: (home: string) => Promise<void>;
+  prepareCoworkPlugin?: (home: string) => Promise<{ path: string } | undefined>;
   /** A finite completion hook for the scheduling owner; never the polling loop. */
   afterSetup?: (result: NativeSetupResult) => Promise<void>;
 }
@@ -84,8 +89,17 @@ async function savePending(home: string, pending: Pending | undefined) {
 }
 
 /** Plain setup has no imports from the service, daemon, auth or legacy command tree. */
-export async function setupNative(input: { home: string; account?: string }, dependencies: NativeSetupDependencies = {}): Promise<NativeSetupResult> {
+export async function setupNative(input: { home: string; account?: string; credentials?: string; provider?: 'codex' | 'claude' }, injected?: NativeSetupDependencies): Promise<NativeSetupResult> {
+  const dependencies = injected ?? {};
+  // An injected setup never installs software, connects a desktop, or schedules
+  // a real job unless its caller explicitly supplies that operation.
+  const authorize = dependencies.authorize ?? (injected === undefined ? authorizeGoogle : undefined);
+  const ensureWatch = dependencies.ensureWatch ?? (injected === undefined
+    ? async (home: string) => (await import('./watch.js')).ensureNativeWatch(home) : undefined);
+  const prepareCowork = dependencies.prepareCoworkPlugin ?? (injected === undefined
+    ? async (home: string) => (await import('./coworkPlugin.js')).prepareCoworkPlugin(home) : undefined);
   if (input.account !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.account)) throw new NativeError('usage', '--account must be an email address.');
+  if (input.provider !== undefined && !['codex', 'claude'].includes(input.provider)) throw new NativeError('usage', '--provider must be codex or claude.');
   return withSetupLock(input.home, async () => {
     const folders = managedFolderStore(input.home);
     const hubs = hubStore(input.home);
@@ -100,10 +114,11 @@ export async function setupNative(input: { home: string; account?: string }, dep
     const accounts = [input.account, folder?.account, hub?.account, pending?.account].filter((value): value is string => value !== undefined);
     const selected = accounts[0];
     if (selected && accounts.some(account => !sameAccount(account, selected))) throw new NativeError('wrong-account', 'The requested account conflicts with saved setup state. Use the saved Google account or a separate BELLOX_HOME_DIR.');
-    const profile = unwrap(await (dependencies.profile ?? signedInProfile)());
+    const profile = unwrap(await (authorize ? authorize({ account: selected, credentials: input.credentials }) : (dependencies.profile ?? signedInProfile)()));
     const account = selected ?? profile.emailAddress;
     if (!goodText(account) || !sameAccount(account, profile.emailAddress)) throw new NativeError('wrong-account', 'The signed-in Google account does not match the saved or requested account. Sign in as that account and retry.');
     const source = (dependencies.google ?? (account => createGwscli({ account })))(account);
+    let renewed = false;
     const google: Gwscli = {
       account,
       async call(service, tool, flags, timeout) {
@@ -114,7 +129,12 @@ export async function setupNative(input: { home: string; account?: string }, dep
         }
         // Invalid conversions are retained for inspection, never deleted by setup.
         if (service === 'drive' && tool === 'trash_file') throw new NativeError('invalid-document', 'Google did not create a Google Doc. The file and pending setup record were kept for recovery.');
-        const result = await source.call(service, tool, flags, timeout);
+        let result = await source.call(service, tool, flags, timeout);
+        if (!result.ok && result.error.kind === 'not-signed-in' && authorize && !renewed) {
+          renewed = true;
+          unwrap(await authorize({ account, credentials: input.credentials, force: true }));
+          result = await source.call(service, tool, flags, timeout);
+        }
         if (!result.ok && result.error.kind === 'not-found' && service === 'drive' && tool === 'get_file_metadata'
           && [folder?.id, hub?.id].includes(String(flags?.fileId))) {
           throw new NativeError('saved-resource-unavailable', 'A saved Google resource cannot be read. Restore access before retrying; setup will not replace it.');
@@ -164,9 +184,15 @@ export async function setupNative(input: { home: string; account?: string }, dep
     } };
     const ensuredHub = unwrap(await ensureHub(google, ensuredFolder.folder.id, checkedHubs));
     if (ensuredHub.state === 'kept') await requireFilledHub(google, ensuredHub.id);
-    const sessions = await setupIndependent({ home: input.home }, dependencies.run);
+    // Omission preserves the engine in the saved native session. The sessions
+    // owner selects the default only when it creates a new session.
+    const sessionInput = { home: input.home, provider: input.provider };
+    const sessions = await setupIndependent(sessionInput, dependencies.run);
     const result: NativeSetupResult = { account, folder: ensuredFolder, hub: ensuredHub, oldblue: sessions.oldblue, pm: null };
+    const cowork = await prepareCowork?.(input.home);
+    if (cowork) result.cowork = { path: cowork.path, consentRequired: true };
     await dependencies.afterSetup?.(result);
+    await ensureWatch?.(input.home);
     return result;
   });
 }

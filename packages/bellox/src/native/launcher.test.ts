@@ -24,6 +24,7 @@ beforeEach(async () => {
     }
   `);
   await writeFile(join(root, 'dist', 'native', 'watch.js'), `export async function handleNativeWatch(args) { console.log(JSON.stringify({ watch: true, args })); return 0; }`);
+  await writeFile(join(root, 'dist', 'native', 'coworkPlugin.js'), `export async function serveCowork() { console.log(JSON.stringify({ cowork: true })); }`);
   await writeFile(join(root, 'dist', 'native', 'workerCommand.js'), `
     export async function handleWorkerCommand(args) {
       console.log(JSON.stringify({ worker: true, args }));
@@ -38,7 +39,7 @@ describe('native launcher isolation', () => {
     const mode = flags.length ? 'with existing Node flags' : 'without Node flags';
     it(`never loads legacy code for independent setup or pm ${mode}`, async () => {
       await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("LEGACY ENTRY MUST NOT LOAD");');
-      for (const args of [['setup', '--independent', '--help'], ['pm', 'send', '--independent', '--help']]) {
+      for (const args of [['setup', '--independent', '--help'], ['pm', 'send', '--independent', '--help'], ['pm', 'send', '--project', 'example'], ['pm', 'send', '--', '--independent']]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stderr).toBe('');
@@ -48,7 +49,7 @@ describe('native launcher isolation', () => {
 
     it(`routes plain setup and hub watch without legacy imports ${mode}`, async () => {
       await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("LEGACY ENTRY MUST NOT LOAD");');
-      for (const args of [['setup'], ['setup', '--help'], ['setup', '--json'], ['setup', '--account', 'owner@example.com'], ['setup', '--', '--independent'], ['setup', '--account', 'google-workspace'], ['setup', '--', '--server'], ['hub', 'watch', '--json']]) {
+      for (const args of [['setup'], ['setup', '--help'], ['setup', '--json'], ['setup', '--provider', 'claude'], ['setup', '--credentials', 'client.json'], ['setup', '--account', 'owner@example.com'], ['setup', '--', '--independent'], ['setup', '--account', 'google-workspace'], ['setup', '--account', '--legacy'], ['setup', '--account', '--independent'], ['setup', '--', '--server'], ['hub', 'watch', '--json']]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({ [args[0] === 'hub' ? 'watch' : 'setup']: true, args });
@@ -60,7 +61,6 @@ describe('native launcher isolation', () => {
       for (const args of [
         ['archive', '--independent'],
         ['codex', '--', '--independent'],
-        ['pm', 'send', '--', '--independent'],
         ['setup', 'google-workspace'],
         ['setup', '--json', 'google-workspace'],
         ['setup', '--link-account'],
@@ -69,13 +69,31 @@ describe('native launcher isolation', () => {
         ['setup', '--tracker', 'github'],
         ['setup', '--server', 'http://example.invalid'],
         ['setup', '--recovery-file', 'recovery.json'],
-        ['pm', 'send', '--project', 'example'],
         ['codex', '--', 'worker', 'start'],
       ]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({ legacy: true, args });
       }
+    });
+
+    it(`keeps the explicit legacy route and strips only its option token ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'console.log(JSON.stringify({ legacy: true, args: process.argv.slice(2) }));');
+      for (const args of [['setup', '--legacy'], ['pm', 'send', '--legacy', '--project', 'example']]) {
+        const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ legacy: true, args: args.filter(arg => arg !== '--legacy') });
+      }
+    });
+
+    it(`serves the Cowork connector directly without legacy imports ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("LEGACY ENTRY MUST NOT LOAD");');
+      const result = spawnSync(process.execPath, [...flags, launcher, 'cowork', 'serve'], { encoding: 'utf8', timeout: 5000 });
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ cowork: true });
+      const invalid = spawnSync(process.execPath, [...flags, launcher, 'cowork', 'serve', '--unexpected'], { encoding: 'utf8', timeout: 5000 });
+      expect(invalid.status).toBe(2);
+      expect(invalid.stdout).toBe('');
     });
 
     it(`routes all worker actions and errors without loading either legacy or independent commands ${mode}`, async () => {

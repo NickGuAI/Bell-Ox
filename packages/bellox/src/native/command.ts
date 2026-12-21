@@ -3,15 +3,16 @@ import { belloxHome } from '../artifacts/record.js';
 import { NativeError } from './store.js';
 import { sendIndependent, setupIndependent, type TurnRunner } from './sessions.js';
 
-export const INDEPENDENT_HELP = `BellOx independent mode (Codex)
+export const INDEPENDENT_HELP = `BellOx native sessions (Codex or Claude Code)
 
-  bellox setup --independent [--project ID --path ABSOLUTE_PATH] [--json]
-  bellox pm send --independent --project ID [--json] < message.txt
+  bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
+  bellox pm send --project ID [--json] < message.txt
 
 Setup creates or reuses OldBlue and, when requested, one PM per project.
 Without a project it prepares OldBlue in its own BellOx workspace.
 Send reads a message from stdin and resumes the project's saved native thread.
-Records live under BELLOX_HOME_DIR (default ~/.bellox). Codex must be available.
+Records live under BELLOX_HOME_DIR (default ~/.bellox). The saved engine is reused.
+New sessions use --provider codex|claude (default codex); sign in to that CLI first.
 No BellOx sign-in, server, daemon or Hub setup is needed. Concurrent commands
 for the same session return busy; retry once the running command finishes.`;
 
@@ -47,7 +48,7 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
     let parsed;
     try {
       parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
-        independent: { type: 'boolean' }, project: { type: 'string' }, path: { type: 'string' },
+        independent: { type: 'boolean' }, project: { type: 'string' }, path: { type: 'string' }, provider: { type: 'string' },
         json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       } });
     } catch { throw new NativeError('usage', 'Invalid independent arguments. Run bellox setup --independent --help.'); }
@@ -55,21 +56,23 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
     const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
     const setup = positionals.length === 1 && positionals[0] === 'setup';
     const send = positionals.length === 2 && positionals[0] === 'pm' && positionals[1] === 'send';
-    if (!values.independent || new Set(options).size !== options.length || (!setup && !send)) {
-      throw new NativeError('usage', 'Use bellox setup --independent or bellox pm send --independent.');
+    if ((setup && !values.independent) || new Set(options).size !== options.length || (!setup && !send)) {
+      throw new NativeError('usage', 'Use bellox setup --independent or bellox pm send --project ID.');
     }
     if (values.help) {
       print(json ? JSON.stringify({ help: INDEPENDENT_HELP }) : INDEPENDENT_HELP);
       return 0;
     }
+    const provider = parseProvider(values.provider);
     const home = io.home ?? belloxHome();
     if (setup) {
-      const result = await setupIndependent({ home, projectId: values.project, path: values.path }, io.run);
+      const input = { home, projectId: values.project, path: values.path, provider };
+      const result = await setupIndependent(input, io.run);
       print(json ? JSON.stringify({ schemaVersion: 1, type: 'independent-setup', ...result })
         : [`${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
           ...(result.pm ? [`${result.pm.created ? 'Created' : 'Reused'} PM ${result.pm.session.projectId}: ${result.pm.session.threadId}`] : [])].join('\n'));
     } else {
-      if (!values.project || values.path !== undefined) throw new NativeError('usage', 'Use bellox pm send --independent --project ID [--json] with a message on stdin.');
+      if (!values.project || values.path !== undefined || values.provider !== undefined) throw new NativeError('usage', 'Use bellox pm send --project ID [--json] with a message on stdin.');
       const prompt = await (io.readStdin ?? readStdin)();
       if (Buffer.byteLength(prompt, 'utf8') > MAX_STDIN_BYTES) throw new NativeError('usage', 'The stdin message exceeds the 1 MiB limit.');
       const result = await sendIndependent({ home, projectId: values.project, prompt }, io.run);
@@ -79,7 +82,7 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'failed';
     // Provider stderr can contain prompts or account data; the runner owns diagnostics.
-    const message = cause instanceof NativeError ? cause.message : 'Independent command failed. Check Codex availability and the saved session before sending again.';
+    const message = cause instanceof NativeError ? cause.message : 'Independent command failed. Check the saved provider’s availability and the saved session before sending again.';
     (json ? print : error)(json ? JSON.stringify({ error: message, code }) : message);
     return code === 'usage' ? 2 : 1;
   }
@@ -87,16 +90,22 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
 
 export const NATIVE_SETUP_HELP = `BellOx setup
 
-  bellox setup [--account EMAIL] [--json]
-  bellox setup --independent [--project ID --path ABSOLUTE_PATH] [--json]
+  bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
+  bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
   bellox setup google-workspace
 
-Plain setup uses your signed-in Google account, creates or reuses the BellOx
+Plain setup installs Google's Workspace CLI if needed and completes its browser
+sign-in here. It reuses your signed-in Google account, creates or reuses the BellOx
 Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread.
-A saved Google account is never switched. Google and Codex keep their own sign-in.
+A saved Google account is never switched. Google and the chosen engine keep their
+own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
+Setup schedules finite Hub checks and prepares a detected Cowork connector for
+your consent. It never silently installs that connector.
 No BellOx account, bundled server, daemon or second terminal is required.
 --independent prepares native sessions only, without Google or a Hub.
-Explicit integration and server/recovery setup options remain available.`;
+Optional --credentials supplies a Google OAuth client if Workspace needs one.
+Explicit integration and server/recovery setup options remain available.
+Use bellox setup --legacy or bellox pm send --legacy for the service-backed path.`;
 
 export interface NativeSetupIO {
   home?: string;
@@ -113,31 +122,38 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
     let parsed;
     try {
       parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
-        account: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+        account: { type: 'string' }, provider: { type: 'string' }, credentials: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       } });
     } catch { throw new NativeError('usage', 'Invalid setup arguments. Run bellox setup --help.'); }
     const { values, positionals, tokens } = parsed;
     const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
     const help = values.help || (positionals.length === 2 && positionals[1] === 'help');
     if (positionals[0] !== 'setup' || (positionals.length !== 1 && !(help && positionals.length === 2 && positionals[1] === 'help'))
-      || new Set(options).size !== options.length) throw new NativeError('usage', 'Use bellox setup [--account EMAIL] [--json].');
+      || new Set(options).size !== options.length) throw new NativeError('usage', 'Use bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json].');
     if (help) {
       print(json ? JSON.stringify({ help: NATIVE_SETUP_HELP }) : NATIVE_SETUP_HELP);
       return 0;
     }
+    const provider = parseProvider(values.provider);
     const { setupNative } = await import('./setup.js');
-    const result = await setupNative({ home: io.home ?? belloxHome(), account: values.account }, io.dependencies);
+    const result = await setupNative({ home: io.home ?? belloxHome(), account: values.account, provider, credentials: values.credentials }, io.dependencies);
     print(json ? JSON.stringify({ schemaVersion: 1, type: 'native-setup', ...result }) : [
       `Your BellOx Hub: ${result.hub.link}`,
       `Drive folder: https://drive.google.com/drive/folders/${encodeURIComponent(result.folder.folder.id)}`,
       `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
       'Comment on the Projects tab to give OldBlue work.',
+      ...(result.cowork ? [`Cowork connector prepared at ${result.cowork.path}. Add it in Cowork and approve its requested access to connect.`] : []),
     ].join('\n'));
     return 0;
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'failed';
-    const message = cause instanceof NativeError ? cause.message : 'Setup did not finish. Saved resources were kept. Check Google and Codex availability, then rerun bellox setup.';
+    const message = cause instanceof NativeError ? cause.message : 'Setup did not finish. Saved resources were kept. Check Google and the saved provider’s availability, then rerun bellox setup.';
     (json ? print : error)(json ? JSON.stringify({ error: message, code }) : message);
     return code === 'usage' ? 2 : 1;
   }
+}
+
+function parseProvider(value: string | undefined): 'codex' | 'claude' | undefined {
+  if (value === undefined || value === 'codex' || value === 'claude') return value;
+  throw new NativeError('usage', '--provider must be codex or claude.');
 }
