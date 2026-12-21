@@ -55,6 +55,21 @@ describe('owner identity from the direct Docs comment write', () => {
     assert.equal(requests(fake.calls()).length, 1);
   });
 
+  it('binds a valid comment and exact owner user without an optional post ID, then reuses without writing', async () => {
+    const home = await homeWithHub();
+    const receipt = ownerCommentReceipt('BellOx-agent: setup');
+    delete receipt.replies[0].api_replies[0].insertComment.commentThread.headPost.postId;
+    const first = fakeGwscli(scenario({ 'docs update_doc': { stdout: receipt } }));
+    assert.deepEqual(await bindOwnerIdentity(home, first.gwscli), { bound: true, reused: false });
+    assert.deepEqual(saved(home), { version: 1, account: OWNER, hubId: HUB.id, status: 'bound',
+      user: OWNER_USER, commentId: 'fixture-owner-binding' });
+    assert.deepEqual(await readOwnerIdentity(home, HUB), { account: OWNER, user: OWNER_USER });
+    assert.equal(requests(first.calls()).length, 1);
+    const retry = fakeGwscli(scenario());
+    assert.deepEqual(await bindOwnerIdentity(home, retry.gwscli), { bound: true, reused: true });
+    assert.equal(requests(retry.calls()).length, 0);
+  });
+
   it('saves intent before the write and never replays a lost receipt or trusts a later comment read', async () => {
     const home = await homeWithHub();
     const fake = fakeGwscli(scenario());
@@ -86,7 +101,6 @@ describe('owner identity from the direct Docs comment write', () => {
     'a contradictory account': receipt => { receipt.replies[0].api_replies[0].insertComment.commentThread.headPost.author.emailAddress = 'other@example.com'; return receipt; },
     'an explicitly different writer': receipt => { receipt.replies[0].api_replies[0].insertComment.commentThread.headPost.author.me = false; return receipt; },
     'an anonymous writer': receipt => { receipt.replies[0].api_replies[0].insertComment.commentThread.headPost.author.anonymous = true; return receipt; },
-    'no returned post ID': receipt => { delete receipt.replies[0].api_replies[0].insertComment.commentThread.headPost.postId; return receipt; },
   };
   for (const [name, mutate] of Object.entries(invalidReceipts)) {
     it(`leaves pending proof for ${name}`, async () => {
