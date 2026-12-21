@@ -89,6 +89,30 @@ describe('runCodexTurn', () => {
         await expect(result).rejects.toThrow('incomplete');
     });
 
+    it('keeps every final answer part after the last tool boundary', async () => {
+        const result = runCodexTurn(input);
+        close([thread, started, message,
+            { type: 'item.started', item: { type: 'command_execution', command: 'synthetic command' } },
+            { type: 'item.completed', item: { type: 'command_execution', output: 'private tool output' } },
+            { type: 'item.completed', item: { type: 'agent_message', text: 'First answer part.' } },
+            { type: 'item.updated', item: { type: 'agent_message', text: 'partial second part' } },
+            { type: 'item.completed', item: { type: 'agent_message', text: 'Second answer part.' } }, completed]);
+        await expect(result).resolves.toEqual({ threadId: THREAD, text: 'First answer part.\nSecond answer part.' });
+    });
+
+    it.each(['command_execution', 'reasoning'])('does not return a preamble when %s ends without an answer', async type => {
+        const result = runCodexTurn(input);
+        close([thread, started, message, { type: 'item.completed', item: { type, text: 'not an answer' } }, completed]);
+        await expect(result).rejects.toThrow('incomplete');
+    });
+
+    it('requires a nonempty last part even after multiple answer parts', async () => {
+        const result = runCodexTurn(input);
+        close([thread, started, message, message,
+            { type: 'item.completed', item: { type: 'agent_message', text: '\r\n\t' } }, completed]);
+        await expect(result).rejects.toThrow('incomplete');
+    });
+
     it('allows a fresh worker past the role limit and fails at thirty minutes', async () => {
         const result = runCodexWorker(input);
         const rejected = expect(result).rejects.toMatchObject({ code: 'worker-failed' });

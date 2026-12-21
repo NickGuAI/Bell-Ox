@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agentPost, allowedPost, authorBinding, publicText } from './deliveryGoogle.js';
+import { agentPost, allowedPost, author, authorBinding, publicText } from './deliveryGoogle.js';
 
 describe('native Docs author and output boundaries', () => {
   it('keeps exact-case display-name access for both API author shapes', () => {
@@ -12,11 +12,31 @@ describe('native Docs author and output boundaries', () => {
   });
   it('retains identity in source bindings and rejects every leading agent role marker', () => {
     expect(authorBinding({ authorName: 'A', identity: { id: 'one' } })).not.toBe(authorBinding({ authorName: 'A', identity: { id: 'two' } }));
-    for (const content of ['OldBlue-agent: Answer', 'Project-PM-agent: Answer', 'Worker-agent: Answer']) expect(agentPost({ content })).toBe(true);
-    for (const content of ['OldBlue: What is next?', 'X PM: Can you explain?', 'Explain the label Worker-agent: to me']) {
+    for (const content of ['OldBlue-agent: Answer', 'Project-PM-agent: Answer', 'Worker-agent: Answer', '  sample.v2_PM-agent\t: Answer']) expect(agentPost({ content })).toBe(true);
+    for (const content of ['OldBlue: What is next?', 'X PM: Can you explain?', 'Explain the label Worker-agent: to me',
+      'Please ask Worker-agent: for help', 'What does OldBlue-agent: mean?', 'Worker-agent\n: ordinary text']) {
       expect(agentPost({ content })).toBe(false);
     }
     expect(agentPost({ content: 'Normalized answer\n\n[bellox-native:12345678-abcd-1234-abcd-123456789abc]  ' })).toBe(true);
+  });
+  it('recognizes only a complete terminal native receipt marker', () => {
+    const marker = '[bellox-native:12345678-abcd-1234-abcd-123456789abc]';
+    expect(agentPost({ content: `Normalized answer\r\n${marker.toUpperCase()}\r\n` })).toBe(true);
+    for (const content of ['[bellox-native:a-b]', '[bellox-native:12345678-abcd-1234-abcd-123456789ab]',
+      `${marker} Can you explain this?`, `Example ${marker.slice(0, -1)}`]) {
+      expect(agentPost({ content })).toBe(false);
+    }
+  });
+  it('does not turn a display name into trusted reply identity', () => {
+    expect(author({ postId: 'reply', authorName: 'Owner' })).toEqual({ name: 'Owner', email: '', id: '', me: undefined, anonymous: false });
+    expect(author({ author: { displayName: 'Owner', me: false }, authorIsMe: true }).me).toBe(false);
+    expect(author({ authorName: 'Owner', identity: { emailAddress: ' OWNER@EXAMPLE.TEST ', id: 'account-id', me: true } }))
+      .toEqual({ name: 'Owner', email: 'owner@example.test', id: 'account-id', me: true, anonymous: false });
+    // Contradictory author evidence must survive normalization for the caller
+    // to reject it, including when a returned post ID is available.
+    expect(author({ author: { displayName: 'Owner', me: true, identity: { emailAddress: 'other@example.test' } } }))
+      .toMatchObject({ me: true, email: 'other@example.test' });
+    expect(author({ authorName: 'Owner', identity: { anonymous: true, me: true } }).anonymous).toBe(true);
   });
   it('prevents recognizable credentials and local paths from reaching a reply', () => {
     for (const text of ['See /home/example/private', 'See /Users/example/file', 'Open file:///private/result', 'secret=example-value', 'Bearer abcdefghijklmnopqrstuvwxyz']) expect(publicText(text)).toBe(false);

@@ -31,8 +31,8 @@ export function allowedPost(post: Raw, allowed: readonly string[]): boolean {
 export function agentPost(post: Raw): boolean {
   // Only explicit agent labels and native receipt markers suppress dispatch.
   // Humans can address OldBlue: or a named PM: without impersonating an agent.
-  return /^[^:\n]+-agent\s*:/i.test(string(post.content).trimStart())
-    || /\[bellox-native:[a-f0-9-]+\]\s*$/.test(string(post.content));
+  return /^[a-z0-9][a-z0-9._-]*-agent[\t ]*:/i.test(string(post.content).trimStart())
+    || /\[bellox-native:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\]\s*$/i.test(string(post.content));
 }
 export function posts(thread: Raw): Raw[] {
   const result = [record(thread.headPost), ...array(thread.replies)];
