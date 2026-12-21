@@ -79,11 +79,13 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
     const help = await fixture.run(['--help']);
     expect(help.code, help.stderr).toBe(0);
     expect(help.stdout).toContain('bellox pm');
-    const pmHelp = await fixture.run(['pm', '--help']);
+    const pmHelp = await fixture.run(['pm', '--legacy', '--help']);
     expect(pmHelp.code, pmHelp.stderr).toBe(0);
     for (const command of ['list', 'create', 'show', 'remove']) expect(pmHelp.stdout).toContain(`bellox pm ${command}`);
+    expect(pmHelp.stdout).toContain('bellox pm list --legacy [--json]');
+    expect(pmHelp.stdout).toContain('bellox pm show <pm-id> --legacy [--json]');
 
-    const empty = await fixture.json(['list']);
+    const empty = await fixture.json(['list', '--legacy']);
     expect(empty.code, empty.stderr).toBe(0);
     expect(empty.report).toMatchObject({ type: 'pm-list', projectManagers: [] });
     const created = await fixture.create();
@@ -97,7 +99,7 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
     const active = await readProjectManager(fixture.home, PROJECT_ID);
     expect(await readProjectManagers(fixture.home)).toEqual([active]);
     expect(await hubWatchReaders.readProjectManagers(fixture.home)).toEqual([active]);
-    expect((await fixture.json(['list'])).report.projectManagers).toEqual([active]);
+    expect((await fixture.json(['list', '--legacy'])).report.projectManagers).toEqual([active]);
 
     const docRead = await fixture.watchGoogle().call('docs', 'read_doc', { documentId: 'fixture-hub' });
     expect(docRead).toMatchObject({ ok: true, value: { content: { documentId: 'fixture-hub', tabs: [
@@ -127,7 +129,7 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
     expect(fixture.launches).toBe(1);
     expect(await fixture.calls()).toEqual(googleCalls);
 
-    const shown = await fixture.json(['show', PROJECT_ID]);
+    const shown = await fixture.json(['show', PROJECT_ID, '--legacy']);
     expect(shown.code, shown.stdout + shown.stderr).toBe(0);
     expect(shown.report).toMatchObject({ type: 'pm-show', projectManager: active,
       session: { id: SESSION_ID, active: true, providerRunning: true, projectId: PROJECT_ID,
@@ -145,7 +147,7 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
     ]);
     expect(await readProjectManagers(fixture.home)).toEqual([]);
     expect(await hubWatchReaders.readProjectManagers(fixture.home)).toEqual([]);
-    expect((await fixture.json(['list'])).report.projectManagers).toEqual([]);
+    expect((await fixture.json(['list', '--legacy'])).report.projectManagers).toEqual([]);
     expect(await readProjectManager(fixture.home, PROJECT_ID)).toMatchObject({ status: 'removed', sessionId: SESSION_ID });
     for (const [file, text] of memory) expect(await readFile(file, 'utf8')).toBe(text);
     expect(await readFile(paths.roleFile, 'utf8')).toBe(instructions);
@@ -157,7 +159,7 @@ describe('built bellox pm CLI with account, daemon and Google stand-ins', () => 
       .map((element: { textRun: { content: string } }) => element.textRun.content).join('');
     expect(archivedText)
       .toMatch(/^Archived PM: Fixture Project PM, session fixture-session\.\nProject: fixture-project\n/);
-    const shownAfterRemoval = await fixture.json(['show', PROJECT_ID]);
+    const shownAfterRemoval = await fixture.json(['show', PROJECT_ID, '--legacy']);
     expect(shownAfterRemoval.report).toMatchObject({ projectManager: { status: 'removed' },
       session: { active: false, providerRunning: false, metadata: { lifecycleState: 'archived' } },
       memory: { working: { text: memory[1][1] }, longTerm: { text: memory[2][1] } } });
