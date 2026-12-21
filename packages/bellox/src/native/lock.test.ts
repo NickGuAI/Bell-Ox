@@ -2,14 +2,14 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { link, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nativeLockIdentity, withNativeLock } from './lock.js';
 import { sessionPath, withSessionLock } from './store.js';
 import { withDeliveryStore } from './deliveryStore.js';
 
-// Uses only Node and local files/loopback reservations, with no interpreters,
+// Uses only Node and local files/kernel socket reservations, with no interpreters,
 // providers or accounts. Not run: testing remains deferred by the owner.
 describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ownership', () => {
   let home: string, file: string;
@@ -28,14 +28,24 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     return child.pid!;
   }
 
+  async function legacyOwner(pid: number) {
+    const { identity, port } = nativeLockIdentity(await lstat(home), 'operation.lock');
+    return { version: 2, kind: 'bellox-native-lock', guard: 'loopback-v1', identity, port,
+      pid, host: hostname(), token: 'legacy-token', startedAt: new Date().toISOString() };
+  }
+
   it('keeps one owner and releases its kernel guard after normal acquisition', async () => {
-    let port: number | undefined;
+    const { identity, port, socketPath } = nativeLockIdentity(await lstat(home), 'operation.lock');
+    const linux = process.platform === 'linux';
+    const address = linux ? `@${socketPath.slice(1)}` : `127.0.0.1:${port}`;
     await withNativeLock(file, {}, async () => {
       const before = await readFile(file, 'utf8');
-      port = JSON.parse(before).port;
+      expect(JSON.parse(before)).toMatchObject(linux
+        ? { version: 3, guard: 'abstract-unix-v1', identity, socketPath }
+        : { version: 2, guard: 'loopback-v1', identity, port });
       const action = vi.fn();
       await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({
-        code: 'busy', message: expect.stringContaining(`127.0.0.1:${port}`),
+        code: 'busy', message: expect.stringContaining(address),
       });
       expect(action).not.toHaveBeenCalled();
       expect(await readFile(file, 'utf8')).toBe(before);
@@ -43,7 +53,9 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(lstat(`${file}.guard`)).rejects.toMatchObject({ code: 'ENOENT' });
     await withNativeLock(file, {}, async () => {
-      expect(JSON.parse(await readFile(file, 'utf8')).port).toBe(port);
+      const record = JSON.parse(await readFile(file, 'utf8'));
+      expect(record.identity).toBe(identity);
+      expect(linux ? record.socketPath : record.port).toBe(linux ? socketPath : port);
     });
   });
 
@@ -67,24 +79,100 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
   it.each([
     { options: {}, code: 'busy' },
     { options: { busyCode: 'watch-busy', busyMessage: 'The watch pass is busy.' }, code: 'watch-busy' },
-  ])('reports an unrelated port collision with $code without switching guard identities', async ({ options, code }) => {
-    const { port } = nativeLockIdentity(await lstat(home), 'operation.lock');
+  ])('reports an unrelated guard collision with $code without switching guard identities', async ({ options, code }) => {
+    const { port, socketPath } = nativeLockIdentity(await lstat(home), 'operation.lock');
+    const linux = process.platform === 'linux';
+    const address = linux ? `@${socketPath.slice(1)}` : `127.0.0.1:${port}`;
     const occupied = createServer(socket => { socket.destroy(); });
     await new Promise<void>((resolve, reject) => {
       occupied.once('error', reject);
-      occupied.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+      occupied.listen(linux ? { path: socketPath, exclusive: true } : { host: '127.0.0.1', port, exclusive: true }, resolve);
     });
     try {
       const action = vi.fn();
       const blocked = withNativeLock(file, options, action);
-      await expect(blocked).rejects.toMatchObject({ code, message: expect.stringContaining(`127.0.0.1:${port}`) });
+      await expect(blocked).rejects.toMatchObject({ code, message: expect.stringContaining(address) });
       await expect(blocked).rejects.toThrow('unrelated software');
-      await expect(blocked).rejects.toThrow('Do not delete lock files or change the guard port');
+      await expect(blocked).rejects.toThrow('Do not delete lock files or change the guard');
       if (options.busyMessage) await expect(blocked).rejects.toThrow(options.busyMessage);
       expect(action).not.toHaveBeenCalled();
       await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { await new Promise<void>(resolve => { occupied.close(() => resolve()); }); }
     await expect(withNativeLock(file, {}, async () => 1)).resolves.toBe(1);
+  });
+
+  it.skipIf(process.platform !== 'linux')('uses a short abstract name without a filesystem socket', async () => {
+    const { identity, socketPath } = nativeLockIdentity(await lstat(home), 'operation.lock');
+    expect(socketPath).toBe(`\0bellox-lock-${identity}`);
+    expect(Buffer.byteLength(socketPath)).toBeLessThanOrEqual(107);
+    await withNativeLock(file, {}, async () => {
+      // The printable abstract name must never become a pathname.
+      await expect(lstat(join(home, socketPath.slice(1)))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+
+  it.skipIf(process.platform !== 'linux')('ignores occupied TCP for fresh locks but refuses migration while an older reaper holds it', async () => {
+    const record = await legacyOwner(await exitedPid());
+    const occupied = createServer(socket => { socket.destroy(); });
+    await new Promise<void>((resolve, reject) => {
+      occupied.once('error', reject);
+      occupied.listen({ host: '127.0.0.1', port: record.port, exclusive: true }, resolve);
+    });
+    try {
+      await withNativeLock(file, {}, async () => {
+        expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ version: 3, guard: 'abstract-unix-v1' });
+      });
+      const before = JSON.stringify(record);
+      await writeFile(file, before, { mode: 0o600 });
+      const action = vi.fn();
+      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({
+        code: 'busy', message: expect.stringContaining(`127.0.0.1:${record.port}`),
+      });
+      expect(action).not.toHaveBeenCalled();
+      expect(await readFile(file, 'utf8')).toBe(before);
+    } finally { await new Promise<void>(resolve => { occupied.close(() => resolve()); }); }
+    await withNativeLock(file, {}, async () => {
+      expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ version: 3, guard: 'abstract-unix-v1' });
+    });
+  });
+
+  it.skipIf(process.platform !== 'linux')('never reclaims a live or uncertain v2 owner even when its TCP port is free', async () => {
+    const record = await legacyOwner(process.pid);
+    const before = JSON.stringify(record);
+    await writeFile(file, before, { mode: 0o600 });
+    const action = vi.fn();
+    await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error(), { code: 'EPERM' }); });
+    try { await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' }); }
+    finally { kill.mockRestore(); }
+    expect(action).not.toHaveBeenCalled();
+    expect(await readFile(file, 'utf8')).toBe(before);
+  });
+
+  it.skipIf(process.platform !== 'linux')('retains foreign or inconsistent v2 records even with a dead PID', async () => {
+    const record = await legacyOwner(await exitedPid());
+    for (const patch of [{ host: 'another-host' }, { identity: 'wrong' }, { port: record.port + 1 }, { token: '' }, { startedAt: undefined }]) {
+      const before = JSON.stringify({ ...record, ...patch });
+      await writeFile(file, before, { mode: 0o600 });
+      const action = vi.fn();
+      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
+      expect(action).not.toHaveBeenCalled();
+      expect(await readFile(file, 'utf8')).toBe(before);
+    }
+  });
+
+  it.skipIf(process.platform !== 'linux')('reports a verified dead v2 interruption once before admitting a new v3 request', async () => {
+    const record = await legacyOwner(await exitedPid());
+    await writeFile(file, JSON.stringify(record), { mode: 0o600 });
+    const action = vi.fn();
+    await expect(withNativeLock(file, { protectInterrupted: true }, action)).rejects.toMatchObject({ code: 'session-interrupted' });
+    expect(action).not.toHaveBeenCalled();
+    const receipt = await readFile(`${file}.interrupted`, 'utf8');
+    expect(JSON.parse(receipt)).toMatchObject({ status: 'reported', previousOwner: record });
+    await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    await withNativeLock(file, { protectInterrupted: true }, action);
+    expect(action).toHaveBeenCalledOnce();
+    expect(await readFile(`${file}.interrupted`, 'utf8')).toBe(receipt);
   });
 
   it('keeps the same guard when its directory is renamed during an operation', async () => {
