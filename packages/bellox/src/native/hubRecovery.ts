@@ -4,7 +4,7 @@ import type { DeliveryRoute, DeliveryState } from './deliveryStore.js';
 import { NativeError, readSession } from './store.js';
 
 const fail = (detail: string): never => {
-  throw new NativeError('hub-recovery-required', `${detail} Restore the local Hub delivery state and matching PM records, or explicitly attach the existing project before watching. Held requests are preserved; no replacement PM or historical reply was started.`);
+  throw new NativeError('hub-recovery-required', `${detail} Restore this Hub's native/docs-watch.json and matching native/pm-ID.json records from backup. Keep the affected pages and receipts; do not recreate an old PM. Unrelated Projects comments and bound project pages can continue.`);
 };
 const sameBinding = (a: { threadId: string; provider?: string; path?: string }, b: { threadId: string; provider?: string; path?: string }) =>
   a.threadId === b.threadId && (a.provider ?? 'codex') === (b.provider ?? 'codex') && a.path === b.path;
@@ -18,41 +18,65 @@ function hasLink(value: unknown, url: string): boolean {
 
 /** Docs supplies only presentation/context evidence. An existing local receipt
  * for this Hub and a matching local PM supply every executable binding. */
-export async function recoverHubRoutes(home: string, state: DeliveryState, document: Raw, projectsId: string): Promise<DeliveryRoute[]> {
+export interface HubRouteHold {
+  tabId: string;
+  projectIds: string[];
+  title?: string;
+  message: string;
+}
+
+export async function recoverHubRoutes(home: string, state: DeliveryState, document: Raw, projectsId: string): Promise<{ routes: DeliveryRoute[]; holds: HubRouteHold[] }> {
   const additions: DeliveryRoute[] = [];
-  const seen = new Set<string>();
-  for (const tab of tabs(document.tabs)) {
+  const holds: HubRouteHold[] = [];
+  const pages = [...tabs(document.tabs)].map(tab => {
     const props = record(tab.tabProperties);
     const tabId = string(props.tabId);
     const known = state.routes.find(route => route.tabId === tabId);
-    if (known) continue;
     const title = /^(.*) \(([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\)$/.exec(string(props.title));
     const text = pageText(tab);
     const header = /^(?:PM: [^\n]+ PM\.\n)?Project: ([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\n/.exec(text);
-    if (!title && !header) {
-      if (['README', 'Projects', 'Global Rules'].includes(string(props.title))) continue;
-      fail('An unbound Hub page cannot be identified safely.');
+    const projectIds = [...new Set([known?.projectId, title?.[2], header?.[1]].filter((id): id is string => !!id))];
+    return { tab, props, tabId, known, title, header, projectIds };
+  });
+  for (const page of pages) {
+    const { tab, props, tabId, known, title, header, projectIds } = page;
+    try {
+      if (props.title === 'Projects' && pages.filter(other => other.props.title === 'Projects').length > 1) fail('The shared Projects tab is ambiguous. Keep one Projects tab before submitting work there.');
+      // Include bound pages in ambiguity detection, and decide all holds before
+      // returning any recovered route. Array order cannot pick a duplicate winner.
+      if (projectIds.some(id => pages.filter(other => other.projectIds.includes(id)).length > 1)
+        || pages.filter(other => other.tabId === tabId).length > 1) fail('Project pages have ambiguous local routes.');
+      if (projectIds.length > 1 || (known && tabId === projectsId)) fail('A project page conflicts with its local route.');
+      if (known) continue;
+      if (!title && !header) {
+        if (['README', 'Projects', 'Global Rules'].includes(string(props.title))) continue;
+        holds.push({ tabId, projectIds, message: 'This tab has no BellOx project route. Leave notes here; send work in a new Projects comment or an existing bound project page.' });
+        continue;
+      }
+      const existing = title && state.routes.find(route => route.projectId === title[2]);
+      // A durable in-flight tab creation belongs to ensureTab below intake.
+      if (existing?.tabCreating && !existing.tabId && !header) continue;
+      if (!title || !header || header[1] !== title[2] || !tabId || tabId === projectsId) fail('An unbound project page has conflicting identity labels.');
+      const projectId = title![2]!;
+      if (existing?.tabId || (existing && existing.title !== title![1])
+        || additions.some(route => route.tabId === tabId)) fail('Project pages have ambiguous local routes.');
+      const origin = state.requests.find(request => request.plan?.action === 'project'
+        && request.plan.projectId === projectId && request.plan.title === title![1]
+        && request.tabId === projectsId
+        && hasLink(record(tab.documentTab).body, projectThreadLink(state.hubId, projectsId, request.commentId))
+        && (existing || request.projectId === projectId || request.targetProjectId === projectId));
+      if (!origin) fail('An existing project page has no trusted local Hub context.');
+      const pm = await readSession(home, projectId).catch(() => fail('The saved PM record cannot be verified.'));
+      const binding = existing ?? origin!;
+      if (!pm || !sameBinding(pm, binding)) fail('The saved PM is missing or differs from the local Hub receipt.');
+      additions.push({ projectId, title: title![1]!, tabId, threadId: pm!.threadId, provider: pm!.provider ?? 'codex', path: pm!.path });
+    } catch (error) {
+      if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
+      holds.push({ tabId, projectIds, ...(title ? { title: title[1] } : {}), message: error.message });
     }
-    const existing = title && state.routes.find(route => route.projectId === title[2]);
-    // A durable in-flight tab creation belongs to ensureTab below intake.
-    if (existing?.tabCreating && !existing.tabId && !header) continue;
-    if (!title || !header || header[1] !== title[2] || !tabId || tabId === projectsId) fail('An unbound project page has conflicting identity labels.');
-    const projectId = title![2]!;
-    if (seen.has(projectId) || existing?.tabId || (existing && existing.title !== title![1])
-      || additions.some(route => route.tabId === tabId)) fail('Project pages have ambiguous local routes.');
-    seen.add(projectId);
-    const origin = state.requests.find(request => request.plan?.action === 'project'
-      && request.plan.projectId === projectId && request.plan.title === title![1]
-      && request.tabId === projectsId
-      && hasLink(record(tab.documentTab).body, projectThreadLink(state.hubId, projectsId, request.commentId))
-      && (existing || request.projectId === projectId || request.targetProjectId === projectId));
-    if (!origin) fail('An existing project page has no trusted local Hub context.');
-    const pm = await readSession(home, projectId);
-    const binding = existing ?? origin!;
-    if (!pm || !sameBinding(pm, binding)) fail('The saved PM is missing or differs from the local Hub receipt.');
-    additions.push({ projectId, title: title![1]!, tabId, threadId: pm!.threadId, provider: pm!.provider ?? 'codex', path: pm!.path });
   }
-  return additions;
+  const blocked = new Set(holds.flatMap(hold => hold.projectIds));
+  return { routes: additions.filter(route => !blocked.has(route.projectId)), holds };
 }
 
 const marker = /\[bellox-native:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\]\s*$/i;
