@@ -11,6 +11,7 @@ import { withDeliveryStore } from './deliveryStore.js';
 import { NativeError, sessionPath } from './store.js';
 import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import { handleNativeWatch } from './watch.js';
+import { applyPresentationRequest, projectsTab } from './deliveryPage.testSupport.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
   startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
@@ -41,7 +42,7 @@ const deliver = () => deliverNativeComments(home, { google: () => google, run: r
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
   serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockClear(); finished.mockClear();
-  document = { revisionId: 'revision-fixture', tabs: [{ tabProperties: { tabId: 'projects', title: 'Projects' }, documentTab: { commentAnchors: {}, body: { content: [] } } }], comments: [] };
+  document = { revisionId: 'revision-fixture', tabs: [projectsTab()], comments: [] };
   vi.mocked(runCodexTurn).mockReset().mockImplementation(async input => {
     calls.push(input.prompt);
     const threadId = input.threadId ?? `thread-${++serial}`;
@@ -62,11 +63,14 @@ beforeEach(async () => {
     if (service === 'people') return { ok: true, value: { name: 'Owner' } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(document) } };
     if (operation === 'update_doc') {
+      if (args.writeControl && JSON.parse(args.writeControl).requiredRevisionId !== document.revisionId) return { ok: false, error: { kind: 'failed', message: 'Revision changed' } };
       for (const encoded of args.requests) {
         const r = JSON.parse(encoded);
         if (r.addDocumentTab) document.tabs.push({ tabProperties: { ...r.addDocumentTab.tabProperties, tabId: `generated-${++serial}` }, documentTab: { commentAnchors: {}, body: { content: [] } } });
-        if (r.insertText) document.tabs.find((t: Raw) => t.tabProperties.tabId === r.insertText.location.tabId).documentTab.body.content.push({ paragraph: { elements: [{ textRun: { content: r.insertText.text } }] } });
+        const edit = r.insertText ?? r.deleteContentRange ?? r.updateTextStyle ?? r.updateParagraphStyle ?? r.createParagraphBullets;
+        if (edit) applyPresentationRequest(document.tabs.find((t: Raw) => t.tabProperties.tabId === (edit.location ?? edit.range).tabId), r);
       }
+      document.revisionId += '-next';
       return { ok: true, value: {} };
     }
     if (operation === 'add_comment_reply') {
@@ -338,6 +342,60 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     expect(document.tabs).toHaveLength(2);
     expect((await state()).routes[0].tabId).toMatch(/^generated-/);
+  });
+
+  it('publishes one Projects link and a Review thread link without duplicating the reply', async () => {
+    const route = await createProject();
+    const overview = JSON.stringify(document.tabs[0]);
+    const page = JSON.stringify(document.tabs[1]);
+    expect(overview).toContain(`edit?tab=${route.tabId}`);
+    expect(page).toContain('Responses and results: ');
+    expect(page).toContain('edit?tab=projects&disco=create');
+    expect(page).not.toContain(route.threadId);
+    expect(page).not.toContain(route.path);
+    expect(page).not.toContain('Direct answer.');
+    const snapshot = structuredClone(document.tabs);
+    await deliver();
+    expect(document.tabs).toEqual(snapshot);
+    expect(document.comments[0].replies).toHaveLength(1);
+  });
+
+  it('reconciles a lost overview response without a second row or provider turn', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    const original = google.call;
+    let fail = true;
+    google.call = async (...args) => {
+      const result = await original(...args);
+      if (fail && args[1] === 'update_doc' && JSON.stringify(args[2]).includes('PM assigned')) {
+        fail = false; throw new Error('response lost');
+      }
+      return result;
+    };
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'operation-failed' }] });
+    const before = structuredClone(document.tabs);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(document.tabs).toEqual(before);
+    expect(calls.filter(prompt => prompt.includes('Coordinate this Projects comment'))).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(1);
+  });
+
+  it('re-reads a concurrent Projects edit before retrying a rejected revision', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    const original = google.call;
+    let conflict = true;
+    google.call = async (...args) => {
+      if (conflict && args[1] === 'update_doc' && JSON.stringify(args[2]).includes('PM assigned')) {
+        conflict = false;
+        document.revisionId += '-human';
+        applyPresentationRequest(document.tabs[0], { insertText: { location: { tabId: 'projects', index: 10 }, text: 'Keep this note. ' } });
+      }
+      return original(...args);
+    };
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'google-failed' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(JSON.stringify(document.tabs[0])).toContain('Keep this note.');
+    expect(document.tabs).toHaveLength(2);
+    expect(document.comments[0].replies).toHaveLength(1);
   });
 
   it('does not adopt or overwrite a pre-existing conflicting project tab on retry', async () => {
