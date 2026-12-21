@@ -99,7 +99,8 @@ HOME="<your home folder>"
 ```
 
 - Times are this machine's local time: observe every day at 12:30, reflect every Monday at 16:30. Midday, because cron skips a job while a laptop sleeps. Each observe covers the last three complete days, so one or two missed days are caught up; a day already observed adds nothing.
-- Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. Each run replaces its log in the BellOx home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
+- Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. So the scheduled jobs find `python3` and the engine through the `PATH` saved at setup; `BELLOX_PYTHON` or an engine path such as `CODEX_BIN` set in your shell does not reach them. To change the `PATH`, run `bellox setup` again from a shell that has it.
+- Each run replaces its log in the BellOx home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
 - A BellOx home has one memory block. Running `bellox setup` again reads it back and changes nothing, or refreshes it in place when Node, BellOx or `PATH` moved. Other crontab entries, the Hub check's block among them, are kept unchanged.
 - An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `bellox setup` again.
 - Linux and macOS only. On Windows this step stops with `scheduler-platform`, and the jobs refuse to run there.

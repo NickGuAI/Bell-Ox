@@ -1884,6 +1884,14 @@
         "reason": "Native default path: queues OldBlue's and each project manager's role memory for the existing Drive backup without uploading."
       },
       {
+        "path": "packages/bellox/src/native/memorySchedule.test.ts",
+        "reason": "Offline tests of the memory jobs' crontab block: install, read back, refresh in place, refusals and the generated job lines."
+      },
+      {
+        "path": "packages/bellox/src/native/memorySchedule.ts",
+        "reason": "Native default path: setup's crontab block for the daily memory observe and weekly reflect jobs, under the Hub check's rules."
+      },
+      {
         "path": "packages/bellox/src/native/nativeMemoryFiles.ts",
         "reason": "Native default path: bounded, link-refusing reads and writes for native role memory and records."
       },
