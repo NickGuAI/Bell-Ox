@@ -1,6 +1,6 @@
 # Roles
 
-The default, native `bellox setup` creates OldBlue itself; `bellox oldblue ensure` belongs to the service-backed path. See [Onboarding](../docs/ONBOARDING.md).
+`bellox setup` creates OldBlue as a native session. OldBlue creates each Project's PM from a comment on the Projects tab, and a PM starts workers with `bellox worker`: see [Onboarding](../docs/ONBOARDING.md) and [Hub comment replies](../docs/HUB-WATCH.md). Commands below that need the daemon are HappyHerd runtime commands.
 
 BellOx runs three kinds of agent session. Two of them remember; the third starts blank every time.
 
@@ -24,7 +24,7 @@ BellOx runs three kinds of agent session. Two of them remember; the third starts
 
 | Role | Lives | Memory | Owns | Started with | Guide |
 | --- | --- | --- | --- | --- | --- |
-| OldBlue | As long as the installation | Yes | The Hub's shared tabs, the list of Projects, creating PMs, routing between Projects | Setup's confirmed session, or `bellox oldblue ensure` after account and daemon setup | [oldblue.md](oldblue.md) |
+| OldBlue | As long as the installation | Yes | The Hub's shared tabs, the list of Projects, creating PMs, routing between Projects | `bellox setup` | [oldblue.md](oldblue.md) |
 | Project manager | As long as its Project | Yes | One Project: its Hub page, its record, its briefs, reviews and acceptance | `bellox pm create` | [project-manager.md](project-manager.md) |
 | Worker | One task | No | The work its brief describes, nothing else | `bellox session side-chat create … --context fresh`, by the PM | Its brief |
 | Reviewer | One check | No | An independent check of one result against its brief | The same command, by the PM | Its brief |
@@ -65,7 +65,7 @@ Command details belong to [docs/COMMANDS.md](../docs/COMMANDS.md). After setup, 
 | `bellox setup` | Run setup and inspect its results | Check each returned component; follow explicit fallbacks only when needed |
 | `bellox drive ensure --account EMAIL` | Select the BellOx Drive folder | Read the returned selection; rerun Google setup if its Hub step was waiting for a folder |
 | `bellox setup google-workspace` | Google readiness and Hub ensure using the selected Drive folder | If it reports `needs-drive-folder`, select the folder separately with `drive ensure`, then rerun |
-| `bellox oldblue ensure` | Start OldBlue during setup, or reuse its session | Requires the local daemon and a provider that consumes this guide; check status and session ID |
+| `bellox oldblue status`, `bellox oldblue show` | Read the saved native OldBlue | Native; starts nothing |
 | `bellox hub ensure`, `bellox hub show` | Ensure the Hub; read its recorded link and account | Verify the returned readiness and hints; use after folder selection if setup did not complete the Hub |
 | `bellox hub watch --once --json` | Check authors, deliver one poll and post matching answer bodies in their threads | Inspect delivery, pending, ignored and error results; one poll does not establish ongoing watching |
 | `bellox project create`, `bellox project list` | Create or find a Project | As is |

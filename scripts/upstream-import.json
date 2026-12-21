@@ -637,7 +637,7 @@
       },
       {
         "path": "packages/bellox/bin/bellox.mjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration. Routes the native default-path commands before the legacy entry loads."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Routes the native default-path commands before the legacy entry loads. Bare bellox runs native setup."
       },
       {
         "path": "packages/bellox/eslint-suppressions.json",
@@ -1361,7 +1361,7 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal. Only explicit integration setup remains here."
       },
       {
         "path": "packages/bellox/src/commands/sideChat.test.ts",
@@ -1645,7 +1645,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage. Plain help describes the native commands; no service setup entry or bundled server command remains."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1733,7 +1733,7 @@
       },
       {
         "path": "packages/bellox/src/native/command.ts",
-        "reason": "Native default path: setup, independent setup and project-manager send handlers that run before the legacy entry loads."
+        "reason": "Native default path: setup, independent setup and project-manager send handlers that run before the legacy entry loads. Refuses the retired service setup options with a usage error."
       },
       {
         "path": "packages/bellox/src/native/cowork.ts",
@@ -1838,6 +1838,14 @@
       {
         "path": "packages/bellox/src/native/nativeMemoryStore.test.ts",
         "reason": "Offline tests of native session record compatibility, validation and private permissions."
+      },
+      {
+        "path": "packages/bellox/src/native/onboarding.test.ts",
+        "reason": "Offline tests of the native OldBlue handover instructions."
+      },
+      {
+        "path": "packages/bellox/src/native/onboarding.ts",
+        "reason": "Native default path: shared OldBlue handover instructions for native setup and Projects comments."
       },
       {
         "path": "packages/bellox/src/native/provider.test.ts",
@@ -2060,30 +2068,6 @@
         "reason": "Adds the terminal pairing client using the authenticated account catalog and existing wire schemas, daemon identity checks, expiry and retry receipts."
       },
       {
-        "path": "packages/bellox/src/terminalSetup/command.test.ts",
-        "reason": "Proves first-run ordering, selected endpoints, recovery and fresh-home account linking without a provider or app."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/command.ts",
-        "reason": "Coordinates endpoint selection, bundled local-server readiness, recovery and terminal-approved account linking using existing identity and server owners."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/dispatch.test.ts",
-        "reason": "Proves account and explicit integration routes remain separate and combined help reaches both existing handlers."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/dispatch.ts",
-        "reason": "Routes bare and account-option setup to onboarding while preserving explicit integration and tracker setup commands."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/firstRun.test.ts",
-        "reason": "Proves the steps after bare setup's account with a gwscli stand-in and a stand-in daemon: no account chosen by itself, no sign-in started, folder and Hub copied once and kept on repeat, damaged records and duplicates left in place, OldBlue only when its prerequisites are met, and the handover text kept equal to the Hub template."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/firstRun.ts",
-        "reason": "Finishes bare setup's first run after the account: the managed Drive folder, the Hub copy and OldBlue through the existing Google adapter and daemon, then prints the handover with the real links, naming each missing step instead of choosing for the user."
-      },
-      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },
@@ -2092,20 +2076,12 @@
         "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
       },
       {
-        "path": "packages/bellox/src/terminalSetup/launcher.test.ts",
-        "reason": "Invokes the public launcher with bare setup in a fresh home and proves local-server migration, readiness, signed account enrollment and credential persistence using process and HTTP stand-ins."
-      },
-      {
         "path": "packages/bellox/src/terminalSetup/routing.test.ts",
-        "reason": "Exercises built setup, Drive and terminal approval/pairing help in isolated homes and checks every guide command against top-level help using a fake provider."
+        "reason": "Checks that the built entry and the public launcher refuse the retired service setup options without changing private state, and that native and explicit integration setup keep their own help."
       },
       {
         "path": "packages/bellox/src/terminalSetup/server.test.ts",
         "reason": "Proves setup-owned server shutdown and signal-handler cleanup on success and enrollment failure with fake children and native-path fixtures."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/workflow.test.ts",
-        "reason": "Runs the real setup and Project/session command handlers through create, send, inspect, resume and archive with synthetic server, daemon and provider fixtures."
       },
       {
         "path": "packages/bellox/src/test-setup.ts",

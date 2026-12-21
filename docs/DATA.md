@@ -32,7 +32,7 @@ have their own controls; selecting loopback does not disable those services.
 
 | Destination | What is sent | When | How to select it |
 | --- | --- | --- | --- |
-| Bundled local server, `http://127.0.0.1:3005` | Authentication, session/machine metadata and state, encrypted messages and attachments, heartbeats and control requests | Default CLI and control-client endpoint; the push client uses the selected endpoint too | CLI precedence: `HAPPYHERD_SERVER_URL`, then `serverUrl` in BellOx `settings.json`, then loopback. Control client accepts `HAPPYHERD_SERVER_URL` or legacy `HAPPY_SERVER_URL`, then loopback. Selecting a remote server deliberately sends the same traffic there. |
+| Sync server endpoint, by default `http://127.0.0.1:3005`: a HappyHerd server you run, since BellOx ships and starts none | Authentication, session/machine metadata and state, encrypted messages and attachments, heartbeats and control requests | Only HappyHerd runtime commands use it; the default native path sends nothing here. Default CLI and control-client endpoint; the push client uses the selected endpoint too | CLI precedence: `HAPPYHERD_SERVER_URL`, then `serverUrl` in BellOx `settings.json`, then loopback. Control client accepts `HAPPYHERD_SERVER_URL` or legacy `HAPPY_SERVER_URL`, then loopback. Selecting a remote server deliberately sends the same traffic there. |
 | Selected web authentication endpoint | Requested browser authentication | Without a separate choice, follows the selected API server | CLI precedence: `HAPPYHERD_WEBAPP_URL`, then `webappUrl` in BellOx `settings.json`, then the selected server. Legacy `HAPPY_*_URL` names remain readable when their current names are unset. |
 
 BellOx settings live under `BELLOX_HOME_DIR` or the user's `.bellox` folder;

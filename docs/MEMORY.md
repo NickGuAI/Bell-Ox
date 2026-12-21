@@ -1,6 +1,6 @@
 # Memory
 
-The native OldBlue and managers of the default path keep their own role memory, loaded into each turn and backed up by the Hub check: see [Onboarding](ONBOARDING.md), step 14. The schedules below belong to the service-backed path.
+The native OldBlue and managers of the default path keep their own role memory, loaded into each turn and backed up by the Hub check: see [Onboarding](ONBOARDING.md), step 14. The memory-job schedules below are daemon automations, which the default path does not install.
 
 OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
 
