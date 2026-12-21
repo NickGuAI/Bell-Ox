@@ -14,9 +14,11 @@ GitHub account or FUSE mount is needed. A private GitHub repository is optional.
 and command handlers are implemented, and `bellox backup` runs them. `now`
 uploads its snapshot right away; a failed upload waits for a later pass: the
 next `now` or `archive`, or for Drive the next Hub check pass. `now`, `archive`, `list` and `restore` use the selected store.
-Drive uses the Google account that setup saved; `status` works offline. Normal-work
-notifications still need integration, so nothing snapshots by itself, and there
-is no file watcher.
+Drive uses the Google account that setup saved; `status` works offline.
+With Drive configured, saving a native session or recording a completed delivery
+can queue a local snapshot of the selected memory files. The Hub check processes
+the upload queue. Session records, prompts and provider credentials stay out of
+the snapshot. Other file edits have no general file watcher.
 
 The explicit `archive` command uploads named finished-work files and folders through
 the same queue and store selection. These uploads are separate from memory
@@ -189,9 +191,8 @@ background process makes passes on its own. Uploads hold
 same time. The
 holder refreshes the lock while it works; a lock left by a process that died
 is taken over after two minutes. When the lock is held, `now` leaves its
-snapshot for the next pass. Normal-work integration will notify the queue
-after local changes; notifications coalesce during capture and return without
-waiting for remote storage. There is no daily backup schedule built into this module.
+snapshot for the next pass. Capture is local and does not wait for an upload.
+There is no daily backup schedule built into this module.
 A slow or failed upload leaves local reads and writes usable. Upload retries
 start after 60 seconds and double up to one hour by default. Packing errors need the local cause fixed before another
 capture. The pending limit defaults to 10 per queue instance; a full queue is
