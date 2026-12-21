@@ -2,6 +2,8 @@
 
 The working instructions of the BellOx roles. Each folder is one skill: a `SKILL.md`, read when the skill is used, and `references/` that the skill loads only when a step needs them.
 
+These guides describe the optional imported HappyHerd runtime, including its session and automation commands. For default BellOx setup and PMs, use [Onboarding](../docs/ONBOARDING.md), [Project managers](../docs/PROJECT-MANAGERS.md) and [Hub comment replies](../docs/HUB-WATCH.md). Native setup does not install these skills or require the runtime's services.
+
 ```text
  bellox-project-manager ───── uses ─────► bellox-coordinator ───── uses ─────► bellox-brief-and-acceptance
  a PM's daily work                         start, follow, accept, close         the brief, the handoff,

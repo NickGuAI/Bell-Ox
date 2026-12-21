@@ -1,6 +1,8 @@
 # Roles
 
-`bellox setup` creates OldBlue as a native session. OldBlue creates each Project's PM from a comment on the Projects tab, and a PM starts workers with `bellox worker`: see [Onboarding](../docs/ONBOARDING.md) and [Hub comment replies](../docs/HUB-WATCH.md). Commands below that need the daemon are HappyHerd runtime commands.
+`bellox setup` creates OldBlue as a native session. OldBlue creates each Project's PM from a comment on the Projects tab, and a PM starts workers with `bellox worker`: see [Onboarding](../docs/ONBOARDING.md), [Project managers](../docs/PROJECT-MANAGERS.md) and [Hub comment replies](../docs/HUB-WATCH.md).
+
+The role guides and command reference below describe the separate imported HappyHerd runtime. Their daemon, `pm create`, side-chat and reply-envelope instructions do not apply to native setup or native Hub comments. Native turns use the instructions in `packages/bellox/src/native/onboarding.ts`.
 
 BellOx runs three kinds of agent session. Two of them remember; the third starts blank every time.
 
