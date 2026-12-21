@@ -150,29 +150,54 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const oldblue = await readSession(home);
     if (!oldblue) return safe('setup-required', 'Initialize native OldBlue with BellOx setup before watching.');
     if (state.routes.some(route => route.tabId === projectsId)) return safe('ambiguous-route', 'A project route claims the shared Projects tab.');
-    for (const thread of threads) {
-      if (!openThread(thread)) continue;
-      const tabId = locations.get(string(thread.anchorId));
-      if (!tabId) continue; // Never guess detached or ambiguous anchors.
-      const route = state.routes.find(r => r.tabId === tabId);
-      if (tabId !== projectsId && !route) continue;
-      for (const post of posts(thread)) {
-        if (!allowedPost(post, access.value.authors) || agentPost(post) || !string(post.content).trim()) {
-          report.ignored++; continue;
-        }
-        if (!string(thread.commentId) || Buffer.byteLength(string(post.content)) > 32000) continue;
-        if (state.requests.some(r => r.commentId === thread.commentId && r.postId === postId(post))) continue;
-        const previous = state.requests.find(r => r.commentId === thread.commentId && r.targetProjectId);
-        const destination = route ?? (previous && state.routes.find(r => r.projectId === previous.targetProjectId));
-        // A Projects follow-up inherits the completed request's PM identity,
-        // never a replacement PM that happens to reuse its project ID.
-        const binding = previous && destination?.projectId === previous.targetProjectId ? previous : destination ?? oldblue;
-        state.requests.push({ id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
-          tabId, anchorId: string(thread.anchorId), author: authorBinding(post), content: string(post.content),
-          threadId: binding.threadId, provider: providerOf(binding), path: binding.path,
-          ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) });
-        await save();
+    const { recoverHubRoutes, historicalReply, missingHubRoute } = await import('./hubRecovery.js');
+    try {
+      const recovered = await recoverHubRoutes(home, state, document, projectsId);
+      for (const route of recovered) {
+        const existing = state.routes.find(candidate => candidate.projectId === route.projectId);
+        if (existing) { Object.assign(existing, route); delete existing.tabCreating; }
+        else state.routes.push(route);
       }
+      if (recovered.length) await save();
+      for (const thread of threads) {
+        if (!openThread(thread)) continue;
+        const tabId = locations.get(string(thread.anchorId));
+        if (!tabId) continue; // Never guess detached or ambiguous anchors.
+        const route = state.routes.find(r => r.tabId === tabId);
+        const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
+        if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
+        for (const post of posts(thread)) {
+          if (!allowedPost(post, access.value.authors) || agentPost(post) || !string(post.content).trim()) {
+            report.ignored++; continue;
+          }
+          if (!string(thread.commentId) || Buffer.byteLength(string(post.content)) > 32000) continue;
+          if (state.requests.some(r => r.commentId === thread.commentId && r.postId === postId(post))) continue;
+          const previous = state.requests.find(r => r.commentId === thread.commentId && r.targetProjectId);
+          const destination = route ?? (previous && state.routes.find(r => r.projectId === previous.targetProjectId));
+          const history = historicalReply(thread, post, hub.account);
+          // Unseen old posts only acquire a deduplication receipt. Never change
+          // a held local request based on a reply found in Docs.
+          if (!history.answeredBy && ((tabId !== projectsId && !route)
+            || (history.history && !destination))) missingHubRoute();
+          // A Projects follow-up inherits the completed request's PM identity,
+          // never a replacement PM that happens to reuse its project ID.
+          const binding = previous && destination?.projectId === previous.targetProjectId ? previous : destination ?? oldblue;
+          state.requests.push({ id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
+            tabId, anchorId: string(thread.anchorId), author: authorBinding(post), content: string(post.content),
+            threadId: binding.threadId, provider: providerOf(binding), path: binding.path,
+            ...(history.answeredBy ? { posted: history.answeredBy, outcomeRecorded: true } : {}),
+            ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) });
+          if (history.answeredBy) report.ignored++;
+          await save();
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
+      report.errors.push({ requestId: 'hub-recovery', code: error.code });
+      // Returning the reason preserves it through the CLI's JSON report. No
+      // queued request reaches dispatch while the existing Hub is ambiguous.
+      return { ...report, pending: state.requests.filter(request => !request.posted).length,
+        recovery: { code: error.code, message: error.message } };
     }
     for (const request of state.requests) {
       if (request.posted) continue;
