@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
-import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { open, realpath, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { ensureNativeRoleMemory } from './roleMemory.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
+import type { NativeProvider } from './claudeProvider.js';
+import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
 
 export class NativeError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -10,6 +11,7 @@ export class NativeError extends Error {
 
 export interface NativeSession {
   schemaVersion: 1;
+  provider?: NativeProvider;
   role: 'oldblue' | 'pm';
   projectId: string | null;
   path: string;
@@ -45,22 +47,9 @@ export function sessionPath(home: string, projectId?: string): string {
   return join(home, 'native', `${key(projectId)}.json`);
 }
 
-async function refuseLink(path: string): Promise<void> {
-  try {
-    if ((await lstat(path)).isSymbolicLink()) {
-      throw new NativeError('unsafe-path', 'Native session records and locks must not be symbolic links.');
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-}
-
 async function ensureFolder(home: string): Promise<string> {
   const folder = join(home, 'native');
-  await refuseLink(folder);
-  await mkdir(folder, { recursive: true, mode: 0o700 });
-  await refuseLink(folder);
-  await chmod(folder, 0o700);
+  await nativeDirectory(folder, true, true);
   return folder;
 }
 
@@ -69,7 +58,10 @@ const line = (value: unknown): value is string => typeof value === 'string'
 
 function validate(value: unknown, projectId?: string): NativeSession {
   const record = value as Partial<NativeSession> | null;
-  if (!record || record.schemaVersion !== 1 || record.role !== (projectId === undefined ? 'oldblue' : 'pm')
+  if (!record || typeof record !== 'object' || Array.isArray(record)
+    || Object.keys(record).some(field => !['schemaVersion', 'provider', 'role', 'projectId', 'path', 'threadId', 'createdAt', 'updatedAt'].includes(field))
+    || (record.provider !== undefined && record.provider !== 'codex' && record.provider !== 'claude')
+    || record.schemaVersion !== 1 || record.role !== (projectId === undefined ? 'oldblue' : 'pm')
     || record.projectId !== (projectId ?? null) || !line(record.path) || !isAbsolute(record.path)
     || !line(record.threadId) || !line(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))
     || !line(record.updatedAt) || !Number.isFinite(Date.parse(record.updatedAt))) {
@@ -80,10 +72,11 @@ function validate(value: unknown, projectId?: string): NativeSession {
 
 export async function readSession(home: string, projectId?: string): Promise<NativeSession | undefined> {
   const file = sessionPath(home, projectId);
-  await refuseLink(join(home, 'native'));
-  await refuseLink(file);
   let text: string;
-  try { text = await readFile(file, 'utf8'); }
+  try {
+    await nativeDirectory(join(home, 'native'), false, true);
+    text = new TextDecoder('utf-8', { fatal: true }).decode(await readNativeFile(file, 16_384, true));
+  }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw error;
@@ -98,17 +91,16 @@ export async function readSession(home: string, projectId?: string): Promise<Nat
 export async function writeSession(home: string, record: NativeSession): Promise<void> {
   const projectId = record.role === 'oldblue' ? undefined : record.projectId ?? '';
   validate(record, projectId);
+  const serialized = `${JSON.stringify({ ...record, provider: record.provider ?? 'codex' }, null, 2)}\n`;
+  if (Buffer.byteLength(serialized, 'utf8') > 16_384) throw new NativeError('invalid-record', 'The native session record exceeds its size limit.');
+  const previous = await readSession(home, projectId);
+  if (previous && (previous.provider ?? 'codex') !== (record.provider ?? 'codex')) {
+    throw new NativeError('provider-mismatch', 'The native session belongs to a different provider. Its record has been kept unchanged.');
+  }
+  await ensureFolder(home);
   await ensureNativeRoleMemory(home, record);
   const file = sessionPath(home, projectId);
-  await ensureFolder(home);
-  await refuseLink(file);
-  const temporary = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    await rename(temporary, file);
-  } finally {
-    await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
-  }
+  await writeNativeFile(file, serialized);
   await queueNativeMemoryBackup(home);
 }
 
@@ -116,7 +108,7 @@ export async function writeSession(home: string, record: NativeSession): Promise
 export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>): Promise<T> {
   const file = `${sessionPath(home, projectId)}.lock`;
   await ensureFolder(home);
-  await refuseLink(file);
+  await nativeRegular(file).catch(error => { if (!missingNativeFile(error)) throw error; });
   const handle = await open(file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'EEXIST') throw new NativeError('busy', `This native session is busy. Retry after its command finishes. After an interrupted process, confirm its provider has stopped before removing ${file}.`);
     throw error;
