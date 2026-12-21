@@ -86,6 +86,15 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
     console.log(ROOT_HELP)
     return
   }
+  // Removed commands must stop before configuration, authentication or runtime
+  // imports; they must never fall through to the provider launcher.
+  if (args[0] === 'server' || /^--(?:legacy|server|recovery-file|link-account)(?:=|$)/.test(args[0])) {
+    const error = 'Bundled server startup and service setup options have been retired. Use bellox setup for native setup.'
+    if (args.includes('--json')) console.log(JSON.stringify({ error, code: 'usage' }))
+    else console.error(error)
+    process.exitCode = 2
+    return
+  }
   if (args[0] === 'setup') {
     const { getSetupRoute, handleNativeSetup, handleIndependentCommand } = await import('./native/command.js')
     const route = getSetupRoute(args)
@@ -135,7 +144,6 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   const { handleConnectCommand } = await import('./commands/connect')
   const { handleAccountsCommand } = await import('./commands/accounts')
   const { handleSandboxCommand } = await import('./commands/sandbox')
-  const { handleServerCommand } = await import('./commands/server')
   const { spawnHappyHerdCLI } = await import('./utils/spawnHappyHerdCLI')
   const { claudeCliPath } = await import('./claude/claudeLocal')
   const { execFileSync } = await import('node:child_process')
@@ -340,17 +348,6 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       } else {
         await handleSessionCommand(args.slice(1));
       }
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
-      if (process.env.DEBUG) {
-        console.error(error)
-      }
-      process.exit(1)
-    }
-    return;
-  } else if (subcommand === 'server') {
-    try {
-      await handleServerCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       if (process.env.DEBUG) {
@@ -811,12 +808,10 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
 `)
     }
     return;
-  } else {
-
-    // If the first argument is claude, remove it
-    if (args.length > 0 && args[0] === 'claude') {
-      args.shift()
-    }
+  } else if (subcommand === 'claude') {
+    // Provider launches require an explicit command; unknown arguments cannot
+    // silently start authentication or the service runtime.
+    args.shift()
 
     // Parse command line arguments for main command
     const options: StartOptions = {}
@@ -946,6 +941,9 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
       }
       process.exit(1)
     }
+  } else {
+    console.error('Unknown command. Run bellox --help for supported commands.')
+    process.exitCode = 2
   }
 })();
 

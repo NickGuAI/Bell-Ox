@@ -82,3 +82,36 @@ describe('public top-level help', () => {
     expect(existsSync(join(root, 'provider-invoked'))).toBe(false);
   });
 });
+
+
+describe('retired bundled startup entry', () => {
+  for (const entry of ['dist/index.mjs', 'bin/bellox.mjs']) {
+    it.each([
+      ['server'], ['server', '--help'], ['server', '--port', '3005'],
+      ['server', '--host', '127.0.0.1', '--no-persist'],
+      ['--legacy'], ['--server=https://server.invalid'],
+      ['--server', 'https://server.invalid'], ['--recovery-file', 'saved.json'], ['--link-account'],
+    ])(`${entry} rejects %j before runtime setup`, async (...args) => {
+      await mkdir(home);
+      const privateState = '{existing-private-state';
+      await writeFile(join(home, 'settings.json'), privateState);
+      const result = spawnSync(process.execPath, [join(packageRoot, entry), ...args], {
+        cwd: root, encoding: 'utf8', timeout: 10_000,
+        env: {
+          ...process.env, BELLOX_HOME_DIR: home, PATH: join(root, 'empty-bin'),
+          HAPPYHERD_SERVER_URL: 'http://127.0.0.1:9',
+          HAPPYHERD_CLAUDE_PATH: join(root, 'provider.cjs'),
+          HELP_PROVIDER_MARKER: join(root, 'provider-invoked'),
+        },
+      });
+      expect(result.error).toBeUndefined();
+      expect(result.status, result.stderr).toBe(2);
+      expect(result.stderr).toContain('have been retired');
+      expect(result.stdout).toBe('');
+      expect(result.stderr).not.toContain(privateState);
+      expect(await readFile(join(home, 'settings.json'), 'utf8')).toBe(privateState);
+      expect(await readdir(home)).toEqual(['settings.json']);
+      expect(existsSync(join(root, 'provider-invoked'))).toBe(false);
+    });
+  }
+});
