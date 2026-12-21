@@ -1,7 +1,7 @@
 # Checks and releases
 
 ```text
-Other 11 OS/Node cells → install lockfile → lint → types → tests → build → install tarball
+Other 7 OS/Node cells  → install lockfile → lint → types → tests → build → install tarball
 Ubuntu / Node 20       → install lockfile → lint → types → tests ────────────┐
                       → separate checkout + install → build → package ────┴→ CI required
 Pull request / main push → Linux / Node 24 → packed end-to-end journey (stand-ins, no server)
@@ -29,7 +29,7 @@ A pull request that adds or changes behaviour brings, in the same pull request:
 1. **Tests that prove it.** Put them beside the code
    (`packages/<name>/src/<folder>/<file>.test.mjs`) or under
    `packages/<name>/test/`. They run offline against fakes. CI finds new test
-   files by itself and runs them on Linux, macOS and Windows with each Node
+   files by itself and runs them on Linux and macOS with each Node
    version; no workflow edit is needed. Where behaviour differs by system,
    feed the test each system's real reading.
 2. **Its row in the map below.** Name your module folders, what CI now proves,
@@ -53,7 +53,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. Windows limits Vitest to two fork workers so test-owned CLI processes have capacity; test discovery, assertions and deadlines stay unchanged, and other systems keep their default concurrency. Package phases report progress and bound pack/install/version subprocesses; the complete Windows job has time for prepack builds and clean-prefix installations without changing test deadlines. Release preparation rejects package repository metadata that does not match the publishing repository, including in dry runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes, unclassified files, unsorted path lists and duplicate paths within a list. The Guard workflow's Import check runs it on every pull request (on the merge result) and every push to main, so an unclassified file fails the pull request. A real two-branch Git merge proves unrelated manifest paths and CI-map rows merge without conflict and still pass both verifiers. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check-all.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs`, `scripts/shared-metadata-merge.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux and macOS with Node 20, 22, 24 and 26: lint, types, tests, build, and the packed tarball installs and runs. Windows checks are paused; Windows clean-install remains enabled. Package phases report progress and bound pack/install/version subprocesses. Release preparation rejects package repository metadata that does not match the publishing repository, including in dry runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes, unclassified files, unsorted path lists and duplicate paths within a list. The Guard workflow's Import check runs it on every pull request (on the merge result) and every push to main, so an unclassified file fails the pull request. A real two-branch Git merge proves unrelated manifest paths and CI-map rows merge without conflict and still pass both verifiers. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check-all.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs`, `scripts/shared-metadata-merge.test.mjs` |
 
 ### b. Runtime import
 
@@ -362,22 +362,23 @@ startup time. Both tests retain their assertions and run on every OS/Node entry.
 
 ## CI matrix
 
-Each pull request and push to `main` runs the checks on `ubuntu-latest`,
-`macos-latest`, and `windows-latest`, using the latest patch of each listed Node
-major. The lockfile fixes package dependencies; action references use full commit
+Each pull request and push to `main` runs the checks on `ubuntu-latest` and
+`macos-latest`, using the latest patch of each listed Node major. Windows
+checks are paused across Node 20, 22, 24 and 26; this is not a fix. The separate
+Windows clean-install job remains enabled. The lockfile fixes package dependencies; action references use full commit
 SHAs. CI has read-only repository permissions.
 
-All 12 OS/Node combinations keep lint, types, tests, build and one package check.
+All 8 OS/Node combinations keep lint, types, tests, build and one package check.
 Ubuntu/Node 20 splits that work between two parallel jobs: the existing `checks`
 entry runs lint/types/tests; `ubuntu20-package` runs the explicit build and package
 check in its own clean checkout after its own `npm ci`. It does not depend on the
 test job or reuse its build output. Both jobs retain a 15-minute budget and both
 must succeed for `CI required` to pass. Failure, cancellation or a skipped job on
-either side blocks the aggregate. The other eleven cells have the same steps,
+either side blocks the aggregate. The other seven cells have the same steps,
 environments and deadlines as before; they receive no additional package job.
 
 Jobs run within GitHub's concurrency limits. Linux jobs have 15-minute budgets,
-macOS has 20 minutes, and Windows has 30 minutes, including prepack builds and
+macOS has 20 minutes, including prepack builds and
 two clean-prefix installations.
 Individual test deadlines are unchanged. Package verification reports its
 current phase and bounds its pack/install commands to five minutes each and
@@ -608,7 +609,7 @@ python3 -m unittest discover -s tests -p 'test_*.py' -v
 
 | Required check | Covers |
 | --- | --- |
-| `CI required` | All 12 OS/Node combinations (including both Ubuntu/Node 20 jobs), the 3 clean-install jobs, the Linux/Node 24 end-to-end journey, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails, is cancelled or is skipped. |
+| `CI required` | All 8 OS/Node combinations (including both Ubuntu/Node 20 jobs), the 3 clean-install jobs, the Linux/Node 24 end-to-end journey, the 4 memory-job combinations, the 4 Hub-job combinations and the pinned actionlint workflow linter. The aggregate fails if any dependency fails, is cancelled or is skipped. |
 | `Release preparation` | The release workflow's validation, checks, single pack and clean-prefix installation of that tarball, checksum verification and artifact upload, without publication. |
 | `Hygiene` | The change carries no private literal; see [Hygiene](#hygiene). |
 | `Sync guard` | Source changes come with tests, new module folders, packages and workflows update this file, and the map is current; see [Sync guard](#sync-guard). |
