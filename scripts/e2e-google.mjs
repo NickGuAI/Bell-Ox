@@ -1,5 +1,5 @@
-// Retain the shared gwscli call logger and the stateful PM Docs fixture.
-// Native mode extends Docs mutations; the shared logger and legacy fixture stay in use.
+// Retain the shared gwscli call logger. Native mode is the only Docs fixture;
+// the runtime PM's stateful Docs fixture left with the HappyHerd runtime.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -139,7 +139,8 @@ function readDocument() {
 if (!existsSync(file)) {
   await import('./google/testing/fake-gwscli.mjs');
 } else if (service === 'docs' && process.env.BELLOX_E2E_NATIVE !== '1') {
-  await import('./pm/testing/gwscli.mjs');
+  // The runtime PM's Docs fixture left with the HappyHerd runtime.
+  throw new Error('The journey runs the native Docs fixture: set BELLOX_E2E_NATIVE=1.');
 } else {
   let reply;
   if (command === 'people get_user_profile') reply = { stdout: { emailAddress: 'owner@example.com', name: 'Owner' } };
