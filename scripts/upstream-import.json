@@ -1816,6 +1816,22 @@
         "reason": "Offline tests that the public launcher reaches the native commands without loading the legacy entry."
       },
       {
+        "path": "packages/bellox/src/native/lock.test.ts",
+        "reason": "Offline tests of native lock exclusivity, owner identity and interrupted owners."
+      },
+      {
+        "path": "packages/bellox/src/native/lock.ts",
+        "reason": "Native default path: exclusive locks for native sessions, setup, the watch pass and workers, with verifiable owner identity and guarded release."
+      },
+      {
+        "path": "packages/bellox/src/native/lockProcess.test.ts",
+        "reason": "Offline tests of the native lock's owner-process identity and guard."
+      },
+      {
+        "path": "packages/bellox/src/native/lockProcess.ts",
+        "reason": "Native default path: owner-process identity and the exclusive guard behind native locks."
+      },
+      {
         "path": "packages/bellox/src/native/memoryBackup.test.ts",
         "reason": "Offline tests of queued native role-memory backups."
       },
