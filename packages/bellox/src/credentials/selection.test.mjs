@@ -63,7 +63,7 @@ for (const damaged of [false, true]) {
     const io = { home, createGwscli: () => { adapters += 1; throw new Error(raw); }, stdin: async () => { reads += 1; return raw; } };
     const message = damaged
       ? 'The saved Google selection could not be read or is damaged. Repair the Google selection record in the BellOx home, then run: bellox drive ensure --account EMAIL'
-      : 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL';
+      : 'Google account and managed-folder setup are required. Run bellox setup, or: bellox drive ensure --account EMAIL';
     for (const json of [false, true]) {
       const flags = json ? ['--json'] : [];
       for (const args of [

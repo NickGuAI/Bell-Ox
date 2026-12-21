@@ -1,6 +1,18 @@
 # BellOx roadmap
 
-Status as of 20 December 2026. This file is the plan of record. It is written before the code, development follows it, and each task point's status is kept here.
+## Current delivery
+
+The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) shipped on 21 December 2026. It supports a persistent Hub, OldBlue and project managers, and a Workspace request can wait for archive authorization across watcher cycles. Use the [install instructions](README.md#install) to choose the release asset or build this revision.
+
+| Path | In this source revision | Evidence boundary |
+| --- | --- | --- |
+| Install and resume | A single native launcher, Google permission lookup, Codex or Claude Code and one saved engine per role | Earlier Mac trials created a project from Docs, dispatched work, replied once and resumed the same PM. |
+| Remote work | Both sides must opt in to the same SSH identity, workspace, provider and existing thread. | The route has offline coverage. A live return from a second machine remains open. |
+| Memory | Local Markdown, scheduled observation and reflection, Drive backup and restore | Restore ran against real Drive. The scheduler has offline coverage. |
+| Private archive | An authorized Workspace request can ask, verify and reuse an answer in a private GitHub Q&A repository. | The installed archive client searched two private repositories and rejected foreign references. These were reads. Live answer acceptance and reuse remain open. |
+| Desktop | Native session registration and an optional Cowork connector | Opening a registered session in the sidebar and consenting to the plugin remain user steps. |
+
+The table below preserves the original development sequence and historical pull requests. Current commands are listed in [COMMANDS.md](docs/COMMANDS.md).
 
 ## Project memory and component coverage
 
@@ -17,7 +29,7 @@ These records span revisions. Full private contribution and reuse, a real schedu
 ## What BellOx is
 
 1. **Position.** HappyHerd is the interface layer. BellOx is the bot layer and works without the HappyHerd interface. One command line tool runs across platforms and coding agents. A Superagent, OldBlue, coordinates one project manager per project. Managers keep context and start short-lived workers. Commander personas stay in HappyHerd.
-2. **Command line tool.** TypeScript. It installs and feels like the Codex CLI: `npm install -g bellox`, then `bellox setup`. It manages projects, project managers, sessions, memory, machine pairing, and backup and restore.
+2. **Command line tool.** Install the TypeScript CLI from a [release asset or source tarball](README.md#install), then run `bellox setup`. It manages roles, sessions, memory, approved remote work, backup and restore.
 3. **Native Codex.** BellOx can be set up inside a Codex environment. It creates the OldBlue session and one session per project manager, and managers start Codex sessions to carry out tasks.
 4. **Google Workspace first.** Google's official Workspace CLI is the only Google route. Work is dispatched by comments in Google Docs. The Hub's README lists who may trigger an agent. By default only the owner can. Mentioning a person adds them, and a background job updates the list.
 5. **Hub template.** Based on the Hub used with HappyHerd. A template that anyone can copy. After setup, OldBlue copies it and hands the user the link.
@@ -27,7 +39,7 @@ These records span revisions. Full private contribution and reuse, a real schedu
 
 ## Task points
 
-Each task point is one pull request, so each can be rolled back on its own. An arrow means "is a prerequisite for".
+The original task breakdown is shown here for reference. Arrows indicate prerequisites.
 
 ```mermaid
 flowchart LR
@@ -56,7 +68,7 @@ flowchart LR
     I --> GITHUB["Optional GitHub<br/>as a second store"]
 ```
 
-| # | Task point | Status | Merged change | Starts from |
+| # | Task point | Historical status | Merged change | Starts from |
 | --- | --- | --- | --- | --- |
 | 0 | Roadmap and command list: this file, [COMMANDS.md](docs/COMMANDS.md), [RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | Done | [`bfea8b6`](https://github.com/NickGuAI/Bell-Ox/commit/bfea8b6e566126cb91e1a05a0c87e9d89234c53c71382684987db735ef699788) | The first roadmap's twelve steps |
 | a | CI/CD in GitHub | Done | [`71fc44c`](https://github.com/NickGuAI/Bell-Ox/commit/71fc44cd21b0a6ae39be40039f5694ee43545a00a000b50fe54f86373507bc2e) | HappyHerd's CI; this repository has none |
@@ -170,6 +182,6 @@ Task point o also has no earlier step; its launch was approved on 19 December 20
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. It has 130 command rows: 55 carried over as is, 22 adapted, 40 new in BellOx and 13 that stay in HappyHerd only ([count](docs/COMMANDS.md#count)). They come from the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the commands that its help does not show, and the commands that BellOx adds.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. It has 136 command rows: 6 adapted from HappyHerd, 43 new in BellOx and 87 that stay in HappyHerd only, removed with its runtime ([count](docs/COMMANDS.md#count)). They come from the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the commands that its help does not show, and the commands that BellOx adds.
 
-[docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.
+[docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx relates to HappyHerd: what it still takes, what was removed with the runtime, and what BellOx built natively.

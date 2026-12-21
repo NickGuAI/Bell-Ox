@@ -172,7 +172,7 @@ export async function handleCredentialsCommand(args: readonly string[], io: Cred
       || positionals.some((item) => item.startsWith('-')))) throw usage();
     const env = io.env ?? process.env;
     const home = io.home ?? belloxHome(env);
-    const setupMessage = 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL';
+    const setupMessage = 'Google account and managed-folder setup are required. Run bellox setup, or: bellox drive ensure --account EMAIL';
     const damagedSelection = () => new CommandError('failed', 'The saved Google selection could not be read or is damaged. Repair the Google selection record in the BellOx home, then run: bellox drive ensure --account EMAIL');
     let { gwscli, folderStore } = io;
     let selectedFolder: GoogleSelection['folder'] | undefined;

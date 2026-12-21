@@ -31,8 +31,7 @@ async function fixture(t) {
     home,
     invoke(args) {
       const result = spawnSync(process.execPath, [
-        '--no-deprecation',
-        fileURLToPath(new URL('../../dist/index.mjs', import.meta.url)),
+        fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url)),
         'credentials', ...args,
       ], { cwd: root, env, encoding: 'utf8', timeout: 10_000, input: '' });
       assert.ok(!result.error && !result.signal, 'the CLI finishes without a prompt or provider');
@@ -90,7 +89,7 @@ test('all four CLI actions require Google setup rather than sync-server credenti
     assert.equal(result.status, 1);
     assert.equal(result.stderr, '');
     assert.deepEqual(JSON.parse(result.stdout), {
-      error: 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL',
+      error: 'Google account and managed-folder setup are required. Run bellox setup, or: bellox drive ensure --account EMAIL',
       code: 'setup-required',
     });
     assert.equal(result.stdout.trimEnd().split('\n').length, 1);

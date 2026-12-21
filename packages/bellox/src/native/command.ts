@@ -4,7 +4,7 @@ import { NativeError } from './store.js';
 import { sendIndependent, setupIndependent, type TurnRunner } from './sessions.js';
 import { MEMORY_SCHEDULE_SUMMARY } from './memorySchedule.js';
 
-export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup or bellox setup google-workspace|github|ticktick for an integration.';
+export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup.';
 
 /** Classify option tokens, never their values or arguments after --. */
 export function getSetupRoute(args: readonly string[]): 'native' | 'independent' | 'integration' | 'retired' {
@@ -120,7 +120,6 @@ export const NATIVE_SETUP_HELP = `BellOx setup
 
   bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
   bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
-  bellox setup google-workspace|github|ticktick
 
 Plain setup installs Google's Workspace CLI if needed and completes its browser
 sign-in here. It reuses your signed-in Google account, creates or reuses the BellOx
@@ -142,7 +141,6 @@ Codex thread names/history are registered; desktop visibility is unverified.
 No BellOx account, bundled server, daemon or second terminal is required.
 --independent prepares native sessions only, without Google or a Hub.
 Optional --credentials supplies a Google OAuth client if Workspace needs one.
-Explicit integration setup connects only the selected tool.
 bellox pm send resumes a native PM.`;
 
 export interface NativeSetupIO {

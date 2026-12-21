@@ -8,11 +8,14 @@
     "src/archive/**/*.ts",
     "src/artifacts/**/*.ts",
     "src/backup/**/*.ts",
+    "src/commands/access.ts",
+    "src/commands/drive.ts",
+    "src/commands/hub.ts",
+    "src/commands/memory.ts",
     "src/credentials/**/*.ts",
     "src/google/**/*.ts",
     "src/memory/**/*.ts",
     "src/native/**/*.ts",
-    "src/pm/records.ts",
     "src/resourceGuard/**/*.ts"
   ],
   "exclude": ["src/native/**/*.test.ts", "src/native/**/*.testSupport.ts"]
