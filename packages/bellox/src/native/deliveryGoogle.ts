@@ -35,11 +35,11 @@ export function accountAuthor(post: Raw, account: string, identity?: OwnerIdenti
 export function allowedPost(post: Raw, allowed: readonly string[], identity?: OwnerIdentity, owner?: string): boolean {
   const who = author(post);
   if (!postId(post) || post.deleted || who.anonymous || !who.name) return false;
-  if (identity && who.user === identity.user) {
+  // A bound owner's name alone is insufficient, including adapters that omit
+  // user. Those must independently prove the account through me or email.
+  if (identity && (who.user === identity.user || who.name === owner)) {
     return !!owner && allowed.includes(owner) && accountAuthor(post, identity.account, identity);
   }
-  // A different stable user must not impersonate the bound owner's exact name.
-  if (identity && who.user !== undefined && who.name === owner) return false;
   // Same display-name contract as access.ts and the Hub template. Sharing is
   // the identity boundary; do not silently restrict an allowed collaborator to me.
   return allowed.includes(who.name);
