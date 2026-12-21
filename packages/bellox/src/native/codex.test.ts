@@ -14,6 +14,13 @@ const started = { type: 'turn.started' };
 const message = { type: 'item.completed', item: { type: 'agent_message', text: 'answer' } };
 const completed = { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } };
 const success = [thread, started, message, completed];
+const codeModeSuffix = '. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.';
+const codeModeWarnings = [
+    `Code Mode is unavailable because code-mode host is disabled${codeModeSuffix}`,
+    `Code Mode is unavailable because failed to spawn code-mode host <redacted> host executable was not found${codeModeSuffix}`,
+    `Code Mode is unavailable because failed to spawn code-mode host /synthetic/tools with spaces/host host executable was not found${codeModeSuffix}`,
+];
+const itemError = (message: unknown) => ({ type: 'item.completed', item: { type: 'error', message } });
 const jsonl = (events: unknown[]) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
 
 function fakeProvider() {
@@ -74,6 +81,82 @@ describe('runCodexTurn', () => {
         ]);
         close();
         await expect(result).resolves.toEqual({ threadId: THREAD, text: 'answer' });
+    });
+
+    describe.each([undefined, THREAD])('with requested thread %s', threadId => {
+        it.each(codeModeWarnings)('accepts the observed pre-turn warning (%#)', async warning => {
+            const result = runCodexTurn({ ...input, threadId });
+            close([thread, itemError(warning), started, message, completed]);
+            await expect(result).resolves.toEqual({ threadId: THREAD, text: 'answer' });
+            expect(provider.kill).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            itemError('synthetic-private-error'),
+            itemError('Failed to persist conversation: storage unavailable'),
+            itemError(`Code Mode is unavailable because conversation storage failed${codeModeSuffix}`),
+            itemError(`${codeModeWarnings[0]} Failed to persist conversation.`),
+            itemError(`Failed to persist conversation. ${codeModeWarnings[0]}`),
+            itemError(`${codeModeWarnings[1]}\nFailed to persist conversation.`),
+            itemError(`Code Mode is unavailable because failed to spawn code-mode host /synthetic/host permission denied${codeModeSuffix}`),
+            itemError('Code Mode is unavailable'),
+            itemError(undefined), itemError(12),
+            { type: 'item.completed', item: { type: 'error', text: codeModeWarnings[0] } },
+            { type: 'item.completed', item: null },
+            { type: 'item.completed', item: { message: codeModeWarnings[0] } },
+            { type: 'item.started', item: itemError(codeModeWarnings[0]).item },
+            { type: 'item.updated', item: itemError(codeModeWarnings[0]).item },
+            { type: 'item.completed', item: { type: 'reasoning', message: codeModeWarnings[0] } },
+            { type: 'error', message: codeModeWarnings[0] },
+            { type: 'turn.failed', message: codeModeWarnings[0] },
+            { type: 'unexpected.early.event' },
+            message,
+        ])('rejects every other early event (%#)', async event => {
+            const result = runCodexTurn({ ...input, threadId });
+            close([thread, event, started, message, completed]);
+            await expect(result).rejects.toThrow(/^Native Codex (emitted malformed output|turn failed)\.$/);
+            expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
+        });
+
+        it.each(codeModeWarnings)('keeps lifecycle and failure checks after a warning (%#)', async warning => {
+            const diagnostic = itemError(warning);
+            const cases = [
+                [diagnostic, ...success],
+                [thread, diagnostic],
+                [thread, diagnostic, started, message],
+                [thread, diagnostic, started, completed],
+                [thread, diagnostic, thread, started, message, completed],
+                [thread, diagnostic, started, started, message, completed],
+                [thread, diagnostic, started, message, { type: 'turn.failed' }],
+                [thread, diagnostic, started, message, { type: 'error', message: 'Failed to persist conversation' }],
+                [thread, diagnostic, started, itemError('Failed to persist conversation'), message, completed],
+                [thread, diagnostic, started, message, completed, diagnostic],
+                [thread, started, diagnostic, message, completed],
+            ];
+            for (const events of cases) {
+                provider = fakeProvider();
+                vi.mocked(spawn).mockReturnValue(provider as unknown as ReturnType<typeof spawn>);
+                const result = runCodexTurn({ ...input, threadId });
+                close(events);
+                await expect(result).rejects.toThrow(/^Native Codex /);
+            }
+        });
+
+        it.each(codeModeWarnings)('still requires clean process close after a warning (%#)', async warning => {
+            for (const [code, signal] of [[1, null], [null, 'SIGTERM']] as const) {
+                provider = fakeProvider();
+                vi.mocked(spawn).mockReturnValue(provider as unknown as ReturnType<typeof spawn>);
+                const result = runCodexTurn({ ...input, threadId });
+                close([thread, itemError(warning), started, message, completed], code, signal);
+                await expect(result).rejects.toThrow(/^Native Codex process failed\.$/);
+            }
+        });
+    });
+
+    it.each(codeModeWarnings)('rejects a different resume ID even with a warning (%#)', async warning => {
+        const result = runCodexTurn({ ...input, threadId: THREAD });
+        close([{ ...thread, thread_id: OTHER_THREAD }, itemError(warning), started, message, completed]);
+        await expect(result).rejects.toThrow('Native Codex resumed a different thread.');
     });
 
     it('decodes split UTF-8, CRLF, and the final line without a newline', async () => {
