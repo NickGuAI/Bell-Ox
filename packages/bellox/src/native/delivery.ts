@@ -516,6 +516,10 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         report.processed++; report.posted++;
       } catch (error) {
         const code = error instanceof NativeError ? error.code : 'operation-failed';
+        // A validated hold with no grant is normal pending work, not a failed
+        // watcher pass. Keep every binding/configuration/started-action error.
+        if (code === 'archive-awaiting-approval' && request.archiveHold && !request.archive
+          && !request.pending && !request.reply) continue;
         const message = replyAttempted(request)
           ? uncertainReplyMessage
           : code === 'hub-recovery-required' && error instanceof NativeError ? error.message : undefined;

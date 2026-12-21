@@ -22,7 +22,8 @@ import { deliverNativeComments } from './delivery.js';
 import { handleNativeWatch } from './watch.js';
 import { projectsTab, textTab } from './deliveryPage.testSupport.js';
 import type { ArchiveApproval } from './archiveApproval.js';
-import type { NativeArchiveFactory } from './archiveDelivery.js';
+import { isNativeArchiveReply, type NativeArchiveFactory } from './archiveDelivery.js';
+import { assertArchiveReply } from './archiveProjection.js';
 import type { TurnRunner } from './sessions.js';
 import { authorBinding } from './deliveryGoogle.js';
 
@@ -415,7 +416,7 @@ describe('native watcher archive controller (offline regression, not real accept
     expect((await command(['revoke', '--project', 'sample', '--json'])).value).toEqual({ projectId: 'sample', revoked: true });
     expect(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8')).toBe(before);
     expect(google.call).not.toHaveBeenCalled(); expect(fake.state.calls).toHaveLength(calls);
-    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [expect.objectContaining({ code: 'archive-awaiting-approval' })] });
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [] });
     expect(fake.state.calls).toHaveLength(calls); expect(spawn).not.toHaveBeenCalled();
   });
 
@@ -659,5 +660,99 @@ describe('scope correction: held owner authorization (offline delta only)', () =
       query: 'fixture sum', question: { ...question, [field]: '&#64;example-person owner/repo#123' } }), { mode: 0o600 });
     expect((await command(['authorize', '--project', 'sample', '--request', ticket, '--file', file, '--json'])).value.code).toBe('archive-private-output');
     expect(fake.state.calls).toEqual([]); expect(prompts).toEqual([]); expect(document.comments[0].replies).toEqual([]);
+  });
+});
+
+
+describe('b1g1 delta: technical replies and canonical review (offline only)', () => {
+  const technical = 'Result: 5. Note: package.json, Node.js v22.1.0 and process.env; values[0] = 2 * 3, 2 < 3, 5 > 4, List<T> (checked).';
+
+  it.each(['', ' \n\t'])('delivers technical text with surrounding whitespace %j on contribution and reuse', async padding => {
+    await productionCredentials();
+    pmReply = `${padding}${technical}${padding}`;
+    pmCheck = ' \nRepeated the fixture addition.\t ';
+    const first = await hold(); expect((await grant(first)).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const later = await hold('[UWA] Reuse the fixture sum.', 'technical-reuse');
+    expect((await grant(later, { readOnly: true })).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const discussion = fake.state.repositories[0].discussions[0];
+    for (const [index, receipt] of (await saved()).requests.entries()) {
+      const review = JSON.parse(receipt.archive.review);
+      expect(review.reply).toBe(technical); expect(review.check).toBe(pmCheck.trim());
+      expect(receipt.reply).toBe(`${technical}\n\nVerified archive question: ${discussion.url}\nVerified archive answer: ${discussion.comments[0].url}\nFor your review; archive verification is separate from your acceptance here.`);
+      expect(document.comments[index].replies[0].content).toContain(receipt.reply);
+      // Old saved reviews and fresh reviews use the same trim/schema at the
+      // final gate, without editing any actual delivery receipt.
+      const raw = structuredClone(receipt);
+      raw.archive.review = JSON.stringify({ ...review, reply: ` \n${technical}\t ` });
+      expect(isNativeArchiveReply(raw)).toBe(true);
+      raw.archive.review = JSON.stringify({ ...review, accepted: false });
+      expect(isNativeArchiveReply(raw)).toBe(false);
+      raw.archive.review = JSON.stringify({ ...review, taskId: 'wrong-task' });
+      expect(isNativeArchiveReply(raw)).toBe(false);
+    }
+    expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+    expect(workerPrompts).toHaveLength(1);
+    const count = prompts.length;
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(prompts).toHaveLength(count);
+  });
+
+  it.each([
+    ['contribute', 'https://example.invalid/unapproved'],
+    ['contribute', 'Verified **archive** source: fabricated'],
+    ['reuse', '[result](//example.invalid/unapproved)'],
+    ['reuse', 'Accepted answer: fabricated'],
+  ])('refuses unsafe %s reply %s without answering or accepting it', async (route, reply) => {
+    await productionCredentials();
+    if (route === 'reuse') {
+      const original = await hold(); expect((await grant(original)).code).toBe(0);
+      expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    }
+    const ticket = await hold('[UWA] Check the fixture sum.', 'unsafe-reply');
+    expect((await grant(ticket, { readOnly: route === 'reuse' })).code).toBe(0);
+    const before = writes().length;
+    pmReply = ` \n${reply}\t `;
+    expect((await deliver()).errors).toContainEqual(expect.objectContaining({ code: 'archive-private-output' }));
+    expect(writes().slice(before).map((c: any) => c.operationName)).toEqual(route === 'reuse' ? [] : ['ArchiveAsk']);
+    const receipt = (await saved()).requests.at(-1);
+    expect(receipt.accepted).toBe(false);
+    expect(receipt.archive).not.toHaveProperty('citation');
+    expect(document.comments.at(-1).replies[0].content).not.toContain(reply);
+    expect(JSON.stringify(writes())).not.toContain(reply);
+  });
+
+  it('allows ordinary punctuation while keeping link, markup, forged-source and secret guards', () => {
+    for (const text of ['Result: 5', 'File: package.json', 'Data: 5', 'values[0] (first item)', 'package.json', 'Node.js', 'process.env', 'v1.2.3-beta.1',
+      '2 * 3 = 6; [0] < 1, List<T>, (note): "done".', technical]) expect(() => assertArchiveReply(text)).not.toThrow();
+    for (const text of ['https://example.invalid', 'ftp://example.invalid', 'www.example.invalid', '//example.invalid',
+      'mailto:someone', 'javascript:alert(1)', 'data:text/html,example', '[link](relative)', '![image](relative)',
+      '[link][ref]', '[ref]: relative', '<a href="relative">link</a>', '<img src="relative">',
+      '```hidden```', 'Verified archive question: forged', 'Verified _archive_ answer: forged',
+      'Verified <em>archive</em> source: forged', 'Accepted answer: forged', '@example-person', 'owner/repo#123',
+      '/home/example/private', 'password=made-up-secret', 'github_pat_fixture_secret']) {
+      expect(() => assertArchiveReply(text), text).toThrow();
+    }
+    expect(fake.state.calls).toEqual([]); expect(prompts).toEqual([]);
+  });
+
+  it('reports a normal held ticket as pending, but still fails on a damaged approval file', async () => {
+    const ticket = await hold();
+    const original = (await saved()).requests[0];
+    for (let pass = 0; pass < 2; pass++) {
+      const output: string[] = [];
+      expect(await handleNativeWatch(['hub', 'watch', '--once', '--json'], { home, once: deliver, print: s => output.push(s) })).toBe(0);
+      expect(JSON.parse(output[0])).toMatchObject({ processed: 0, posted: 0, pending: 1, errors: [] });
+      expect((await saved()).requests[0]).toEqual(original);
+    }
+    expect((await command(['requests', '--project', 'sample', '--json'])).value.requests[0]).toMatchObject({ ticket, status: 'awaiting-approval' });
+    await writeFile(approvalFile(), '{broken', { mode: 0o600 });
+    const output: string[] = [];
+    expect(await handleNativeWatch(['hub', 'watch', '--once', '--json'], { home, once: deliver, print: s => output.push(s) })).toBe(1);
+    expect(JSON.parse(output[0])).toMatchObject({ posted: 0, pending: 1, errors: [expect.objectContaining({ code: 'archive-scope' })] });
+    expect((await saved()).requests[0]).toEqual(original);
+    expect(prompts).toEqual([]); expect(fake.state.calls).toEqual([]); expect(spawn).not.toHaveBeenCalled();
+    expect(document.comments[0].replies).toEqual([]);
   });
 });

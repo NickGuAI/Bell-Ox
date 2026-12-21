@@ -23,7 +23,13 @@ export function assertArchiveProjection(value: unknown, privateTerms: readonly s
 /** Only the controller supplies citation links and labels in the Workspace reply. */
 export function assertArchiveReply(reply: string): void {
   assertArchiveProjection(reply);
-  if (/[<>[\]`*]/u.test(reply) || /(?:[a-z][a-z0-9+.-]*:|www\.|\b[\p{L}\p{N}-]+\.[a-z]{2,}\b|verified\s+archive|accepted\s+answer\s*:)/iu.test(reply.normalize('NFKC'))) {
+  const text = reply.normalize('NFKC');
+  // Colons, dotted identifiers, comparisons and array notation are ordinary
+  // technical prose. Refuse link syntax/active markup, not those characters.
+  const link = /(?:[a-z][a-z0-9+.-]*:\/\/|\b(?:mailto|javascript|vbscript|file|tel|sms):(?=\S)|\bdata:[^\s]*,|\bwww\.|(?:^|[\s(])\/\/[^\s/]+)/iu;
+  const markup = /(?:!?\[[^\]\n]*\](?:\(|\s*\[)|^\s{0,3}\[[^\]\n]+\]:|<\/?(?:a|img|script|iframe|object|embed|style|svg|math|form|input|button|link|meta|base|audio|video|source)\b[^>\n]*>|```|~~~)/imu;
+  const labels = text.replace(/<[^>\n]+>/g, '').replace(/[*_`~\\]/g, '');
+  if (link.test(text) || markup.test(text) || /verified\s+archive|accepted\s+answer\s*:/iu.test(labels)) {
     throw new NativeError('archive-private-output', 'The archive review reply must be plain text; the controller supplies the verified citations.');
   }
 }

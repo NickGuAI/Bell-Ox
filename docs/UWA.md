@@ -320,6 +320,8 @@ provision credentials or install another watcher.
    its exact post, content, author, anchor and original PM binding, then holds it
    **before ordinary consumption, any provider turn, credential lookup or archive
    call**. Leave the schedule running. Any number of watcher cycles may pass.
+   Normal awaiting-approval is reported as `pending`, with no watcher error or
+   notification; real configuration and binding errors still fail closed.
    Plain requests, and projects that were never enabled, use ordinary delivery.
    A plain follow-up can proceed while a marked request waits; its PM context
    excludes the held source. The marker only requests a hold; it cannot grant
@@ -430,7 +432,10 @@ Omit `question` for read-only search/show/reuse; a miss then launches no Worker
 and performs no GitHub mutation. Later accepted evidence is shown to the original
 PM for applicability review. Both contribution and reuse replies carry the
 canonical question URL and accepted-answer URL, supplied by the controller. The
-PM reply must be plain text without links, Markdown or citation labels. Canonical
+PM reply permits ordinary technical text such as `Result: 5`, `package.json`,
+`Node.js`, versions and punctuation. Links, active markup and forged citation
+labels remain refused; surrounding whitespace is normalized with the same verdict
+schema during review and final verification. Canonical
 URLs are validated against the approved repository separately from model-text
 privacy checks; names such as `archive`, `github` or `private` are not secrets.
 

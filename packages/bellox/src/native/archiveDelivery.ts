@@ -20,6 +20,9 @@ type Input = {
 const parse = <T>(schema: z.ZodType<T>, raw: string): T => {
   try { return schema.parse(JSON.parse(raw)); } catch { return archiveFailure('archive-review'); }
 };
+const archiveVerdict = (taskId: string) => z.object({ taskId: z.literal(taskId), accepted: z.boolean(),
+  publishable: z.boolean(), check: z.string().trim().min(1).max(8000), reply: z.string().trim().min(1).max(6000),
+}).strict();
 
 /** Before ordinary consumption: a marker can only select a local owner's hold. */
 export async function holdNativeArchive(home: string, state: DeliveryState, request: DeliveryRequest, save: () => Promise<void>) {
@@ -52,8 +55,8 @@ export function isNativeArchiveReply(request: DeliveryRequest): boolean {
   const receipt = request.archive;
   if (!receipt?.citation || !receipt.review || !request.accepted) return false;
   try {
-    const verdict = JSON.parse(receipt.review);
-    return typeof verdict.reply === 'string' && request.reply === receipt.reply
+    const verdict = parse(archiveVerdict(`docs-${request.id}`), receipt.review);
+    return verdict.accepted && request.reply === receipt.reply
       && receipt.reply === citedReply(receipt.approval, verdict.reply, receipt.citation.question, receipt.citation.answer);
   } catch { return false; }
 }
@@ -147,9 +150,7 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
     if (found.items.length) return archiveFailure('archive-selection-required');
     return {};
   }, found => { receipt.searched = found; });
-  const verdictSchema = z.object({ taskId: z.literal(task.taskId), accepted: z.boolean(),
-    publishable: z.boolean(), check: z.string().trim().min(1).max(8000), reply: z.string().trim().min(1).max(6000),
-  }).strict();
+  const verdictSchema = archiveVerdict(task.taskId);
   if (receipt.searched!.number) {
     // Re-read on resume and again after PM review: accepted status/body can change.
     const show = async (): Promise<ArchiveThread> => {
@@ -166,7 +167,7 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
       const verdict = parse(verdictSchema, review);
       safeProjection(verdict); assertArchiveReply(verdict.reply);
       if (!verdict.accepted) return archiveFailure('archive-not-verified');
-      return review;
+      return JSON.stringify(verdict);
     }, review => { receipt.review = review; receipt.evidence = item.answer!.evidence; });
     const latest = await step('reuse-confirm', show, () => {});
     if (latest.answer!.id !== item.answer!.id || JSON.stringify(latest.answer!.evidence) !== JSON.stringify(receipt.evidence)) return archiveFailure('archive-evidence-changed');
@@ -201,7 +202,7 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
       const verdict = parse(verdictSchema, result.text);
       safeProjection(evidence); safeProjection(verdict); assertArchiveReply(verdict.reply);
       if (!verdict.accepted || !verdict.publishable) return archiveFailure('archive-not-verified');
-      return { evidence, review: result.text };
+      return { evidence, review: JSON.stringify(verdict) };
     }, result => { receipt.evidence = result.evidence; receipt.review = result.review; });
     const verdict = parse(verdictSchema, receipt.review!);
     if (!verdict.accepted || !verdict.publishable || !receipt.evidence) return archiveFailure('archive-not-verified');
