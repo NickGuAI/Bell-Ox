@@ -128,17 +128,16 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   const { runClaude } = await import('@/claude/runClaude')
   const { parseAgyPermissionMode } = await import('@/agy/cliArgs')
   const { logger } = await import('./ui/logger')
-  const { readCredentials, readSettings } = await import('./persistence')
+  const { readSettings } = await import('./persistence')
   const { authAndSetupMachineIfNeeded } = await import('./ui/auth')
   const { z } = await import('zod')
   const { startDaemon } = await import('./daemon/run')
   const { createDaemonReadinessRecorder, emitDaemonReadinessFailure } = await import('./daemon/startupReadiness')
-  const { checkIfDaemonRunningAndCleanupStaleState, isDaemonRunningCurrentlyInstalledHappyHerdVersion, stopDaemon } = await import('./daemon/controlClient')
+  const { checkIfDaemonRunningAndCleanupStaleState, stopDaemon } = await import('./daemon/controlClient')
   const { getLatestDaemonLog } = await import('./ui/logger')
   const { killRunawayHappyHerdProcesses } = await import('./daemon/doctor')
   const { install } = await import('./daemon/install')
   const { uninstall } = await import('./daemon/uninstall')
-  const { ApiClient } = await import('./api/api')
   const { runDoctorCommand, runDoctorDaemon } = await import('./ui/doctor')
   const { listDaemonSessions, stopDaemonSession } = await import('./daemon/controlClient')
   const { handleAuthCommand } = await import('./commands/auth')
@@ -417,7 +416,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
         if (existsSync(configPath)) {
           try {
             config = JSON.parse(readFileSync(configPath, 'utf-8'));
-          } catch (error) {
+          } catch {
             // Ignore parse errors, start fresh
             config = {};
           }
@@ -457,7 +456,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
               const config = JSON.parse(readFileSync(configPath, 'utf-8'));
               model = config.model || config.GEMINI_MODEL || null;
               if (model) break;
-            } catch (error) {
+            } catch {
               // Ignore parse errors
             }
           }
@@ -710,7 +709,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
           console.log('Active sessions:')
           console.log(JSON.stringify(sessions, null, 2))
         }
-      } catch (error) {
+      } catch {
         console.log('No daemon running')
       }
       return
@@ -725,7 +724,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       try {
         const success = await stopDaemonSession(sessionId)
         console.log(success ? 'Session stopped' : 'Failed to stop session')
-      } catch (error) {
+      } catch {
         console.log('No daemon running')
       }
       return
@@ -914,7 +913,7 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
       try {
         const claudeHelp = execFileSync(process.execPath, [claudeCliPath, '--help'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
         console.log(claudeHelp)
-      } catch (e) {
+      } catch {
         console.log(chalk.yellow('Could not retrieve claude help. Make sure claude is installed.'))
       }
       

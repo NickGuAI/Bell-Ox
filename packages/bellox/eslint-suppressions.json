@@ -189,9 +189,6 @@
   "src/api/pushNotifications.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 3
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
     }
   },
   "src/api/rpc/RpcHandlerManager.ts": {
@@ -912,9 +909,6 @@
       "count": 1
     },
     "@typescript-eslint/no-require-imports": {
-      "count": 6
-    },
-    "@typescript-eslint/no-unused-vars": {
       "count": 6
     },
     "no-empty": {

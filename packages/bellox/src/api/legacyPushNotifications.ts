@@ -15,7 +15,7 @@ function pushNotificationsEnabled(): boolean {
     return process.env.BELLOX_PUSH_NOTIFICATIONS === '1'
 }
 
-function getSessionNotificationUrl(data: Record<string, any> | undefined): `/session/${string}` | null {
+function getSessionNotificationUrl(data: Record<string, unknown> | undefined): `/session/${string}` | null {
     const sessionId = data?.sessionId
     if (typeof sessionId !== 'string') {
         return null
@@ -130,7 +130,7 @@ export class PushNotificationClient {
                     
                     // Success - break out of retry loop
                     break
-                } catch (error) {
+                } catch {
                     const elapsed = Date.now() - startTime
                     if (elapsed >= timeout) {
                         logger.debug('[PUSH] Timeout reached after 5 minutes, giving up on chunk')
@@ -160,7 +160,7 @@ export class PushNotificationClient {
      * @param body - Notification body
      * @param data - Additional data to send with the notification
      */
-    sendToAllDevices(title: string, body?: string, data?: Record<string, any>): void {
+    sendToAllDevices(title: string, body?: string, data?: Record<string, unknown>): void {
         if (!pushNotificationsEnabled()) return
         logger.debug(`[PUSH] sendToAllDevices called with title: "${title}", body: "${body ?? ''}"`);
         
@@ -217,7 +217,7 @@ export class PushNotificationClient {
     sendSessionNotification(params: {
         kind: SessionNotificationKind
         metadata: Metadata | null | undefined
-        data?: Record<string, any>
+        data?: Record<string, unknown>
     }): void {
         if (!pushNotificationsEnabled()) return
         const { title, body } = getSessionNotificationCopy(params.kind, params.metadata)
