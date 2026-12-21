@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -149,10 +149,10 @@ describe('native Docs delivery with native session records and injected turns', 
     vi.mocked(runCodexTurn).mockImplementationOnce(async input => ({ threadId: input.threadId!,
       text: JSON.stringify({ action: 'project', projectId: 'new-id', title: route.title, reply: 'Ready', handoverOnly: true }) }));
     addThread('ambiguous', 'projects', 'Give me the Sample project PM.');
-    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'ambiguous-project' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'ambiguous-project' }] });
     expect((await state()).routes).toHaveLength(2);
     expect(document.tabs).toHaveLength(2);
-    expect(document.comments[1].replies).toHaveLength(0);
+    expect(document.comments[1].replies).toHaveLength(1);
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
   });
 
@@ -208,7 +208,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect((await state()).requests[1]).toMatchObject({ provider, threadId: route.threadId });
   });
 
-  it.each(['RESOURCE_LIMIT_EXCEEDED', 'resource-config'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
+  it.each(['RESOURCE_LIMIT_EXCEEDED', 'busy'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
     const route = await createProject();
     addThread('task', route.tabId, 'Explain the next step');
     vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError(code, 'No provider started'));
@@ -221,7 +221,7 @@ describe('native Docs delivery with native session records and injected turns', 
   it.each([{ provider: 'claude' }, { threadId: 'replacement-thread' }])('refuses a changed PM binding on restart: %j', async change => {
     const route = await createProject();
     addThread('task', route.tabId, 'Explain the next step');
-    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('resource-config', 'No provider started'));
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'No provider started'));
     await deliver();
     await changeSession('sample', change);
     const count = calls.length;
@@ -232,7 +232,7 @@ describe('native Docs delivery with native session records and injected turns', 
 
   it('refuses a changed OldBlue provider even when its thread ID is unchanged', async () => {
     addThread('create', 'projects', 'Start Sample');
-    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('resource-config', 'No provider started'));
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'No provider started'));
     await deliver();
     await changeSession(undefined, { provider: 'claude' });
     const count = calls.length;
@@ -271,7 +271,7 @@ describe('native Docs delivery with native session records and injected turns', 
     vi.mocked(runCodexTurn).mockImplementationOnce(async input => ({ threadId: input.threadId!,
       text: JSON.stringify({ action: 'project', projectId: 'sample', title: 'Sample', reply: 'Ready',
         destination: 'https://outside.example.test', command: 'arbitrary-command' }) }));
-    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'invalid-decision' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'invalid-decision' }] });
     expect(started).not.toHaveBeenCalled();
     expect((await state()).routes).toHaveLength(0);
   });
@@ -341,23 +341,34 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(calls).toHaveLength(count);
   });
 
-  it('does not accept or reply when the same PM rejects its worker result', async () => {
-    const route = await createProject(); reject = true; useWorker = true;
+  it.each([false, true])('posts one failure when the PM rejects its direct/worker answer (worker=%s)', async worker => {
+    const route = await createProject(); reject = true; useWorker = worker;
     addThread('task', route.tabId, 'Explain the repository');
-    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'not-accepted' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'not-accepted' }] });
     const count = calls.length;
-    expect(await deliver()).toMatchObject({ errors: [{ code: 'not-accepted' }] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
-    expect(document.comments[1].replies).toHaveLength(0);
+    expect(document.comments[1].replies).toHaveLength(1);
+    expect(document.comments[1].replies[0].content).toContain('PM did not accept');
+    expect((await state()).requests.at(-1).outcomeRecorded).toBeUndefined();
+    expect(finished.mock.calls.every(([input]) => input.action !== 'accept')).toBe(true);
+    reject = false;
+    document.comments[1].replies.push(post('retry', 'Please try again.'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(document.comments[1].replies).toHaveLength(3);
   });
 
-  it('keeps uncertain provider delivery reserved and serializes overlapping passes', async () => {
+  it('closes a failed provider turn with one sanitized notice and retains pass serialization', async () => {
     addThread('create', 'projects', 'Start Sample');
     vi.mocked(runCodexTurn).mockRejectedValueOnce(new Error('private provider failure'));
-    expect(await deliver()).toMatchObject({ errors: [{ code: 'operation-failed' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'operation-failed' }] });
     const count = calls.length;
-    expect(await deliver()).toMatchObject({ errors: [{ code: 'delivery-uncertain' }] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies[0].content).not.toContain('private provider failure');
+    expect(document.comments[0].replies[0].content).toContain('new reply in this thread');
+    document.comments[0].replies.push(post('retry', 'Please try again.'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     await withDeliveryStore(home, async () => {
       await expect(deliver()).rejects.toMatchObject({ code: 'watch-busy' });
     });
@@ -494,4 +505,182 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(document.tabs[1].documentTab.body.content).toEqual([]);
   });
 
+});
+
+// Written for the C2/C6 behavior. Execution is deferred by owner.
+describe('failure recovery and trusted local project attachment', () => {
+  async function reserve(pending: string, project = false) {
+    const route = project ? await createProject() : undefined;
+    addThread('interrupted', route?.tabId ?? 'projects', 'Continue this task');
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'No turn started'));
+    await deliver();
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.requests.at(-1)!.pending = pending;
+      await store.save(saved);
+    });
+    return document.comments.at(-1);
+  }
+
+  it.each(['oldblue-plan', 'pm-brief'])('recovers %s with a notice, never a second provider turn', async phase => {
+    const thread = await reserve(phase, phase === 'pm-brief');
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(calls).toHaveLength(count);
+    expect(thread.replies).toHaveLength(1);
+    expect(thread.replies[0].content).toContain('outcome could not be confirmed');
+    thread.replies.push(post('fresh-retry', 'Try again'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+  });
+
+  it('consumes the definitive worker-failed interface without acceptance or automatic restart', async () => {
+    const route = await createProject(); useWorker = true;
+    addThread('task', route.tabId, 'Explain the project');
+    started.mockRejectedValueOnce(new NativeError('worker-failed', 'private worker details'));
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'worker-failed' }] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(finished).not.toHaveBeenCalled();
+    expect(document.comments[1].replies[0].content).toContain('worker stopped');
+    expect(document.comments[1].replies[0].content).not.toContain('private worker details');
+    document.comments[1].replies.push(post('retry', 'Please retry'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(started).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles a saved worker review without starting another worker', async () => {
+    const route = await createProject(); useWorker = true;
+    addThread('task', route.tabId, 'Explain the project');
+    finished.mockRejectedValueOnce(new NativeError('busy', 'No review dispatched'));
+    await deliver();
+    const request = (await state()).requests.at(-1);
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.requests.at(-1)!.pending = 'pm-review';
+      await store.save(saved);
+    });
+    finished.mockResolvedValueOnce({ projectId: 'sample', taskId: `docs-${request.id}`,
+      sessionId: 'worker-fixture', status: 'delivered',
+      text: JSON.stringify({ taskId: `docs-${request.id}`, accepted: true, reply: 'Saved review answer.' }) });
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(count);
+  });
+
+  it.each([false, true])('never sends a second failure notice after a lost write (hidden=%s)', async hidden => {
+    addThread('task', 'projects', 'Start Sample');
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new Error('private failure'));
+    failReply = true; hideReply = hidden;
+    await deliver();
+    const count = calls.length;
+    failReply = false; hideReply = false;
+    await deliver(); await deliver();
+    expect(calls).toHaveLength(count);
+    expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
+    document.comments[0].replies.push(post('retry', 'Try again'));
+    await deliver();
+    expect((await state()).requests.at(-1).posted).toBeTruthy();
+  });
+
+  it.each(['revoked', 'disabled', 'author', 'anchor', 'binding'])('does not publish a recovered failure after %s changes', async change => {
+    const thread = await reserve('oldblue-plan');
+    if (change === 'revoked' || change === 'disabled') {
+      document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
+        { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
+        ...(change === 'revoked' ? [{ paragraph: { elements: [{ textRun: { content: '- Different owner' } }] } }] : []),
+      ] } } });
+    } else if (change === 'author') thread.headPost.author = { displayName: 'Owner', me: true, identity: { emailAddress: 'changed@example.test' } };
+    else if (change === 'anchor') thread.anchorId = 'missing';
+    else await changeSession(undefined, { threadId: 'replacement' });
+    const count = calls.length;
+    await deliver();
+    expect(calls).toHaveLength(count);
+    expect(thread.replies).toHaveLength(0);
+  });
+
+  it('never recreates a PM whose interrupted creation has no durable receipt', async () => {
+    const thread = await reserve('project-create');
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.requests.at(-1)!.plan = { action: 'project', projectId: 'sample', title: 'Sample', reply: 'Ready' };
+      await store.save(saved);
+    });
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect(calls).toHaveLength(count);
+    thread.replies.push(post('retry', 'Try Sample again'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect((await state()).routes).toHaveLength(0);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
+  });
+
+  it.each(['codex', 'claude'] as const)('attaches an existing %s PM with its user-selected workspace and identity', async provider => {
+    const path = join(home, 'selected-repository'); await mkdir(path);
+    const saved = await setupIndependent({ home, projectId: 'sample', path, provider }, runCodexTurn);
+    const before = calls.filter(prompt => prompt.startsWith('You are the BellOx project manager')).length;
+    const route = await createProject();
+    expect(route).toMatchObject({ projectId: 'sample', provider, path, threadId: saved.pm!.session.threadId });
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(before);
+    expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).toContain('Registered local PM IDs');
+    expect(document.comments[0].replies[0].content).not.toContain(path);
+    expect(document.comments[0].replies[0].content).not.toContain(saved.pm!.session.threadId);
+  });
+
+  it('recovers project creation from its saved PM without another creation turn', async () => {
+    await reserve('project-create');
+    const path = join(home, 'selected-repository'); await mkdir(path);
+    const savedPm = await setupIndependent({ home, projectId: 'sample', path }, runCodexTurn);
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.requests.at(-1)!.plan = { action: 'project', projectId: 'sample', title: 'Sample', reply: 'Ready' };
+      await store.save(saved);
+    });
+    const creations = calls.filter(prompt => prompt.startsWith('You are the BellOx project manager')).length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).routes[0]).toMatchObject({ path, threadId: savedPm.pm!.session.threadId });
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(creations);
+  });
+
+  it('prefers the registered exact ID over another route with the same display title', async () => {
+    await createProject();
+    const path = join(home, 'selected-repository'); await mkdir(path);
+    const pm = await setupIndependent({ home, projectId: 'exact-id', path }, runCodexTurn);
+    vi.mocked(runCodexTurn).mockResolvedValueOnce({ threadId: 'thread-1', text: JSON.stringify({
+      action: 'project', projectId: 'exact-id', title: 'Sample', reply: 'Ready', handoverOnly: true,
+    }) });
+    addThread('exact-id', 'projects', 'Use exact-id');
+    // The existing display row may conflict; it must never redirect to its PM.
+    await deliver();
+    expect((await state()).routes.find((route: Raw) => route.projectId === 'exact-id')).toMatchObject({
+      path, threadId: pm.pm!.session.threadId,
+    });
+  });
+
+  it('uses a private new workspace, never a path supplied in a comment', async () => {
+    const outside = join(home, 'unselected-repository'); await mkdir(outside);
+    addThread('task', 'projects', `Create Sample and use ${outside}`);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).routes[0].path).toBe(join(home, 'native', 'projects', 'sample'));
+  });
+
+  it('rejects a model-supplied path instead of attaching that workspace', async () => {
+    addThread('task', 'projects', 'Start Sample');
+    vi.mocked(runCodexTurn).mockResolvedValueOnce({ threadId: 'thread-1', text: JSON.stringify({
+      action: 'project', projectId: 'sample', title: 'Sample', reply: 'Ready', path: '/unselected/workspace',
+    }) });
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'invalid-decision' }] });
+    expect((await state()).routes).toHaveLength(0);
+  });
+
+  it('refuses a linked new workspace without starting a PM there', async () => {
+    const outside = join(home, 'unselected-repository'); await mkdir(outside);
+    await mkdir(join(home, 'native', 'projects'), { mode: 0o700 });
+    await symlink(outside, join(home, 'native', 'projects', 'sample'));
+    addThread('task', 'projects', 'Create Sample');
+    await deliver();
+    expect((await state()).routes).toHaveLength(0);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
+  });
 });
