@@ -45,7 +45,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. Windows limits Vitest to two fork workers so test-owned CLI processes have capacity; test discovery, assertions and deadlines stay unchanged, and other systems keep their default concurrency. Package phases report progress and bound pack/install/version subprocesses; the complete Windows job has time for prepack builds and clean-prefix installations without changing test deadlines. Release preparation rejects package repository metadata that does not match the publishing repository, including in dry runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes, unclassified files, unsorted path lists and duplicate paths within a list. The Guard workflow's Import check runs it on every pull request (on the merge result) and every push to main, so an unclassified file fails the pull request. A real two-branch Git merge proves unrelated manifest paths and CI-map rows merge without conflict and still pass both verifiers. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs`, `scripts/shared-metadata-merge.test.mjs` |
+| a. CI/CD | `.github/workflows/`, `scripts/` | On Linux, macOS and Windows with Node 20 to 26: lint, types, tests, build, and the packed tarball installs and runs. Windows limits Vitest to two fork workers so test-owned CLI processes have capacity; test discovery, assertions and deadlines stay unchanged, and other systems keep their default concurrency. Package phases report progress and bound pack/install/version subprocesses; the complete Windows job has time for prepack builds and clean-prefix installations without changing test deadlines. Release preparation rejects package repository metadata that does not match the publishing repository, including in dry runs. A release packs once and publishes only the checksummed tarball it ran. Hygiene exempts only files byte-identical to the pinned upstream while retaining the ordinary e-mail address, home path and document link checks; both guards run through symbolic links. Import checks compare bytes in the upstream Git object format, including SHA-256 repositories importing SHA-1 sources; binary content, changed bytes and file modes are tested. The import verifier uses only the pinned HappyHerd source and rejects missing changes, unclassified files, unsorted path lists and duplicate paths within a list. The Guard workflow's Import check runs it on every pull request (on the merge result) and every push to main, so an unclassified file fails the pull request. A real two-branch Git merge proves unrelated manifest paths and CI-map rows merge without conflict and still pass both verifiers. The sync guard keeps tests and this map current. A new test file runs without editing a script or a workflow. | `scripts/release.test.mjs`, `scripts/pack-check-all.test.mjs`, `scripts/pack-check.test.mjs`, `scripts/hygiene.test.mjs`, `scripts/sync-guard.test.mjs`, `scripts/test-discovery.test.mjs`, `scripts/verify-import.test.mjs`, `scripts/shared-metadata-merge.test.mjs` |
 
 ### b. Runtime import
 
@@ -174,7 +174,7 @@ npm run pack:check
 | `npm run typecheck` | TypeScript checks each workspace without emitting files. |
 | `npm test` | Offline tests check observable behavior using local fixtures and subprocesses. Node finds the test files by itself: every `*.test.mjs` under `scripts/`, and in each workspace whatever its own test script discovers. No script lists files, so a new test file runs without an edit. |
 | `npm run build` | Every workspace builds its distributable files. |
-| `npm run pack:check` | Each workspace checks its package. For `bellox`, npm packs a tarball, installs it into a clean temporary global prefix, and executes the installed `bellox --version`. The install resolves the package's runtime dependencies from the npm registry, so this check needs network access; the tests do not. |
+| `npm run pack:check` | Each workspace checks its package. For `bellox`, npm packs once per invocation, checks its version in a clean prefix without lifecycle scripts, then passes that exact checksummed archive to the independent installed-home check with lifecycle scripts and a separate prefix. Temporary artifacts are removed on success or failure; ambient `BELLOX_TARBALL` cannot replace the fresh pack. The install resolves the package's runtime dependencies from the npm registry, so this check needs network access; the tests do not. |
 
 Every workspace must define all five scripts. Root scripts use npm's workspace
 runner and deliberately fail if a workspace omits a check. Add dependencies and
@@ -265,9 +265,15 @@ macOS capability check. The build bundles wire and the account-control code into
 `dist/`, compiles the modules listed in `tsconfig.modules.json` to
 `dist/<module>/`, and assembles the sync server in `vendor/server/`.
 
-The root `pack:check` also runs `npm run test:packed --workspace bellox`:
-it packs the package, installs the tarball into a clean global prefix with an
-empty home, runs `--version`, `--help` and `doctor`, starts `bellox server`,
+The root `pack:check` runs the internal workspace checks unchanged, then uses
+`pack:check --workspace bellox -- --keep` in a fresh temporary directory. It
+passes the verified archive to `npm run test:packed --workspace bellox` through
+`BELLOX_TARBALL`, avoiding a second pack and prepack build. The two installed
+checks retain separate clean prefixes and their existing assertions. The root
+check refuses disabled lifecycle scripts and cleans up even when
+`BELLOX_KEEP_TEST_DIR` is set. Standalone
+workspace `--keep`/`--tarball` and explicit `BELLOX_TARBALL` behavior is unchanged.
+The home check installs with lifecycle scripts and an empty home, runs `--version`, `--help` and `doctor`, starts `bellox server`,
 creates an account on it, starts the daemon, waits for its registration and
 stops it. A file-system guard in every Node process records any access to
 `~/.happyherd`, `~/.happy` or the homes named by `HAPPYHERD_HOME_DIR` and
