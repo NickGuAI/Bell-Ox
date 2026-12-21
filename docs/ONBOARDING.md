@@ -2,7 +2,7 @@
 
 The path of a new user, from installing BellOx to the first reply that a comment in a Google Doc brings back. Each step links the document that owns it and gives its state. Back to the [README](../README.md).
 
-**Pre-release candidate: built, unit-tested and packed; target acceptance is in progress.** Public installation awaits a linked release. The complete real-user journey and desktop integration are not yet proved. Task point (k) of the [roadmap](../ROADMAP.md#task-points), the clean-machine run, remains an acceptance requirement.
+This guide covers the current source. The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) predates the new launcher, automatic engine selection, Claude Code over SSH and scheduled memory jobs. See [installation options](../README.md#install).
 
 ```text
  Before setup              bellox setup                      After setup
@@ -21,7 +21,7 @@ No BellOx account, server, daemon or second terminal takes part in this path.
 
 | # | Step | Owner | State |
 | --- | --- | --- | --- |
-| 1 | Install Node.js 24 (recommended; Linux minimum 20.8, macOS minimum 20), then, after a linked release, BellOx: `npm install --global bellox --foreground-scripts` | [Status](../README.md#status) | Candidate built and packed; public installation awaits a linked release. The package contains no server; its install only unpacks the bundled tools |
+| 1 | Install Node.js 24 and the GitHub preview or a source build | [Install](../README.md#install) | The installation source identifies the build. A version string alone cannot distinguish an unreleased build from the preview. |
 | 2 | Install Codex or Claude Code and sign in to it. Bare setup uses the one it finds: Codex when it is installed, otherwise Claude Code. With both installed, `--provider claude` picks Claude Code | [BellOx package README](../packages/bellox/README.md) | Implemented: BellOx starts the installed tool with your sign-in and edits no profile. Workers started from comments use their manager's engine |
 | 3 | On Linux or macOS, have cron running for your user | [The Hub check](HUB-WATCH.md#schedule) | Implemented: Windows is not supported; there, setup stops at the Hub check (step 8) |
 | 4 | Run `bellox setup`, or bare `bellox`. It does steps 5 to 8. Options: `--account EMAIL`, `--provider codex\|claude`, `--credentials FILE`, `--json` | [Setup](COMMANDS.md#setup-and-integrations) | Implemented: running it again reuses everything it made, keeps a saved OldBlue untouched and refreshes only its own crontab block |

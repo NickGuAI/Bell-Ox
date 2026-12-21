@@ -7,7 +7,27 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
 - **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank, runs once and is accepted explicitly.
 - **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. The Hub check backs it up to your Google Drive.
 
-**Pre-release candidate.** The default CLI has been built, unit-tested and packed, and target acceptance has begun. The complete real-user journey and desktop integration are not yet proved; public installation awaits a linked release. See [Status](#status).
+## Install
+
+Use Node.js 24 on macOS or Linux. Choose one package.
+
+**Published [developer preview v0.0.0-next.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1)** from GitHub Releases
+
+```sh
+npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.0-next.1/bellox-0.0.0-next.1.tgz
+```
+
+**This source revision**, including the standalone launcher and remote Claude Code support, from a clean checkout at the repository root
+
+```sh
+npm ci
+npm pack --workspace bellox
+npm install --global --foreground-scripts ./bellox-0.0.0-next.1.tgz
+```
+
+The source build still carries the preview version number. Keep its commit ID with the tarball so you can tell which build you installed. The project has not published this preview on the npm registry.
+
+Sign in to Codex or Claude Code, make sure cron is available and run `bellox setup`. Open the Hub link and leave your first request on **Projects**. See [onboarding](docs/ONBOARDING.md) for what setup creates and how to resume.
 
 ## How the pieces fit
 
@@ -42,21 +62,7 @@ BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or
  candidate     └──────── implemented; targeted tests run; full journey acceptance in progress ──────────┘
 ```
 
-Task point states, as of 20 December 2026, from the [roadmap](ROADMAP.md#task-points):
-
-| State | Task points |
-| --- | --- |
-| Done | 0 Roadmap and command list · a CI/CD · g Who may trigger · h Memory · m HTML artifacts with comments |
-| In progress | b Runtime import, BellOx name and home · c Terminal first run · d Data policy · e Google route, BellOx Drive folder · f OldBlue, managers, skills, Hub template · i Drive backup, checked restore · j CPU and memory guard for workers · k Clean-machine run · l HappyHerd side · n Credentials |
-| Implemented; offline verified | 8 GitHub as a second store |
-| Implemented; offline launch verified | o UWA, the agents' private archive |
-
-What that means today:
-
-- **Candidate available for acceptance.** Public installation awaits a release linked from this repository. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later, and macOS supports Node.js 20 or later. After a release, the first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
-- **The default path: implemented; acceptance in progress.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
-- **Also in this repository:** CI and the release pipeline; the Hub template; and the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd and removed.
-- **Open before a release:** complete verification of the delivery candidate, including the clean-install and end-to-end jobs for the server-free package ([CI.md](docs/CI.md#k-clean-machine-run)) and the full clean-machine journey (k). Targeted unit runs and candidate packing do not prove real desktop behavior or public installation.
+The [roadmap](ROADMAP.md#task-points) separates the published preview from source changes. The original Mac trial covered a real Workspace comment, worker, PM review, one reply in the original thread, follow-up and restore across earlier builds. The published preview preserved a pending archive request on upgrade. A live operating-system trigger, the complete two-repository archive journey and the desktop integrations remain outside those results.
 
 ## Documents
 

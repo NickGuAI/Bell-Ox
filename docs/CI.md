@@ -315,7 +315,7 @@ installation tree. It uses `--foreground-scripts` to keep any install output
 visible. No install retry or process-wide kill is used. The package has no
 install script, and no command creates application state before it is needed.
 
-The documented initial install is `npm install --global bellox --foreground-scripts`.
+The [installation guide](../README.md#install) uses `npm install --global --foreground-scripts` with a tarball URL or local path.
 The job's global install uses this flag. npm documents
 that [foreground scripts share its standard output and error](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
 Without the flag, Windows npm can hide lifecycle failure output behind a debug-log
