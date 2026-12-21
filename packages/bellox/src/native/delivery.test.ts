@@ -6,6 +6,8 @@ import { hubStore } from '../google/hub.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { runCodexTurn } from './codex.js';
 import { runCodexAppServerTurn } from './providerCodex.js';
+import { sampleNativeResources } from './resourceSampler.js';
+import type { ResourceReading } from '../resourceGuard/index.js';
 import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
@@ -15,6 +17,7 @@ import { handleNativeWatch } from './watch.js';
 import { applyPresentationRequest, projectsTab } from './deliveryPage.testSupport.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
+vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
   startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
 }));
@@ -24,7 +27,9 @@ type Raw = Record<string, any>; // Google fixture mirrors opaque API data.
 let home: string, google: Gwscli, document: Raw, serial: number, reject: boolean, failReply: boolean, hideReply: boolean, useWorker: boolean;
 let calls: string[];
 const owner = { displayName: 'Owner', me: true };
-const post = (id: string, content: string, author = owner) => ({ postId: id, content, author });
+const post = (id: string, content: string, author = owner) => ({ postId: id, content, author: structuredClone(author) });
+const resourceReading = (cpu = 10): ResourceReading => ({ status: 'ok', sampledAt: '2026-01-01T00:00:00Z',
+  cpu: { busyPercent: cpu, sampleWindowMs: 250 }, memory: { usedBytes: 20, totalBytes: 100 } });
 function addThread(id: string, tabId: string, content: string, author = owner) {
   document.tabs.find((t: Raw) => t.tabProperties.tabId === tabId).documentTab.commentAnchors[`anchor-${id}`] = {};
   document.comments.push({ commentId: id, anchorId: `anchor-${id}`, status: 'OPEN', headPost: post(`p-${id}`, content, author), replies: [] });
@@ -43,7 +48,11 @@ const deliver = () => deliverNativeComments(home, { google: () => google, run: r
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
-  serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockClear(); finished.mockClear();
+  serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockReset(); finished.mockReset();
+  // Keep the real admission policy, with deterministic inputs for injected
+  // provider turns. Host CPU pressure is not part of this unit fixture.
+  vi.mocked(sampleNativeResources).mockReset().mockResolvedValue(resourceReading());
+  vi.mocked(runCodexAppServerTurn).mockReset();
   document = { revisionId: 'revision-fixture', tabs: [projectsTab()], comments: [] };
   vi.mocked(runCodexTurn).mockReset().mockImplementation(async input => {
     calls.push(input.prompt);
@@ -213,9 +222,12 @@ describe('native Docs delivery with native session records and injected turns', 
   it.each(['RESOURCE_LIMIT_EXCEEDED', 'busy'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
     const route = await createProject();
     addThread('task', route.tabId, 'Explain the next step');
-    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError(code, 'No provider started'));
+    if (code === 'RESOURCE_LIMIT_EXCEEDED') vi.mocked(sampleNativeResources).mockResolvedValueOnce(resourceReading(95));
+    else vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError(code, 'No provider started'));
+    const count = calls.length;
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code }] });
     expect((await state()).requests[1].pending).toBeUndefined();
+    expect(calls).toHaveLength(count);
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     expect(document.comments[1].replies).toHaveLength(1);
   });
@@ -408,6 +420,7 @@ describe('native Docs delivery with native session records and injected turns', 
     addThread('create', 'projects', 'Start Sample'); hideReply = true;
     await deliver();
     document.comments[0].headPost.author.identity = { emailAddress: 'different@example.test' };
+    expect(owner).toEqual({ displayName: 'Owner', me: true });
     expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
   });
 
@@ -501,8 +514,13 @@ describe('native Docs delivery with native session records and injected turns', 
   it('does not adopt or overwrite a pre-existing conflicting project tab on retry', async () => {
     document.tabs.push({ tabProperties: { tabId: 'foreign', title: 'Sample (sample)' }, documentTab: { body: { content: [] } } });
     addThread('create', 'projects', 'Start Sample');
-    expect(await deliver()).toMatchObject({ errors: [{ code: 'tab-conflict' }] });
-    expect(await deliver()).toMatchObject({ errors: [{ code: 'tab-conflict' }] });
+    const count = calls.length;
+    // Unbound existing pages now fail at Hub recovery, before ensureTab can
+    // create a PM or issue a write. Assert that earlier, stricter boundary.
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [{ code: 'hub-recovery-required' }] });
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [{ code: 'hub-recovery-required' }] });
+    expect(calls).toHaveLength(count);
+    expect(vi.mocked(google.call).mock.calls.filter(c => ['update_doc', 'add_comment_reply'].includes(c[1]))).toHaveLength(0);
     expect(document.tabs).toHaveLength(2);
     expect(document.tabs[1].documentTab.body.content).toEqual([]);
   });
@@ -705,7 +723,7 @@ describe('watched role memory and normalized reply receipts', () => {
   it.each([false, true])('confirms a normalized answer with a saved/lost receipt (lost=%s) without another write', async lost => {
     addThread('normalized', 'projects', 'Start Sample');
     const original = google.call;
-    google.call = async (...args) => {
+    google.call = vi.fn<Gwscli['call']>(async (...args) => {
       const result = await original(...args);
       if (args[1] === 'add_comment_reply') {
         const reply = document.comments[0].replies.at(-1);
@@ -715,7 +733,7 @@ describe('watched role memory and normalized reply receipts', () => {
         delete reply.author; reply.authorName = 'Owner';
       }
       return result;
-    };
+    });
     const first = await deliver();
     if (!lost) expect(first).toMatchObject({ posted: 1, pending: 0, errors: [] });
     else expect(first).toMatchObject({ pending: 1 });
@@ -729,7 +747,7 @@ describe('watched role memory and normalized reply receipts', () => {
   it.each(['post-id', 'other-author', 'marker'])('refuses a normalized reply with a mismatched %s without resending', async changed => {
     addThread('forged', 'projects', 'Start Sample');
     const original = google.call;
-    google.call = async (...args) => {
+    google.call = vi.fn<Gwscli['call']>(async (...args) => {
       const result = await original(...args);
       if (args[1] === 'add_comment_reply') {
         const reply = document.comments[0].replies.at(-1);
@@ -738,7 +756,7 @@ describe('watched role memory and normalized reply receipts', () => {
         else reply.content = reply.content.replace('[bellox-native:', '[copied-marker:');
       }
       return result;
-    };
+    });
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'delivery-uncertain' }] });
     expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
