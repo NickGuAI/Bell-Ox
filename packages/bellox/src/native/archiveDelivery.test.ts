@@ -1023,8 +1023,8 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
     }
 
     it.each(['access-failed', 'access-throw', 'access-tabs', 'access-readme', 'profile-email', 'source-failed',
-      'comments-missing', 'source-absent', 'author-missing', 'anchor-missing', 'status-missing', 'paginated', 'thread-partial'] as const)
-    ('defers %s without poisoning the grant or publishing, then resumes the same source', async kind => {
+      'comments-missing', 'source-absent', 'author-missing', 'anchor-missing', 'status-missing', 'paginated', 'thread-partial'] as const)(
+      'defers %s without poisoning the grant or publishing, then resumes the same source', async kind => {
       await setupTopic(); fresh('read-once');
       const config = await readFile(topicFile(), 'utf8');
       const channel = kind.startsWith('access-') ? 'access' : kind === 'profile-email' ? 'profile' : 'source';
@@ -1055,8 +1055,8 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       expect(workerPrompts).toHaveLength(1);
     });
 
-    it.each(['context', 'before-reservation', 'after-question', 'before-review'] as const)
-    ('defers a failed read at %s and completes without repeating committed work', async stage => {
+    it.each(['context', 'before-reservation', 'after-question', 'before-review'] as const)(
+      'defers a failed read at %s and completes without repeating committed work', async stage => {
       await setupTopic(); fresh('later-read');
       if (stage === 'context') interruptRead('access', 3, unavailable);
       if (stage === 'before-reservation') interruptRead('source', 3, unavailable);
@@ -1118,8 +1118,8 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       expect(spawn).not.toHaveBeenCalled();
     });
 
-    it.each(['source-edit', 'access-removal', 'owner-proof', 'project-pm', 'creation-time'] as const)
-    ('sends nothing with unsafe %s; restoration permits only a stop notice, never work', async kind => {
+    it.each(['source-edit', 'access-removal', 'owner-proof', 'project-pm', 'creation-time'] as const)(
+      'sends nothing with unsafe %s; restoration permits only a stop notice, never work', async kind => {
       await pausedAfterAsk();
       const originalDoc = structuredClone(document), ownerPath = join(home, 'google', 'owner-identity.json');
       const proof = await readFile(ownerPath, 'utf8'), pmPath = sessionPath(home, 'sample'), pm = await readFile(pmPath, 'utf8');
