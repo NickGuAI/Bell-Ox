@@ -29,7 +29,9 @@ export function allowedPost(post: Raw, allowed: readonly string[]): boolean {
   return !!postId(post) && !post.deleted && !who.anonymous && !!who.name && allowed.includes(who.name);
 }
 export function agentPost(post: Raw): boolean {
-  return /^(?:OldBlue|[^:\n]+(?:-agent| PM))\s*:/i.test(string(post.content).trimStart())
+  // Only explicit agent labels and native receipt markers suppress dispatch.
+  // Humans can address OldBlue: or a named PM: without impersonating an agent.
+  return /^[^:\n]+-agent\s*:/i.test(string(post.content).trimStart())
     || /\[bellox-native:[a-f0-9-]+\]\s*$/.test(string(post.content));
 }
 export function posts(thread: Raw): Raw[] {

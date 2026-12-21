@@ -13,7 +13,10 @@ describe('native Docs author and output boundaries', () => {
   it('retains identity in source bindings and rejects every leading agent role marker', () => {
     expect(authorBinding({ authorName: 'A', identity: { id: 'one' } })).not.toBe(authorBinding({ authorName: 'A', identity: { id: 'two' } }));
     for (const content of ['OldBlue-agent: Answer', 'Project-PM-agent: Answer', 'Worker-agent: Answer']) expect(agentPost({ content })).toBe(true);
-    expect(agentPost({ content: 'Explain the label Worker-agent: to me' })).toBe(false);
+    for (const content of ['OldBlue: What is next?', 'X PM: Can you explain?', 'Explain the label Worker-agent: to me']) {
+      expect(agentPost({ content })).toBe(false);
+    }
+    expect(agentPost({ content: 'Normalized answer\n\n[bellox-native:12345678-abcd-1234-abcd-123456789abc]  ' })).toBe(true);
   });
   it('prevents recognizable credentials and local paths from reaching a reply', () => {
     for (const text of ['See /home/example/private', 'See /Users/example/file', 'Open file:///private/result', 'secret=example-value', 'Bearer abcdefghijklmnopqrstuvwxyz']) expect(publicText(text)).toBe(false);

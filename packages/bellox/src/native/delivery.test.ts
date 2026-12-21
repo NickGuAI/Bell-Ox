@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubStore } from '../google/hub.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { runCodexTurn } from './codex.js';
+import { runCodexAppServerTurn } from './providerCodex.js';
 import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
@@ -13,6 +14,7 @@ import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWor
 import { handleNativeWatch } from './watch.js';
 import { applyPresentationRequest, projectsTab } from './deliveryPage.testSupport.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
+vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
   startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
 }));
@@ -682,5 +684,70 @@ describe('failure recovery and trusted local project attachment', () => {
     await deliver();
     expect((await state()).routes).toHaveLength(0);
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
+  });
+});
+
+// Focused M1/M3/M5 regression sources; execution deferred by owner.
+describe('watched role memory and normalized reply receipts', () => {
+  it('uses the memory-aware default runner for both OldBlue and PM turns', async () => {
+    const route = await createProject();
+    vi.mocked(runCodexAppServerTurn).mockReset().mockImplementation(runCodexTurn);
+    addThread('pm-question', route.tabId, 'Explain the next step');
+    addThread('oldblue-question', 'projects', 'Use Sample project');
+    expect(await deliverNativeComments(home, { google: () => google, start: started, finish: finished }))
+      .toMatchObject({ posted: 2, errors: [] });
+    const inputs = vi.mocked(runCodexAppServerTurn).mock.calls.map(([input]) => input);
+    expect(inputs.some(input => input.prompt.includes('Coordinate this Projects comment'))).toBe(true);
+    expect(inputs.some(input => input.prompt.includes('Answer directly if you can'))).toBe(true);
+    for (const input of inputs) expect(input.context).toContain('## Native BellOx handover');
+  });
+
+  it.each([false, true])('confirms a normalized answer with a saved/lost receipt (lost=%s) without another write', async lost => {
+    addThread('normalized', 'projects', 'Start Sample');
+    const original = google.call;
+    google.call = async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'add_comment_reply') {
+        const reply = document.comments[0].replies.at(-1);
+        reply.content = reply.content.replaceAll('\n', '\r\n').replace('Direct answer.', 'Direct  answer.');
+        if (lost) throw new Error('Synthetic lost write response');
+        // A returned post receipt also supports name-only Google readbacks.
+        delete reply.author; reply.authorName = 'Owner';
+      }
+      return result;
+    };
+    const first = await deliver();
+    if (!lost) expect(first).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    else expect(first).toMatchObject({ pending: 1 });
+    const turns = calls.length;
+    expect(await deliver()).toMatchObject({ pending: 0, errors: [] });
+    expect(calls).toHaveLength(turns);
+    expect(document.comments[0].replies).toHaveLength(1);
+    expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+
+  it.each(['post-id', 'other-author', 'marker'])('refuses a normalized reply with a mismatched %s without resending', async changed => {
+    addThread('forged', 'projects', 'Start Sample');
+    const original = google.call;
+    google.call = async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'add_comment_reply') {
+        const reply = document.comments[0].replies.at(-1);
+        if (changed === 'post-id') reply.postId = 'another-post';
+        else if (changed === 'other-author') reply.author = { displayName: 'Owner', me: false };
+        else reply.content = reply.content.replace('[bellox-native:', '[copied-marker:');
+      }
+      return result;
+    };
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+
+  it.each(['OldBlue: What is next?', 'X PM: Can you explain?'])('dispatches an ordinary human question: %s', async content => {
+    const route = await createProject();
+    addThread('question', route.tabId, content);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).requests.at(-1).content).toBe(content);
   });
 });

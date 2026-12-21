@@ -7,8 +7,7 @@ import { createGwscli, type GoogleResult, type Gwscli } from '../google/gwscli.j
 import { createWorkspace } from '../google/workspace.js';
 import { setupIndependent, sendIndependent, sendOldBlue, type TurnRunner } from './sessions.js';
 import { finishClaudeWorker, startClaudeWorker, finishCodexWorker, startCodexWorker } from './happyherdWorker.js';
-import { nativeRunnerForProvider, selectNativeProvider } from './claudeProvider.js';
-import { guardNativeLaunch } from './resource.js';
+import { nativeSessionRunner, selectNativeProvider } from './provider.js';
 import { NativeError, readSession, recordNativeOutcome, workspace } from './store.js';
 import { projectPlan, withDeliveryStore, type DeliveryRequest, type DeliveryRoute } from './deliveryStore.js';
 
@@ -63,8 +62,16 @@ function replyContent(request: DeliveryRequest): string {
 function acknowledged(thread: Raw, request: DeliveryRequest, account: string): string | undefined {
   const reply = array(thread.replies).find(post => {
     const who = author(post);
-    return !post.deleted && !who.anonymous && string(post.content).trimEnd() === replyContent(request)
-      && (request.replyPostId === postId(post) || who.me === true || (who.me !== false && who.email === account.toLowerCase()));
+    const id = postId(post);
+    // Google may normalize the answer body. The exact terminal marker ties this
+    // reply to the request; an available write receipt pins its post identity.
+    if (!id || post.deleted || who.anonymous || who.me === false
+      || (who.email && who.email !== account.toLowerCase())
+      || !string(post.content).trimEnd().endsWith(marker(request))) return false;
+    if (request.replyPostId) return request.replyPostId === id;
+    // A lost write response has no post receipt. Reconcile only an independently
+    // verified account author, never a copied marker or matching display name.
+    return who.me === true || who.email === account.toLowerCase();
   });
   return reply && postId(reply) || undefined;
 }
@@ -244,8 +251,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           const session = await readSession(home, request.projectId);
           if (!session || !sameBinding(session, request) || input.threadId !== request.threadId
             || input.cwd !== session.path || (request.path && request.path !== session.path)) return safe('route-changed', 'The original native session changed before dispatch.');
-          if (!dependencies.run) await guardNativeLaunch(home);
-          return (dependencies.run ?? nativeRunnerForProvider(providerOf(request)))(input);
+          return (dependencies.run ?? nativeSessionRunner(providerOf(request)))(input);
         };
         const thread = await live();
         if (request.reply) {
