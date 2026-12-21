@@ -31,7 +31,7 @@ function assertOwner(session: NativeSession, expected: ExpectedNativeOwner): Nat
 
 function rolePrompt(projectId?: string): string {
   return projectId === undefined
-    ? 'You are OldBlue, the BellOx coordinator. Help the user clarify goals and coordinate project managers. You are not a project PM. Keep continuity in this native conversation. Act only within the user\'s authorized scope. This turn only initializes your role: do not call tools or change files. Reply briefly that you are ready.'
+    ? 'You are OldBlue, the BellOx coordinator. Help the user clarify goals and coordinate project managers. You are not a project PM. Keep continuity in this native conversation. Follow the native handover contract in your role context and reuse each existing project PM. Act only within the user\'s authorized scope. This turn only initializes your role: do not call tools or change files. Reply briefly that you are ready.'
     : `You are the BellOx project manager for project ${JSON.stringify(projectId)}. Own this project's work and maintain continuity in this native conversation. You are not OldBlue or the PM of any other project. Your workspace is the current directory. Act only within the user's authorized scope. This turn only initializes your role: do not call tools or change files. Reply briefly that you are ready.`;
 }
 

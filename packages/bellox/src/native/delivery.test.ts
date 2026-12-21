@@ -99,6 +99,93 @@ async function changeSession(projectId: string | undefined, change: Raw) {
 }
 
 describe('native Docs delivery with native session records and injected turns', () => {
+  // Restored PR79 scenarios, exercised at the native controller boundary.
+  it('reconciles a lost project-tab create response without a second PM or tab', async () => {
+    const original = google.call;
+    let lost = false;
+    google.call = async (service, operation, flags, timeout) => {
+      const result = await original(service, operation, flags, timeout);
+      if (!lost && operation === 'update_doc' && (flags?.requests as string[]).some(raw => JSON.parse(raw).addDocumentTab)) {
+        lost = true;
+        throw new Error('Synthetic lost response after tab creation');
+      }
+      return result;
+    };
+    addThread('create', 'projects', 'Start Sample project');
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'operation-failed' }] });
+    const before = await state();
+    expect(before.routes).toHaveLength(1);
+    expect(before.requests[0].pending).toBe('project-tab');
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect((await state()).routes[0].threadId).toBe(before.routes[0].threadId);
+    expect(document.tabs).toHaveLength(2);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(1);
+  });
+
+  it('keeps a partially created project on Docs denial without another PM or success reply', async () => {
+    const original = google.call;
+    google.call = async (service, operation, flags, timeout) => operation === 'update_doc'
+      ? { ok: false, error: { kind: 'no-access', message: 'Synthetic denial', hint: 'Restore access' } }
+      : original(service, operation, flags, timeout);
+    addThread('create', 'projects', 'Start Sample project');
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'google-failed' }] });
+    const before = await state();
+    expect(before.routes).toHaveLength(1);
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'tab-uncertain' }] });
+    expect((await state()).routes[0].threadId).toBe(before.routes[0].threadId);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(0);
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('refuses ambiguous existing project names without creating a replacement', async () => {
+    const route = await createProject();
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.routes.push({ projectId: 'other', title: route.title, threadId: 'other-thread', path: home });
+      await store.save(saved);
+    });
+    vi.mocked(runCodexTurn).mockImplementationOnce(async input => ({ threadId: input.threadId!,
+      text: JSON.stringify({ action: 'project', projectId: 'new-id', title: route.title, reply: 'Ready', handoverOnly: true }) }));
+    addThread('ambiguous', 'projects', 'Give me the Sample project PM.');
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'ambiguous-project' }] });
+    expect((await state()).routes).toHaveLength(2);
+    expect(document.tabs).toHaveLength(2);
+    expect(document.comments[1].replies).toHaveLength(0);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
+  });
+
+  it('hands over a verified page without assigning work, reuses it, then routes follow-ups to its PM', async () => {
+    const normal = vi.mocked(runCodexTurn).getMockImplementation()!;
+    vi.mocked(runCodexTurn).mockImplementation(async input => {
+      if (input.prompt.includes('Coordinate this Projects comment')) {
+        calls.push(input.prompt);
+        return { threadId: input.threadId!, text: JSON.stringify({ action: 'project', projectId: 'sample',
+          title: 'Sample', reply: 'Ready', handoverOnly: true }) };
+      }
+      return normal(input);
+    });
+    addThread('handover', 'projects', 'Create Sample and give me its PM page.');
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    const first = await state();
+    const route = first.routes[0];
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(0);
+    expect(started).not.toHaveBeenCalled();
+    expect(document.comments[0].replies[0].content).toContain(`https://docs.google.com/document/d/hub-test/edit?tab=${route.tabId}`);
+    expect(document.comments[0].replies[0].content).toContain('Your project PM is ready');
+    addThread('repeat', 'projects', 'Give me the Sample PM page again.');
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).routes).toEqual(first.routes);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(0);
+    document.comments[0].replies.push(post('followup', 'Explain the next step.'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).requests.at(-1)).toMatchObject({ projectId: 'sample', threadId: route.threadId, provider: route.provider });
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(3);
+  });
+
   it.each(['claude', 'codex'] as const)('selects %s workers from the PM binding and retains injected turn runners', async provider => {
     const route = await createProject();
     await changeSession('sample', { provider });

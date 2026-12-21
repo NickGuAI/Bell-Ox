@@ -58,6 +58,63 @@ afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 const creates = () => call.mock.calls.filter(([, tool]) => tool === 'create_file');
 
 describe('plain native setup', () => {
+  it('rejects a saved OldBlue provider change before Google authorization or mutations', async () => {
+    await setupNative({ home, provider: 'claude' }, dependencies);
+    call.mockClear();
+    const authorize = vi.fn(async () => ({ ok: true as const, value: { emailAddress: ACCOUNT } }));
+    await expect(setupNative({ home, provider: 'codex' }, { ...dependencies, authorize })).rejects.toMatchObject({ code: 'provider-mismatch' });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('stops before replay when renewed authorization returns another account', async () => {
+    call.mockImplementationOnce(async () => fail('not-signed-in', 'grant expired'));
+    const authorize = vi.fn(async (input: { force?: boolean }) => ({ ok: true as const,
+      value: { emailAddress: input.force ? 'different@example.com' : ACCOUNT } }));
+    await expect(setupNative({ home }, { ...dependencies, authorize })).rejects.toMatchObject({ code: 'wrong-account' });
+    expect(call).toHaveBeenCalledOnce();
+    expect(creates()).toHaveLength(0);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('reuses discovered signed-in Drive resources without creating or rewriting them', async () => {
+    folderExists = true; hubExists = true;
+    tabs = ['README', 'Projects', 'Global Rules'].map(title => tab(title, `Existing ${title} content`));
+    const first = await setupNative({ home }, dependencies);
+    expect(first.hub.state).toBe('found');
+    expect(first.folder.created).toBe(false);
+    expect(creates()).toHaveLength(0);
+    expect(call.mock.calls.some(([, tool]) => tool === 'update_doc')).toBe(false);
+    expect((await setupNative({ home }, dependencies)).oldblue.created).toBe(false);
+    expect(creates()).toHaveLength(0);
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('refuses ambiguous discovered Hub tabs before recording readiness or starting OldBlue', async () => {
+    folderExists = true; hubExists = true;
+    tabs = ['README', 'Projects', 'Projects', 'Global Rules'].map(title => tab(title, 'Existing content'));
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'failed' });
+    expect(await hubStore(home).read()).toBeUndefined();
+    expect(creates()).toHaveLength(0);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not replace a saved folder that is trashed between two setup reads', async () => {
+    await setupNative({ home }, dependencies);
+    let reads = 0;
+    const original = call.getMockImplementation()!;
+    call.mockImplementation(async (service, tool, flags, timeout) => {
+      if (tool === 'get_file_metadata' && flags?.fileId === FOLDER.id && ++reads === 2) {
+        return { ok: true, value: { ...FOLDER, trashed: true } };
+      }
+      return original(service, tool, flags, timeout);
+    });
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'saved-resource-unavailable' });
+    expect(creates()).toHaveLength(2);
+    expect(await managedFolderStore(home).read()).toMatchObject({ id: FOLDER.id });
+  });
+
   it('completes injected authorization before Google work and schedules only after OldBlue exists', async () => {
     const events: string[] = [];
     const authorize = vi.fn(async () => {

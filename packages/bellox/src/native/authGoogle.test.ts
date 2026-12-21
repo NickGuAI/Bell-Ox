@@ -11,6 +11,12 @@ function fixture(results: GoogleResult<Profile>[]) {
 }
 
 describe('native Google authorization', () => {
+  it('pins the existing account during grant renewal without an explicit account argument', async () => {
+    const deps = fixture([signedIn, { ok: true, value: { emailAddress: 'different@example.com' } }]);
+    expect(await authorizeGoogle({ force: true }, deps)).toMatchObject({ ok: false, error: { kind: 'wrong-account' } });
+    expect(deps.run).toHaveBeenCalledOnce();
+  });
+
   it('installs a missing CLI, completes all command grants, and reads the resulting account', async () => {
     const deps = fixture([fail('not-installed', 'missing'), signedIn]);
     expect(await authorizeGoogle({}, deps)).toEqual(signedIn);
