@@ -199,7 +199,7 @@ describe('standalone Claude Code native transport', () => {
     it('stops its provider on parent interruption and removes its signal handlers', async () => {
         const pending = runClaudeTurn(input);
         const onSignal = process.listeners('SIGTERM').at(-1)!;
-        onSignal();
+        onSignal('SIGTERM');
         await expect(pending).rejects.toMatchObject({ code: 'claude-interrupted' });
         expect(provider.kill).toHaveBeenCalledWith('SIGKILL');
     });
