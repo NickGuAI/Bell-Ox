@@ -27,7 +27,7 @@ bellox                         bare: runs setup
 ├─ connect · accounts                                                    coding-agent accounts
 ├─ credentials list · run · add (new) · remove (new)                     encrypted secrets; run injects them into a child environment
 ├─ automation  list · create · update · pause · resume · run-now · delete · history · stop-run · abandon-run
-├─ server · daemon · doctor · sandbox · integration · tracker
+├─ daemon · doctor · sandbox · integration · tracker
 ```
 
 **The default path** is native: `setup`, `hub`, `oldblue status|show`, `pm send|list|show`, `worker`, `cowork serve`, `access`, `drive`, `memory` and `backup` run Codex or Claude Code sessions directly, with Google's Workspace CLI, and need no BellOx account, server or daemon ([onboarding](ONBOARDING.md)). It is implemented and untested: its tests are written and have not run.
@@ -229,12 +229,13 @@ and `bellox worker --help`.
 | `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--once] [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one. Without `--once` it keeps one schedule every 5 minutes, which runs `sync --once`; that schedule needs the daemon. On the default path, each Hub check pass does the same sync. |
 | `bellox cowork serve` | The local connector that the BellOx Cowork plugin starts: it lists the PMs and, when you confirm, sends a message to OldBlue or a PM on this machine. It never creates a session. | `bellox cowork serve` | New (f): native, implemented, untested. Claude Cowork starts it after you add and approve the plugin file that setup prepares; you do not run it yourself. |
 
-`bellox pm create` and `pm remove` run in the HappyHerd runtime. The PM ID is its Project ID. The Project, Hub, running daemon and
-account-control sign-in must exist before creation. [Project managers](PROJECT-MANAGERS.md)
-covers the shared watcher record, preserved memory, last-task window and
-recovery after a partial operation. They do not change native PMs: a native PM
-is created by OldBlue from a Hub comment, or by
+A native PM is created by OldBlue from a Hub comment, or by
 `bellox setup --independent --project PROJECT_ID --path ABSOLUTE_PATH`.
+`bellox pm list` and `pm show` read native records. The separate, optional
+HappyHerd runtime uses `pm create`, `pm remove`, `pm list --legacy` and
+`pm show PROJECT_ID --legacy`; it requires an existing runtime Project, Hub,
+daemon and account-control sign-in. These operations do not change native PMs.
+[Project managers](PROJECT-MANAGERS.md) covers both paths and their recovery limits.
 
 ## Memory, Drive and backup
 
@@ -347,6 +348,10 @@ selecting an integration. `setup --help` shows the native options;
 | `happyherd tracker show` | Show the task tracker and where each Project's tasks are kept. | `happyherd tracker show [--project PROJECT] [--json]` | As is: `bellox tracker show` remains available for explicit tracker setup. |
 
 ## Service, schedules and server
+
+This table describes the optional imported HappyHerd runtime. These services
+are not setup steps for native BellOx. The default Hub schedule uses cron;
+`bellox server` is retired and refuses startup.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |

@@ -1,31 +1,49 @@
 # Project managers
 
-This page covers `bellox pm create` and `pm remove`, which run in the HappyHerd runtime and need its daemon. Native managers come from Hub comments or `setup --independent`: see [Hub comment replies](HUB-WATCH.md) and [Onboarding](ONBOARDING.md).
+The default PM runs directly in Codex or Claude Code. It needs no BellOx account, server or daemon.
+
+```text
+bellox setup → Projects comment → OldBlue → Project tab + native PM
+Project comment → same PM → answer, or worker → PM acceptance → reply
+```
+
+After setup, ask OldBlue to create a Project in a comment on the Hub's Projects tab. BellOx creates or reuses its PM and replies with the Project tab's link. To use an existing local workspace, register it first:
+
+```sh
+bellox setup --independent --project example --path /absolute/workspace
+bellox pm list --json
+bellox pm show example --json
+bellox pm send --project example --json < message.txt
+```
+
+`--independent` prepares sessions only; it creates no Hub or schedule. After `bellox setup`, a Projects comment naming that exact Project ID attaches the registered PM and workspace. New PMs inherit OldBlue's engine unless explicitly selected; existing PMs keep theirs. `pm list` and `pm show` read saved native records, not live process state. See [Hub comment replies](HUB-WATCH.md) for routing and recovery and [Onboarding](ONBOARDING.md) for the full setup.
+
+## Optional HappyHerd runtime PMs
+
+The remaining reference describes the separate imported runtime's `bellox pm create` and `pm remove`. They do not create or remove native PMs. Use this section only with an already configured HappyHerd server, daemon and account-control sign-in. Its watcher records and reply envelopes belong to the imported runtime; native `bellox hub watch` uses the separate native routes described above.
 
 ```text
 Project → pm create → persistent local session + Project memory + Hub tab
                          │                         │
-                    pm show/list              Hub comments
+                 pm show/list --legacy        Hub tab
                          │                         │
-                    pm remove                 hub watch
+                    pm remove                 retained
                          ↓
               session archived · tab routing off
               memory + discussion + record kept
 ```
 
-Create the Project with `bellox project create`, select the Hub with
-`bellox hub ensure`, and start the daemon with `bellox daemon start` first.
-The existing session commands require account-control sign-in for Project
-assignment and archival (`bellox machine auth login`). The selected provider
-must be installed and signed in on this machine. PM creation supports `codex`
+The runtime Project and Hub must already exist. Runtime session commands
+require account-control sign-in for Project assignment and archival.
+The selected provider must be installed and signed in on this machine. PM creation supports `codex`
 (default) and `claude`: both deliver role instructions and memory. Other
 providers are refused before writing PM state or calling account, daemon or
 Google APIs. Ordinary session provider capabilities are unchanged.
 
 ```sh
 bellox pm create --project PROJECT_ID --path /srv/example-project --provider codex --json
-bellox pm list --json
-bellox pm show PROJECT_ID --json
+bellox pm list --legacy --json
+bellox pm show PROJECT_ID --legacy --json
 bellox pm remove PROJECT_ID --json
 ```
 
@@ -59,7 +77,7 @@ so the roster and reply label stay consistent.
 After a Project rename, update the retained role's reply label as well as its
 name before recreating the PM; BellOx keeps user-edited instructions unchanged.
 
-`show` returns the saved record, working and long-term memory, and live session
+`show --legacy` returns the saved runtime record, working and long-term memory, and live session
 details when the local daemon is available. The last task is the latest user
 text among the session's 100 most recent messages. A null last task means none
 was found in that window or the session could not be inspected; it does not
@@ -95,7 +113,7 @@ Google call. A damaged record keeps its `damaged-record` error and recovery
 hint; the PM command never repairs or replaces the Hub owner's file.
 
 Creation saves the session and planned tab ID before attempting the Google
-write. A failed operation stays visible through `show`; run `remove` to clean
+write. A failed operation stays visible through `show --legacy`; run `remove` to clean
 it up before creating a replacement. Removal errors retain the `removing`
 record for another explicit attempt. No operation deletes memory or silently
 replaces damaged records. A storage failure that prevents saving a newly
