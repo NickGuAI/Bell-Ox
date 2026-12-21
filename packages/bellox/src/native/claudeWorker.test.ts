@@ -52,7 +52,7 @@ describe('direct Claude worker lifecycle', () => {
     const pmBefore = await readFile(sessionPath(home, 'project'), 'utf8');
     const oldblueBefore = await readFile(sessionPath(home), 'utf8');
     vi.mocked(runClaudeWorker).mockImplementationOnce(async turn => {
-      expect(await record()).toMatchObject({ via: 'claude', provider: 'claude', pmThreadId: PM, state: 'creating' });
+      expect(await record()).toMatchObject({ via: 'claude', provider: 'claude', pmThreadId: PM, pmProvider: 'codex', state: 'creating' });
       expect(turn).toEqual({ cwd, prompt: expect.stringContaining(input.brief) });
       expect(turn).not.toHaveProperty('threadId');
       await expect(readFile(join(await folder(), 'result.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -64,7 +64,9 @@ describe('direct Claude worker lifecycle', () => {
     await expect(finish('accept')).rejects.toMatchObject({ code: 'accept-not-ready' });
     expect(sendIndependent).not.toHaveBeenCalled();
     expect(await finish()).toMatchObject({ sessionId: WORKER, status: 'delivered', text: ANSWER });
-    expect(vi.mocked(sendIndependent).mock.calls[0][0]).toMatchObject({ home, projectId: 'project', prompt: expect.stringContaining(JSON.stringify({ workerResult: RESULT })) });
+    expect(vi.mocked(sendIndependent).mock.calls[0]).toEqual([{ home, projectId: 'project',
+      expectedThreadId: PM, expectedPath: cwd, expectedProvider: 'codex',
+      prompt: expect.stringContaining(JSON.stringify({ workerResult: RESULT })) }]);
     expect(await finish()).toMatchObject({ status: 'delivered' });
     expect(await finish('accept')).toMatchObject({ status: 'accepted' });
     expect(await finish('accept')).toMatchObject({ status: 'accepted' });
@@ -113,10 +115,22 @@ describe('direct Claude worker lifecycle', () => {
   });
 
   it.each([PM, OLDBLUE])('rejects a worker that returns the existing role ID %s', async threadId => {
+    const project = threadId === PM ? 'project' : undefined;
+    const role = (await readSession(home, project))!;
+    await writeFile(sessionPath(home, project), JSON.stringify({ ...role, provider: 'claude' }));
     vi.mocked(runClaudeWorker).mockResolvedValueOnce({ threadId, text: RESULT });
     await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' });
     expect(await record()).toMatchObject({ state: 'creating', candidateSessionId: threadId });
     await expect(readFile(join(await folder(), 'result.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it.each([PM, OLDBLUE])('keeps matching IDs in different provider namespaces separate (%s)', async threadId => {
+    vi.mocked(runClaudeWorker).mockResolvedValueOnce({ threadId, text: RESULT });
+    expect(await start()).toMatchObject({ sessionId: threadId, status: 'ready' });
+    expect(await start()).toMatchObject({ sessionId: threadId, status: 'ready', reused: true });
+    expect(await finish()).toMatchObject({ status: 'delivered' });
+    expect(vi.mocked(sendIndependent).mock.calls[0][0]).toMatchObject({ expectedThreadId: PM, expectedProvider: 'codex' });
+    expect(runClaudeWorker).toHaveBeenCalledOnce();
   });
 
   it.each(['', 'x'.repeat(65537), 'bad\0text'])('rejects invalid worker output (%#)', async text => {
