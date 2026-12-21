@@ -212,12 +212,13 @@ describe('native delivery for an owner with a different Docs display name', () =
     const count = calls.length;
     expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
     expect(calls).toHaveLength(count);
-    expect((await state()).requests).toHaveLength(0);
+    await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
     expect(vi.mocked(google.call).mock.calls.filter(call => ['update_doc', 'add_comment_reply'].includes(call[1]))).toHaveLength(0);
   });
 
   it.each([
     { displayName: 'Owner Extra' },
+    { displayName: 'Owner' },
     { ...docsOwner, user: 'users/100000000000000000002' },
     { displayName: 'Owner', user: 'users/100000000000000000002' },
     { ...docsOwner, user: [docsOwner.user, 'users/100000000000000000002'] },
@@ -230,7 +231,7 @@ describe('native delivery for an owner with a different Docs display name', () =
     document.comments[0].headPost.author = candidate;
     const count = calls.length;
     expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
-    expect((await state()).requests).toHaveLength(0);
+    await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
     expect(calls).toHaveLength(count);
     expect(started).not.toHaveBeenCalled();
     expect(document.comments[0].replies).toHaveLength(0);
@@ -243,7 +244,7 @@ describe('native delivery for an owner with a different Docs display name', () =
     document.comments[0].headPost.author = { ...docsOwner };
     const count = calls.length;
     expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
-    expect((await state()).requests).toHaveLength(0);
+    await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
     expect(calls).toHaveLength(count);
     expect(document.comments[0].replies).toHaveLength(0);
   });
@@ -617,8 +618,7 @@ describe('native Docs delivery with native session records and injected turns', 
         : { ...owner, ...(scenario === 'anonymous' ? { anonymous: true } : {}) };
       const count = calls.length;
       expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
-      expect((await state()).requests).toHaveLength(0);
-      expect((await state()).routes).toHaveLength(0);
+      await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
       expect(calls).toHaveLength(count);
       expect(started).not.toHaveBeenCalled();
       expect(document.comments[0].replies).toHaveLength(0);

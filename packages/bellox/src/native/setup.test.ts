@@ -117,6 +117,28 @@ describe('plain native setup', () => {
     expect(run).toHaveBeenCalledOnce();
   });
 
+  it.each(['kept', 'found'] as const)('refuses a %s Hub with pending owner proof before starting or scheduling OldBlue', async state => {
+    folderExists = true; hubExists = true;
+    tabs = ['README', 'Projects', 'Global Rules'].map(title => tab(title, `Existing ${title} content`));
+    await mkdir(join(home, 'google'), { mode: 0o700 });
+    await managedFolderStore(home).write({ account: ACCOUNT, id: FOLDER.id, name: FOLDER.title });
+    if (state === 'kept') await hubStore(home).write({ account: ACCOUNT, id: HUB.id, filled: true });
+    const receipt = JSON.stringify({ version: 1, account: ACCOUNT, hubId: HUB.id, status: 'pending' });
+    const receiptPath = join(home, 'google', 'owner-identity.json');
+    await writeFile(receiptPath, receipt, { mode: 0o600 });
+    const ensureWatch = vi.fn(async () => {});
+    const prepareCoworkPlugin = vi.fn(async () => undefined);
+    await expect(setupNative({ home }, { ...dependencies, ensureWatch, prepareCoworkPlugin }))
+      .rejects.toMatchObject({ code: 'owner-identity-uncertain' });
+    expect(await readFile(receiptPath, 'utf8')).toBe(receipt);
+    expect(await readSession(home)).toBeUndefined();
+    expect(creates()).toHaveLength(0);
+    expect(call.mock.calls.some(([, tool]) => tool === 'update_doc')).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(ensureWatch).not.toHaveBeenCalled();
+    expect(prepareCoworkPlugin).not.toHaveBeenCalled();
+  });
+
   it('refuses ambiguous discovered Hub tabs before recording readiness or starting OldBlue', async () => {
     folderExists = true; hubExists = true;
     tabs = ['README', 'Projects', 'Projects', 'Global Rules'].map(title => tab(title, 'Existing content'));
