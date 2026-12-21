@@ -1,0 +1,168 @@
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type Gwscli, fail } from '../google/gwscli.js';
+import { managedFolderStore } from '../google/managedFolder.js';
+import { hubStore } from '../google/hub.js';
+import { setupNative, type NativeSetupDependencies } from './setup.js';
+import { handleNativeSetup } from './command.js';
+import { readSession } from './store.js';
+
+const ACCOUNT = 'owner@example.com';
+const FOLDER = { id: 'folder-1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', trashed: false };
+const HUB = { id: 'hub-1', title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', trashed: false };
+const paragraph = (text: string) => ({ startIndex: 1, paragraph: { elements: [{ textRun: { content: text } }] } });
+const tab = (title: string, content = '\n') => ({ tabProperties: { tabId: title, title }, documentTab: { body: { content: [paragraph(content)] } } });
+
+let home: string;
+let folderExists: boolean;
+let hubExists: boolean;
+let tabs: ReturnType<typeof tab>[];
+let failUpdate: boolean;
+let loseCreateResponse: boolean;
+let call: ReturnType<typeof vi.fn<Gwscli['call']>>;
+let dependencies: NativeSetupDependencies;
+let run: ReturnType<typeof vi.fn>;
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'bellox-setup-test-'));
+  folderExists = false; hubExists = false; tabs = []; failUpdate = false; loseCreateResponse = false;
+  call = vi.fn<Gwscli['call']>(async (service, tool, flags) => {
+    if (service === 'people') return { ok: true, value: { emailAddress: ACCOUNT } };
+    if (tool === 'search_files') return { ok: true, value: { files: String(flags?.query).includes("parentId = 'root'") ? (folderExists ? [FOLDER] : []) : (hubExists ? [HUB] : []) } };
+    if (tool === 'get_file_metadata') return (flags?.fileId === FOLDER.id ? folderExists : hubExists)
+      ? { ok: true, value: flags?.fileId === FOLDER.id ? FOLDER : HUB } : fail('not-found', 'missing');
+    if (tool === 'create_file') {
+      if (flags?.contentMimeType === FOLDER.mimeType) { folderExists = true; return { ok: true, value: FOLDER }; }
+      hubExists = true; tabs = [tab('Tab 1', 'BellOx Hub\n{{OWNER}}\n')];
+      if (loseCreateResponse) return fail('failed', 'private diagnostics');
+      return { ok: true, value: HUB };
+    }
+    if (tool === 'read_doc') return { ok: true, value: { content: { tabs } } };
+    if (tool === 'update_doc') {
+      if (failUpdate) return fail('no-access', 'private diagnostics');
+      for (const raw of flags?.requests as string[]) {
+        const request = JSON.parse(raw);
+        if (request.updateDocumentTabProperties) tabs[0].tabProperties.title = request.updateDocumentTabProperties.tabProperties.title;
+        if (request.addDocumentTab) tabs.push(tab(request.addDocumentTab.tabProperties.title));
+        if (request.insertText) tabs.find(t => t.tabProperties.tabId === request.insertText.location.tabId)!.documentTab.body.content.push(paragraph(request.insertText.text));
+      }
+      return { ok: true, value: {} };
+    }
+    throw new Error(`Unexpected fake call: ${service} ${tool}`);
+  });
+  run = vi.fn(async () => ({ threadId: 'oldblue-thread', text: 'Ready' }));
+  dependencies = { profile: async () => ({ ok: true, value: { emailAddress: ACCOUNT } }), google: account => ({ account, call }), run };
+});
+afterEach(async () => { await rm(home, { recursive: true, force: true }); });
+const creates = () => call.mock.calls.filter(([, tool]) => tool === 'create_file');
+
+describe('plain native setup', () => {
+  it('fills a real template through the adapter, persists OldBlue and reuses all resources on retry', async () => {
+    const afterSetup = vi.fn(async () => {});
+    const first = await setupNative({ home }, { ...dependencies, afterSetup });
+    expect(first).toMatchObject({ account: ACCOUNT, hub: { link: 'https://docs.google.com/document/d/hub-1/edit' }, oldblue: { created: true }, pm: null });
+    expect(tabs.map(t => t.tabProperties.title)).toEqual(['README', 'Projects', 'Global Rules']);
+    expect(tabs.slice(1).every(t => t.documentTab.body.content.some(p => p.paragraph.elements[0].textRun.content.trim()))).toBe(true);
+    const second = await setupNative({ home }, dependencies);
+    expect(second.oldblue).toMatchObject({ created: false, session: { threadId: 'oldblue-thread' } });
+    expect(creates()).toHaveLength(2);
+    expect(run).toHaveBeenCalledOnce();
+    expect(afterSetup).toHaveBeenCalledWith(first);
+    expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
+  });
+
+  it('finishes the same Hub after tab filling fails, then reuses it after a provider failure', async () => {
+    failUpdate = true;
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'no-access' });
+    expect(await hubStore(home).read()).toMatchObject({ id: HUB.id, filled: false });
+    expect(run).not.toHaveBeenCalled();
+    failUpdate = false;
+    run.mockRejectedValueOnce(new Error('private provider diagnostics'));
+    await expect(setupNative({ home }, dependencies)).rejects.toThrow('private provider diagnostics');
+    expect(await hubStore(home).read()).toMatchObject({ filled: true });
+    await setupNative({ home }, dependencies);
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('recovers a lost create response into the same Hub and refuses another create when discovery is empty', async () => {
+    loseCreateResponse = true;
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'failed' });
+    hubExists = false; // An ambiguous/temporarily invisible resource is not evidence it was not created.
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'uncertain-create' });
+    expect(creates()).toHaveLength(2);
+    hubExists = true;
+    await setupNative({ home }, dependencies);
+    expect(await hubStore(home).read()).toMatchObject({ id: HUB.id, filled: true });
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('does not replace a missing saved resource or silently switch accounts', async () => {
+    await setupNative({ home }, dependencies);
+    const saved = await readFile(join(home, 'google', 'hub.json'), 'utf8');
+    hubExists = false;
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'saved-resource-unavailable' });
+    await expect(setupNative({ home, account: 'other@example.com' }, dependencies)).rejects.toMatchObject({ code: 'wrong-account' });
+    await expect(setupNative({ home }, { ...dependencies, profile: async () => ({ ok: true, value: { emailAddress: 'other@example.com' } }) })).rejects.toMatchObject({ code: 'wrong-account' });
+    expect(await readFile(join(home, 'google', 'hub.json'), 'utf8')).toBe(saved);
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('keeps damaged local records and unknown unfinished Docs without creating a replacement', async () => {
+    await mkdir(join(home, 'google'));
+    await writeFile(join(home, 'google', 'hub.json'), '{broken');
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'invalid-record' });
+    expect(call).not.toHaveBeenCalled();
+    await writeFile(join(home, 'google', 'hub.json'), JSON.stringify({ account: ACCOUNT, id: HUB.id, filled: true }));
+    folderExists = hubExists = true; tabs = [tab('README', 'Existing user content')];
+    await managedFolderStore(home).write({ account: ACCOUNT, id: FOLDER.id, name: FOLDER.title });
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'unfinished-hub' });
+    expect(creates()).toHaveLength(0);
+    expect(call.mock.calls.some(([, tool]) => tool === 'update_doc')).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('adopts one existing filled Hub without changing content', async () => {
+    folderExists = hubExists = true;
+    tabs = ['README', 'Projects', 'Global Rules'].map(title => tab(title, 'Existing user content'));
+    const before = JSON.stringify(tabs);
+    const result = await setupNative({ home }, dependencies);
+    expect(result.hub.state).toBe('found');
+    expect(result.folder.created).toBe(false);
+    expect(JSON.stringify(tabs)).toBe(before);
+    expect(creates()).toHaveLength(0);
+    expect(call.mock.calls.some(([, tool]) => tool === 'update_doc')).toBe(false);
+  });
+
+  it('refuses duplicate folders before creating a Hub or OldBlue', async () => {
+    call.mockImplementationOnce(async () => ({ ok: true, value: { files: [FOLDER, { ...FOLDER, id: 'another-folder' }] } }));
+    await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'duplicate-folders' });
+    expect(creates()).toHaveLength(0);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('serializes setup without conflating its completion hook with the poller', async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const first = setupNative({ home }, { ...dependencies, afterSetup: async () => { entered(); await gate; } });
+    await started;
+    try { await expect(setupNative({ home }, dependencies)).rejects.toMatchObject({ code: 'busy' }); }
+    finally { release(); await first; }
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('prints the actual Hub link, parses help without IO, and sanitizes unexpected failures', async () => {
+    const lines: string[] = [];
+    const io = { home, dependencies, print: (line: string) => { lines.push(line); }, error: (line: string) => { lines.push(line); } };
+    expect(await handleNativeSetup(['setup', '--help'], io)).toBe(0);
+    expect(call).not.toHaveBeenCalled();
+    expect(await handleNativeSetup(['setup', '--account', ACCOUNT, '--json'], io)).toBe(0);
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ type: 'native-setup', hub: { link: 'https://docs.google.com/document/d/hub-1/edit' } });
+    expect(await handleNativeSetup(['setup', '--json'], { ...io, dependencies: { ...dependencies, afterSetup: async () => { throw new Error('private data'); } } })).toBe(1);
+    expect(lines.at(-1)).not.toContain('private data');
+    expect(await handleNativeSetup(['setup', '--unknown', '--json'], io)).toBe(2);
+    expect(await handleNativeSetup(['setup', '--account', ACCOUNT, '--account', ACCOUNT], io)).toBe(2);
+  });
+});

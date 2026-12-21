@@ -1,0 +1,194 @@
+import { chmod, lstat, mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createGwscli, signedInProfile, type Gwscli, type GoogleResult, type Profile } from '../google/gwscli.js';
+import { ensureHub, hubQuery, hubStore, type EnsuredHub } from '../google/hub.js';
+import { ensureManagedFolder, managedFolderStore, type EnsuredFolder } from '../google/managedFolder.js';
+import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
+import { setupIndependent, type TurnRunner } from './sessions.js';
+import { NativeError, readSession } from './store.js';
+
+export interface NativeSetupResult {
+  account: string;
+  folder: EnsuredFolder;
+  hub: EnsuredHub;
+  oldblue: Awaited<ReturnType<typeof setupIndependent>>['oldblue'];
+  pm: null;
+}
+
+export interface NativeSetupDependencies {
+  profile?: () => Promise<GoogleResult<Profile>>;
+  google?: (account: string) => Gwscli;
+  run?: TurnRunner;
+  /** A finite completion hook for the scheduling owner; never the polling loop. */
+  afterSetup?: (result: NativeSetupResult) => Promise<void>;
+}
+
+const DOCUMENT = 'application/vnd.google-apps.document';
+const goodText = (value: string) => value.trim().length > 0 && !/[\r\n\0]/.test(value);
+const sameAccount = (left: string, right: string) => left.toLowerCase() === right.toLowerCase();
+const unwrap = <T>(result: { ok: true; value: T } | { ok: false; error: { kind: string; hint: string } }): T => {
+  if (!result.ok) throw new NativeError(result.error.kind, `Google setup could not finish (${result.error.kind}). ${result.error.hint}`);
+  return result.value;
+};
+
+async function refuseLink(path: string) {
+  try {
+    if ((await lstat(path)).isSymbolicLink()) throw new NativeError('unsafe-path', 'Setup records and their directory must not be symbolic links.');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+/** One local setup at a time. Interrupted locks are kept for explicit recovery. */
+async function withSetupLock<T>(home: string, action: () => Promise<T>): Promise<T> {
+  const directory = join(home, 'google');
+  await refuseLink(directory);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await chmod(directory, 0o700);
+  for (const file of ['drive-folder.json', 'hub.json', 'setup-pending.json', 'setup.lock']) await refuseLink(join(directory, file));
+  const path = join(directory, 'setup.lock');
+  const lock = await open(path, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'EEXIST') throw new NativeError('busy', 'Setup is already running or was interrupted. Confirm the previous setup has stopped before removing google/setup.lock from the BellOx home.');
+    throw error;
+  });
+  try {
+    await lock.writeFile(JSON.stringify({ pid: process.pid }));
+    return await action();
+  } finally {
+    await lock.close();
+    await unlink(path);
+  }
+}
+
+type Pending = { account: string; kind: 'folder' | 'hub' };
+async function pendingCreate(home: string): Promise<Pending | undefined> {
+  try {
+    const value = JSON.parse(await readFile(join(home, 'google', 'setup-pending.json'), 'utf8'));
+    if (!value || typeof value.account !== 'string' || !goodText(value.account) || !['folder', 'hub'].includes(value.kind)) throw new Error('invalid');
+    return value;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new NativeError('invalid-record', 'The pending Google setup record is damaged. It has been kept unchanged.');
+  }
+}
+
+async function savePending(home: string, pending: Pending | undefined) {
+  const path = join(home, 'google', 'setup-pending.json');
+  if (!pending) {
+    await unlink(path).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+    return;
+  }
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, JSON.stringify(pending), { mode: 0o600, flag: 'wx' });
+  await rename(temporary, path);
+}
+
+/** Plain setup has no imports from the service, daemon, auth or legacy command tree. */
+export async function setupNative(input: { home: string; account?: string }, dependencies: NativeSetupDependencies = {}): Promise<NativeSetupResult> {
+  if (input.account !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.account)) throw new NativeError('usage', '--account must be an email address.');
+  return withSetupLock(input.home, async () => {
+    const folders = managedFolderStore(input.home);
+    const hubs = hubStore(input.home);
+    let folder;
+    let hub;
+    try { folder = await folders.read(); hub = await hubs.read(); }
+    catch { throw new NativeError('invalid-record', 'The saved Google selection or Hub record is damaged. It has been kept unchanged.'); }
+    if (folder && (![folder.account, folder.id, folder.name].every(goodText))) throw new NativeError('invalid-record', 'The saved Google folder record is empty. It has been kept unchanged.');
+    let pending = await pendingCreate(input.home);
+    // Check native state before any Google mutation; its owner keeps validation.
+    await readSession(input.home);
+    const accounts = [input.account, folder?.account, hub?.account, pending?.account].filter((value): value is string => value !== undefined);
+    const selected = accounts[0];
+    if (selected && accounts.some(account => !sameAccount(account, selected))) throw new NativeError('wrong-account', 'The requested account conflicts with saved setup state. Use the saved Google account or a separate BELLOX_HOME_DIR.');
+    const profile = unwrap(await (dependencies.profile ?? signedInProfile)());
+    const account = selected ?? profile.emailAddress;
+    if (!goodText(account) || !sameAccount(account, profile.emailAddress)) throw new NativeError('wrong-account', 'The signed-in Google account does not match the saved or requested account. Sign in as that account and retry.');
+    const source = (dependencies.google ?? (account => createGwscli({ account })))(account);
+    const google: Gwscli = {
+      account,
+      async call(service, tool, flags, timeout) {
+        if (service === 'drive' && tool === 'create_file') {
+          if (pending) throw new NativeError('uncertain-create', 'A previous Google create may have succeeded. Setup found no reusable resource yet; check the BellOx folder before recovering google/setup-pending.json. No second resource was created.');
+          pending = { account, kind: flags?.contentMimeType === FOLDER_MIME_TYPE ? 'folder' : 'hub' };
+          await savePending(input.home, pending);
+        }
+        // Invalid conversions are retained for inspection, never deleted by setup.
+        if (service === 'drive' && tool === 'trash_file') throw new NativeError('invalid-document', 'Google did not create a Google Doc. The file and pending setup record were kept for recovery.');
+        const result = await source.call(service, tool, flags, timeout);
+        if (!result.ok && result.error.kind === 'not-found' && service === 'drive' && tool === 'get_file_metadata'
+          && [folder?.id, hub?.id].includes(String(flags?.fileId))) {
+          throw new NativeError('saved-resource-unavailable', 'A saved Google resource cannot be read. Restore access before retrying; setup will not replace it.');
+        }
+        if (result.ok && service === 'drive' && tool === 'create_file') {
+          const file = result.value as { id?: unknown; mimeType?: unknown } | null;
+          if (typeof file?.id !== 'string' || !goodText(file.id)) throw new NativeError('uncertain-create', 'Google created a resource without a usable ID. The pending setup record was kept; inspect Drive before retrying.');
+          // Persist the ID before filling tabs, so even a later local failure is resumable.
+          if (pending?.kind === 'folder') {
+            if (file.mimeType !== FOLDER_MIME_TYPE) throw new NativeError('invalid-folder', 'Google returned a non-folder resource. The pending record was kept.');
+            await folders.write({ account, id: file.id, name: 'BellOx' });
+          } else {
+            if (file.mimeType !== DOCUMENT) throw new NativeError('invalid-document', 'Google returned a non-Doc resource. The pending record was kept.');
+            await hubs.write({ account, id: file.id, filled: false });
+          }
+          await savePending(input.home, undefined);
+          pending = undefined;
+        }
+        return result;
+      },
+    };
+    const workspace = createWorkspace(google);
+    // A missing/inaccessible recorded resource is never permission to replace it.
+    for (const [saved, mime] of [[folder, FOLDER_MIME_TYPE], [hub, DOCUMENT]] as const) {
+      if (!saved) continue;
+      const file = unwrap(await workspace.drive.get(saved.id));
+      if (file.trashed || file.mimeType !== mime) throw new NativeError('saved-resource-unavailable', 'A saved Google resource is trashed or has the wrong type. Restore it before retrying setup.');
+    }
+    const ensuredFolder = unwrap(await ensureManagedFolder(google, folders));
+    if (pending?.kind === 'folder') { await savePending(input.home, undefined); pending = undefined; }
+    // A lost create response may have left an unfinished Hub. Recover its ID
+    // before ensureHub so it fills the same copy rather than declaring it ready.
+    if (!hub && pending?.kind === 'hub') {
+      const found = unwrap(await workspace.drive.find(hubQuery(ensuredFolder.folder.id)));
+      const recovered = found[0];
+      if (found.length !== 1 || !recovered) throw new NativeError('uncertain-create', 'The previous Hub create is unresolved. Setup needs exactly one matching Hub to recover it; no second Hub was created.');
+      await hubs.write({ account, id: recovered.id, filled: false });
+      await savePending(input.home, undefined);
+      pending = undefined;
+    } else if (hub && pending?.kind === 'hub') {
+      await savePending(input.home, undefined);
+      pending = undefined;
+    }
+    const checkedHubs = { ...hubs, async write(record: Parameters<typeof hubs.write>[0]) {
+      if (record.filled) await requireFilledHub(google, record.id);
+      await hubs.write(record);
+    } };
+    const ensuredHub = unwrap(await ensureHub(google, ensuredFolder.folder.id, checkedHubs));
+    if (ensuredHub.state === 'kept') await requireFilledHub(google, ensuredHub.id);
+    const sessions = await setupIndependent({ home: input.home }, dependencies.run);
+    const result: NativeSetupResult = { account, folder: ensuredFolder, hub: ensuredHub, oldblue: sessions.oldblue, pm: null };
+    await dependencies.afterSetup?.(result);
+    return result;
+  });
+}
+
+/** Check the three template tabs before calling setup complete; never fill an unknown user's Doc. */
+async function requireFilledHub(google: Gwscli, id: string): Promise<void> {
+  const document = unwrap(await createWorkspace(google).docs.read(id));
+  const tabs = document.tabs;
+  const hasText = (value: unknown): boolean => {
+    if (!value || typeof value !== 'object') return false;
+    if (Array.isArray(value)) return value.some(hasText);
+    const object = value as Record<string, unknown>;
+    if (object.textRun && typeof object.textRun === 'object') {
+      const content = (object.textRun as Record<string, unknown>).content;
+      if (typeof content === 'string' && content.trim()) return true;
+    }
+    return Object.values(object).some(hasText);
+  };
+  const ready = ['README', 'Projects', 'Global Rules'].every(title => Array.isArray(tabs) && tabs.some(tab => {
+    if (!tab || typeof tab !== 'object') return false;
+    const entry = tab as { tabProperties?: { title?: string }; documentTab?: unknown };
+    return entry.tabProperties?.title?.trim() === title && hasText(entry.documentTab);
+  }));
+  if (!ready) throw new NativeError('unfinished-hub', 'The existing Hub is missing filled README, Projects or Global Rules tabs. It was kept unchanged; finish or recover it before retrying setup.');
+}

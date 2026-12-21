@@ -14,11 +14,16 @@ beforeEach(async () => {
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   await copyFile(new URL('../../bin/bellox.mjs', import.meta.url), launcher);
   await writeFile(join(root, 'dist', 'native', 'command.js'), `
+    export async function handleNativeSetup(args) {
+      console.log(JSON.stringify({ setup: true, args }));
+      return 0;
+    }
     export async function handleIndependentCommand(args) {
       console.log(JSON.stringify({ native: true, args }));
       return 0;
     }
   `);
+  await writeFile(join(root, 'dist', 'native', 'watch.js'), `export async function handleNativeWatch(args) { console.log(JSON.stringify({ watch: true, args })); return 0; }`);
   await writeFile(join(root, 'dist', 'native', 'workerCommand.js'), `
     export async function handleWorkerCommand(args) {
       console.log(JSON.stringify({ worker: true, args }));
@@ -41,14 +46,29 @@ describe('native launcher isolation', () => {
       }
     });
 
+    it(`routes plain setup and hub watch without legacy imports ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("LEGACY ENTRY MUST NOT LOAD");');
+      for (const args of [['setup'], ['setup', '--help'], ['setup', '--json'], ['setup', '--account', 'owner@example.com'], ['setup', '--', '--independent'], ['setup', '--account', 'google-workspace'], ['setup', '--', '--server'], ['hub', 'watch', '--json']]) {
+        const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({ [args[0] === 'hub' ? 'watch' : 'setup']: true, args });
+      }
+    });
+
     it(`preserves other commands and literal arguments ${mode}`, async () => {
       await writeFile(join(root, 'dist', 'index.mjs'), 'console.log(JSON.stringify({ legacy: true, args: process.argv.slice(2) }));');
       for (const args of [
         ['archive', '--independent'],
         ['codex', '--', '--independent'],
-        ['setup', '--', '--independent'],
         ['pm', 'send', '--', '--independent'],
-        ['setup', '--help'],
+        ['setup', 'google-workspace'],
+        ['setup', '--json', 'google-workspace'],
+        ['setup', '--link-account'],
+        ['setup', '--all'],
+        ['setup', 'github'],
+        ['setup', '--tracker', 'github'],
+        ['setup', '--server', 'http://example.invalid'],
+        ['setup', '--recovery-file', 'recovery.json'],
         ['pm', 'send', '--project', 'example'],
         ['codex', '--', 'worker', 'start'],
       ]) {
