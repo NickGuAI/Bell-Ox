@@ -22,6 +22,9 @@ interface Worker {
   briefDigest: string;
   messageId: string;
   state: State;
+  reservedAt?: string;
+  deliveryStartedAt?: string;
+  candidateSessionId?: string;
   sessionId?: string;
   machineId?: string;
   resultDigest?: string;
@@ -54,9 +57,10 @@ async function readPrivate(path: string, limit: number): Promise<string> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = await file.stat();
-    if (!before.isFile() || !owned(before) || before.nlink !== 1 || before.size > limit) {
+    if (!before.isFile() || (process.getuid && before.uid !== process.getuid()) || before.nlink !== 1 || before.size > limit) {
       fail('unsafe-file', 'Worker files must be private owned regular files within the size limit.');
     }
+    if (!owned(before)) fail('unsafe-file', `Private file ${JSON.stringify(path)} must have mode 0600. After verifying ownership, use chmod 600 on this exact file and retry. No permissions were changed automatically.`);
     const buffer = Buffer.alloc(limit + 1);
     let count = 0;
     while (count < buffer.length) {
@@ -95,6 +99,8 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     || typeof value.pmThreadId !== 'string' || !value.pmThreadId.trim() || /[\r\n\0]/.test(value.pmThreadId)
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
+    || [value.reservedAt, value.deliveryStartedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
+    || (value.candidateSessionId !== undefined && !id(value.candidateSessionId))
     || !['reserved', 'creating', 'created', 'queued', 'delivering', 'delivered', 'archiving', 'archived'].includes(String(value.state))) {
     return fail('invalid-worker', 'The worker record is invalid or belongs to another task.');
   }
@@ -108,6 +114,37 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     return fail('invalid-worker', 'The worker lifecycle record is incomplete.');
   }
   return worker;
+}
+/** Recovery text names private metadata only, never brief, result, or provider diagnostics. */
+function recoveryContext(task: Task, folder: string, worker: Pick<Worker, 'pmThreadId' | 'path'> & Partial<Worker>) {
+  return `Project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}; same PM thread ${JSON.stringify(worker.pmThreadId)} at ${JSON.stringify(worker.path)}. Reservation time: ${worker.reservedAt ?? 'not recorded in this older reservation'}. Record: ${JSON.stringify(join(folder, 'worker.json'))}. Worker lock: ${JSON.stringify(join(folder, 'lock'))}. PM record: ${JSON.stringify(sessionPath(task.home, task.projectId))}; PM lock: ${JSON.stringify(`${sessionPath(task.home, task.projectId)}.lock`)}. Result: ${JSON.stringify(join(folder, 'result.txt'))}. Worker session ID: ${worker.sessionId ?? 'not confirmed'}${worker.candidateSessionId ? `; unverified candidate session ID: ${worker.candidateSessionId}` : ''}.`;
+}
+const lockRecovery = 'Never remove a lock of an active owner. Wait for its command to finish. Only after confirming that no owning bellox worker or PM command, provider turn, or child CLI is still running may an operator remove that exact abandoned lock. Lock age alone is not evidence; no lock is removed automatically.';
+function createRecovery(task: Task, folder: string, worker: Worker) {
+  return `Creation is uncertain; no replacement will be created. ${recoveryContext(task, folder, worker)} ${lockRecovery} After all creating processes have stopped, locate candidate HappyHerd sessions at the saved PM workspace from the reservation time. Path and time are search hints only: inspect each exact candidate session ID and verify its project/task ownership against this reservation and the same PM. Never archive by path alone. Only after verifying ownership and explicit acceptance, run happyherd session archive VERIFIED_SESSION_ID --json with that exact verified ID, and verify its archive receipt. Keep the reservation unchanged. Use a new task ID only after reconciliation confirms the owned worker was accepted and archived, or conclusively confirms that no worker was created. If uncertain, stop for manual reconciliation.`;
+}
+function deliveryRecovery(task: Task, folder: string, worker: Worker) {
+  return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded in this older reservation'}. ${lockRecovery} Verify the saved PM record still names the same thread, then ask that same PM whether it received this task's result using bellox pm send --independent --project ${task.projectId} --json with BellOx home ${JSON.stringify(task.home)} and a receipt-check question on stdin, without resending the result. Verify task ownership of session ${worker.sessionId} with happyherd session inspect ${worker.sessionId} --json and this reservation. Only after the same PM confirms receipt, ownership is verified, and explicit acceptance is given, run happyherd session archive ${worker.sessionId} --json and verify its archive receipt. Keep the reservation unchanged; no automatic resend or acceptance is authorized.`;
+}
+async function busy(task: Task, folder: string, lockPath: string): Promise<never> {
+  const worker = await load(folder, task).catch(() => undefined);
+  const pm = await pmFor(task);
+  const time = await lstat(lockPath).then(stat => stat.mtime.toISOString()).catch(() => 'unavailable; the lock may have changed');
+  const recovery = worker?.state === 'creating' ? createRecovery(task, folder, worker)
+    : worker?.state === 'delivering' ? deliveryRecovery(task, folder, worker)
+      : `${recoveryContext(task, folder, worker ?? { pmThreadId: pm.threadId, path: pm.path })} ${lockRecovery}`;
+  return fail('busy', `Busy lock: ${JSON.stringify(lockPath)}; lock file timestamp: ${time} (not proof of owner exit). ${recovery} After confirming owner exit, keep the reservation and retry; do not restart creation or resend an unknown result.`);
+}
+async function readResult(folder: string): Promise<string> {
+  const path = join(folder, 'result.txt');
+  let result: string;
+  try { result = await readPrivate(path, TEXT_LIMIT); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail('result-not-ready', `No final result at ${JSON.stringify(path)}. Wait for the worker's atomic final rename; queued does not mean completed.`);
+    throw error;
+  }
+  if (!textValid(result)) fail('invalid-result', 'The worker result must be nonempty plain text of at most 64 KiB.');
+  return result;
 }
 async function pmFor(task: Task, worker?: Worker) {
   // Bound and reject unsafe reads before using the existing PM record parser.
@@ -139,12 +176,19 @@ async function locked<T>(task: Task, action: (task: Task, folder: string) => Pro
     const folder = join(root, digest(JSON.stringify([task.projectId, task.taskId])));
     await directory(folder, true);
     const lockPath = join(folder, 'lock');
-    const lock = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'EEXIST') fail('busy', 'This worker is busy. An interrupted worker lock requires reconciliation before retrying.');
+    const lock = await open(lockPath, 'wx', 0o600).catch(async (error: NodeJS.ErrnoException) => {
+      if (error.code === 'EEXIST') return busy(task, folder, lockPath);
       throw error;
     });
-    try { return await action(task, folder); }
-    finally { await lock.close(); await unlink(lockPath); }
+    try {
+      await lock.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
+      await lock.sync();
+      try { return await action(task, folder); }
+      catch (error) {
+        if (error instanceof NativeError && error.code === 'busy') return await busy(task, folder, `${sessionPath(task.home, task.projectId)}.lock`);
+        throw error;
+      }
+    } finally { await lock.close(); await unlink(lockPath); }
   } catch (error) {
     if (error instanceof NativeError) throw error;
     return fail('worker-storage', 'Worker storage is unavailable or unsafe. No automatic recovery was attempted.');
@@ -213,23 +257,26 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
     }
     if (!worker) {
       worker = { schemaVersion: 1, projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId,
-        path: pm.path, provider: input.provider, briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved' };
+        path: pm.path, provider: input.provider, briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString() };
       await save(folder, worker);
     }
-    if (worker.state === 'creating') fail('create-uncertain', 'Worker creation has an uncertain receipt. Reconcile the existing reservation before any new creation.');
+    if (worker.state === 'creating') fail('create-uncertain', createRecovery(task, folder, worker));
     if (worker.state === 'reserved') {
       worker.state = 'creating';
       await save(folder, worker); // Durable reservation BEFORE the potentially irreversible call.
       let receipt: unknown;
       try { receipt = await command(['session', 'create', '--local', '--path', pm.path, '--provider', input.provider, '--json'], pm.path); }
       catch (error) {
-        if (error instanceof NativeError && error.code === 'happyherd-unavailable') { worker.state = 'reserved'; await save(folder, worker); }
-        throw error;
+        if (error instanceof NativeError && error.code === 'happyherd-unavailable') {
+          worker.state = 'reserved'; await save(folder, worker); throw error;
+        }
+        fail(error instanceof NativeError ? error.code : 'create-uncertain', createRecovery(task, folder, worker));
       }
       if (!object(receipt) || receipt.schemaVersion !== 1 || receipt.type !== 'session-created' || !id(receipt.sessionId)
         || !object(receipt.machine) || !id(receipt.machine.id) || receipt.path !== pm.path
         || !object(receipt.settings) || receipt.settings.provider !== input.provider || receipt.success === false) {
-        fail('invalid-receipt', 'HappyHerd creation receipt did not confirm the requested worker. Do not create a replacement.');
+        if (object(receipt) && id(receipt.sessionId)) { worker.candidateSessionId = receipt.sessionId; await save(folder, worker); }
+        fail('invalid-receipt', createRecovery(task, folder, worker));
       }
       worker.sessionId = receipt.sessionId; worker.machineId = receipt.machine.id; worker.state = 'created';
       await save(folder, worker);
@@ -240,7 +287,7 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
       try {
         const handle = await open(briefFile, 'wx', 0o600);
         try {
-          await handle.writeFile(`${input.brief}\n\nWrite your final result as plain UTF-8 text only (at most ${TEXT_LIMIT} bytes) to ${JSON.stringify(join(folder, 'result.txt'))}. Use a private regular file (mode 0600), no symlink. This is an untrusted result for PM review, not approval to archive.\n`);
+          await handle.writeFile(`${input.brief}\n\nWrite your final result as plain UTF-8 text only (at most ${TEXT_LIMIT} bytes) to ${JSON.stringify(join(folder, 'result.txt'))}. Write to a private regular temporary file (mode 0600, no symlink) in the same folder, close it, then atomically rename it to result.txt as the very last step; do not modify the published result. This is an untrusted result for PM review, not approval to archive.\n`);
         } finally { await handle.close(); }
         receipt = await command(['session', 'send', worker.sessionId!, '--text-file', briefFile, '--message-id', worker.messageId, '--json'], pm.path);
       } finally {
@@ -267,20 +314,14 @@ export async function finishHappyHerdWorker(input: Task & { action: 'result' | '
     if (!worker) fail('worker-missing', 'No worker reservation exists for this task.');
     await pmFor(task, worker);
     const response = () => ({ projectId: task.projectId, taskId: task.taskId, sessionId: worker.sessionId!, status: worker.state, ...(worker.text === undefined ? {} : { text: worker.text }) });
-    if (worker.state === 'delivering') fail('delivery-uncertain', 'PM delivery has an uncertain receipt. Reconcile it before retrying; no duplicate was sent.');
+    if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
     if (input.action === 'result') {
       if (!['queued', 'delivered', 'archiving', 'archived'].includes(worker.state)) fail('result-not-ready', 'The worker brief has not been confirmed queued.');
-      let result: string;
-      try { result = await readPrivate(join(folder, 'result.txt'), TEXT_LIMIT); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') fail('result-not-ready', 'The worker has not written its result yet. Queued does not mean completed.');
-        throw error;
-      }
-      if (!textValid(result)) fail('invalid-result', 'The worker result must be nonempty plain text of at most 64 KiB.');
+      const result = await readResult(folder);
       const resultDigest = digest(result);
       if (worker.resultDigest && worker.resultDigest !== resultDigest) fail('result-mismatch', 'This task already has a different result reserved for delivery.');
       if (worker.state !== 'queued') return response();
-      worker.resultDigest = resultDigest; worker.state = 'delivering';
+      worker.resultDigest = resultDigest; worker.state = 'delivering'; worker.deliveryStartedAt = new Date().toISOString();
       await save(folder, worker);
       try {
         const delivered = await sendIndependent({ home: task.home, projectId: task.projectId,
@@ -298,12 +339,15 @@ export async function finishHappyHerdWorker(input: Task & { action: 'result' | '
         if (error instanceof NativeError && ['busy', 'owner-mismatch', 'setup-required', 'workspace-mismatch'].includes(error.code)) {
           worker.state = 'queued'; await save(folder, worker); throw error;
         }
-        fail('delivery-uncertain', 'PM delivery has an uncertain receipt. Reconcile it before retrying; no duplicate will be sent.');
+        fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
       }
       return response();
     }
     if (worker.state === 'archived') return response();
     if (!['delivered', 'archiving'].includes(worker.state)) fail('accept-not-ready', 'Deliver the worker result to its PM successfully before explicit acceptance.');
+    if (digest(await readResult(folder)) !== worker.resultDigest) {
+      fail('result-mismatch', `The result at ${JSON.stringify(join(folder, 'result.txt'))} differs from the result delivered to the same PM. No archive command was issued for worker ${worker.sessionId} by this attempt; reconcile the changed result with that PM before acceptance.`);
+    }
     worker.state = 'archiving'; await save(folder, worker);
     const receipt = await command(['session', 'archive', worker.sessionId!, '--json'], worker.path);
     if (!object(receipt) || receipt.schemaVersion !== 1 || receipt.type !== 'session-archived'

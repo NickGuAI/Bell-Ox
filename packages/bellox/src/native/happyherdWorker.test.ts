@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -35,6 +35,11 @@ async function result(text = 'Completed the requested work.') {
 const finish = (action: 'result' | 'accept' = 'result') => finishHappyHerdWorker({ ...input, action });
 const start = () => startHappyHerdWorker(input);
 async function ready() { await start(); await result(); }
+async function rejection(promise: Promise<unknown>): Promise<NativeError> {
+  const error = await promise.then(() => { throw new Error('Expected failure'); }, error => error);
+  expect(error).toBeInstanceOf(NativeError);
+  return error;
+}
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-worker-test-'));
@@ -91,6 +96,9 @@ describe('explicit local HappyHerd worker', () => {
     expect(calls[1].body).toContain(input.brief);
     expect(calls[1].body).toContain(JSON.stringify(join(await folder(), 'result.txt')));
     expect(calls[1].body).toContain('plain UTF-8 text only');
+    expect(calls[1].body).toContain('temporary file (mode 0600, no symlink) in the same folder');
+    expect(calls[1].body).toContain('atomically rename it to result.txt as the very last step');
+    expect(calls[1].body).toContain('do not modify the published result');
     await expect(lstat(calls[1].file!)).rejects.toMatchObject({ code: 'ENOENT' });
     expect((await lstat(await folder())).mode & 0o777).toBe(0o700);
     expect((await lstat(join(await folder(), 'worker.json'))).mode & 0o777).toBe(0o600);
@@ -144,10 +152,29 @@ describe('explicit local HappyHerd worker', () => {
       if (mode === 'error') call.child.emit('error', new Error('private diagnostic'));
       if (mode === 'resource') emit(call, { code: 'RESOURCE_LIMIT_EXCEEDED', private: 'hidden' }, 1);
     };
-    await expect(start()).rejects.toBeInstanceOf(NativeError);
-    await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' });
+    const first = await rejection(start());
+    const repeated = await rejection(start());
+    expect(first).toBeInstanceOf(NativeError);
+    expect(repeated).toMatchObject({ code: 'create-uncertain' });
+    const saved = await record();
     expect(calls).toHaveLength(1);
-    expect((await record()).state).toBe('creating');
+    expect(saved.state).toBe('creating');
+    expect(saved.reservedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    for (const error of [first, repeated]) {
+      expect(error.message).toContain(saved.reservedAt);
+      expect(error.message).toContain(JSON.stringify(cwd));
+      expect(error.message).toContain(PM);
+      expect(error.message).toContain(join(await folder(), 'worker.json'));
+      expect(error.message).toContain(join(await folder(), 'lock'));
+      expect(error.message).toContain(`${sessionPath(home, 'project')}.lock`);
+      expect(error.message).toContain('Never archive by path alone');
+      expect(error.message).toContain('Only after verifying ownership and explicit acceptance');
+      expect(error.message).toContain('Use a new task ID only after reconciliation');
+      expect(error.message).not.toContain(input.brief);
+      expect(error.message).not.toContain('private invalid JSON');
+      expect(error.message).not.toContain('private diagnostic');
+      if (mode === 'partial') expect(error.message).toContain(`unverified candidate session ID: ${SESSION}`);
+    }
     expect(calls[0].args).not.toContain('--override-resource-guard');
   });
   it.each([
@@ -241,10 +268,26 @@ describe('explicit local HappyHerd worker', () => {
     behavior = async (call, receipt) => { await held; emit(call, receipt); };
     const pending = start();
     await vi.waitFor(() => expect(calls).toHaveLength(1));
-    await expect(start()).rejects.toMatchObject({ code: 'busy' });
+    const lockPath = join(await folder(), 'lock');
+    const lockBefore = await readFile(lockPath, 'utf8');
+    expect(JSON.parse(lockBefore)).toMatchObject({ pid: process.pid, startedAt: expect.any(String) });
+    const blocked = await rejection(start());
+    expect(blocked).toMatchObject({ code: 'busy' });
+    expect(blocked.message).toContain(lockPath);
+    expect(blocked.message).toContain((await record()).reservedAt);
+    expect(blocked.message).toContain('Never archive by path alone');
+    expect(blocked.message).toContain('Use a new task ID only after reconciliation');
+    expect(blocked.message).toContain('Never remove a lock of an active owner');
+    expect(blocked.message).toContain('no owning bellox worker or PM command, provider turn, or child CLI is still running');
+    expect(await readFile(lockPath, 'utf8')).toBe(lockBefore);
     release(); await pending;
     await writeFile(join(await folder(), 'lock'), 'stale', { mode: 0o600 });
-    await expect(start()).rejects.toMatchObject({ code: 'busy' });
+    const stale = await rejection(start());
+    expect(stale).toMatchObject({ code: 'busy' });
+    expect(stale.message).toContain((await lstat(lockPath)).mtime.toISOString());
+    expect(stale.message).toContain(SESSION);
+    expect(stale.message).toContain('no lock is removed automatically');
+    expect(await readFile(lockPath, 'utf8')).toBe('stale');
     expect(calls).toHaveLength(2);
   });
   it('rejects symbolic-link worker storage without changing its target', async () => {
@@ -275,7 +318,13 @@ describe('result delivery and explicit acceptance', () => {
   it('retries a busy PM without losing or duplicating its result', async () => {
     await ready();
     await withSessionLock(home, 'project', async () => {
-      await expect(finish()).rejects.toMatchObject({ code: 'busy' });
+      const pmLock = `${sessionPath(home, 'project')}.lock`;
+      const before = await readFile(pmLock, 'utf8');
+      const blocked = await rejection(finish());
+      expect(blocked).toMatchObject({ code: 'busy' });
+      expect(blocked.message).toContain(`Busy lock: ${JSON.stringify(pmLock)}`);
+      expect(blocked.message).toContain('Never remove a lock of an active owner');
+      expect(await readFile(pmLock, 'utf8')).toBe(before);
       expect(runCodexTurn).not.toHaveBeenCalled();
       expect((await record()).state).toBe('queued');
     });
@@ -294,15 +343,73 @@ describe('result delivery and explicit acceptance', () => {
     await ready();
     if (mode === 'throws') vi.mocked(runCodexTurn).mockRejectedValue(new Error('private failure'));
     else vi.mocked(runCodexTurn).mockResolvedValue({ threadId: mode === 'different-thread' ? 'different' : PM, text: mode === 'empty' ? '' : mode === 'oversize' ? 'x'.repeat(65537) : 'answer' });
-    await expect(finish()).rejects.toMatchObject({ code: 'delivery-uncertain' });
-    await expect(finish()).rejects.toMatchObject({ code: 'delivery-uncertain' });
-    await expect(finish('accept')).rejects.toMatchObject({ code: 'delivery-uncertain' });
+    const first = await rejection(finish());
+    const repeated = await rejection(finish());
+    const accept = await rejection(finish('accept'));
+    const saved = await record();
+    expect(saved.state).toBe('delivering');
+    for (const error of [first, repeated, accept]) {
+      expect(error).toMatchObject({ code: 'delivery-uncertain' });
+      expect(error.message).toContain(SESSION);
+      expect(error.message).toContain(PM);
+      expect(error.message).toContain(saved.reservedAt);
+      expect(error.message).toContain(saved.deliveryStartedAt);
+      expect(error.message).toContain(join(await folder(), 'worker.json'));
+      expect(error.message).toContain(join(await folder(), 'result.txt'));
+      expect(error.message).toContain('bellox pm send --independent --project project --json');
+      expect(error.message).toContain(JSON.stringify(home));
+      expect(error.message).toContain('same PM confirms receipt, ownership is verified, and explicit acceptance');
+      expect(error.message).toContain(`happyherd session archive ${SESSION} --json`);
+      expect(error.message).toContain('do not resend the result');
+      expect(error.message).not.toContain(input.brief);
+      expect(error.message).not.toContain('private failure');
+      expect(error.message).not.toContain('Completed the requested work.');
+    }
+    expect(repeated.message).toBe(first.message);
+    expect(accept.message).toBe(first.message);
     expect(runCodexTurn).toHaveBeenCalledTimes(1); expect(calls).toHaveLength(2);
   });
   it('rejects changed results after delivery', async () => {
     await ready(); await finish(); await result('Different result');
     await expect(finish()).rejects.toMatchObject({ code: 'result-mismatch' });
+    await expect(finish('accept')).rejects.toMatchObject({ code: 'result-mismatch' });
+    expect((await record()).state).toBe('delivered');
+    expect(calls).toHaveLength(2);
     expect(runCodexTurn).toHaveBeenCalledTimes(1);
+  });
+  it('waits for an atomic final rename and gives exact private-mode repair guidance', async () => {
+    await start();
+    const temporary = join(await folder(), 'result.tmp');
+    const final = join(await folder(), 'result.txt');
+    await writeFile(temporary, 'draft', { mode: 0o600 });
+    await expect(finish()).rejects.toMatchObject({ code: 'result-not-ready' });
+    expect(runCodexTurn).not.toHaveBeenCalled();
+    await writeFile(temporary, 'completed result');
+    await rename(temporary, final);
+    await chmod(final, 0o644);
+    const error = await rejection(finish());
+    expect(error).toMatchObject({ code: 'unsafe-file' });
+    expect(error.message).toContain(JSON.stringify(final));
+    expect(error.message).toContain('chmod 600');
+    expect((await lstat(final)).mode & 0o777).toBe(0o644);
+    expect(runCodexTurn).not.toHaveBeenCalled();
+    await chmod(final, 0o600);
+    await expect(finish()).resolves.toMatchObject({ status: 'delivered' });
+    expect(vi.mocked(runCodexTurn).mock.calls[0][0].prompt).toContain('completed result');
+  });
+  it.each(['missing', 'symlink', 'public', 'changed'])('checks the delivered result before retrying archival (%s)', async mode => {
+    await ready(); await finish();
+    behavior = (call, receipt) => emit(call, { ...receipt, active: true });
+    await expect(finish('accept')).rejects.toMatchObject({ code: 'invalid-receipt' });
+    const file = join(await folder(), 'result.txt');
+    if (mode === 'missing' || mode === 'symlink') await rm(file);
+    if (mode === 'symlink') await symlink(sessionPath(home, 'project'), file);
+    if (mode === 'public') await chmod(file, 0o644);
+    if (mode === 'changed') await result('replacement result');
+    await expect(finish('accept')).rejects.toBeInstanceOf(NativeError);
+    expect(calls.filter(call => call.args[1] === 'archive')).toHaveLength(1);
+    expect(runCodexTurn).toHaveBeenCalledTimes(1);
+    expect((await record()).state).toBe('archiving');
   });
   it.each(['symlink', 'hardlink', 'directory', 'public', 'oversize', 'binary', 'invalid-utf8', 'empty'])('rejects unsafe result reads (%s)', async mode => {
     await start();
