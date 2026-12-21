@@ -132,7 +132,8 @@ describe('persistent native roles', () => {
 
   it('treats an absent saved provider as Codex for a trusted delivery binding', async () => {
     const result = await setupIndependent({ home, path, projectId: 'sample' });
-    const { provider: _provider, ...legacy } = result.pm!.session;
+    const legacy = { ...result.pm!.session };
+    delete legacy.provider;
     // Seed the old on-disk format: writeSession intentionally adds a provider.
     await writeFile(sessionPath(home, 'sample'), JSON.stringify(legacy));
     expect(await readSession(home, 'sample')).toEqual(legacy);
@@ -231,7 +232,8 @@ describe('persistent native roles', () => {
   it('keeps pre-provider-field records on Codex even when OldBlue is Claude', async () => {
     await setupIndependent({ home, provider: 'claude' });
     const first = await setupIndependent({ home, path, projectId: 'sample', provider: 'codex' });
-    const { provider: _provider, ...legacy } = first.pm!.session;
+    const legacy = { ...first.pm!.session };
+    delete legacy.provider;
     // Model a pre-provider-field PM without changing either role's identity.
     await writeFile(sessionPath(home, 'sample'), JSON.stringify(legacy));
     codex.mockClear(); claude.mockClear();

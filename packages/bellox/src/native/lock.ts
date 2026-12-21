@@ -162,6 +162,8 @@ export async function withNativeLock<T>(inputPath: string, options: Options, act
     pid: process.pid, host: hostname(), token: randomUUID(), startedAt: new Date().toISOString() };
   let releaseLegacy: (() => Promise<void>) | undefined;
   let created: Stats | undefined;
+  let result!: T;
+  const failures: unknown[] = [];
   try {
     // Fail before mutation if the parent directory changed during guard setup.
     if (!sameFile(directory, await lstat(dirname(path)))) throw unsafe();
@@ -191,18 +193,23 @@ export async function withNativeLock<T>(inputPath: string, options: Options, act
     try { await publish(path, owner); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw busy(options); throw error; }
     created = await lstat(path);
-    return await action();
-  } finally {
-    try {
-      if (created) {
-        const current = await readOwner(path);
-        if (!current || !sameFile(created, current.info) || current.value.token !== owner.token) throw unsafe();
-        await unlink(path);
-        await syncDirectory(path);
-      }
-    } finally {
-      try { if (releaseLegacy) await releaseLegacy(); }
-      finally { await release(); }
+    result = await action();
+  } catch (error) { failures.push(error); }
+  // Attempt every cleanup step without replacing an earlier failure. A changed
+  // owner is kept untouched, and both kernel guards are still released.
+  try {
+    if (created) {
+      const current = await readOwner(path);
+      if (!current || !sameFile(created, current.info) || current.value.token !== owner.token) throw unsafe();
+      await unlink(path);
+      await syncDirectory(path);
     }
-  }
+  } catch (error) { failures.push(error); }
+  try { if (releaseLegacy) await releaseLegacy(); }
+  catch (error) { failures.push(error); }
+  try { await release(); }
+  catch (error) { failures.push(error); }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) throw new AggregateError(failures, 'Native lock operation and cleanup failures.', { cause: failures[0] });
+  return result;
 }
