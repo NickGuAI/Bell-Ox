@@ -262,6 +262,13 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
             if (!route && sameTitle.length === 1) route = sameTitle[0];
             if (!route && sameTitle.length > 1) return safe('ambiguous-project', 'The project name identifies more than one saved project.');
             if (!route) {
+              // A second comment is not permission to replay another comment's
+              // uncertain create, even if OldBlue proposes a new ID for its name.
+              const unresolved = state.requests.some(other => other !== request
+                && other.pending === 'project-create' && other.plan?.action === 'project'
+                && (other.plan.projectId === plan.projectId
+                  || other.plan.title.trim().toLowerCase() === plan.title.trim().toLowerCase()));
+              if (unresolved) return safe('delivery-uncertain', 'Another request has an unresolved create for this project. Reconcile its PM receipt before creating a replacement.');
               // The controller chooses the workspace. A model cannot supply a path.
               const path = join(home, 'native', 'projects', plan.projectId);
               await mkdir(path, { recursive: true, mode: 0o700 });
@@ -275,7 +282,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
             if (!pm || !sameBinding(pm, route!) || pm.path !== route!.path) return safe('route-changed', 'The project PM no longer matches its route.');
             if (!request.tabReady) {
               await live();
-              const recovering = request.pending === 'project-tab';
+              // The route's create receipt belongs to the project, not only to
+              // the first comment. Reconcile it before any other comment creates.
+              const recovering = request.pending === 'project-tab' || route!.tabCreating === true;
               request.pending = 'project-tab'; await save();
               await ensureTab(route!, recovering);
               request.tabReady = true; delete request.pending; await save();
