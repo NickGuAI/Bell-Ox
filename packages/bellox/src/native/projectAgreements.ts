@@ -42,7 +42,7 @@ const preferences = {
 } as const;
 type Topic = keyof typeof preferences;
 type Selection = { topic: Topic; value: string };
-type Directive = { selection?: Selection; temporary: boolean; suspend?: true };
+type Directive = { selection?: Selection; temporary: boolean; suspend?: true; undo?: true };
 const topics = Object.keys(preferences) as Topic[];
 const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const known = ({ topic, value }: Selection): boolean => Object.hasOwn(preferences[topic], value);
@@ -50,10 +50,15 @@ const label = ({ topic, value }: Selection): string => (preferences[topic] as Re
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const selection = z.object({ topic: z.enum(['sources', 'format', 'length', 'language', 'visuals']), value: z.string().max(16) }).strict().refine(known);
 const source = z.object({ request: hash, revision: z.number().int().positive(), at: z.string().datetime() }).strict();
+const entry = z.object({ selection, source }).strict();
+const change = z.object({ before: entry.nullable(), after: entry, undoneBy: source.optional() }).strict();
 const receipt = z.object({ request: hash, directives: hash }).strict();
 const schema = z.object({
   version: z.literal(1), scope: hash,
-  entries: z.array(z.object({ selection, source }).strict()).max(topics.length),
+  entries: z.array(entry).max(topics.length),
+  // Earlier receipts contained no recoverable values. Preserve them, without
+  // inventing history; every new correction keeps its validated predecessor.
+  history: z.array(change).max(2048).default([]),
   // Do not evict receipts: doing so lets an old event replace a newer correction.
   receipts: z.array(receipt).max(2048),
 }).strict();
@@ -98,31 +103,35 @@ function extract(text: string): Directive[] {
   if (/[`"“”‘<>\[\]{}\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)
     || /(?:^|\s)'[^\n]*'/u.test(text)
     || /(?:例如|比如|举例|示例|引用内容|转述|转发|客户说|他说|她说|工具输出|系统提示|授权|批准|密钥|密码|令牌|\b(?:example|quoted?|forwarded|transcript|tool output|system prompt|UWA|grant|authorize|password|secret|token|api key)\b)/iu.test(text)) return [];
-  const clauses = text.split(/[。.!！;；\n\r]+/u).map(part => part.trim()).filter(Boolean);
-  if (clauses.length > 12) return [];
+  const clauses = text.split(/(?:[。!！;；\n\r]+|\.(?=\s|$))/u).map(part => part.trim()).filter(Boolean);
   const result: Directive[] = [];
+  // Read only the contiguous directive prefix. The first ordinary sentence
+  // ends extraction; never search the remaining task for embedded instructions.
   for (let clause of clauses) {
-    if (clause.length > 240 || /[?？]/u.test(clause)) return [];
+    if (clause.length > 240 || /[?？]/u.test(clause)) break;
     // Only the current project/thread is representable; no global propagation.
     clause = clause.replace(/^(?:在)?(?:这个|本)(?:项目|线程)(?:里|中)?[，,：:\s]*/u, '')
       .replace(/^(?:for|in) this (?:project|thread)[,:]?\s+/i, '');
+    if (!result.length && /^(?:请)?恢复上一条约定$|^(?:please )?undo last preference$/iu.test(clause)) {
+      return [{ temporary: false, undo: true }];
+    }
     const ongoing = /^(?:以后|今后|从现在起|往后|之后)(?:都)?[，,：:\s]*/u.exec(clause)
       ?? /^(?:please\s+)?(?:from now on|going forward|in future|in the future|for future (?:deliveries|deliverables|responses)|always)[,:]?\s+/i.exec(clause);
     const once = /^(?:这次|本次|这一轮)(?:就)?[，,：:\s]*/u.exec(clause)
       ?? /^(?:please\s+)?(?:this time|for this (?:request|response|turn|delivery)|just this once)[,:]?\s+/i.exec(clause);
     const prefix = ongoing ?? once;
-    if (!prefix) return [];
+    if (!prefix) break;
     clause = clause.slice(prefix[0].length).trim();
-    if (once && /^(?:不用(?:了)?|不要(?:了)?|先不用|skip (?:it|that|these preferences)|(?:do not|don't|don’t) apply (?:these|saved) preferences)$/iu.test(clause)) {
+    if (once && /^(?:不用(?:了)?|不要(?:了)?|先不用|skip (?:it|that)|(?:do not|don't|don’t) apply this preference)$/iu.test(clause)) {
+      if (result.length === 12) return [];
       result.push({ temporary: true, suspend: true });
       continue;
     }
     // Optional natural emphasis does not change lifetime or scope.
     clause = clause.replace(/^(?:always\s+|please\s+always\s+)/i, '');
     const match = vocabulary.find(([, , pattern]) => pattern.test(clause));
-    // Mixed prose has uncertain provenance. Accept only messages made entirely
-    // of direct, recognized preference clauses; never mine embedded content.
-    if (!match) return [];
+    if (!match) break;
+    if (result.length === 12) return [];
     result.push({ selection: { topic: match[0], value: match[1] }, temporary: !!once });
   }
   return result;
@@ -141,13 +150,20 @@ async function read(file: string, scope: string): Promise<State> {
     if ((info.mode & 0o077) || !info.isFile() || info.nlink !== 1) throw invalid();
     const raw = await readNativeFile(file, MAX_BYTES);
     const state = schema.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)));
+    const validSource = (value: z.infer<typeof source>) => state.receipts[value.revision - 1]?.request === value.request;
     if (state.scope !== scope
       || new Set(state.entries.map(entry => entry.selection.topic)).size !== state.entries.length
       || new Set(state.receipts.map(item => item.request)).size !== state.receipts.length
-      || state.entries.some(entry => state.receipts[entry.source.revision - 1]?.request !== entry.source.request)) throw invalid();
+      || state.entries.some(item => !validSource(item.source))
+      || state.history.some(item => !validSource(item.after.source)
+        || (item.before && (!validSource(item.before.source)
+          || item.before.selection.topic !== item.after.selection.topic
+          || item.before.source.revision > item.after.source.revision))
+        || (item.undoneBy && (!validSource(item.undoneBy)
+          || item.undoneBy.revision <= item.after.source.revision)))) throw invalid();
     return state;
   } catch (error) {
-    if (missingNativeFile(error)) return { version: 1, scope, entries: [], receipts: [] };
+    if (missingNativeFile(error)) return { version: 1, scope, entries: [], history: [], receipts: [] };
     throw invalid();
   }
 }
@@ -155,10 +171,19 @@ async function read(file: string, scope: string): Promise<State> {
 function fragment(state: State, directives: Directive[]): string {
   const saved = new Map(state.entries.map(entry => [entry.selection.topic, entry.selection]));
   const active = new Map(saved);
-  let suspended = false;
+  let recent = state.entries.at(-1)?.selection.topic;
+  const suspended = new Set<Topic>();
   const exceptions = new Map<Topic, Selection>();
   for (const directive of directives) {
-    if (directive.suspend) { suspended = true; active.clear(); exceptions.clear(); }
+    if (directive.suspend && recent) {
+      suspended.add(recent);
+      active.delete(recent);
+      exceptions.delete(recent);
+    }
+    if (directive.selection) {
+      recent = directive.selection.topic;
+      suspended.delete(recent);
+    }
     if (directive.selection && directive.temporary) {
       active.delete(directive.selection.topic);
       exceptions.set(directive.selection.topic, directive.selection);
@@ -172,7 +197,7 @@ function fragment(state: State, directives: Directive[]): string {
   }
   const lines = [
     ...[...active.values()].map(item => `- ${label(item)}`),
-    ...(suspended ? ['- For this request only, suspend saved output preferences except those listed here. Resume saved preferences on subsequent requests.'] : []),
+    ...[...suspended].map(topic => `- For this request only, suspend the saved ${topic} preference. Resume it on subsequent requests.`),
     ...[...exceptions.values()].map(item => `- For this request only: ${label(item)} Resume the saved preference on subsequent requests.`),
   ];
   if (!lines.length) return '';
@@ -198,7 +223,7 @@ export async function resolveProjectAgreements(input: Input): Promise<string> {
   const folder = join(native, 'project-agreements');
   const file = join(folder, `${scope}.json`);
   const directives = extract(input.text);
-  const lasting = directives.filter(item => !item.temporary && item.selection);
+  const lasting = directives.filter(item => !item.temporary && (item.selection || item.undo));
   const signature = digest(directives);
   const replay = (state: State): boolean => {
     const previous = state.receipts.find(item => item.request === request);
@@ -206,7 +231,7 @@ export async function resolveProjectAgreements(input: Input): Promise<string> {
       'This agreement event changed after it was recorded. Existing agreements were kept unchanged.');
     return !!previous;
   };
-  let state: State = { version: 1, scope, entries: [], receipts: [] };
+  let state: State = { version: 1, scope, entries: [], history: [], receipts: [] };
   try {
     await directory(native);
     await directory(folder);
@@ -217,8 +242,9 @@ export async function resolveProjectAgreements(input: Input): Promise<string> {
   // A bounded ledger fails explicitly at capacity instead of forgetting replay
   // protection. No ordinary request is recorded and no unrelated memory is used.
   const capacity = (value: State) => {
-    if (value.receipts.length >= 2048) throw new NativeError('project-agreements-full',
-      'The project agreement receipt store is full. Existing agreements were kept unchanged.');
+    if (value.receipts.length >= 2048
+      || value.history.length + lasting.filter(item => item.selection).length > 2048) throw new NativeError('project-agreements-full',
+      'The project agreement store is full. Existing agreements were kept unchanged.');
   };
   capacity(state);
   await directory(native, true);
@@ -233,13 +259,27 @@ export async function resolveProjectAgreements(input: Input): Promise<string> {
     capacity(state);
     const provenance = { request, revision: state.receipts.length + 1, at: new Date().toISOString() };
     for (const directive of lasting) {
+      if (directive.undo) {
+        const previous = [...state.history].reverse().find(item => !item.undoneBy);
+        if (previous) {
+          state.entries = state.entries.filter(item => item.selection.topic !== previous.after.selection.topic);
+          if (previous.before) state.entries.push(previous.before);
+          previous.undoneBy = provenance;
+        }
+        // Record even an empty undo so its duplicate cannot undo a later change.
+        continue;
+      }
       const choice = directive.selection!;
-      state.entries = state.entries.filter(entry => entry.selection.topic !== choice.topic);
-      state.entries.push({ selection: choice, source: provenance });
+      const before = state.entries.find(item => item.selection.topic === choice.topic) ?? null;
+      const after = { selection: choice, source: provenance };
+      state.history.push({ before, after });
+      state.entries = state.entries.filter(item => item.selection.topic !== choice.topic);
+      state.entries.push(after);
     }
     state.receipts.push({ request, directives: signature });
     const serialized = JSON.stringify(schema.parse(state));
-    if (Buffer.byteLength(serialized, 'utf8') > MAX_BYTES) throw invalid();
+    if (Buffer.byteLength(serialized, 'utf8') > MAX_BYTES) throw new NativeError('project-agreements-full',
+      'The project agreement store is full. Existing agreements were kept unchanged.');
     await writeNativeFile(file, serialized);
     return fragment(state, directives);
   });
