@@ -4,7 +4,7 @@
  * Google adapter over Google's Workspace CLI (gwscli).
  */
 import { parseArgs } from 'node:util';
-import { configuration } from '@/configuration';
+import { belloxHome } from '../artifacts/record.js';
 import { createGwscli, type GoogleErrorKind } from '@/google/gwscli';
 import { ensureManagedFolder, folderLink, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
 
@@ -59,7 +59,7 @@ export async function handleDriveCommand(args: string[]): Promise<void> {
     }
 
     // The saved selection: the account and folder that other commands read with readGoogleSelection.
-    const selection = await readGoogleSelection(configuration.happyHomeDir);
+    const selection = await readGoogleSelection(belloxHome());
     if (!selection.ok && selection.error.kind === 'failed') throw new Error(`${selection.error.message}\n${selection.error.hint}`);
     const saved = selection.ok ? { name: selection.value.folder.name, id: selection.value.folder.id, account: selection.value.account } : undefined;
     if (action === 'show') {
@@ -71,7 +71,7 @@ export async function handleDriveCommand(args: string[]): Promise<void> {
       return;
     }
 
-    const result = await ensureManagedFolder(createGwscli({ account: values.account ?? saved?.account }), managedFolderStore(configuration.happyHomeDir));
+    const result = await ensureManagedFolder(createGwscli({ account: values.account ?? saved?.account }), managedFolderStore(belloxHome()));
     if ('matches' in result) {
       const error = `${result.error.message}\n${result.error.hint}`;
       const matches = result.matches.map((match) => folderReceipt({ name: match.title, id: match.id }));

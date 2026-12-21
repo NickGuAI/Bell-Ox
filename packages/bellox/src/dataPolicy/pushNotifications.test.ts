@@ -6,23 +6,26 @@ const mocks = vi.hoisted(() => {
     const expo = Object.assign(vi.fn(function () {
         return { chunkPushNotifications: chunk, sendPushNotificationsAsync: send };
     }), { isExpoPushToken: vi.fn(() => true) });
-    return { send, chunk, expo, get: vi.fn(), post: vi.fn() };
+    return { send, chunk, expo, get: vi.fn(), post: vi.fn(), loadIntegration: vi.fn() };
 });
 
 vi.mock('axios', () => ({ default: { get: mocks.get, post: mocks.post } }));
 vi.mock('expo-server-sdk', () => ({ Expo: mocks.expo }));
+vi.mock('@/api/optionalIntegration', () => ({ loadOptionalIntegration: mocks.loadIntegration }));
 vi.mock('@/configuration', () => ({
     configuration: { serverUrl: 'http://127.0.0.1:3005', currentCliVersion: '0.0.0-test' },
 }));
 vi.mock('@/ui/logger', () => ({ logger: { debug: vi.fn() } }));
 
 import { PushNotificationClient } from '@/api/pushNotifications';
+import { PushNotificationClient as LegacyPushNotificationClient } from '@/api/legacyPushNotifications';
 
 const messages = [{ to: 'ExponentPushToken[synthetic]', title: 'Ready', body: 'Example task' }];
 
 describe('push notification opt-in', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.loadIntegration.mockReturnValue(LegacyPushNotificationClient);
         vi.stubEnv('BELLOX_PUSH_NOTIFICATIONS', undefined);
         mocks.get.mockResolvedValue({ data: { tokens: [{
             id: 'token-example', token: messages[0].to, createdAt: 0, updatedAt: 0,
@@ -41,6 +44,7 @@ describe('push notification opt-in', () => {
         client.sendSessionNotification({ kind: 'done', metadata: null, data: { sessionId: 'session-example' } });
         client.sendSessionNotification({ kind: 'question', metadata: null });
         expect(mocks.expo).not.toHaveBeenCalled();
+        expect(mocks.loadIntegration).not.toHaveBeenCalled();
         expect(mocks.expo.isExpoPushToken).not.toHaveBeenCalled();
         expect(mocks.get).not.toHaveBeenCalled();
         expect(mocks.post).not.toHaveBeenCalled();
@@ -71,6 +75,9 @@ describe('push notification opt-in', () => {
         await client.sendPushNotifications(messages);
         expect(mocks.expo).toHaveBeenCalledTimes(1);
         expect(mocks.send).toHaveBeenCalledWith(messages);
+        expect(mocks.loadIntegration).toHaveBeenCalledExactlyOnceWith(
+            'BELLOX_LEGACY_PUSH_MODULE', 'PushNotificationClient',
+        );
     });
 
     it('keeps the opted-in all-devices fallback for notifications without a session', async () => {

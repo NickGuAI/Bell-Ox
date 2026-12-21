@@ -633,11 +633,11 @@
       },
       {
         "path": "packages/bellox/README.md",
-        "reason": "BellOx npm package, launcher, build, installation or test integration. Documents the bundled loopback server as the default and links the explicit endpoint override settings."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Documents the native default path and the commands that still need the service-backed server."
       },
       {
         "path": "packages/bellox/bin/bellox.mjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Routes the native default-path commands before the legacy entry loads. Bare bellox runs native setup."
       },
       {
         "path": "packages/bellox/eslint-suppressions.json",
@@ -701,7 +701,7 @@
       },
       {
         "path": "packages/bellox/package.json",
-        "reason": "BellOx npm package, launcher, build, installation or test integration. Ship the Hub watch runtime Python helper in the installed CLI."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Ship the Hub watch runtime Python helper in the installed CLI. The default package builds and prepares no server; explicit scripts do both."
       },
       {
         "path": "packages/bellox/scripts/assemble-server.cjs",
@@ -717,11 +717,15 @@
       },
       {
         "path": "packages/bellox/scripts/install-local.cjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "reason": "BellOx npm package, launcher, build, installation or test integration. Restarts a daemon only with the explicit legacy option."
       },
       {
         "path": "packages/bellox/scripts/packed-home-check.mjs",
-        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines. Checks that install and version leave the BellOx home absent, first help seeds guides, and provider help cannot discover a host account."
+        "reason": "Checks the installed BellOx package in an isolated home with filesystem guards; quotes the guard preload for the native Node option parser so Windows separators survive. Reports bounded synthetic-home log tails, command phases and timings of real PowerShell probes on native integration failures, without changing assertions or deadlines. Checks that install and version leave the BellOx home absent, first help seeds guides, and provider help cannot discover a host account. Kept as the explicit legacy check of a tarball that bundles a server."
+      },
+      {
+        "path": "packages/bellox/scripts/packed-native-check.mjs",
+        "reason": "Checks the installed server-free default package: a clean build, native modules, version and help, no server or server dependencies, and no created home."
       },
       {
         "path": "packages/bellox/scripts/prepare-server.cjs",
@@ -864,6 +868,18 @@
         "reason": "Require selected attachment origins, exact server-origin auth and no redirects for blob transfers. Requires exact BELLOX_USAGE_REPORTING=1 before restoring, enqueuing or sending usage; preserves normal session messages and historical state."
       },
       {
+        "path": "packages/bellox/src/api/legacyPushNotifications.ts",
+        "reason": "Source-only opt-in push client, built separately and loaded through BELLOX_LEGACY_PUSH_MODULE; never part of the default CLI exports."
+      },
+      {
+        "path": "packages/bellox/src/api/optionalIntegration.test.ts",
+        "reason": "Offline tests that an optional integration loads only when explicitly supplied and opted in, and that the public CLI ships no push dependency."
+      },
+      {
+        "path": "packages/bellox/src/api/optionalIntegration.ts",
+        "reason": "Loads an explicitly supplied, separately built CommonJS integration; no default package dependency or bundler entry."
+      },
+      {
         "path": "packages/bellox/src/api/pushNotifications.ts",
         "reason": "Adapts PushNotificationClient to BellOx transport policy; see docs/DATA.md for the controls present in this revision."
       },
@@ -1001,11 +1017,11 @@
       },
       {
         "path": "packages/bellox/src/backup/command.test.mjs",
-        "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions."
+        "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions. Covers draining a full pending queue before the latest snapshot."
       },
       {
         "path": "packages/bellox/src/backup/command.ts",
-        "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices."
+        "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices. Backup now drains a full pending queue before capturing the latest snapshot."
       },
       {
         "path": "packages/bellox/src/backup/driveStore.ts",
@@ -1053,7 +1069,7 @@
       },
       {
         "path": "packages/bellox/src/backup/snapshot.ts",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Exports the existing text safety guard for native role memory."
       },
       {
         "path": "packages/bellox/src/backup/store.test.mjs",
@@ -1345,7 +1361,7 @@
       },
       {
         "path": "packages/bellox/src/commands/setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal."
+        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance. Bare setup lists choices; NAME or --all explicitly selects integration checks. Preserves adapter-based gwscli setup while requiring explicit integration selection before Google checks or OAuth-client setup. Keeps integration setup help accurate beside terminal account onboarding and points account-control approval to an existing terminal. Only explicit integration setup remains here."
       },
       {
         "path": "packages/bellox/src/commands/sideChat.test.ts",
@@ -1612,6 +1628,10 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/src/index.help.test.ts",
+        "reason": "Offline tests of the top-level CLI help text."
+      },
+      {
         "path": "packages/bellox/src/index.hubWatch.test.ts",
         "reason": "Prove built Hub watch help is local and needs no provider, Python or Google startup."
       },
@@ -1625,7 +1645,7 @@
       },
       {
         "path": "packages/bellox/src/index.ts",
-        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage."
+        "reason": "BellOx executable, home isolation, process identity and user-facing command guidance; routes credentials to the encrypted Sheet handler before argument logging. BellOx executable, home isolation, process identity and command guidance; routes UWA archive before argument logging, authentication and provider dispatch. Routes `bellox memory` and lists it in the help in place of the hidden `commander` command (task point h). Routes `bellox backup` to the Drive backup handler. BellOx executable, home isolation, process identity or user-facing command guidance. Seeds missing generic guidance at normal CLI use instead of npm installation; version remains pure and explicit commander guide owns its receipt. Register hub watch before provider/authentication startup and expose its help. Routes `bellox oldblue`. Registers terminal account setup alongside explicit integration setup and documents terminal approval and pairing in top-level help. Project-manager commands, shared watcher records and offline lifecycle coverage. Plain help describes the native commands; no service setup entry or bundled server command remains."
       },
       {
         "path": "packages/bellox/src/index.version.test.ts",
@@ -1666,6 +1686,314 @@
       {
         "path": "packages/bellox/src/modules/ripgrep/index.test.ts",
         "reason": "Requires a real ripgrep version rather than accepting the unavailable mock backend; retains native search and JSON cases."
+      },
+      {
+        "path": "packages/bellox/src/native/authGoogle.test.ts",
+        "reason": "Offline tests of native Google Workspace CLI installation and sign-in with fake commands."
+      },
+      {
+        "path": "packages/bellox/src/native/authGoogle.ts",
+        "reason": "Native default path: installs Google's Workspace CLI if missing and runs its own sign-in, reusing an existing sign-in and refusing an account change."
+      },
+      {
+        "path": "packages/bellox/src/native/claude.test.ts",
+        "reason": "Offline tests of the Claude Code turn and worker runners with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/claude.ts",
+        "reason": "Native default path: runs read-only Claude Code turns from stdin, resuming only the exact saved session, and fresh one-shot workers."
+      },
+      {
+        "path": "packages/bellox/src/native/claudeProvider.test.ts",
+        "reason": "Offline tests of native provider selection and routing."
+      },
+      {
+        "path": "packages/bellox/src/native/claudeProvider.ts",
+        "reason": "Native default path: validates and selects the saved provider, Codex or Claude Code, without fallback."
+      },
+      {
+        "path": "packages/bellox/src/native/claudeWorker.test.ts",
+        "reason": "Offline tests of the direct read-only Claude Code worker route with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/codex.test.ts",
+        "reason": "Offline tests of the native Codex turn runner with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/codex.ts",
+        "reason": "Native default path: runs one read-only Codex turn from stdin and resumes only the saved thread, without the daemon or server."
+      },
+      {
+        "path": "packages/bellox/src/native/codexWorker.test.ts",
+        "reason": "Offline tests of the direct read-only Codex worker route with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/command.test.ts",
+        "reason": "Offline tests of the native setup and project-manager send handlers."
+      },
+      {
+        "path": "packages/bellox/src/native/command.ts",
+        "reason": "Native default path: setup, independent setup and project-manager send handlers that run before the legacy entry loads. Refuses the retired service setup options with a usage error."
+      },
+      {
+        "path": "packages/bellox/src/native/cowork.ts",
+        "reason": "Native default path: the Claude Cowork desktop capability record that setup reports instead of substituting another surface."
+      },
+      {
+        "path": "packages/bellox/src/native/coworkPlugin.test.ts",
+        "reason": "Offline tests of the Cowork plugin file and its local connector."
+      },
+      {
+        "path": "packages/bellox/src/native/coworkPlugin.ts",
+        "reason": "Native default path: writes the Claude Cowork plugin file for the user to add and approve, and starts its local connector."
+      },
+      {
+        "path": "packages/bellox/src/native/coworkPluginServer.ts",
+        "reason": "Native default path: the local connector that lists project managers and sends explicitly confirmed messages to saved sessions."
+      },
+      {
+        "path": "packages/bellox/src/native/coworkPluginTransport.ts",
+        "reason": "Native default path: bounded stdio transport for the local Cowork connector."
+      },
+      {
+        "path": "packages/bellox/src/native/delivery.test.ts",
+        "reason": "Offline tests of native Hub comment delivery against fake Google and provider boundaries."
+      },
+      {
+        "path": "packages/bellox/src/native/delivery.ts",
+        "reason": "Native default path: delivers allowed Hub comments to OldBlue and project managers and posts each accepted answer once, with durable receipts."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryGoogle.test.ts",
+        "reason": "Offline tests of native Hub comment author, agent-post and public-text rules."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryGoogle.ts",
+        "reason": "Native default path: reads Hub comment authors, posts and anchors from Google responses and checks replies for private text."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryPage.test.ts",
+        "reason": "Offline tests of the Projects overview link and the Project page presentation."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryPage.testSupport.ts",
+        "reason": "Docs fixture helpers for the Project page presentation tests; no I/O."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryPage.ts",
+        "reason": "Native default path: links each new Project tab from the Hub's Projects overview and gives older pages a static pointer, never replacing a user's row."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryStore.ts",
+        "reason": "Native default path: private, locked state for Hub comment routes and requests."
+      },
+      {
+        "path": "packages/bellox/src/native/deliveryTemplate.ts",
+        "reason": "Native default path: the Project page written into a new Hub tab, following the Hub template."
+      },
+      {
+        "path": "packages/bellox/src/native/desktop.test.ts",
+        "reason": "Offline tests of Codex desktop naming with a fake app server."
+      },
+      {
+        "path": "packages/bellox/src/native/desktop.ts",
+        "reason": "Native default path: names native Codex threads through the Codex app server and reports history listing without claiming desktop visibility."
+      },
+      {
+        "path": "packages/bellox/src/native/happyherdWorker.test.ts",
+        "reason": "Offline tests of the native worker lifecycle with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/happyherdWorker.ts",
+        "reason": "Native default path: worker lifecycle for the direct Codex and installed-HappyHerd routes: reservation, saved result, delivery to the same project manager and explicit acceptance."
+      },
+      {
+        "path": "packages/bellox/src/native/help.test.ts",
+        "reason": "Offline tests of the native commands' help text."
+      },
+      {
+        "path": "packages/bellox/src/native/hubRecovery.test.ts",
+        "reason": "Offline tests of Hub route recovery: only the original Hub context with a matching local PM restores a tab, and earlier answered posts are recognized without replay."
+      },
+      {
+        "path": "packages/bellox/src/native/hubRecovery.ts",
+        "reason": "Native default path: on a fresh home, restores Hub project routes only from a matching local receipt and saved PM, treats earlier marked replies as no-replay receipts, and reports a missing route instead of creating a duplicate."
+      },
+      {
+        "path": "packages/bellox/src/native/hubRecoveryIntake.test.ts",
+        "reason": "Offline tests of reused-Hub intake: a fresh Hub still answers its first comment, old replies are recorded without a provider turn, and lost or unbound routes are held without a duplicate PM."
+      },
+      {
+        "path": "packages/bellox/src/native/launcher.test.ts",
+        "reason": "Offline tests that the public launcher reaches the native commands without loading the legacy entry."
+      },
+      {
+        "path": "packages/bellox/src/native/lock.test.ts",
+        "reason": "Offline tests of native lock exclusivity, owner identity and interrupted owners."
+      },
+      {
+        "path": "packages/bellox/src/native/lock.ts",
+        "reason": "Native default path: exclusive locks for native sessions, setup, the watch pass and workers, with verifiable owner identity and guarded release."
+      },
+      {
+        "path": "packages/bellox/src/native/lockProcess.test.ts",
+        "reason": "Offline tests that exactly one concurrent reclaimer replaces a dead native lock owner and leaves the new lock intact."
+      },
+      {
+        "path": "packages/bellox/src/native/memoryBackup.test.ts",
+        "reason": "Offline tests of queued native role-memory backups."
+      },
+      {
+        "path": "packages/bellox/src/native/memoryBackup.ts",
+        "reason": "Native default path: queues OldBlue's and each project manager's role memory for the existing Drive backup without uploading."
+      },
+      {
+        "path": "packages/bellox/src/native/nativeMemoryFiles.ts",
+        "reason": "Native default path: bounded, link-refusing reads and writes for native role memory and records."
+      },
+      {
+        "path": "packages/bellox/src/native/nativeMemoryFlush.test.ts",
+        "reason": "Offline tests of the scheduled native role-memory backup flush."
+      },
+      {
+        "path": "packages/bellox/src/native/nativeMemoryOutcome.test.ts",
+        "reason": "Offline tests that native role memory records only safe activity metadata in the right role, keeps user notes and retries without duplicates."
+      },
+      {
+        "path": "packages/bellox/src/native/nativeMemoryStore.test.ts",
+        "reason": "Offline tests of native session record compatibility, validation and private permissions."
+      },
+      {
+        "path": "packages/bellox/src/native/onboarding.test.ts",
+        "reason": "Offline tests of the native OldBlue handover instructions."
+      },
+      {
+        "path": "packages/bellox/src/native/onboarding.ts",
+        "reason": "Native default path: shared OldBlue handover instructions for native setup and Projects comments."
+      },
+      {
+        "path": "packages/bellox/src/native/provider.test.ts",
+        "reason": "Offline tests of native provider runners for OldBlue and project managers."
+      },
+      {
+        "path": "packages/bellox/src/native/provider.ts",
+        "reason": "Native default path: maps each saved provider to its native turn runner."
+      },
+      {
+        "path": "packages/bellox/src/native/providerCodex.test.ts",
+        "reason": "Offline tests of persistent Codex turns through the app server with a fake process."
+      },
+      {
+        "path": "packages/bellox/src/native/providerCodex.ts",
+        "reason": "Native default path: runs persistent read-only Codex turns for OldBlue and project managers through the Codex app server."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteAgent.test.ts",
+        "reason": "Offline tests of the opted-in remote worker agent."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteAgent.ts",
+        "reason": "Native default path: runs one opted-in remote worker request on the destination machine and returns a bounded receipt."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteConfig.ts",
+        "reason": "Native default path: reads the private operator-owned remote worker configuration."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteTransport.test.ts",
+        "reason": "Offline tests of the SSH remote worker transport with fake processes."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteTransport.ts",
+        "reason": "Native default path: runs the fixed remote worker command over existing OpenSSH trust, without forwarding or credential export."
+      },
+      {
+        "path": "packages/bellox/src/native/remoteWorker.test.ts",
+        "reason": "Offline tests of the SSH worker route through start, result and accept."
+      },
+      {
+        "path": "packages/bellox/src/native/resource.test.ts",
+        "reason": "Offline tests of native CPU and memory admission."
+      },
+      {
+        "path": "packages/bellox/src/native/resource.ts",
+        "reason": "Native default path: applies the existing CPU and memory admission policy before native launches, without a daemon."
+      },
+      {
+        "path": "packages/bellox/src/native/resourceSampler.ts",
+        "reason": "Native default path: samples host CPU and memory for native admission."
+      },
+      {
+        "path": "packages/bellox/src/native/roleCommands.test.ts",
+        "reason": "Offline tests of the native role commands on saved records."
+      },
+      {
+        "path": "packages/bellox/src/native/roleCommands.ts",
+        "reason": "Native default path: oldblue status and show, and pm list and show, read saved native records without starting a provider or daemon."
+      },
+      {
+        "path": "packages/bellox/src/native/roleCommandsRouter.ts",
+        "reason": "Native default path: routes standalone native commands before the legacy CLI loads."
+      },
+      {
+        "path": "packages/bellox/src/native/roleMemory.test.ts",
+        "reason": "Offline tests of native role memory separation, bounds and recovery."
+      },
+      {
+        "path": "packages/bellox/src/native/roleMemory.ts",
+        "reason": "Native default path: creates and loads each native role's own bounded Markdown memory."
+      },
+      {
+        "path": "packages/bellox/src/native/sessions.test.ts",
+        "reason": "Offline tests of native OldBlue and project-manager session setup and desktop naming."
+      },
+      {
+        "path": "packages/bellox/src/native/sessions.ts",
+        "reason": "Native default path: creates, resumes and serializes OldBlue and project-manager sessions by their saved native thread."
+      },
+      {
+        "path": "packages/bellox/src/native/setup.test.ts",
+        "reason": "Offline tests of native setup against a fake gwscli and provider."
+      },
+      {
+        "path": "packages/bellox/src/native/setup.ts",
+        "reason": "Native default path: plain setup through Google's Workspace CLI: the BellOx Drive folder, the filled Hub and OldBlue, with recoverable pending creates."
+      },
+      {
+        "path": "packages/bellox/src/native/store.ts",
+        "reason": "Native default path: validated private session records and locks under the BellOx home."
+      },
+      {
+        "path": "packages/bellox/src/native/watch.test.ts",
+        "reason": "Offline tests of the native hub watch command and its crontab installation."
+      },
+      {
+        "path": "packages/bellox/src/native/watch.ts",
+        "reason": "Native default path: the hub watch command, as one pass or a system cron schedule, without a server or daemon."
+      },
+      {
+        "path": "packages/bellox/src/native/watchSchedule.test.ts",
+        "reason": "Offline tests of the native crontab block installation."
+      },
+      {
+        "path": "packages/bellox/src/native/watchSchedule.ts",
+        "reason": "Native default path: installs one private crontab entry per BellOx home while keeping other entries."
+      },
+      {
+        "path": "packages/bellox/src/native/watchSetup.test.ts",
+        "reason": "Offline tests that setup installs the native Hub schedule without running a pass."
+      },
+      {
+        "path": "packages/bellox/src/native/workerBinding.test.ts",
+        "reason": "Offline tests that every worker result returns to the saved PM in its saved engine, treating older records as Codex and refusing a changed PM engine."
+      },
+      {
+        "path": "packages/bellox/src/native/workerCommand.test.ts",
+        "reason": "Offline tests of the native worker command parser and routes."
+      },
+      {
+        "path": "packages/bellox/src/native/workerCommand.ts",
+        "reason": "Native default path: the worker start, result and accept commands, routed before the legacy entry loads."
       },
       {
         "path": "packages/bellox/src/persistence.test.ts",
@@ -1764,30 +2092,6 @@
         "reason": "Adds the terminal pairing client using the authenticated account catalog and existing wire schemas, daemon identity checks, expiry and retry receipts."
       },
       {
-        "path": "packages/bellox/src/terminalSetup/command.test.ts",
-        "reason": "Proves first-run ordering, selected endpoints, recovery and fresh-home account linking without a provider or app."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/command.ts",
-        "reason": "Coordinates endpoint selection, bundled local-server readiness, recovery and terminal-approved account linking using existing identity and server owners."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/dispatch.test.ts",
-        "reason": "Proves account and explicit integration routes remain separate and combined help reaches both existing handlers."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/dispatch.ts",
-        "reason": "Routes bare and account-option setup to onboarding while preserving explicit integration and tracker setup commands."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/firstRun.test.ts",
-        "reason": "Proves the steps after bare setup's account with a gwscli stand-in and a stand-in daemon: no account chosen by itself, no sign-in started, folder and Hub copied once and kept on repeat, damaged records and duplicates left in place, OldBlue only when its prerequisites are met, and the handover text kept equal to the Hub template."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/firstRun.ts",
-        "reason": "Finishes bare setup's first run after the account: the managed Drive folder, the Hub copy and OldBlue through the existing Google adapter and daemon, then prints the handover with the real links, naming each missing step instead of choosing for the user."
-      },
-      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },
@@ -1796,20 +2100,12 @@
         "reason": "Creates and restores a recoverable terminal account through the existing signed challenge and credential formats without replacing another identity."
       },
       {
-        "path": "packages/bellox/src/terminalSetup/launcher.test.ts",
-        "reason": "Invokes the public launcher with bare setup in a fresh home and proves local-server migration, readiness, signed account enrollment and credential persistence using process and HTTP stand-ins."
-      },
-      {
         "path": "packages/bellox/src/terminalSetup/routing.test.ts",
-        "reason": "Exercises built setup, Drive and terminal approval/pairing help in isolated homes and checks every guide command against top-level help using a fake provider."
+        "reason": "Checks that the built entry and the public launcher refuse the retired service setup options without changing private state, and that native and explicit integration setup keep their own help."
       },
       {
         "path": "packages/bellox/src/terminalSetup/server.test.ts",
         "reason": "Proves setup-owned server shutdown and signal-handler cleanup on success and enrollment failure with fake children and native-path fixtures."
-      },
-      {
-        "path": "packages/bellox/src/terminalSetup/workflow.test.ts",
-        "reason": "Runs the real setup and Project/session command handlers through create, send, inspect, resume and archive with synthetic server, daemon and provider fixtures."
       },
       {
         "path": "packages/bellox/src/test-setup.ts",
@@ -1880,8 +2176,12 @@
         "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
+        "path": "packages/bellox/test/runtime-package.test.mjs",
+        "reason": "Checks that the default package has no bundled server or engine preparation and that local installation restarts no daemon unless asked."
+      },
+      {
         "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests."
+        "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests. Compiles the native default-path modules."
       }
     ],
     "omittedPaths": [

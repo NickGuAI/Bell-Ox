@@ -1,7 +1,7 @@
 /** Runs bellox access through the built CLI's router with a fake gwscli on PATH; the schedule with a stand-in daemon. */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -60,10 +60,12 @@ afterEach(async () => {
 });
 
 const environment = () => ({ HOME: directory, BELLOX_HOME_DIR: home, PATH: bin, FAKE_GWSCLI_DIR: state });
-function bellox(...args: string[]) {
-  const result = spawnSync(process.execPath, [cli, 'access', ...args], { env: { ...process.env, ...environment() }, encoding: 'utf8', timeout: 30_000 });
+function runCli(...args: string[]) {
+  const result = spawnSync(process.execPath, [cli, ...args], { env: { ...process.env, ...environment() }, encoding: 'utf8', timeout: 30_000 });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, json: () => JSON.parse(result.stdout) };
 }
+
+function bellox(...args: string[]) { return runCli('access', ...args); }
 
 async function googleCalls(): Promise<string[][]> {
   const log = path.join(state, 'calls.jsonl');
@@ -75,6 +77,32 @@ async function recordHub(filled = true) {
   await mkdir(path.join(home, 'google'), { recursive: true });
   await writeFile(path.join(home, 'google', 'hub.json'), JSON.stringify({ account: owner, id: 'hub-fixture', filled }));
 }
+
+describe('standalone data commands through the bundled entry', () => {
+  it.each(['access', 'drive', 'hub', 'integration', 'tracker'])('serves %s help without legacy state', async command => {
+    const result = runCli(command, '--help');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(`bellox ${command}`);
+    expect(await readdir(home)).toEqual([]);
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(await googleCalls()).toEqual([]);
+  });
+
+  it.each([
+    { args: ['access', 'list'], code: 2, receipt: { kind: 'no-hub' } },
+    { args: ['access', 'sync', '--once'], code: 2, receipt: { kind: 'no-hub' } },
+    { args: ['drive', 'show'], code: 0, receipt: { name: 'BellOx', id: null, account: null } },
+    { args: ['hub', 'show'], code: 2, receipt: { error: 'No BellOx Hub is recorded yet.' } },
+    { args: ['tracker', 'show'], code: 1, receipt: { error: expect.stringContaining('Account-level machine control is not linked.') } },
+  ])('preserves $args receipts without legacy initialization', async ({ args, code, receipt }) => {
+    const result = runCli(...args, '--json');
+    expect(result.status, result.stderr).toBe(code);
+    expect(result.json()).toMatchObject(receipt);
+    expect(await readdir(home)).toEqual([]);
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(await googleCalls()).toEqual([]);
+  });
+});
 
 describe('bellox access', () => {
   it('names list and sync in its help, and needs a finished Hub', async () => {
@@ -88,6 +116,8 @@ describe('bellox access', () => {
     expect(bellox('sync', '--once', '--json')).toMatchObject({ status: 2 });
     expect(bellox('copy')).toMatchObject({ status: 1 });
     expect(await googleCalls()).toEqual([]);
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(existsSync(path.join(home, 'logs'))).toBe(false);
   }, 60_000);
 
   it('lists who may trigger agents from the Hub README, the list hub watch reads, and sync adds who is mentioned on that tab', async () => {
@@ -106,6 +136,8 @@ describe('bellox access', () => {
     ];
     // Each person once: a second sync adds nobody and writes nothing.
     expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner'] });
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(existsSync(path.join(home, 'logs'))).toBe(false);
     expect(await googleCalls()).toEqual([
       ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'],
       ['docs', 'update_doc', '--documentId=hub-fixture', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)],

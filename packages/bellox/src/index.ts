@@ -7,89 +7,201 @@
  */
 
 
-import chalk from 'chalk'
-import { runClaude, StartOptions } from '@/claude/runClaude'
-import { parseAgyPermissionMode, type AgyPermissionMode } from '@/agy/cliArgs'
-import { logger } from './ui/logger'
-import { readCredentials, readSettings } from './persistence'
-import { authAndSetupMachineIfNeeded } from './ui/auth'
+import type { StartOptions } from '@/claude/runClaude'
+import type { AgyPermissionMode } from '@/agy/cliArgs'
 import packageJson from '../package.json'
-import { z } from 'zod'
-import { startDaemon } from './daemon/run'
-import { createDaemonReadinessRecorder, emitDaemonReadinessFailure } from './daemon/startupReadiness'
-import { checkIfDaemonRunningAndCleanupStaleState, isDaemonRunningCurrentlyInstalledHappyHerdVersion, stopDaemon } from './daemon/controlClient'
-import { getLatestDaemonLog } from './ui/logger'
-import { killRunawayHappyHerdProcesses } from './daemon/doctor'
-import { install } from './daemon/install'
-import { uninstall } from './daemon/uninstall'
-import { ApiClient } from './api/api'
-import { runDoctorCommand, runDoctorDaemon } from './ui/doctor'
-import { listDaemonSessions, stopDaemonSession } from './daemon/controlClient'
-import { handleAuthCommand } from './commands/auth'
-import { handleConnectCommand } from './commands/connect'
-import { handleAccountsCommand } from './commands/accounts'
-import { handleCredentialsCommand } from './credentials/command'
-import { handleSandboxCommand } from './commands/sandbox'
-import { handleServerCommand } from './commands/server'
-import { spawnHappyHerdCLI } from './utils/spawnHappyHerdCLI'
-import { claudeCliPath } from './claude/claudeLocal'
-import { execFileSync } from 'node:child_process'
-import { extractNoSandboxFlag } from './utils/sandboxFlags'
-import { handleResumeCommand } from '@/resume/handleResumeCommand'
-import { ensureDaemonRunning } from './daemon/ensureDaemonRunning'
-import { handleCodexCommand } from './commands/codexCommand'
-import { sanitizeSessionEnvironment } from './daemon/sessionEnvironment'
-import { handleAutomationCommand } from './commands/automation'
-import { handleCommanderCommand } from './commands/commander'
-import { handleMemoryCommand } from './commands/memory'
-import { handleHubWatchCommand } from './commands/hubWatch'
-import { handleOldBlueCommand } from './commands/oldblue'
-import { handleMachineCommand, handleSessionCommand } from './commands/machine'
-import { handleProjectCommand } from './commands/project'
-import { handleProjectManagerCommand } from './pm/command'
-import { handleDriveCommand } from './commands/drive'
-import { handleHubCommand } from './commands/hub'
-import { handleAccessCommand } from './commands/access'
-import { handleArtifactCommand } from './artifacts/index.js'
-import { handleIntegrationCommand, handleTrackerCommand } from './commands/setup'
-import { handleSetupCommand } from './terminalSetup/dispatch'
-import { configuration } from './configuration'
-import { activateCredentialAccount } from './credentialPool/activate'
-import { handleArchiveCommand } from './archive/command'
-import { handleBackupCommand } from './backup/command.js'
-import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
+const ROOT_HELP = `BellOx - persistent agents in your own tools
+
+Usage:
+  bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
+  bellox <command> --help
+  bellox --version
+
+Default journey:
+  setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> scheduled Hub checks
+  Projects comment -> OldBlue -> project tab + PM -> replies in the same thread
+
+Plain setup installs Google's Workspace CLI if needed, runs or reuses its sign-in,
+creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check.
+It needs Linux/macOS with cron and a signed-in Codex or Claude Code CLI. No BellOx
+account, bundled server, daemon or second terminal is required. Existing Google
+accounts and session engines are never switched by setup.
+
+Native commands:
+  bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH]
+                           Prepare sessions only, without Google, Hub or schedule
+  bellox oldblue status    Show the saved OldBlue (show is an alias)
+  bellox pm list          List saved native project managers
+  bellox pm show ID       Show a saved native PM
+  bellox pm send --project ID [--json] < message.txt
+                           Resume that PM; read up to 1 MiB from stdin
+  bellox hub watch        Install the minute-by-minute Hub check
+  bellox hub watch --once  Process allowed comments and queued memory backups now
+  bellox worker           Start, deliver a result to its PM, then explicitly accept
+                           --via codex|claude: direct, read-only workers
+                           --via happyherd: your installed HappyHerd; --provider on start
+                           --via ssh: opted-in remote Codex agent; --target required
+  bellox cowork serve     Local connector started by Cowork after approval
+
+Provider and consent limits:
+  Native OldBlue/PMs use Codex by default or --provider claude (Claude Code).
+  Saved sessions keep their engine; new PMs inherit OldBlue's unless selected.
+  Native roles and direct workers are read-only. Hub-started workers inherit
+  their PM's engine (Codex or Claude Code).
+  Only authors allowed in the Hub README trigger work; agent posts are ignored.
+  Setup writes cowork/bellox.plugin.zip in the BellOx home for manual import and
+  approval in Cowork. Every send needs explicit consent and resumes a saved
+  session; the connector never creates sessions. Claude Code is not Cowork.
+  Codex thread names/history are registered; desktop visibility is unverified.
+  Same-session concurrent commands return busy; retry after the active turn ends.
+
+Data and integrations (each command has its own setup and access requirements):
+  bellox drive            Show or create the BellOx Google Drive folder
+  bellox hub              Show or ensure the Hub; use hub watch for native comments
+  bellox access           Show allowed Hub authors; sync --once refreshes access
+  bellox artifact         Publish Vercel previews and read their comments
+  bellox memory           Read and maintain OldBlue/PM role memory
+  bellox backup           Back up, archive, list and restore; now drains the queue
+  bellox credentials      Manage encrypted Google Sheet credentials
+  bellox archive          Search/contribute to an archive; public reads separately
+  bellox integration      Show integration state on this machine
+  bellox tracker          Show the selected task tracker
+  bellox setup google-workspace|github|ticktick
+                           Explicit integration setup
+
+Local records use BELLOX_HOME_DIR (default ~/.bellox).
+`;
+
+
+// Alias-based commands belong to pkgroll's bundled entry, never to the native
+// module graph emitted by tsconfig.modules.json. Dispatch still precedes all
+// legacy initialization, so data-only work cannot load provider/config state.
+async function handleDataCommand(args: string[]): Promise<number | undefined> {
+  if (['drive', 'hub', 'access', 'integration', 'tracker'].includes(args[0] ?? '')) {
+    try {
+      const options = args.slice(1);
+      if (args[0] === 'access') {
+        const { handleAccessCommand } = await import('./commands/access.js');
+        return await handleAccessCommand(options);
+      }
+      if (args[0] === 'hub') {
+        const { handleHubCommand } = await import('./commands/hub.js');
+        return await handleHubCommand(options);
+      }
+      if (args[0] === 'drive') {
+        const { handleDriveCommand } = await import('./commands/drive.js');
+        await handleDriveCommand(options);
+      } else {
+        const { handleIntegrationCommand, handleTrackerCommand } = await import('./commands/setup.js');
+        await (args[0] === 'integration' ? handleIntegrationCommand : handleTrackerCommand)(options);
+      }
+      return Number(process.exitCode ?? 0);
+    } catch (error) {
+      const { default: chalk } = await import('chalk');
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
+      return 1;
+    }
+  }
+  return undefined;
+}
 
 (async () => {
-  const args = process.argv.slice(2)
+  const args = process.argv.length > 2 ? process.argv.slice(2) : ['setup']
 
-  if (args[0] === 'hub' && args[1] === 'watch') {
-    process.exitCode = await handleHubWatchCommand(args.slice(2));
-    return;
-  }
-
-  // Credential arguments must never reach the general CLI argument logger.
-  if (args[0] === 'credentials') {
-    process.exitCode = await handleCredentialsCommand(args.slice(1));
-    return;
-  }
-
-  // Top-level version is a BellOx CLI query, not a Claude passthrough. Return
-  // before authentication, daemon startup, or any provider launch.
+  // Keep standalone routes ahead of every legacy import, including configuration
+  // and its filesystem initialization. Never log prompts, credentials or argv.
   if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
-    console.log(`bellox version: ${configuration.currentCliVersion}`)
+    console.log(`bellox version: ${packageJson.version}`)
+    return
+  }
+  if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0])) {
+    console.log(ROOT_HELP)
+    return
+  }
+  // Removed commands must stop before configuration, authentication or runtime
+  // imports; they must never fall through to the provider launcher.
+  if (args[0] === 'server' || /^--(?:legacy|server|recovery-file|link-account)(?:=|$)/.test(args[0])) {
+    const error = 'Bundled server startup and service setup options have been retired. Use bellox setup for native setup.'
+    if (args.includes('--json')) console.log(JSON.stringify({ error, code: 'usage' }))
+    else console.error(error)
+    process.exitCode = 2
+    return
+  }
+  if (args[0] === 'setup') {
+    const { getSetupRoute, handleNativeSetup, handleIndependentCommand } = await import('./native/command.js')
+    const route = getSetupRoute(args)
+    if (route === 'integration') {
+      try {
+        const { handleSetupCommand } = await import('./commands/setup')
+        await handleSetupCommand(args.slice(1))
+      } catch {
+        console.error('Integration setup failed. Run bellox setup google-workspace|github|ticktick --help.')
+        process.exitCode = 1
+      }
+    } else {
+      process.exitCode = await (route === 'independent' ? handleIndependentCommand : handleNativeSetup)(args)
+    }
+    return
+  }
+  if (args[0] === 'pm' && args[1] === 'send') {
+    const { handleIndependentCommand } = await import('./native/command.js')
+    process.exitCode = await handleIndependentCommand(args)
+    return
+  }
+  const { handleStandaloneCommand } = await import('./native/roleCommandsRouter.js')
+  const standalone = await handleStandaloneCommand(args)
+  if (standalone !== undefined) {
+    process.exitCode = standalone
     return
   }
 
-  // Archive queries and payload paths can be private. Handle them before argv
-  // logging, account authentication, daemon startup or provider dispatch.
-  if (args[0] === 'archive') {
-    process.exitCode = await handleArchiveCommand(args.slice(1))
+  const data = await handleDataCommand(args)
+  if (data !== undefined) {
+    process.exitCode = data
     return
   }
+
+  const { default: chalk } = await import('chalk')
+  const { runClaude } = await import('@/claude/runClaude')
+  const { parseAgyPermissionMode } = await import('@/agy/cliArgs')
+  const { logger } = await import('./ui/logger')
+  const { readSettings } = await import('./persistence')
+  const { authAndSetupMachineIfNeeded } = await import('./ui/auth')
+  const { z } = await import('zod')
+  const { startDaemon } = await import('./daemon/run')
+  const { createDaemonReadinessRecorder, emitDaemonReadinessFailure } = await import('./daemon/startupReadiness')
+  const { checkIfDaemonRunningAndCleanupStaleState, stopDaemon } = await import('./daemon/controlClient')
+  const { getLatestDaemonLog } = await import('./ui/logger')
+  const { killRunawayHappyHerdProcesses } = await import('./daemon/doctor')
+  const { install } = await import('./daemon/install')
+  const { uninstall } = await import('./daemon/uninstall')
+  const { runDoctorCommand, runDoctorDaemon } = await import('./ui/doctor')
+  const { listDaemonSessions, stopDaemonSession } = await import('./daemon/controlClient')
+  const { handleAuthCommand } = await import('./commands/auth')
+  const { handleConnectCommand } = await import('./commands/connect')
+  const { handleAccountsCommand } = await import('./commands/accounts')
+  const { handleSandboxCommand } = await import('./commands/sandbox')
+  const { spawnHappyHerdCLI } = await import('./utils/spawnHappyHerdCLI')
+  const { claudeCliPath } = await import('./claude/claudeLocal')
+  const { execFileSync } = await import('node:child_process')
+  const { extractNoSandboxFlag } = await import('./utils/sandboxFlags')
+  const { handleResumeCommand } = await import('@/resume/handleResumeCommand')
+  const { ensureDaemonRunning } = await import('./daemon/ensureDaemonRunning')
+  const { handleCodexCommand } = await import('./commands/codexCommand')
+  const { sanitizeSessionEnvironment } = await import('./daemon/sessionEnvironment')
+  const { handleAutomationCommand } = await import('./commands/automation')
+  const { handleCommanderCommand } = await import('./commands/commander')
+  const { handleOldBlueCommand } = await import('./commands/oldblue')
+  const { handleMachineCommand, handleSessionCommand } = await import('./commands/machine')
+  const { handleProjectCommand } = await import('./commands/project')
+  const { handleProjectManagerCommand } = await import('./pm/command')
+  const { configuration } = await import('./configuration')
+  const { activateCredentialAccount } = await import('./credentialPool/activate')
+  const { ensureSharedKnowledge } = await import('./agentContext/sharedKnowledge')
 
   // Installation prepares package files only. Seed user-owned guidance on
-  // first CLI use, preserving the side-effect-free version probe above.
+  // first CLI use, preserving the side-effect-free help and version probes above.
   // The explicit guide command owns its creation receipt (and help behavior).
   if (!(args[0] === 'commander' && args[1] === 'guide')) {
     await ensureSharedKnowledge(configuration.happyHomeDir)
@@ -97,7 +209,7 @@ import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
   // If --version is passed - do not log, its likely daemon inquiring about our version
   if (!args.includes('--version')) {
-    logger.debug('Starting BellOx CLI with args: ', process.argv)
+    logger.debug('Starting BellOx CLI')
   }
 
   // Check if first argument is a subcommand
@@ -206,56 +318,17 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'oldblue') {
     process.exitCode = await handleOldBlueCommand(args.slice(1));
     return;
-  } else if (subcommand === 'memory') {
-    try {
-      process.exitCode = await handleMemoryCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
-      process.exit(1)
-    }
-    return;
-  } else if (subcommand === 'drive') {
-    try {
-      await handleDriveCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'hub') {
-    try {
-      process.exitCode = await handleHubCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'access') {
-    try {
-      process.exitCode = await handleAccessCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'artifact') {
-    process.exitCode = await handleArtifactCommand(args.slice(1));
-    return;
-  } else if (subcommand === 'setup' || subcommand === 'integration' || subcommand === 'tracker') {
-    try {
-      if (subcommand === 'setup') await handleSetupCommand(args.slice(1));
-      else if (subcommand === 'integration') await handleIntegrationCommand(args.slice(1));
-      else await handleTrackerCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'backup') {
-    process.exitCode = await handleBackupCommand(args.slice(1));
-    return;
   } else if (subcommand === 'pm') {
-    process.exitCode = await handleProjectManagerCommand(args.slice(1));
+    // The standalone router owns native list/show. --legacy preserves explicit
+    // access to the existing service-backed PM records and inspection.
+    const separator = args.indexOf('--');
+    const legacyFlags = args.flatMap((arg, i) => arg === '--legacy' && (separator < 0 || i < separator) ? [i] : []);
+    if (legacyFlags.length > 1) {
+      console.error('Use --legacy only once.');
+      process.exitCode = 2;
+      return;
+    }
+    process.exitCode = await handleProjectManagerCommand(args.slice(1).filter((_, i) => !legacyFlags.includes(i + 1)));
     return;
   } else if (subcommand === 'machine' || subcommand === 'session' || subcommand === 'project') {
     try {
@@ -266,17 +339,6 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       } else {
         await handleSessionCommand(args.slice(1));
       }
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
-      if (process.env.DEBUG) {
-        console.error(error)
-      }
-      process.exit(1)
-    }
-    return;
-  } else if (subcommand === 'server') {
-    try {
-      await handleServerCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       if (process.env.DEBUG) {
@@ -345,7 +407,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
         if (existsSync(configPath)) {
           try {
             config = JSON.parse(readFileSync(configPath, 'utf-8'));
-          } catch (error) {
+          } catch {
             // Ignore parse errors, start fresh
             config = {};
           }
@@ -385,7 +447,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
               const config = JSON.parse(readFileSync(configPath, 'utf-8'));
               model = config.model || config.GEMINI_MODEL || null;
               if (model) break;
-            } catch (error) {
+            } catch {
               // Ignore parse errors
             }
           }
@@ -638,7 +700,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
           console.log('Active sessions:')
           console.log(JSON.stringify(sessions, null, 2))
         }
-      } catch (error) {
+      } catch {
         console.log('No daemon running')
       }
       return
@@ -653,7 +715,7 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       try {
         const success = await stopDaemonSession(sessionId)
         console.log(success ? 'Session stopped' : 'Failed to stop session')
-      } catch (error) {
+      } catch {
         console.log('No daemon running')
       }
       return
@@ -737,12 +799,10 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
 `)
     }
     return;
-  } else {
-
-    // If the first argument is claude, remove it
-    if (args.length > 0 && args[0] === 'claude') {
-      args.shift()
-    }
+  } else if (subcommand === 'claude') {
+    // Provider launches require an explicit command; unknown arguments cannot
+    // silently start authentication or the service runtime.
+    args.shift()
 
     // Parse command line arguments for main command
     const options: StartOptions = {}
@@ -836,89 +896,15 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
 
     // Show help
     if (showHelp) {
-      console.log(`
-${chalk.bold('bellox')} - Claude Code On the Go
+      console.log(ROOT_HELP)
+      console.log(chalk.bold.cyan('Claude Code options (from claude --help):'))
 
-${chalk.bold('Usage:')}
-  bellox [options]         Start Claude with mobile control
-  bellox auth              Manage authentication
-  bellox machine           Discover account machines
-  bellox project           List existing account Projects
-  bellox pm                Create, list, show or remove a Project's manager
-  bellox drive             Show or create BellOx's folder in Google Drive
-  bellox hub               Copy your Hub into that folder once, and show its link
-  bellox access            Show and update who may give agents work in the Hub
-  bellox artifact          Publish HTML as Vercel previews and read their comments
-  bellox setup             Create or restore an account; connect optional integrations
-  bellox integration       Show each integration's state on this machine
-  bellox tracker           Show the task tracker chosen on this machine
-  bellox backup            Back up memory and records; archive finished work; list and restore snapshots
-  bellox session           Create, inspect, send to, and manage sessions/side chats
-  bellox resume            Resume a previous BellOx session by BellOx session ID
-  bellox codex             Start Codex mode
-  bellox gemini            Start Gemini mode (ACP) [deprecated — use agy]
-  bellox agy               Start agy (Antigravity CLI) mode
-  bellox grok              Start GrokBuild through ACP
-  bellox dsh               Start dsh through ACP
-  bellox acp               Start a generic ACP-compatible agent
-  bellox oldblue           Make sure OldBlue, this account's assistant session, runs
-  bellox memory            Show and keep what OldBlue and project managers remember
-  bellox hub watch         Relay allowed Hub comments and schedule the watcher
-  bellox automation        Manage machine-local schedules and runs
-  bellox server            Run a local sync server and web app
-  bellox connect           Connect provider tokens or named local accounts
-  bellox accounts          List, select, or remove named provider accounts
-  bellox credentials       Add, remove, list or use encrypted Google Sheet credentials
-  bellox archive           Search and contribute to a private agent archive; public reads separately
-  bellox sandbox           Configure and manage OS-level sandboxing
-  bellox notify            Send push notification
-  bellox daemon            Manage background service that allows
-                            to spawn new sessions away from your computer
-  bellox doctor            System diagnostics & troubleshooting
-
-${chalk.bold('Examples:')}
-  bellox                    Start session
-  bellox resume cmmij8      Resume a previous session by BellOx session ID
-  bellox --yolo             Start with bypassing permissions
-                                Shortcut for --dangerously-skip-permissions
-  bellox --chrome           Enable Chrome browser access for this session
-  bellox --no-chrome        Disable Chrome even if default is on
-  bellox --no-sandbox       Disable the sandbox for this session
-  bellox --js-runtime bun   Use bun instead of node to spawn Claude Code
-  bellox --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
-                           Use a custom API endpoint (e.g., claude-code-router)
-  bellox acp gemini         Start Gemini via generic ACP runner
-  bellox grok               Start GrokBuild with its fixed ACP stdio command
-  bellox dsh                Start dsh with its fixed ACP profile
-  bellox acp -- opencode --acp
-                           Start a custom ACP command
-  bellox acp opencode --verbose
-                           Print raw ACP backend/envelope events
-  bellox auth login --force Authenticate
-  bellox setup             Start the bundled server and create an account
-  bellox machine auth login Request account control from an existing terminal
-  bellox machine auth approve PUBLIC_KEY
-  bellox machine pair check CODE --json
-  bellox machine pair confirm CODE --machine ID --host HOST --request-id ID --json
-  bellox machine list --json
-  bellox session create --machine workstation --path /srv/project --provider codex --json
-  bellox doctor             Run diagnostics
-
-${chalk.bold('BellOx supports ALL Claude options!')}
-  Use any Claude flag with bellox as you would with claude. Our favorite:
-
-  bellox --resume
-
-${chalk.gray('─'.repeat(60))}
-${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
-`)
-      
       // Run the maintained Node launcher directly so Windows never asks the OS
       // to execute an npm .cmd shim through execFileSync.
       try {
         const claudeHelp = execFileSync(process.execPath, [claudeCliPath, '--help'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
         console.log(claudeHelp)
-      } catch (e) {
+      } catch {
         console.log(chalk.yellow('Could not retrieve claude help. Make sure claude is installed.'))
       }
       
@@ -946,6 +932,9 @@ ${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
       }
       process.exit(1)
     }
+  } else {
+    console.error('Unknown command. Run bellox --help for supported commands.')
+    process.exitCode = 2
   }
 })();
 
@@ -954,6 +943,9 @@ ${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
  * Handle notification command
  */
 async function handleNotifyCommand(args: string[]): Promise<void> {
+  const { default: chalk } = await import('chalk')
+  const { readCredentials } = await import('./persistence')
+  const { ApiClient } = await import('./api/api')
   let message = ''
   let title = ''
   let showHelp = false

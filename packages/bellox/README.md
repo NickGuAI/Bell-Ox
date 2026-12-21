@@ -1,44 +1,135 @@
 # BellOx
 
 ```text
-bellox             → start a Claude session; bellox codex, agy, grok, dsh or acp for other agents
-bellox session     → create, send to, inspect and resume sessions and side chats
-bellox daemon      → background service that starts and tracks sessions
-bellox server      → local sync server, API only, data in ~/.bellox/server-data
-bellox doctor      → configuration, sign-in and process diagnostics
-bellox --help      → every command
+bellox               → the same as bellox setup
+bellox setup         → Google sign-in, BellOx Drive folder, your Hub, OldBlue, a one-minute Hub check
+bellox hub watch     → install that check if it is missing, or run one pass now with --once
+bellox pm send       → send a message on stdin to a project manager's saved session
+bellox worker        → start a worker for a PM, give its result to that PM, accept it
+bellox cowork serve  → the local connector that Claude Cowork starts once you approve it
+bellox --help        → every command
 ```
 
-The BellOx command line tool is HappyHerd's runtime, imported unchanged from
-one pinned commit and then given its own name, executable and home folder.
-[docs/PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
-says what was imported and how to verify it.
+BellOx runs OldBlue, one project manager (PM) per Project and short-lived
+workers as sessions of the Codex or Claude Code command line tool on your
+machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
+no BellOx account, server or daemon.
 
-- **Home folder.** `~/.bellox`, or the folder in `BELLOX_HOME_DIR`. BellOx never
-  reads, adopts or migrates `~/.happyherd` or older homes.
-- **Service defaults.** Sign-in and sync default to `http://127.0.0.1:3005`.
-  `bellox server` runs the sync server on this machine. An explicitly selected
-  server or web authentication URL takes precedence; see
-  [endpoint settings](../../docs/DATA.md#endpoint-defaults).
-- **Pre-release.** Only install a published package when a release in the
-  [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links to it.
+**Pre-release candidate.** The CLI has been built, unit-tested and packed;
+target acceptance is in progress. The complete real-user journey and desktop
+integration are not yet proved. Public installation awaits a package linked
+from a release in the [BellOx repository](https://github.com/NickGuAI/Bell-Ox).
 
-It requires Node.js 20 or later.
+Use Node.js 24 (recommended). Linux requires Node.js 20.8 or later; macOS
+supports Node.js 20 or later. You need cron for the Hub check and Codex
+installed and signed in. Windows is not supported. Claude Code can run
+OldBlue and the PMs instead (`--provider claude`); workers started from Hub
+comments use their PM's engine.
 
-Once a release in this repository links its npm package, install with:
+## First run
+
+After a release links the public package:
 
 ```sh
 npm install --global bellox --foreground-scripts
+bellox setup
 ```
 
-Use `--foreground-scripts` from the first install. It makes npm share install
-scripts' output with your terminal, including engine-download errors and the
-recovery command. Without it, Windows npm can show only a debug-log path when
-installation fails. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+```text
+bellox setup
+ ├─ Google's Workspace CLI   installed if missing; its browser sign-in runs here, or yours is reused
+ ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
+ ├─ OldBlue                  one persistent session: Codex, or Claude Code with --provider claude
+ ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
+ └─ crontab                  one block that runs bellox hub watch --once every minute
+```
 
-The local server needs a native Prisma engine. Preparation retries three times;
-if the engine remains unavailable, installation fails. Restore network/proxy
-access to `binaries.prisma.sh` or your configured `PRISMA_ENGINES_MIRROR`, then
-repeat your original install command with `--foreground-scripts`, keeping the
-same version or tarball and any `--prefix` option. Do not rely on running
-`bellox` to diagnose a failed install: npm may have removed its command.
+Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
+
+- Running setup again reuses everything it made. It never switches the saved Google account.
+- `--account EMAIL` pins the Google account.
+- `--credentials FILE` gives Google's CLI an OAuth client file, if it asks for one.
+- `--provider codex|claude` sets the engine of a new OldBlue. An existing OldBlue keeps its engine, and setup refuses another one.
+- `--json` prints one JSON result.
+
+The package contains no server and the install prepares none. Its install
+script only unpacks the bundled tools; `--foreground-scripts` shows that output
+in your terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+
+## Hub comments
+
+```text
+comment on Projects      → OldBlue → an answer, or a new Project with its PM and its own tab
+comment on a Project tab → its PM  → an answer, or one read-only worker → PM review → accept
+                                     → one reply in the same thread
+```
+
+- Only names in the README's **Who may trigger agents** list trigger work. By default that is only you. Agents' replies never trigger work.
+- Each pass checks the list, the thread and the route again before every step.
+- Each pass also adds people mentioned with @ on the README tab to the list, and uploads memory backups that are waiting in the queue.
+- An action with an unknown outcome is kept for you to inspect and is never repeated automatically. For an unconfirmed reply, inspect the original thread before requesting a new attempt.
+- Recovery holds apply to the affected thread or Project; unrelated work continues. Ordinary notes and unassigned tabs are ignored. Restore missing routes from trusted local backups; do not recreate an old PM.
+- Native locks recover only when BellOx can prove the previous owner is gone. Never delete a live or uncertain lock or clear pending records to force a retry. Linux uses an abstract UNIX socket guard; macOS uses a fixed local TCP guard.
+- `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
+- To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
+
+[HUB-WATCH.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/HUB-WATCH.md)
+covers routing, the state files and recovery.
+
+## Project managers from the terminal
+
+```sh
+bellox setup --independent --project example --path /absolute/workspace
+bellox pm send --project example --json < message.txt
+```
+
+- `--independent` creates or reuses OldBlue and, with `--project`, that Project's PM in the given folder. It uses no Google account and makes no Hub or schedule. This PM gets a Hub tab when a Projects comment names its project ID.
+- A new PM uses OldBlue's engine unless you pass `--provider`.
+- `pm send` reads up to 1 MiB from stdin and resumes the PM's saved session.
+- A command on a session that is busy returns `busy`. Retry after the running command finishes.
+- `bellox pm list`, `bellox pm show example`, `bellox oldblue status` and `bellox oldblue show` read the saved records only. They start no provider and read no conversation.
+- Records stay under `BELLOX_HOME_DIR`, by default `~/.bellox`. BellOx never reads or changes `~/.happyherd`.
+
+## Workers
+
+```text
+         ┌→ --via codex | --via claude     a new Codex or Claude Code session: read-only, one run ─┐
+PM start ┼→ --via happyherd --provider X   a session in your installed HappyHerd                  ├→ result → same PM → accept
+         └→ --via ssh --target ID          an opted-in agent on another machine ──────────────────┘
+```
+
+```sh
+bellox worker start  --via codex --project example --task task-001 --json < brief.txt
+bellox worker result --via codex --project example --task task-001 --json
+bellox worker accept --via codex --project example --task task-001 --json
+```
+
+- `start` reads a brief of up to 64 KiB from stdin. The worker uses the PM's saved folder.
+- A start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`.
+- `result` gives the worker's saved result to the same PM, in that PM's own engine, and prints the PM's answer. If the PM is busy, retry.
+- `accept` is your explicit approval, given after `result`.
+- Use the same task ID and route for all three commands and for every retry. No route falls back to another.
+
+| Route | What runs | Notes |
+| --- | --- | --- |
+| `--via codex` | A new Codex session, read-only, for one run | Takes no `--provider`. The JSON `sessionId` is the Codex thread ID. |
+| `--via claude` | A new Claude Code session, read-only, for one run | Takes no `--provider`. A task cannot switch to another route. |
+| `--via happyherd --provider ENGINE` | A session of your installed HappyHerd | `--provider` on `start` only. `accept` archives that session. The session must be allowed to write its result under the BellOx home. Archiving needs HappyHerd's account control. |
+| `--via ssh --target ID` | One run of an existing Codex agent on another machine that opted in | Both machines name each other in a private `native/remote.json`. OpenSSH uses your existing keys and known hosts. A comment or brief cannot choose a machine. |
+
+`bellox worker --help` shows the `native/remote.json` format.
+
+## Desktop apps
+
+- **Codex.** BellOx names the Codex threads `OldBlue` and `PM: <project>` through Codex's app server. Setup's JSON result shows whether Codex's default history listed OldBlue's thread. Whether the Codex desktop app shows these threads is not verified.
+- **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. Setup writes the plugin file, `cowork/bellox.plugin.zip` in the BellOx home, and prints its location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
+- **Claude Code** is the separate engine that `--provider claude` selects; it is not Cowork.
+
+## HappyHerd runtime commands
+
+`bellox session`, `daemon`, `machine`, `auth`, `project`, `automation`,
+`oldblue ensure` and `pm create|remove` come from HappyHerd's runtime. They stay
+callable but are not part of setup, and need a HappyHerd sync server that you
+run yourself; BellOx neither ships nor starts one.
+[PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
+says what was imported from HappyHerd and how to verify it.

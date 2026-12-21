@@ -1,98 +1,123 @@
 # Hub comment replies
 
-`bellox hub watch --once --json` runs one pass: read the Hub, send allowed
-comments to the project manager assigned to each tab, and post completed
-answers in the original threads. Use `bellox hub watch --json` to ensure one
-automation that repeats that pass every minute. Manage it with the existing
-`bellox automation` commands; its tag is `bellox-hub-watch`.
+```text
+cron, every minute → bellox hub watch --once → read the Hub and its comments → check each author
+   ├─ Projects tab    → OldBlue → an answer, or a new Project: its PM, a private folder, its own tab
+   └─ a Project's tab → its PM  → an answer, or one read-only worker → PM review → accept
+                      → one reply in the original thread, marked as an agent's reply
+```
 
-If the shared Hub reader returns no record or `filled: false`, the command
-reports "No Hub yet" with `skipped: "no-hub"` and exits successfully. It reads
-no authors or PM roster, makes no Google/session calls and creates no schedule.
-Existing reply journals stay untouched, ready to resume once the Hub is complete.
-The notice also goes to stderr so an existing automation keeps it in its history.
+`bellox hub watch` sends Hub comments to OldBlue and the project managers (PMs)
+and posts their accepted answers. It runs the sessions directly in Codex or
+Claude Code; no BellOx server, daemon or long-running process is involved.
+The candidate has been built, unit-tested and packed; target acceptance is in
+progress. The complete real-user journey and desktop integration are not yet
+proved. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later,
+and macOS is supported with Node.js 20 or later.
 
-The watcher uses the saved Hub, the README's allowed-author display names and
-the registered project managers. Its first pass includes existing open
-comments that it has not processed before. Resolved threads and deleted posts
-are ignored. A denied author produces an `ignored` entry containing the thread
-and post IDs plus `author-not-allowed`; their text never reaches a session.
-These audit entries also go to stderr, which automation history retains.
-Display names follow the existing Hub policy and are not unique account IDs.
+## Schedule
 
-Every agent comment and reply begins at character 0 with `<role-name>-agent: `.
-Role labels contain letters, numbers, underscores, dots and dashes, with dashes
-between words: `Project-A-PM-agent: ` or `OldBlue-agent: `. Hub watch derives
-the PM label from the saved `projectName` and adds it when the answer has no
-marker. A leading marker suppresses re-dispatch. A human sentence mentioning
-`-agent` or `Please explain OldBlue-agent: in the output` still reaches the PM.
-Markers never authorize an author: the allowed-author check still runs first.
-The known legacy `<Project> PM:` and `OldBlue:` labels and trailing reply
-journal markers remain recognized.
+- `bellox setup` installs the schedule after your Hub and OldBlue are ready. If that step fails, setup still prints the Hub link, reports the scheduler error and exits 1; fix cron, then run `bellox hub watch`.
+- `bellox hub watch` installs it on its own if it is missing. `bellox hub watch --once` runs one pass now. `--json` prints the result as JSON.
+- The schedule is one block in your user's crontab, on Linux or macOS. Windows is not supported: there, setup stops when it reaches this step.
+- The block runs from a line `# bellox-native-watch:` plus the encoded BellOx home to the same line ending in `:end`. Its entry starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR` set, and appends each pass's JSON result to `native/docs-watch.log` in the BellOx home. The block then restores the crontab's earlier `HOME` and `SHELL` settings.
+- Other crontab entries are kept unchanged. A BellOx home has at most one block. Running setup or `bellox hub watch` again refreshes only that BellOx-owned block in place, for example after Node, BellOx or `PATH` moved.
+- Relative or empty `PATH` entries are left out of the job. A `PATH` with control characters or `%` stops with `scheduler-path`.
+- Before installing, BellOx checks that the Hub is finished, OldBlue exists and the Hub's author list can be read. It stops with `setup-required` or `access-failed` otherwise.
+- An incomplete, duplicated or edited block, or an untagged watcher line for the same home, stops installation with `scheduler-mismatch` and is left unchanged. Repair it with `crontab -e`, then run `bellox hub watch`.
+- Each pass also uploads memory backups already waiting in the queue, even when there are no new comments.
+- **To stop the schedule,** delete the block, from its first line to its `:end` line, with `crontab -e`.
 
-Each allowed post gets a stable session message ID. The prompt asks the manager
-to return its answer in a request-specific `bellox-hub-reply` envelope and to
-let the watcher post it. Only a complete matching envelope in visible root
-assistant text after that message is eligible. Tool output, thinking and
-subagent output cannot become a reply. Answers not yet visible in the most
-recent 100 messages stay pending. The manager is asked for at most 1900
-characters; a longer answer stays pending with `answer-too-long`, without
-truncation. A later concise matching answer can finish it.
+## Who triggers work
 
-A private journal under the BellOx home's `hub/watch/` remembers each request
-and reply. Repeated passes reuse the same session message ID and never repost
-a completed request. If a Google response is lost, the next pass looks for
-the reply's trailing `[bellox-hub:…:1]` marker in the actual thread before
-trying again. Recovery requires an undeleted reply with a nonblank post ID,
-the exact marker on its own final line, and Google's `author.me: true` with
-no anonymous author. The posting account need not be allowed to trigger agents.
-A display-name match or another user's copy of the marker cannot acknowledge
-the write; missing or malformed receipt fields cannot either. Google provides
-this account-relative flag in [PostAuthor](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#PostAuthor).
-Keep those markers and the journal. Pending records temporarily
-hold the allowed comment prompt and answer; completion or cancellation removes
-that text. The directory uses mode 0700 and its files mode 0600.
+- A comment triggers work only when its author's display name is in the README's **Who may trigger agents** list. By default the list holds only you.
+- The author must not be anonymous. The thread must be open, and its anchor must sit on exactly one tab: the Projects tab or a Project's tab. Other comments are skipped. Ordinary notes and unassigned tabs create no requests or recovery errors; a page with a project identity or prior local binding still needs a trusted route.
+- Agents' posts never trigger work: text that begins with `OldBlue:`, `<name> PM:` or `<label>-agent:`, or ends with a `[bellox-native:…]` marker.
+- **A display name is not a verified identity.** The Doc's sharing decides who can comment, and its edit access decides who can change the list.
+- The list is read on every pass. Each pass first adds people mentioned with @ on the README tab, once each, as `bellox access sync` does.
 
-Each pass rechecks the allowed list, thread state and PM route. Removed authors
-or deleted/resolved requests are cancelled. A changed PM route stays pending
-with `project-manager-changed`, rather than delivering an answer to another
-session. Errors are reported in `errors` and make the command exit 1; ordinary
-pending answers exit 0. The next scheduled pass resumes pending work. A lock
-prevents simultaneous passes and duplicate schedule creation.
+## Routing
 
-This command reuses the shipped Python watcher on Linux and macOS and requires
-Python 3.9 or newer (`python3`, or the executable named by `BELLOX_PYTHON`).
+- **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. If the Project ID names a PM registered on this machine with `bellox setup --independent --project ID --path ABSOLUTE_PATH`, BellOx attaches that PM, with its engine, conversation and folder. Otherwise it creates the PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose or replace a folder, and a Project with a route reuses its PM. A name that matches more than one saved Project gets a reply asking for the exact ID. Later posts in the same Projects thread go to that PM.
+- **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only worker in the PM's engine. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused result gets no completion answer and no automatic rework; BellOx posts a failure notice when it can safely do so.
+- A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments use their PM's engine.
+- A worker's result goes back to the PM that briefed it, in that PM's saved engine; a PM whose saved engine changed is refused. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
+- Agents receive comments as data, with the thread's earlier allowed comments as context. They are told not to use tools, post or change access, and their sessions are read-only.
+- A PM created with `bellox setup --independent` gets a Hub tab only when a Projects comment names its exact project ID.
+- A worker run may take up to 30 minutes, a limit separate from the roles' own turns. A worker that stops without a usable result is neither restarted nor delivered to the PM.
 
-## Shared reader boundary
+## Replies and recovery
 
-The Hub, access and PM owners supply their shared readers. The watch adapter
-consumes them directly, without another reader or writer of their files or a
-child CLI invocation for access lookup:
+- A reply starts with `OldBlue-agent:` or `<project-id>-PM-agent:` and ends with a `[bellox-native:<request-id>]` marker on its own line.
+- A reply containing a local path, a local address, or text that looks like a key, token or password is not posted (`private-output`).
+- Before each step and before posting, BellOx checks again that the comment is unchanged, open, on the same tab and by an allowed author, and that the Project's route and PM are the same.
+- Each step is saved before it starts. Creating a Project, its tab, the worker start, the PM review and the acceptance keep their own receipts and resume on the next pass.
+- A request that fails gets one notice in its original thread, for example when the PM does not accept the result, the answer is invalid or unsafe, the worker stops, the registered folder is unavailable, or an earlier attempt was interrupted. The notice claims no completion; a new reply in that thread asks for another attempt, and the request never runs again by itself.
+- Changes to authorization, to the source comment or to the route, and unsafe or invalid local state, get no notice.
+- A provider turn or reply whose outcome is unknown is never repeated. A reply is recorded as posted only when BellOx can verify its receipt in the original thread; a marker alone does not authorize recovery. If a write is unconfirmed, inspect that thread first. If the reply is absent, a new human reply can request a new attempt; the old turn and reply remain reserved.
+- A busy session or a CPU and memory refusal is tried again on the next pass, as is a pass that finds another one running (`watch-busy`).
+- Errors appear in the pass's `errors` list, and the command then exits 1. Recovery guidance also appears in the result when available. A pass can report an affected thread or Project while still delivering unrelated work.
 
-| Owner boundary | Fields consumed |
+### Recovery holds
+
+```text
+Unknown thread or Project route → hold affected work → restore trusted local records
+Unrelated Projects and bound PMs → continue
+Ordinary notes / unassigned tabs → ignore
+Uncertain provider turn or reply → inspect original outcome → new request only after reconciliation
+```
+
+- `hub-recovery-required` holds the affected thread, tab or Project identity. Restore this Hub's `native/docs-watch.json` and matching `native/pm-ID.json` records from a trusted backup. Keep the pages and receipts; do not invent a route or recreate an old PM. A Hub page or reply marker alone cannot restore a local conversation. Held posts are not replayed automatically after recovery; submit a new request once the original state is reconciled.
+- A Project with an unresolved identity stays reserved, so a new comment cannot create a duplicate PM or page with that ID or title. Unrelated Projects comments and correctly bound Project pages can continue.
+- If PM creation is unconfirmed, reconcile the original PM and restore its record if it exists. Only after confirming that no PM was created, run `bellox setup --independent --project ID --path ABSOLUTE_PATH` with the reserved ID and your selected workspace. Then add a new Projects comment naming that ID.
+- Do not delete or hand-edit state to clear a hold or resend an uncertain action.
+
+## State and privacy
+
+| In the BellOx home | Keeps |
 | --- | --- |
-| `readHub(home)` from `google/hub` | `undefined`, or `{ id, account, filled }`; only a filled Hub is watched |
-| `readAllowedAuthors(home, gwscli)` from `google/access` | `ok: true` with `value.authors`, or `ok: false` with an error kind, message and hint |
-| `readProjectManagers(home)` from `pm/records` | Active records with `id`, `sessionId`, `hubTabId`, `hubAccount`, `hubDocumentId`, `projectName`; only the selected Hub/account is routed |
+| `native/docs-watch.json` | Each Project's route: ID, title, tab, PM session and folder. Each request: the comment's IDs, author and text, the brief, the worker's state, the reply and the posted reply's ID. Requests stay after completion |
+| `native/docs-watch.lock` | Held during a pass or a schedule install |
+| `native/docs-watch.log` | The JSON result of each scheduled pass |
+| `native/oldblue.json`, `native/pm-<project-id>.json` | Each session's engine, session ID and folder; each has a `.lock` while a turn runs |
+| `native/happyherd-workers/` | Worker records, results and locks, for every worker route |
+| `native/projects/<project-id>/` | The folders of PMs created from comments |
 
-The adapter validates these fields before dispatch or schedule creation. A
-missing reader, invalid result or access error sends and posts nothing, creates
-no schedule, and reports the reason and recovery hint. It never starts the
-default agent route. A `no-hub` access result reports a successful no-Hub pass
-and leaves existing journals untouched. An explicitly empty author list stays
-empty. The access reader and the comment reader use the same Google adapter
-for the saved Hub account.
+These files contain comment text and answers; keep them private. The state
+file must be a regular file of yours that only you can access, or the pass
+stops with `unsafe-watch-state`. Do not edit it to force a retry.
 
-Invalid records or two active managers claiming one tab fail the pass. The PM
-reader excludes creating, removing and removed records. The shared readers
-must be installed before using the watcher.
+Native locks use an OS-owned guard: a named abstract UNIX socket on Linux,
+and a fixed local TCP port on macOS. The OS releases the guard when its owner
+exits. BellOx can reclaim a matching abandoned lock record after proving that
+its owner is gone; age alone is never enough. Live, foreign, malformed or
+uncertain owners stay protected.
+
+**Never delete or rename a live or uncertain lock, change its guard address,
+or clear pending records to force progress.** On `busy` or `watch-busy`, wait
+for the active command to finish. If contention persists, inspect the owner
+of the socket or port named in the error; unrelated software can occupy the
+same guard. Keep uncertain files for diagnosis.
+
+`session-interrupted` means that invocation did not run. BellOx keeps a
+`.lock.interrupted` diagnostic receipt; it does not block later new requests.
+Reconcile the previous operation before submitting new work. Pending setup,
+worker and delivery records still govern whether that operation can proceed;
+recovering a lock never clears them or silently resends it.
+
+## Earlier watchers
+
+The earlier daemon-based watcher, `src/commands/hubWatch*.ts` with
+`hub/scripts/watch_runtime.py`, routed comments through `bellox pm` records.
+It remains in the source with its tests, but `bellox hub watch` no longer
+reaches it.
 
 ## Legacy per-tab helper
 
 The `watch_comments.py` helper is still packaged for existing callers.
 It sends batches and expects the receiving session to post its answer. Its
 flags, start boundary and separate state format below apply only to that helper;
-`bellox hub watch` uses the command behavior above.
+`bellox hub watch` uses the command behavior above and needs no Python.
 
 ### Run and schedule
 

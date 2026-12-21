@@ -127,7 +127,7 @@ describe('PM commands through the public CLI router', () => {
     } });
     const roster = await readProjectManagers(f.home);
     expect(roster).toHaveLength(1);
-    expect(await run(['list'])).toEqual({ code: 0, receipt: {
+    expect(await run(['list', '--legacy'])).toEqual({ code: 0, receipt: {
       schemaVersion: 1, type: 'pm-list', projectManagers: roster,
     } });
 
@@ -137,7 +137,7 @@ describe('PM commands through the public CLI router', () => {
     expect(role).toContain('Your exact reply label is "Fixture-Project-PM-agent:".');
     await writeFile(memory.working, 'Retain the current Project decisions.\n');
     await writeFile(memory.longTerm, 'Retain the durable Project history.\n');
-    expect(await run(['show', projectId])).toMatchObject({ code: 0, receipt: {
+    expect(await run(['show', projectId, '--legacy'])).toMatchObject({ code: 0, receipt: {
       type: 'pm-show', projectManager: roster[0],
       session: { id: 'fixture-session', providerRunning: true },
       memory: { working: { text: 'Retain the current Project decisions.\n' },

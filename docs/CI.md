@@ -4,7 +4,7 @@
 Other 7 OS/Node cells  → install lockfile → lint → types → tests → build → install tarball
 Ubuntu / Node 20       → install lockfile → lint → types → tests ────────────┐
                       → separate checkout + install → build → package ────┴→ CI required
-Pull request / main push → Linux / Node 24 → packed end-to-end journey (stand-ins, local server)
+Pull request / main push → Linux / Node 24 → packed end-to-end journey (stand-ins, no server)
 Pull request / main push → hygiene scan of the change (Guard workflow, under a minute)
 Pull request            → sync guard: tests and this file keep up with the code
 Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
@@ -12,9 +12,16 @@ Version tag / manual    → same preparation → GitHub release (created, or kep
                                            → npm gets the release's own tarball (when token is set)
 ```
 
-The `bellox` pre-release package contains the imported command line tool and
-daemon, plus the BellOx modules listed below. The private root package manages
-workspaces under `packages/*` and is never published.
+The `bellox` pre-release package contains the native default path
+(`packages/bellox/src/native/`), the imported command line tool and daemon, and
+the BellOx modules listed below. It contains no sync server and starts none. The
+private root package manages workspaces under `packages/*` and is never
+published.
+
+The current candidate has been built, exercised by targeted unit tests and
+packed; target acceptance has begun. The rows below describe test coverage,
+not a claim that every matrix cell or the complete real-user journey has
+passed. Real desktop behavior and public installation remain unproved.
 
 ## What a pull request adds
 
@@ -53,7 +60,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| b. Runtime import: command line tool and daemon | `packages/bellox/src/agent/`, `packages/bellox/src/agentContext/`, `packages/bellox/src/agy/`, `packages/bellox/src/api/`, `packages/bellox/src/automations/`, `packages/bellox/src/capabilities/`, `packages/bellox/src/claude/`, `packages/bellox/src/codex/`, `packages/bellox/src/commands/`, `packages/bellox/src/contextWindow/`, `packages/bellox/src/credentialPool/`, `packages/bellox/src/daemon/`, `packages/bellox/src/gemini/`, `packages/bellox/src/modules/`, `packages/bellox/src/parsers/`, `packages/bellox/src/resume/`, `packages/bellox/src/sandbox/`, `packages/bellox/src/sessionProtocol/`, `packages/bellox/src/testing/`, `packages/bellox/src/ui/`, `packages/bellox/src/usage/`, `packages/bellox/src/userSafeguard/`, `packages/bellox/src/utils/`, `packages/bellox/src/voice/`, `packages/bellox/scripts/` | On every OS/Node matrix entry: lint and types of the imported runtime and of the BellOx modules beside it; the runtime's Vitest suites, including BellOx's home rules (only `$BELLOX_HOME_DIR` or `~/.bellox`, never a HappyHerd home, children and the daemon keep it); the modules' node:test suites; the build of runtime, modules and bundled server. From the packed tarball, in a clean prefix and an empty home: `--version`, `--help`, `doctor`, `bellox server`, a daemon start, registration and stop, all state in `~/.bellox`, and no HappyHerd home created or read. Portable path, home, fake-executable and PTY fixtures run on every host; quoted Commander paths round-trip and the packaged ripgrep fallback preserves JSON stdout. Skill frontmatter accepts native checkout line endings, and usage fixtures await both duplicate enqueue writes before cleanup; scheduled-recovery fixtures await real cron operations and drain reconciliation before resetting their homes. Exec-history and real-PTY fixtures await their actual completion and cleanup. Daemon-resume fixtures explicitly model exited and live saved PIDs while exercising the real duplicate-session guard. The packed-home filesystem guard uses an escaped Node preload path on every host. Windows provider discovery resolves executable paths without starting PowerShell or a provider. Queued credential refreshes stay expired after the callback timeout, even when wall time is behind the stored deadline. Windows exclusions apply only to the POSIX contracts named in Known gaps. | `packages/bellox/src/legacyCompatibility.test.ts`, `packages/bellox/src/distribution.test.ts`, `packages/bellox/scripts/packed-home-check.mjs`, `packages/bellox/src/agentContext/commanderContext.test.ts`, `packages/bellox/src/modules/ripgrep/index.test.ts`, `packages/bellox/src/api/apiSession.test.ts`, `packages/bellox/src/credentialPool/codexAuth.test.ts` |
+| b. Runtime import: command line tool and daemon | `packages/bellox/src/agent/`, `packages/bellox/src/agentContext/`, `packages/bellox/src/agy/`, `packages/bellox/src/api/`, `packages/bellox/src/automations/`, `packages/bellox/src/capabilities/`, `packages/bellox/src/claude/`, `packages/bellox/src/codex/`, `packages/bellox/src/commands/`, `packages/bellox/src/contextWindow/`, `packages/bellox/src/credentialPool/`, `packages/bellox/src/daemon/`, `packages/bellox/src/gemini/`, `packages/bellox/src/modules/`, `packages/bellox/src/parsers/`, `packages/bellox/src/resume/`, `packages/bellox/src/sandbox/`, `packages/bellox/src/sessionProtocol/`, `packages/bellox/src/testing/`, `packages/bellox/src/ui/`, `packages/bellox/src/usage/`, `packages/bellox/src/userSafeguard/`, `packages/bellox/src/utils/`, `packages/bellox/src/voice/`, `packages/bellox/scripts/` | On every OS/Node matrix entry: lint and types of the imported runtime and of the BellOx modules beside it; the runtime's Vitest suites, including BellOx's home rules (only `$BELLOX_HOME_DIR` or `~/.bellox`, never a HappyHerd home, children and the daemon keep it); the modules' node:test suites; the build of runtime and modules, without a server. From the packed tarball, `npm run pack:check` runs the server-free check in row k. Default package without a server. Portable path, home, fake-executable and PTY fixtures run on every host; quoted Commander paths round-trip and the packaged ripgrep fallback preserves JSON stdout. Skill frontmatter accepts native checkout line endings, and usage fixtures await both duplicate enqueue writes before cleanup; scheduled-recovery fixtures await real cron operations and drain reconciliation before resetting their homes. Exec-history and real-PTY fixtures await their actual completion and cleanup. Daemon-resume fixtures explicitly model exited and live saved PIDs while exercising the real duplicate-session guard. The packed-home filesystem guard uses an escaped Node preload path on every host. Windows provider discovery resolves executable paths without starting PowerShell or a provider. Queued credential refreshes stay expired after the callback timeout, even when wall time is behind the stored deadline. Windows exclusions apply only to the POSIX contracts named in Known gaps. | `packages/bellox/src/legacyCompatibility.test.ts`, `packages/bellox/src/distribution.test.ts`, `packages/bellox/src/agentContext/commanderContext.test.ts`, `packages/bellox/src/modules/ripgrep/index.test.ts`, `packages/bellox/src/api/apiSession.test.ts`, `packages/bellox/src/credentialPool/codexAuth.test.ts` |
 | b. Runtime import: control agent | `packages/happyherd-control-agent/`, `packages/happyherd-control-agent/src/test-support/` | On every OS/Node matrix entry: lint, types after wire builds, 13 offline Vitest suites for API/auth/session/RPC, CLI commands, config, credentials, output and fixture-home isolation; home expansion uses native path separators and preserves explicit overrides; CJS/ESM/type builds and private artifact checks. | `packages/happyherd-control-agent/src/` |
 | b. Runtime import: server pair | `packages/happyherd-server/`, `packages/happyherd-server-self-host/` | On every OS/Node matrix entry: lint and types of the sync server, its Vitest suites including local-file access restrictions, attachment downloads and project-avatar activation/downloads on Windows, with the upstream PGlite adapter patch applied, the self-host launcher's tests, the Node build of the API-only server file and the internal artifact checks. | `packages/happyherd-server/sources/`, `packages/happyherd-server-self-host/index.test.cjs` |
 | b. Runtime import: wire | `packages/happyherd-wire/` | On every OS/Node matrix entry: lint and types, the unchanged offline Vitest schema/protocol suites, CJS/ESM and declaration builds, and internal artifact checks. The existing BellOx packed-install check still runs. | `packages/happyherd-wire/src/` |
@@ -62,10 +69,11 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| c. Account identity and recovery | `packages/bellox/src/terminalSetup/` | On every OS/Node matrix entry: recoverable signed account creation, same-account restore, stable per-machine keys and token refresh, interrupted-enrollment retry, wrong-account/server and malformed-key refusal, and home-scoped locked settings updates that retain concurrent machine changes. Malformed private home JSON returns a safe error without its parser cause. Linux/macOS also check private recovery and credential file modes. Bare `bellox setup` reaches this code through the router (row c. Terminal setup); these fixtures do not prove an installed package or live provider. | `packages/bellox/src/terminalSetup/identity.test.ts`, `packages/bellox/src/persistence.test.ts` |
+| c. Account identity and recovery | `packages/bellox/src/terminalSetup/` | On every OS/Node matrix entry: recoverable signed account creation, same-account restore, stable per-machine keys and token refresh, interrupted-enrollment retry, wrong-account/server and malformed-key refusal, and home-scoped locked settings updates that retain concurrent machine changes. Malformed private home JSON returns a safe error without its parser cause. Linux/macOS also check private recovery and credential file modes. No setup command reaches this code any more; the built-CLI PM fixture uses it for explicit runtime feature tests. These fixtures do not prove an installed package or live provider. | `packages/bellox/src/terminalSetup/identity.test.ts`, `packages/bellox/src/persistence.test.ts` |
+| c. Native setup | `packages/bellox/src/native/`, `packages/bellox/bin/` | Offline Vitest tests check that the launcher sends bare `bellox`, bare `bellox setup`, `setup --independent`, `pm send`, `hub watch` and every `worker` action to the native modules without loading the legacy entry, and keeps other commands and literal arguments. With a fake `gwscli` and provider, setup fills the Hub template, saves OldBlue and reuses every resource on retry; finishes a partly filled Hub; recovers a lost create response into the same Hub and refuses a second create; never replaces a missing saved resource or switches accounts; keeps damaged records and unknown unfinished Docs; adopts one existing filled Hub; refuses duplicate folders; and runs one setup at a time. Command tests cover distinct OldBlue and PM sessions, retries without new turns, busy locks, unchanged malformed or symlinked records, bounded stdin, and help without state or provider access. Google's CLI is installed only when missing, an existing sign-in is reused and a different account is refused; setup installs the schedule without running a pass; `oldblue status\|show` and `pm list\|show` read only the selected home's saved records and refuse links and damaged state. OldBlue's handover instructions are shared by native setup and Projects comments. | `packages/bellox/src/native/launcher.test.ts`, `packages/bellox/src/native/setup.test.ts`, `packages/bellox/src/native/command.test.ts`, `packages/bellox/src/native/authGoogle.test.ts`, `packages/bellox/src/native/watchSetup.test.ts`, `packages/bellox/src/native/roleCommands.test.ts`, `packages/bellox/src/native/onboarding.test.ts` |
 | c. Terminal first run | `packages/happyherd-control-agent/src/terminalAuth/` | On every OS/Node matrix entry: account-control approval validates canonical request keys and matching account ownership, reuses the encrypted response contract, bounds login polling, refuses invalid responses, and hides transport details in errors. `bellox machine auth approve` reaches it through the router; see [Terminal account-control approval](#terminal-account-control-approval). | `packages/happyherd-control-agent/src/auth.test.ts`, `packages/happyherd-control-agent/src/terminalAuth/approve.test.ts`, `packages/bellox/src/commands/machine.test.ts` |
 | c. Terminal pairing | `packages/bellox/src/terminalPairing/` | On every OS/Node matrix entry, two synthetic account machines exercise the real daemon pairing state through a fake authenticated catalog and RPC transport. The Vitest unit tests prove exact target identity, account isolation, expiry, cancellation, replay and collision refusal, bounded RPC waiting, malformed-input rejection, and original-request receipt recovery after a lost response. Existing wire schemas and daemon expiry/receipt owners remain unchanged. Check/confirm clients and the command handler are covered, and `bellox machine pair check` and `confirm` reach them through the router; two physical machines or installed commands are not proven. | `packages/bellox/src/terminalPairing/index.test.ts`, `packages/bellox/src/commands/machine.devicePairing.test.ts` |
-| c. Terminal setup | `packages/bellox/src/terminalSetup/`, `packages/bellox/src/commands/` | On every OS/Node matrix entry, offline Vitest fixtures prove local-server startup before account creation, selected endpoints and recovery, approval before second-machine credentials, safe settings errors, and setup-owned server lifetime and signal cleanup. Real command handlers exercise a fresh home through Project/session creation, send, inspect, resume and archive against fake server, daemon and provider boundaries. The router sends bare `bellox setup` and its account options to terminal onboarding and keeps the integration setups; the built CLI lists the setup and machine commands in its help, and its launcher runs bare setup through local-server readiness and account enrollment in a fresh home. No installed-package or live-provider workflow is claimed here; the installed journey is in row k. | `packages/bellox/src/terminalSetup/command.test.ts`, `packages/bellox/src/terminalSetup/server.test.ts`, `packages/bellox/src/terminalSetup/workflow.test.ts`, `packages/bellox/src/terminalSetup/routing.test.ts`, `packages/bellox/src/terminalSetup/dispatch.test.ts`, `packages/bellox/src/terminalSetup/launcher.test.ts` |
+| c. Terminal setup | `packages/bellox/src/terminalSetup/`, `packages/bellox/src/commands/` | `routing.test.ts` runs the built entry and the public launcher: the retired service setup options exit 2 with a retirement message and leave private state unchanged, and `setup --help` describes the native setup while the `google-workspace`, `github` and `ticktick` setups keep their own help. `server.test.ts` remains from the server module: shutdown and signal-handler cleanup with fake children. No setup command starts a server or creates an account. | `packages/bellox/src/terminalSetup/server.test.ts`, `packages/bellox/src/terminalSetup/routing.test.ts` |
 
 ### d. Data policy
 
@@ -75,7 +83,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | d. Data policy | `packages/happyherd-server/sources/app/monitoring/`, `packages/happyherd-server/sources/storage/`, `packages/happyherd-server/sources/modules/`, `packages/bellox/src/dataPolicy/`, `packages/bellox/src/api/` | On every OS/Node matrix entry, server metrics require exact `BELLOX_METRICS=1`: disabled collection constructs no collectors, reads no labels, runs no metric queries, monitoring hooks, summary or Redis-lag timers, and opens no metrics listener. Health routes remain available; explicit opt-in and timer cleanup work. Redis requires an explicit destination. On every OS/Node matrix entry, importing the server library does not initialize storage; startup selects local PGlite before loading storage and preserves an explicit provider. Fake-network tests prove local/selected GitHub completion redirects, explicit RevenueCat project selection, inactive default GitHub clients/avatar transfer and local file storage without a MinIO client or bucket probe. Offline tests cover attachment-origin selection, default refusal of external blob transfers, exact-origin server auth and disabled redirects. Broader data policy is pending; see `docs/DATA.md`. | `packages/happyherd-server/sources/app/monitoring/metrics2.policy.test.ts`, `packages/happyherd-server/sources/app/monitoring/metrics.test.ts`, `packages/happyherd-server/sources/app/api/socket.metrics.spec.ts`, `packages/happyherd-server/sources/app/api/utils/enableMonitoring.spec.ts`, `packages/happyherd-server/sources/index.defaults.spec.ts`, `packages/happyherd-server/sources/app/api/routes/connectRoutes.redirects.spec.ts`, `packages/happyherd-server/sources/app/api/routes/voiceRoutes.test.ts`, `packages/happyherd-server/sources/app/github/githubConnect.dataPolicy.spec.ts`, `packages/happyherd-server/sources/modules/github.defaults.spec.ts`, `packages/happyherd-server/sources/storage/files.defaults.spec.ts`, `packages/bellox/src/dataPolicy/attachmentDestination.test.ts`, `packages/bellox/src/api/apiSession.test.ts` |
 | d. Data policy: explicit actions | `packages/bellox/src/commands/`, `packages/bellox/src/ui/`, `packages/bellox/src/codex/`, `packages/bellox/src/voice/`, `packages/bellox/src/api/`, `packages/bellox/src/archive/` | Offline fakes cover explicit setup selection with no Google adapter call until selected, provider-token uploads, OAuth destinations, local logs unless opted in, lazy configured MCP connections and voice-install triggers. Archive diagnostics stay local and JSON output remains one document even with remote logging opted in. Broader data policy is pending; see `docs/DATA.md`. | `packages/bellox/src/commands/setup.dataPolicy.test.ts`, `packages/bellox/src/commands/setup.test.ts`, `packages/bellox/src/commands/connect.accounts.test.ts`, `packages/bellox/src/commands/connect/oauth.dataPolicy.test.ts`, `packages/bellox/src/ui/logger.dataPolicy.test.ts`, `packages/bellox/src/codex/happyherdMcpStdioBridge.dataPolicy.test.ts`, `packages/bellox/src/voice/localVoiceService.test.ts`, `packages/bellox/src/api/api.test.ts`, `packages/bellox/src/archive/router.test.mjs` |
 | d. Data policy: usage reporting | `packages/bellox/src/api/`, `packages/bellox/src/usage/`, `packages/happyherd-server/sources/app/api/socket/` | Offline fake transports prove usage reports require exact opt-in at the CLI and server; default settings do no usage restore, queue, storage or relay work; stored backlog stays untouched across reconnects; normal messages and local accounting callbacks continue. Enabled reporting retains durability and idempotent retries. Other data-policy changes and the full fresh-home network round remain pending. | `packages/bellox/src/api/apiSession.test.ts`, `packages/happyherd-server/sources/app/api/socket/usageHandler.integration.spec.ts`, `packages/happyherd-server/sources/app/api/socket/usageHandler.spec.ts` |
-| d. Push opt-in | `packages/bellox/src/api/`, `packages/bellox/src/dataPolicy/`, `packages/happyherd-server/sources/app/push/`, `packages/happyherd-server/sources/app/api/routes/` | Recording fakes prove push is disabled by default in CLI and server, including existing device tokens and direct sender calls; exact opt-in retains session-event routing, direct fallback and Expo payloads. Default dispatch skips presence and token queries. Other data-policy changes and the full fresh-home network round remain pending. | `packages/bellox/src/dataPolicy/pushNotifications.test.ts`, `packages/happyherd-server/sources/app/api/routes/pushRoutes.spec.ts`, `packages/happyherd-server/sources/app/push/pushDispatch.spec.ts`, `packages/happyherd-server/sources/app/push/pushSend.spec.ts` |
+| d. Push opt-in | `packages/bellox/src/api/`, `packages/bellox/src/dataPolicy/`, `packages/happyherd-server/sources/app/push/`, `packages/happyherd-server/sources/app/api/routes/` | Recording fakes prove push is disabled by default in CLI and server, including existing device tokens and direct sender calls; exact opt-in retains session-event routing, direct fallback and Expo payloads. Default dispatch skips presence and token queries. Other data-policy changes and the full fresh-home network round remain pending. Coverage includes: the default CLI has no push dependency, and a separately built push module loads only with the exact push opt-in. | `packages/bellox/src/dataPolicy/pushNotifications.test.ts`, `packages/happyherd-server/sources/app/api/routes/pushRoutes.spec.ts`, `packages/happyherd-server/sources/app/push/pushDispatch.spec.ts`, `packages/happyherd-server/sources/app/push/pushSend.spec.ts`, `packages/bellox/src/api/optionalIntegration.test.ts` |
 
 ### e. Google route and Drive folder
 
@@ -87,6 +95,8 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
+| f. Native Hub watch | `packages/bellox/src/native/` | Offline Vitest tests with fake Google, provider and crontab boundaries check one PM and tab per Project and their reuse for later comments, one accepted worker and one reply; recovery of a posted reply whose response was lost, without resending; no replay of an uncertain reply and no trust in a forged marker; skipped agents' posts, resolved threads and detached comments; no acceptance or completion answer when the PM refuses its worker's result, with a failure notice when safe; serialized passes; a stop when the source comment changes; `--once` without scheduling; and a crontab install that keeps other entries, quotes paths, reads the result back, reuses its entry and fails closed on unreadable crontabs, invalid paths or a different existing entry. Further tests cover display-name access for both API author shapes, every leading agent marker, refusal of credentials and local paths in replies, the Projects overview link and Project page, and a crontab block that keeps other jobs and refuses changed settings. Hub recovery tests cover a first-time Hub that still answers its first comment, tab recovery only from the original Hub context and a matching local PM, old answered posts recorded without replay, held follow-ups whose destination was lost, and no duplicate PM for an unbound existing project. Recovery holds stay with the affected thread, tab or Project while unrelated work continues; ordinary notes and unassigned tabs are skipped without requests or errors. | `packages/bellox/src/native/delivery.test.ts`, `packages/bellox/src/native/watch.test.ts`, `packages/bellox/src/native/deliveryGoogle.test.ts`, `packages/bellox/src/native/deliveryPage.test.ts`, `packages/bellox/src/native/watchSchedule.test.ts`, `packages/bellox/src/native/hubRecovery.test.ts`, `packages/bellox/src/native/hubRecoveryIntake.test.ts` |
+| f. Native sessions and workers | `packages/bellox/src/native/` | Offline Vitest tests with fake provider processes check read-only Codex turns fed on stdin that resume only the saved thread and refuse another; bounded, sanitized output and time limits; Codex desktop naming through the app server, paginated history checks, saved sessions kept when naming fails, and no claim of desktop visibility; and `worker start`, `result` and `accept`: fresh read-only direct workers, results saved after exit and delivered once to the same PM, explicit acceptance, no rerun after a timeout, idempotent retries, task and PM locks, shell-free HappyHerd launches with bounded waits, private result files and bounded UTF-8 briefs. Further tests cover Claude Code turns and direct workers that resume only the exact saved session; provider selection bound to each saved record, without fallback; Codex roles through the app server; each role's own bounded memory, its safe outcome records and queued backup; native CPU and memory admission; the SSH route, which returns once to the original PM and never retries an uncertain run; and the Cowork plugin file and connector, which send only with consent and never create a session. Worker results return to the saved PM in its saved engine: older records count as Codex, and a changed PM engine is refused without dispatch. Lock tests cover exclusive ownership, interrupted owners and concurrent reclaimers: Linux abstract UNIX guards (Node 20.8+) and macOS loopback guards, refusal of live or uncertain owners, safe legacy migration and preserved pending-operation records. A recovered lock never authorizes replay of an uncertain action. | `packages/bellox/src/native/codex.test.ts`, `packages/bellox/src/native/desktop.test.ts`, `packages/bellox/src/native/sessions.test.ts`, `packages/bellox/src/native/codexWorker.test.ts`, `packages/bellox/src/native/happyherdWorker.test.ts`, `packages/bellox/src/native/workerCommand.test.ts`, `packages/bellox/src/native/claude.test.ts`, `packages/bellox/src/native/claudeProvider.test.ts`, `packages/bellox/src/native/claudeWorker.test.ts`, `packages/bellox/src/native/provider.test.ts`, `packages/bellox/src/native/providerCodex.test.ts`, `packages/bellox/src/native/roleMemory.test.ts`, `packages/bellox/src/native/memoryBackup.test.ts`, `packages/bellox/src/native/nativeMemoryFlush.test.ts`, `packages/bellox/src/native/nativeMemoryOutcome.test.ts`, `packages/bellox/src/native/nativeMemoryStore.test.ts`, `packages/bellox/src/native/resource.test.ts`, `packages/bellox/src/native/remoteAgent.test.ts`, `packages/bellox/src/native/remoteTransport.test.ts`, `packages/bellox/src/native/remoteWorker.test.ts`, `packages/bellox/src/native/coworkPlugin.test.ts`, `packages/bellox/src/native/workerBinding.test.ts`, `packages/bellox/src/native/lock.test.ts`, `packages/bellox/src/native/lockProcess.test.ts` |
 | f. Project managers | `packages/bellox/src/pm/` | The shipped PM role equals roles/project-manager.md, uses the Project ID and preserves existing role and memory files. The role roster and Hub header use the Project name followed by PM; reply labels use one dashed -agent: token and the PM returns the answer-body envelope without posting a second reply. Unicode/punctuation labels match the Python watcher; repeated polls do not double-post or double-prefix. PM creation binds a persistent session to its Project and memory role, creates and verifies its Hub tab, and records it for the watcher. List/show read the same records; removal archives the session and workers, disables tab routing and retains memory and discussion. Built-CLI tests exercise the default Hub reader, real account/project and daemon client routes against loopback stand-ins, Project/Docs permission failures, one provider process, and retained memory; unsupported providers fail before PM effects, while codex and claude remain supported. A scripted PM provider answers a real watcher request; only the watcher posts, and the next poll recognizes it. No PM command posts a comment reply. Stand-ins also cover unfinished-Hub refusal and damaged-record hints, partial failures, gwscli readback, active-only roster and locks. | `packages/bellox/src/agentContext/projectManager.test.ts`, `packages/bellox/src/pm/records.test.ts`, `packages/bellox/src/pm/sessions.test.ts`, `packages/bellox/src/pm/hub.test.ts`, `packages/bellox/src/pm/command.test.ts`, `packages/bellox/src/pm/router.test.ts`, `packages/bellox/src/pm/built-cli.test.ts` |
 | f. Project-manager records | `packages/bellox/src/pm/` | Shared PM records are written atomically under the BellOx home. The watcher reader returns active managers only; incomplete and removed records remain available for inspection, and memory stays untouched. Tests cover deterministic ordering, strict record and path validation, damaged JSON, symlink refusal, exclusive lifecycle locks, and partial creation/removal. | `packages/bellox/src/pm/records.test.ts` |
 | f. Roles, skills, Hub | `packages/bellox/hub/` | The imported Python watcher keeps its bounded polling, start boundary, shared seen state, retry IDs, tab routing and agent-label skip. Google calls use gwscli: the selected account is checked before one Docs read with comments; bad accounts, malformed content and failed calls cannot dispatch. Runtime commands use bellox, the coordinator label is OldBlue, and the default state folder is separate from HappyHerd; all external commands are faked. The runtime watcher resolves the actual shared Projects tab to existing account OldBlue by read-only lookup, after the author/open-thread/agent checks; absent or ambiguous routes cannot send. One watcher posts OldBlue-agent replies, preserving pending/retry identities and per-project PM routes; synthetic Python and Node bridge tests cover refusals, lost responses and repeated polls. Pending OldBlue requests pin the selected tab ID: same-anchor replacement, rename and missing identity cannot redispatch or post, while an unchanged tab recovers across send, answer and outbox retries. The npm package contains the watcher without its tests or Python caches; see [Hub jobs](#hub-jobs). `bellox hub ensure`, which `bellox setup` runs, copies the Hub template once the BellOx Drive folder is chosen: one Google Doc named BellOx Hub with the tabs README, Projects and Global Rules, its text the same as `hub/template`, through the Google adapter as the checked account, against a fake gwscli. A second run keeps it and copies nothing; a Hub already in the folder is recorded and kept, and two are listed with neither picked; a damaged record stops setup with its path and stays as it is; a Hub in the trash is kept; a copy whose tabs were not all filled in is finished by the next run, never copied again. `bellox hub show` prints the recorded Hub through the router without a Google call, and exits 2 until a finished Hub is recorded. `bellox oldblue ensure` reaches the daemon's Assistant bootstrap, which starts OldBlue once with the generic role folder `commanders/oldblue` instead of a Commander and reuses it on every later call; with no daemon it says how to start one. | `packages/bellox/hub/tests/test_watch_comments.py`, `packages/bellox/hub/tests/test_watch_runtime.py`, `packages/bellox/src/commands/hubWatch.test.ts`, `packages/bellox/src/commands/hubWatchRuntime.test.ts`, `packages/bellox/test/hub-package.test.mjs`, `packages/bellox/src/google/hub.test.mjs`, `packages/bellox/src/commands/hub.test.ts`, `packages/bellox/src/commands/setup.test.ts`, `packages/bellox/src/agentContext/oldBlue.test.ts`, `packages/bellox/src/commands/oldblue.test.ts`, `packages/bellox/src/index.oldblue.test.ts` |
@@ -119,8 +129,9 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| k. Clean-machine run | `scripts/` | On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: blocked engine downloads must fail with retry and recovery guidance in actual stdout/stderr, then the same install succeeds when access returns. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
-| k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, reads `access list`, checks two one-shot watcher polls refuse an unmarked human without a PM and an unlisted author without sending or posting, then starts the daemon, creates the real Project/PM, proves one same-thread canonical reply and repeat-poll refusal, explicitly runs memory observation and queues the changed memory through the backup CLI, and stops owned processes. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
+| k. Clean-machine run | `scripts/` | Ported to the server-free package. On Linux, macOS and Windows with Node 26: source and built-checkout `npm ci`, then global tarball installation with lifecycle scripts, leave the temporary home untouched. The installed CLI runs version/help/doctor with the repository removed from PATH; Node filesystem writes are restricted to its own home. The documented global install uses `--foreground-scripts`: with Prisma engine downloads blocked, the server-free package installs and requests no engine. Uninstall removes the package and command shim. | `scripts/clean-install.mjs`, `scripts/clean-install-copy.test.mjs`, `scripts/clean-install-guard.test.mjs`, `scripts/prepare-server.test.mjs` |
+| k. Default package without a server | `packages/bellox/scripts/` | On every OS/Node matrix entry, `npm test` runs `test/runtime-package.test.mjs`: the default package has no bundled server and no engine preparation, and the local installer leaves the daemon alone unless the explicit legacy option asks it to restart one. `npm run pack:check` runs `packed-native-check.mjs`: a clean build removes stale output, the packed tarball installs with lifecycle scripts, contains no server or server dependencies, ships the native modules, answers version and native help, and creates no BellOx or HappyHerd home. | `packages/bellox/test/runtime-package.test.mjs`, `packages/bellox/scripts/packed-native-check.mjs` |
+| k. End-to-end journey | `scripts/` | Ported to the default package. On Linux with Node 24, one run installs the packed default package in a clean prefix and temporary home and drives the installed CLI through offline Google, Codex and system-cron boundaries. Every runtime Node child keeps the write and network guards, and only the installed product creates BellOx state. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs`, `scripts/e2e-native-codex.test.mjs`, `scripts/e2e-google.test.mjs` |
 
 ### l. HappyHerd side
 
@@ -158,8 +169,9 @@ retention, command handlers and restore limits, including the retention setting,
 ## Local checks
 
 Use a maintained Node.js release and its bundled npm. Development tooling needs
-Node 20.19+, Node 22.13+, or Node 24+; the packaged CLI keeps its Node 20 runtime
-floor. Start from a fresh clone:
+Node 20.19+, Node 22.13+, or Node 24+. Node 24 is recommended for this
+candidate. The native CLI requires Node 20.8+ on Linux; macOS supports
+Node 20+. Start from a fresh clone:
 
 ```sh
 npm ci
@@ -275,11 +287,11 @@ checks retain separate clean prefixes and their existing assertions. The root
 check refuses disabled lifecycle scripts and cleans up even when
 `BELLOX_KEEP_TEST_DIR` is set. Standalone
 workspace `--keep`/`--tarball` and explicit `BELLOX_TARBALL` behavior is unchanged.
-The home check installs with lifecycle scripts and an empty home, runs `--version`, `--help` and `doctor`, starts `bellox server`,
-creates an account on it, starts the daemon, waits for its registration and
-stops it. A file-system guard in every Node process records any access to
-`~/.happyherd`, `~/.happy` or the homes named by `HAPPYHERD_HOME_DIR` and
-`HAPPY_HOME_DIR`; the check fails on any access and on any such folder.
+`test:packed` is the server-free installed check (row k. Default package
+without a server): it installs with lifecycle scripts into a clean prefix and an
+empty home, checks the shipped native modules, the version and native help, and
+fails if the package contains a server or server dependency, or if a BellOx or
+HappyHerd home is created.
 
 ### Known gaps
 
@@ -390,73 +402,47 @@ the Node 20 matrix entry does not imply upstream security support. See the
 
 ## Installed end-to-end journey
 
+The default native CLI is under target acceptance. This fixture journey
+describes the offline coverage; it does not establish a full real-user pass.
+
+```text
+installed CLI → setup --json → Hub + OldBlue + captured crontab entry → denied, agent and unassigned comments refused
+             → owner's Projects comment → Project, PM and tab → one worker → the same PM accepts
+             → one reply in the original thread → follow-up to the same PM → duplicate refused → memory backup → cleanup
+```
+
 The required `e2e-journey` job runs on Linux with Node 24. After `npm ci` and
-sequential workspace builds, `npm run test:e2e` packs BellOx and installs it in
-a clean global prefix with a temporary home. Package preparation may download
-npm dependencies and build tools; the installed product runs with external
-TCP/UDP rejected by a Node preload and a stand-in `gwscli` on PATH. The guard
-records even caught network errors and is test instrumentation, not an OS sandbox. It uses the bundled local
-server and actual CLI processes for setup, account enrollment, Drive folder
-creation, `hub ensure` copying the template and filling its tabs, `hub show --json`
-reading the saved Hub ID/account without another Google call, `access list`
-reading the README allowlist, and two `hub watch --once` polls of unmarked human
-comments. With no PM registered, the allowed comment must report
-`no-project-manager`; an unlisted author must report `author-not-allowed`.
-Neither poll may queue a request, post a reply or start a daemon. The watcher
-must keep one private journal with the comment anchors and no requests.
-The run then checks daemon registration and status, creates a Project and its
-PM through the installed commands, and places the external fixture's human
-comment on that PM's real Hub tab. The human request includes an interior
-`Example-agent:` quote; it must still reach the intended PM. A Codex process
-stand-in requires the actual PM definition and body-only directions in
-`thread/start.developerInstructions`, validates the delivered role/workspace,
-and returns a constant unmarked answer body. It cannot answer from a role file
-on disk. The journey checks the decoded user message and intended session.
-The watcher must post exactly one answer in the
-same thread, beginning `Project-A-PM-agent: `, and ignore it on the next poll.
-The denied author and repeated polls must not deliver another provider turn.
+sequential workspace builds, `npm run test:e2e` packs BellOx once and installs it
+in a clean global prefix with a temporary home. Package preparation may download
+npm dependencies; the installed product then runs under the clean-install
+filesystem guard, with external TCP/UDP rejected by a Node preload. No server or
+daemon starts. Fresh native Linux locks use abstract UNIX sockets; macOS
+locks need their fixed local TCP guard ports to be available.
 
-The next two steps are explicit CLI operations: `bellox memory observe DATE`
-invokes the installed observer with the Codex stand-in, then `bellox backup now`
-captures the changed role memory. The provider supplies its native transcript
-and performs the observer's semantic append only when invoked by that observer.
-Role and transcript discovery use the supplied observer prompt's globs; the L1
-destination comes from its output template. All three paths must agree with the
-CLI environment before any read or append, and native Commander/workspace
-metadata must identify the role unambiguously;
-the harness never seeds L1, PM/session state or queue files. A deliberate Drive
-outage leaves the real durable queue available for byte-for-byte inspection of
-the memory snapshot. These steps do not prove automatic change notifications.
-Finally the PM is removed and the daemon and setup server are stopped.
+Google, Codex and the system scheduler are offline fixtures.
+`scripts/e2e-google.mjs` models Google-assigned tab IDs, revision-guarded page
+inserts and reply markers. `scripts/e2e-native-codex.mjs` models persistent
+app-server threads (start, resume, read, name, list), a read-only worker and the
+same PM's review. `scripts/e2e-scheduler.cjs` intercepts only the system
+`crontab` call, in a disposable OS home, so no real cron job is touched; the
+captured command then runs with its installed CLI entry, clean environment and
+arguments. This does not prove execution by a real cron daemon.
 
-The run reuses the clean-install filesystem guard and the packed-home
-installation pattern. It requires every covered step, reports elapsed time and
-coverage, and tears down its processes. The CI job is bounded to 15 minutes;
-Node and Go worker pools in the journey are limited to two, and workspace builds run in order.
-Run locally on Linux or macOS with Node 24 after `npm ci && npm run build`
-with `npm run test:e2e`. Port 3005 must be free: this is the port the product
-currently starts during bare setup. A pre-existing listener fails the run.
-The job packs the completed build once; installation lifecycle scripts remain enabled.
-
-The Hub copy uses `bellox hub ensure` after Drive ensure; bare account setup
-does not perform Google Workspace setup. The run checks the create request,
-tab updates, owner mention and private completed Hub record.
-
-The full path requires the PM command and canonical reply-label changes.
-Missing commands, wrong labels and unavailable session interfaces fail their
-stage without skipping or substituting product state. Only `hub watch --once`
-is used; the harness does not create a schedule. External Google/provider
-behavior is synthetic; CLI routing, account/session storage, the watcher,
-observer invocation and backup queue are real installed product code.
+The run checks the product's own receipts: the native setup result, each watch
+pass's processed, posted, pending and error counts, `native/docs-watch.json`,
+the PM record and one accepted worker record. It requires every covered step,
+reports elapsed time and coverage, and stops every child it started. The CI job
+is bounded to 15 minutes. Run it locally on Linux or macOS with Node 24 after
+`npm ci && npm run build` with `npm run test:e2e`. Google, Codex and scheduling
+are synthetic: this is not real-account acceptance.
 
 ## Clean installation and first use
 
 ```text
 npm ci → build → fresh built copy → npm ci → pack → global install with --foreground-scripts → home unchanged
-                                                 └→ blocked engine download → fail with recovery command
-                                                    restore engine access → repeat install → success
---version → home unchanged
---help → seed missing guides → doctor → only ~/.bellox writes → uninstall
+                                                 └→ Prisma engine downloads blocked → install succeeds, no engine request
+--version, native help, pm list --json → home unchanged
+--help → doctor → seeded guides → only ~/.bellox writes → uninstall keeps user data
 ```
 
 The separate `clean-install` job runs on standard Linux, macOS and Windows
@@ -468,41 +454,27 @@ Both installs run lifecycle scripts. The second `npm ci` uses a fresh copy of
 the built checkout, retaining `dist` and server schemas but excluding every
 `node_modules` directory and Git metadata. Earlier children cannot hold engine
 DLLs in this new installation tree. It uses `--foreground-scripts` to run the
-workspace lifecycle scripts sequentially: after a build, three workspaces
+workspace lifecycle scripts sequentially: after a build, the server workspaces
 generate Prisma clients through the same installed engine, and concurrent
 generation can collide on Windows. No install retry or process-wide kill is
 used. The built outputs still cover the previous guide-seeding postinstall,
-which could write to the user's real home. Installation only prepares package-local tools and
-the server. Normal CLI entry seeds missing shared guides; `--version` remains
+which could write to the user's real home. Installation only unpacks package-local tools. Normal CLI entry seeds missing shared guides; `--version` remains
 read-only, and existing guides are preserved. Deferring seeding to CLI use also
 keeps a real global install from creating application state before first use.
 
 The documented initial install is `npm install --global bellox --foreground-scripts`.
-Both the blocked and recovered tarball installs use this flag. npm documents
+The job's global install uses this flag. npm documents
 that [foreground scripts share its standard output and error](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
 Without the flag, Windows npm can hide lifecycle failure output behind a debug-log
 path; a package cannot enable foreground output for its parent npm process.
 This check covers the documented command, not visible guidance from npm's
 default background mode. Existing plain-install packed checks remain unchanged.
 
-The global install also needs Prisma's platform-specific engines. Before the
-successful install, the job points the real Prisma downloader at a local HTTP
-503 fixture with no cached engine. It requires installation to fail after three
-server-preparation attempts, report the download host and recovery command in
-the user's actual stdout/stderr, and leave the home unchanged. The debug log
-cannot substitute for that visible guidance. The mirror must record real engine
-requests. Restoring engine access and repeating the same install must succeed.
-Offline fixture tests additionally cover a transient failure that succeeds on
-retry and subprocess timeout handling. Existing packed server/daemon checks
-still run against the generated client.
-
-Server preparation retries `prisma generate` at most three times, with a
-120-second limit per attempt and one- then two-second delays. An unavailable
-engine still fails installation; it never reports a usable server without a
-generated client. Restore access to `binaries.prisma.sh` (or configure Prisma's
-documented proxy or `PRISMA_ENGINES_MIRROR`), then rerun the original install
-command with `--foreground-scripts`, keeping the same version, tarball and
-prefix. See Prisma's [engine download and proxy settings](https://www.prisma.io/docs/orm/v6/reference/environment-variables-reference#downloading-engines).
+The default package needs no Prisma engine. The job points the Prisma downloader
+at a local HTTP 503 fixture with no cached engine, then requires the documented
+install to succeed, the fixture to record no engine request and the home to stay
+unchanged. The installed package must contain no server, server workspace,
+Prisma client or engines, PGlite, Redis or ElevenLabs package.
 
 The job uses a fresh HOME/USERPROFILE without `BELLOX_HOME_DIR`, empty npm config,
 a clean prefix and working directory, and explicit temporary npm/tool caches
@@ -512,8 +484,9 @@ the temporary config directory; its link is part of the unchanged home baseline.
 It removes repository paths and development CLI directories from PATH and
 resolves the installed command. Optional Claude help is supplied by a fixture
 that accepts only `--help`, so no installed provider or account is used.
-It checks that the fixture home matches its baseline after each install and
-version query, then verifies help, account-free doctor, seeded guides and no login.
+It checks that the fixture home matches its baseline after each install, version
+query and native help command, and that `pm list --json` reports no saved native
+PMs. It then verifies help, account-free doctor, seeded guides and no login.
 A Node preload guard rejects and records writes outside the allowed locations,
 including promise APIs and symbolic-link escapes. On Windows it compares both
 allowed roots and write paths in the same long-path namespace. Existing extended
@@ -534,7 +507,7 @@ During the CLI checks only
 `~/.bellox` is writable through those APIs; home and working-directory snapshots
 also catch unexpected files. This verifies the tested commands, not a kernel
 sandbox or arbitrary native-program behavior. Uninstall removes the package and
-shim; it does not delete the user's application data. Cleanup removes only the
+shim; saved native records and other application data stay byte for byte. Cleanup removes only the
 job's own temporary fixture.
 
 ## Resource guard
@@ -591,9 +564,10 @@ cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.
 ## Hub jobs
 
 The comment watcher ships in `packages/bellox/hub/scripts/watch_comments.py`.
-The [operating guide](HUB-WATCH.md) covers its cadence, retained state, author
-checks and the runtime/scheduler wiring still needed. This guide adds no runtime
-behavior; the tests below remain the evidence for the helper.
+[Its guide](HUB-WATCH.md#legacy-per-tab-helper) covers its cadence, retained
+state and author checks. `bellox hub watch` no longer runs it or
+`watch_runtime.py`; the native watcher is in row f. Native Hub watch. The tests
+below remain the evidence for the helper.
 Its existing tests use synthetic names and IDs. Timeout cleanup reaps an exited
 child before signalling its group so macOS does not report a zombie group as
 a permission failure; regressions also verify live group members are killed

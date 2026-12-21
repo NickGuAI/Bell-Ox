@@ -20,6 +20,8 @@ function fixture(t) {
 test('built-checkout copy retains source and build outputs without sharing dependency files', t => {
   const { root, source, destination, write } = fixture(t);
   const retained = ['package.json', 'package-lock.json', 'packages/bellox/src/index.ts',
+    'packages/bellox/dist/native/command.js', 'packages/bellox/dist/native/workerCommand.js',
+    'packages/bellox/dist/native/roleCommandsRouter.js', 'packages/bellox/dist/native/watch.js',
     'packages/bellox/dist/index.mjs', 'packages/bellox/vendor/server/prisma/schema.prisma',
     'packages/happyherd-server-self-host/prisma/schema.prisma'];
   for (const path of retained) write(path, `fixture ${path}`);

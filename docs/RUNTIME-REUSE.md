@@ -1,5 +1,7 @@
 # How BellOx is built from the HappyHerd runtime
 
+BellOx no longer ships or starts HappyHerd's sync server. The default path runs native Codex or Claude Code sessions without it or the daemon: see [Onboarding](ONBOARDING.md).
+
 **Short answer.** BellOx takes HappyHerd's runtime as it is: the TypeScript command line tool, the daemon, the agent runners, sessions and side chats, the sync server and the memory jobs. On top of it, BellOx adds the bot layer: OldBlue and project managers, the Hub, one Google route, who may trigger, memory for those roles, Drive backup, and a CPU and memory guard. To work without the HappyHerd interface it still needs three things: the sync server shipped and started with `bellox`, a sign-in that finishes in the terminal, and pairing confirmed in the terminal.
 
 Back to the [roadmap](../ROADMAP.md). Every command is listed in [COMMANDS.md](COMMANDS.md).

@@ -32,6 +32,19 @@ async function json(args, io) {
 }
 const mutations = (calls) => calls.filter(({ tool }) => ['create_file', 'copy_file', 'trash_file'].includes(tool));
 
+test('now drains a full offline native queue before capturing the latest state', async (t) => {
+  const { io, worker, drive } = await fixture(t);
+  const pending = [];
+  for (let i = 0; i < 10; i++) pending.push(await worker.enqueue());
+  assert.equal(drive.uploads, 0);
+  const result = await json(['now'], io);
+  assert.equal(result.code, 0);
+  assert.equal(result.value.uploaded, true);
+  assert.equal(drive.uploads, 11);
+  assert.equal((await worker.status()).pending, 0);
+  for (const id of pending) assert.equal((await worker.snapshot(id)).uploaded, true);
+});
+
 test('now uploads right away; list, restore and status compose', async (t) => {
   const { root, home, record, drive, io } = await fixture(t);
   const original = await readFile(record);

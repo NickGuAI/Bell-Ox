@@ -4,7 +4,7 @@
  * and records it; show prints the recorded Hub without contacting Google.
  * bellox setup google-workspace runs the same ensure.
  */
-import { configuration } from '@/configuration';
+import { belloxHome } from '../artifacts/record.js';
 import { createGwscli } from '@/google/gwscli';
 import { ensureHub, HUB_TITLE, hubLink, HubRecordError, hubStore, readHub, type EnsuredHub } from '@/google/hub';
 import { readGoogleSelection } from '@/google/managedFolder';
@@ -54,7 +54,7 @@ runs it too.
 show prints the recorded Hub's link and account without contacting Google.
 Exit status: 0 ready, 2 no finished Hub yet (see the hint), 1 error.`;
 
-export async function handleHubCommand(args: string[], home = configuration.happyHomeDir): Promise<number> {
+export async function handleHubCommand(args: string[], home = belloxHome()): Promise<number> {
   const json = args.includes('--json');
   const [action, ...extra] = args.filter((arg) => arg !== '--json');
   const print = (value: object, text: string) => console.log(json ? JSON.stringify(value) : text);

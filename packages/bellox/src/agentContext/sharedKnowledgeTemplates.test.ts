@@ -25,10 +25,12 @@ describe('portable shared knowledge', () => {
     const helpBlock = SHARED_CLI_MARKDOWN.match(/~~~sh\n([\s\S]*?)\n~~~/)?.[1];
     expect(helpBlock).toBeDefined();
     const commands = helpBlock!.split('\n');
-    expect(commands).toContain('bellox session send --help');
-    expect(commands).toContain('bellox server --help');
-    expect(commands).toContain('bellox commander --help');
+    expect(commands).toContain('bellox setup --help');
+    expect(commands).toContain('bellox oldblue --help');
+    expect(commands).toContain('bellox pm --help');
+    expect(commands).toContain('bellox worker --help');
     expect(commands.every(command => command.endsWith(' --help'))).toBe(true);
-    expect(commands.some(command => /^bellox (acp|agy|gemini|grok|dsh|codex)\b/.test(command))).toBe(false);
+    expect(commands.some(command => /^bellox (acp|agy|gemini|grok|dsh|codex|server|daemon|session)\b/.test(command))).toBe(false);
+    expect(SHARED_CLI_MARKDOWN).not.toMatch(/bellox daemon start|bellox server --help|bellox server starts|Top-level help may invoke claude/);
   });
 });

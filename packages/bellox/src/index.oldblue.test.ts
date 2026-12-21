@@ -48,11 +48,18 @@ describe('bellox oldblue', () => {
         expect(help.status, help.stderr).toBe(0);
         expect(help.stdout.trim()).toBe(OLDBLUE_USAGE);
 
-        // With no daemon, ensure says how to start one and creates nothing itself.
+        // With no daemon, ensure preserves the failure and only suggests native commands.
         const ensure = oldblue('ensure', '--json');
         expect(ensure.status, ensure.stderr).toBe(1);
-        expect(JSON.parse(ensure.stdout)).toMatchObject({ code: 'failed', error: expect.stringContaining('bellox daemon start') });
+        const failure = JSON.parse(ensure.stdout);
+        expect(failure).toMatchObject({ code: 'failed' });
+        expect(failure.error).toMatch(/no daemon running|daemon is not running/i);
+        expect(failure.error).toContain('explicit HappyHerd runtime integration');
+        expect(failure.error).toContain('bellox setup');
+        expect(failure.error).toContain('bellox oldblue status --json');
+        expect(failure.error).not.toContain('bellox daemon start');
         await expect(access(path.join(root, '.bellox', 'commanders'))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(access(path.join(root, '.bellox', 'native'))).rejects.toMatchObject({ code: 'ENOENT' });
 
         expect(oldblue('nothing').status).toBe(2);
     }, 90_000);
