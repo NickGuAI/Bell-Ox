@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { createGwscli, type GoogleErrorKind, type Gwscli } from './gwscli.js';
 import { HUB_TITLE, HubRecordError, readHub, type SavedHub } from './hub.js';
 import { createWorkspace } from './workspace.js';
+import { readOwnerIdentity, type OwnerIdentity } from './ownerIdentity.js';
 
 export const AUTHORS_HEADING = 'Who may trigger agents';
 const README = 'README';
@@ -29,6 +30,8 @@ export interface AllowedAuthors {
   owner: string;
   /** readme: the README list. owner-default: no README tab or no list, so only the owner. */
   source: 'readme' | 'owner-default';
+  /** Direct Google write proof, checked against the current signed-in account. */
+  ownerIdentity?: OwnerIdentity;
 }
 
 export type AccessErrorKind = GoogleErrorKind | 'no-hub' | 'damaged-record' | 'readme-ambiguous' | 'no-owner-name' | 'no-list';
@@ -232,12 +235,12 @@ async function finishedHub(home: string): Promise<AccessResult<SavedHub>> {
 }
 
 /** The Hub document and the owner's display name, through the adapter as the Hub's account. */
-async function readHubDocument(gwscli: Gwscli, documentId: string): Promise<AccessResult<{ document: Raw; owner: unknown }>> {
+async function readHubDocument(gwscli: Gwscli, documentId: string): Promise<AccessResult<{ document: Raw; owner: unknown; email: unknown }>> {
   const profile = await gwscli.call('people', 'get_user_profile');
   if (!profile.ok) return profile;
   const document = await createWorkspace(gwscli).docs.read(documentId);
   if (!document.ok) return document;
-  return { ok: true, value: { document: document.value, owner: record(profile.value).name } };
+  return { ok: true, value: { document: document.value, owner: record(profile.value).name, email: record(profile.value).emailAddress } };
 }
 
 /** Who may trigger agents in the recorded Hub, read from its README now. */
@@ -247,7 +250,18 @@ export async function readAllowedAuthors(home: string, gwscli?: Gwscli): Promise
   const read = await readHubDocument(gwscli ?? createGwscli({ account: hub.value.account }), hub.value.id);
   if (!read.ok) return read;
   const list = allowedAuthors(read.value.document, read.value.owner);
-  return list.ok ? { ok: true, value: { ...list.value, hub: hub.value } } : list;
+  if (!list.ok) return list;
+  let ownerIdentity: OwnerIdentity | undefined;
+  try { ownerIdentity = await readOwnerIdentity(home, hub.value); }
+  catch { return failure('damaged-record', 'The private owner identity receipt is invalid or unconfirmed.', 'Keep the receipt and inspect the README setup comment before recovery; do not infer identity from comments.'); }
+  if (ownerIdentity && (typeof read.value.email !== 'string' || read.value.email.toLowerCase() !== hub.value.account.toLowerCase()
+    || (gwscli && gwscli.account?.toLowerCase() !== hub.value.account.toLowerCase()))) {
+    return failure('wrong-account', 'Google did not confirm the account bound to the Hub owner.', 'Use the Google account saved for this Hub.');
+  }
+  if (ownerIdentity && list.value.source !== 'readme') {
+    return failure('no-list', 'The bound Hub owner needs the current README access list.', 'Restore the README access list before giving agents work.');
+  }
+  return { ok: true, value: { ...list.value, hub: hub.value, ...(ownerIdentity ? { ownerIdentity } : {}) } };
 }
 
 /** Whom sync has seen mentioned in a Hub, in google/access-sync.json, readable only by its owner. */

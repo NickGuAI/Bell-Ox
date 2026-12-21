@@ -1,4 +1,5 @@
-import { array, author, postId, record, string, tabs, type Raw } from './deliveryGoogle.js';
+import type { OwnerIdentity } from '../google/ownerIdentity.js';
+import { array, accountAuthor, postId, record, string, tabs, type Raw } from './deliveryGoogle.js';
 import { pageText, projectThreadLink } from './deliveryPage.js';
 import type { DeliveryRoute, DeliveryState } from './deliveryStore.js';
 import { NativeError, readSession } from './store.js';
@@ -94,12 +95,11 @@ export function hasLocalThread(state: DeliveryState, commentId: string): boolean
 
 /** A marker is only a no-replay receipt, never project or execution authority.
  * The root precedes replies by definition; other ordering needs real dates. */
-export function historicalReply(thread: Raw, post: Raw, account: string): { answeredBy?: string; history: boolean } {
+export function historicalReply(thread: Raw, post: Raw, account: string, identity?: OwnerIdentity): { answeredBy?: string; history: boolean } {
   const replies = array(thread.replies).filter(reply => !reply.deleted && marker.test(string(reply.content)));
   let answeredBy: string | undefined;
   for (const reply of replies) {
-    const who = author(reply);
-    if (who.anonymous || !(who.me === true || (who.me !== false && who.email === account.toLowerCase())) || !postId(reply)) {
+    if (!accountAuthor(reply, account, identity) || !postId(reply)) {
       fail('A historical reply marker has no trusted author.');
     }
     if (postId(post) === postId(record(thread.headPost))) answeredBy = postId(reply);
