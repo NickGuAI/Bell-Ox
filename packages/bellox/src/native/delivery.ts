@@ -91,8 +91,9 @@ export interface DeliveryDependencies {
 /** One serialized pass, using only native threads, local receipts and Google. */
 export async function deliverNativeComments(home: string, dependencies: DeliveryDependencies = {}) {
   return withDeliveryStore(home, async store => {
-    const hub = await readHub(home);
-    if (!hub?.filled) return safe('setup-required', 'Complete BellOx Google Hub setup before watching.');
+    const savedHub = await readHub(home);
+    if (!savedHub?.filled) return safe('setup-required', 'Complete BellOx Google Hub setup before watching.');
+    const hub = savedHub;
     const hubId = hub.id;
     const state = await store.read(hub.id, hub.account);
     const save = () => store.save(state);

@@ -156,11 +156,11 @@ export async function setupNative(input: { home: string; account?: string; crede
         return result;
       },
     };
-    const workspace = createWorkspace(google);
+    const api = createWorkspace(google);
     // A missing/inaccessible recorded resource is never permission to replace it.
     for (const [saved, mime] of [[folder, FOLDER_MIME_TYPE], [hub, DOCUMENT]] as const) {
       if (!saved) continue;
-      const file = unwrap(await workspace.drive.get(saved.id));
+      const file = unwrap(await api.drive.get(saved.id));
       if (file.trashed || file.mimeType !== mime) throw new NativeError('saved-resource-unavailable', 'A saved Google resource is trashed or has the wrong type. Restore it before retrying setup.');
     }
     const ensuredFolder = unwrap(await ensureManagedFolder(google, folders));
@@ -168,7 +168,7 @@ export async function setupNative(input: { home: string; account?: string; crede
     // A lost create response may have left an unfinished Hub. Recover its ID
     // before ensureHub so it fills the same copy rather than declaring it ready.
     if (!hub && pending?.kind === 'hub') {
-      const found = unwrap(await workspace.drive.find(hubQuery(ensuredFolder.folder.id)));
+      const found = unwrap(await api.drive.find(hubQuery(ensuredFolder.folder.id)));
       const recovered = found[0];
       if (found.length !== 1 || !recovered) throw new NativeError('uncertain-create', 'The previous Hub create is unresolved. Setup needs exactly one matching Hub to recover it; no second Hub was created.');
       await hubs.write({ account, id: recovered.id, filled: false });
