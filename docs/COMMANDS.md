@@ -204,7 +204,7 @@ and `bellox worker --help`.
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
 | `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` runs a new read-only Codex session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex agent on another machine that opted in. | `bellox worker start --via codex\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. |
-| `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. If the PM is busy, retry with the same IDs. |
+| `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. If the PM is busy, retry with the same IDs. Delivery still runs through Codex, so a PM in Claude Code cannot receive the result yet; keep such PMs on Codex. |
 | `bellox worker accept` | Record your explicit acceptance after the result was delivered. With `--via happyherd` it also archives the worker's HappyHerd session. | `bellox worker accept --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. |
 
 ## OldBlue, project managers and the Hub
@@ -323,7 +323,9 @@ server, daemon or second terminal, and running it again reuses everything it
 made. A saved Google account is never switched: `--account` must match it, and
 another signed-in account stops setup. `--credentials FILE` goes only to Google's
 CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue; an
-existing OldBlue keeps its engine, and setup refuses a different one. The Cowork
+existing OldBlue keeps its engine, and setup refuses a different one. A PM in
+Claude Code cannot yet receive a worker's result, so keep OldBlue, and so its new
+PMs, on Codex if they will use workers. The Cowork
 plugin file (`cowork/bellox.plugin.zip`) is only written: you add it in Cowork
 and approve it yourself.
 `--json` prints one result object. Implemented, untested; see
