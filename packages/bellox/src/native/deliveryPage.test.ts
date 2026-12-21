@@ -13,6 +13,17 @@ function filledPage() {
 }
 
 describe('native project presentation', () => {
+  it('uses the approved Docs presets for numbered workstreams and bulleted page sections', () => {
+    const requests = projectPageRequests('sample', project.title, project.tabId, source);
+    const lists = requests.filter(request => 'createParagraphBullets' in request);
+    expect(lists).toMatchObject([
+      { createParagraphBullets: { range: { tabId: project.tabId }, bulletPreset: 'NUMBERED_DECIMAL_NESTED' } },
+      ...Array.from({ length: 3 }, () => ({
+        createParagraphBullets: { range: { tabId: project.tabId }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' },
+      })),
+    ]);
+  });
+
   it('keeps the actual template sections and work-item nesting, without the session placeholder', () => {
     const template = readFileSync(new URL('../../../../hub/template/4-project-page.md', import.meta.url), 'utf8');
     const tab = filledPage();
@@ -31,6 +42,9 @@ describe('native project presentation', () => {
   it('links the exact UTF-16 title range to the actual assigned tab under the list heading', () => {
     const tab = projectsTab();
     const requests = projectsOverviewRequests({ tabs: [tab] }, 'hub-test', project);
+    expect(requests.filter(request => 'createParagraphBullets' in request)).toMatchObject([
+      { createParagraphBullets: { range: { tabId: 'projects' }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' } },
+    ]);
     for (const request of requests) applyPresentationRequest(tab, request);
     const row = tab.documentTab.body.content.find((block: { paragraph: { elements: { textRun: { content: string } }[] } }) =>
       block.paragraph.elements.map(element => element.textRun.content).join('').startsWith(project.title));
