@@ -3,6 +3,7 @@
  * folder, for BellOx's roles:
  *
  *   bellox memory observe  →  python3 memory/memory-observer.py [DATE | --since D --until D]
+ *                             (--days N becomes --since/--until for the last N days)
  *   bellox memory reflect  →  python3 memory/commander-memory-cleanup/scripts/memory-reflector.py weekly
  *
  * The scripts are given the folders and settings they already read: the
@@ -121,6 +122,19 @@ export interface ObserveInput {
   date?: string;
   since?: string;
   until?: string;
+  /** The last N complete days, 1 to 14, ending yesterday in New York time. */
+  days?: number;
+}
+
+/** The observer's longest window, and its time zone for days. */
+export const MAX_OBSERVE_DAYS = 14;
+const OBSERVER_TIME_ZONE = 'America/New_York';
+
+/** The calendar date `offset` days from today in the observer's time zone. */
+export function observerDate(now: Date, offset: number): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: OBSERVER_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value);
+  return new Date(Date.UTC(part('year'), part('month') - 1, part('day') + offset)).toISOString().slice(0, 10);
 }
 
 export interface ReflectInput {
@@ -134,9 +148,20 @@ function badArguments(message: string): never {
 }
 
 /** The observer's own arguments. The script itself checks the window (at most 14 days). */
-export function observeArguments(input: ObserveInput): string[] {
+export function observeArguments(input: ObserveInput, now: Date = new Date()): string[] {
   for (const value of [input.date, input.since, input.until]) {
     if (value !== undefined && !DATE.test(value)) badArguments(`"${value}" is not a date; use YYYY-MM-DD.`);
+  }
+  if (input.days !== undefined) {
+    if (input.date !== undefined || input.since !== undefined || input.until !== undefined) {
+      badArguments('Give one DATE, --since with --until, or --days, not more than one.');
+    }
+    if (!Number.isInteger(input.days) || input.days < 1 || input.days > MAX_OBSERVE_DAYS) {
+      badArguments(`--days takes a whole number from 1 to ${MAX_OBSERVE_DAYS}.`);
+    }
+    // Complete days only, counted like the observer counts them; a day already
+    // observed adds nothing, so a repeated window is safe.
+    return ['--since', observerDate(now, -input.days), '--until', observerDate(now, -1)];
   }
   if (input.date !== undefined && (input.since !== undefined || input.until !== undefined)) {
     badArguments('Give one DATE, or --since with --until, not both.');

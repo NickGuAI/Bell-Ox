@@ -19,6 +19,7 @@ export interface NativeSetupResult {
   pm: null;
   cowork?: { path: string; consentRequired: true };
   watch?: { scheduled: true } | { scheduled: false; code: string; error: string };
+  memory?: { scheduled: true } | { scheduled: false; code: string; error: string };
 }
 
 export interface NativeSetupDependencies {
@@ -27,6 +28,8 @@ export interface NativeSetupDependencies {
   run?: TurnRunner;
   authorize?: (input: GoogleAuthorizationInput) => Promise<GoogleResult<Profile>>;
   ensureWatch?: (home: string) => Promise<void>;
+  /** Installs the daily observe and weekly reflect jobs; never runs them. */
+  ensureMemory?: (home: string) => Promise<void>;
   prepareCoworkPlugin?: (home: string) => Promise<{ path: string } | undefined>;
   /** A finite completion hook for the scheduling owner; never the polling loop. */
   afterSetup?: (result: NativeSetupResult) => Promise<void>;
@@ -90,6 +93,8 @@ export async function setupNative(input: { home: string; account?: string; crede
   const authorize = dependencies.authorize ?? (injected === undefined ? authorizeGoogle : undefined);
   const ensureWatch = dependencies.ensureWatch ?? (injected === undefined
     ? async (home: string) => (await import('./watch.js')).ensureNativeWatch(home) : undefined);
+  const ensureMemory = dependencies.ensureMemory ?? (injected === undefined
+    ? async (home: string) => { await (await import('./memorySchedule.js')).scheduleNativeMemory(home); } : undefined);
   const prepareCowork = dependencies.prepareCoworkPlugin ?? (injected === undefined
     ? async (home: string) => (await import('./coworkPlugin.js')).prepareCoworkPlugin(home) : undefined);
   if (input.account !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.account)) throw new NativeError('usage', '--account must be an email address.');
@@ -218,6 +223,18 @@ export async function setupNative(input: { home: string; account?: string; crede
         const detail = cause instanceof NativeError ? cause.message : 'The scheduler did not complete.';
         result.watch = { scheduled: false, code,
           error: `Hub scheduling failed (${code}). ${detail} Check system cron and access to /usr/bin/crontab, then rerun bellox hub watch. No working schedule was confirmed.` };
+      }
+    }
+    if (ensureMemory) {
+      try {
+        await ensureMemory(input.home);
+        result.memory = { scheduled: true };
+      } catch (cause) {
+        // The same contract as the Hub check: report, keep the setup result.
+        const code = cause instanceof NativeError ? cause.code : 'scheduler-failed';
+        const detail = cause instanceof NativeError ? cause.message : 'The scheduler did not complete.';
+        result.memory = { scheduled: false, code,
+          error: `Memory scheduling failed (${code}). ${detail} Check system cron and access to /usr/bin/crontab, then rerun bellox setup. No memory schedule was confirmed.` };
       }
     }
     return result;

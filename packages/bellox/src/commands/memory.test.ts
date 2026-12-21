@@ -117,6 +117,11 @@ describe('bellox memory', () => {
     // The jobs' argument checks, on a system where the jobs run: on Windows the platform refusal comes first (tested below).
     await expect(handleMemoryCommand(['observe', '2026-12-17', '2026-12-18'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
     await expect(handleMemoryCommand(['reflect', '--model'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
+    for (const days of ['0', '15', '2.5', '1e1', 'three']) {
+      await expect(handleMemoryCommand(['observe', '--days', days], 'linux')).rejects.toMatchObject({ code: 'bad-arguments', message: '--days takes a whole number from 1 to 14.' });
+    }
+    await expect(handleMemoryCommand(['observe', '--days', '-3'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['observe', '2026-12-18', '--days', '3'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
   });
 
   describe.skipIf(process.platform === 'win32')('observe and reflect', () => {
@@ -127,6 +132,16 @@ describe('bellox memory', () => {
         args: ['-B', memoryScripts(packageFolder).observer, '--since', '2026-12-01', '--until', '2026-12-07'],
         env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: null },
       }]);
+    });
+
+    it('observe --days runs the observer over the last complete days, as the daily schedule does', async () => {
+      const runs = await fakeTools(0);
+      await expect(handleMemoryCommand(['observe', '--days', '3'])).resolves.toBe(0);
+      const [run] = runs();
+      expect(run!.args.slice(0, 3)).toEqual(['-B', memoryScripts(packageFolder).observer, '--since']);
+      const [since, until] = [run!.args[3]!, run!.args[5]!];
+      expect(run!.args[4]).toBe('--until');
+      expect((Date.parse(until) - Date.parse(since)) / 86_400_000).toBe(2);
     });
 
     it("reflect runs the shipped reflector for every role, with this installation's bellox for its roster", async () => {

@@ -1,10 +1,10 @@
 # Memory
 
-The native OldBlue and managers of the default path keep their own role memory, loaded into each turn and backed up by the Hub check: see [Onboarding](ONBOARDING.md), step 14. The memory-job schedules below are daemon automations, which the default path does not install.
+OldBlue and the managers of the default path keep their own role memory. It is loaded into each of their turns, `bellox setup` schedules the two memory jobs that build it, and the Hub check backs it up: see [Onboarding](ONBOARDING.md), steps 8 and 14.
 
 OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
 
-**Status:** done. The two jobs, the role folders, the `bellox memory` commands and the role scope at session start are in the package. `bellox setup` adds the two schedules (task point f).
+**Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine (task point f).
 
 ## The three layers
 
@@ -80,11 +80,31 @@ In HappyHerd a side chat keeps its parent's Commander and so loads that Commande
 | When | What runs | Reads | Writes | Limits |
 | --- | --- | --- | --- | --- |
 | A session of OldBlue or a project manager starts or resumes | The session loader | Its role file, L2 and L3 | Nothing. The context reaches the agent in a temporary file, with each file's path and bytes. | 64 KiB per memory file, cut at a whole character. L1 is not loaded. |
-| Every day, by schedule | `bellox memory observe` runs `memory-observer.py`: one Codex agent | The previous day's Claude and Codex transcripts on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | One day by default, at most 14. A second run over the same days adds nothing. |
-| Every week, by schedule | `bellox memory reflect` runs `memory-reflector.py weekly`: one Codex agent per role, then one audit agent | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
+| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py`: one Codex agent | The Claude and Codex transcripts of the last three complete days on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. |
+| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect` runs `memory-reflector.py weekly`: one Codex agent per role, then one audit agent | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
 | When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
 
-`bellox setup` adds the two schedules (task point f).
+## The schedule
+
+`bellox setup` installs the two jobs right after the [Hub check](HUB-WATCH.md#schedule), as one more block in your user's crontab, under the same rules:
+
+```text
+# bellox-native-memory:<the BellOx home, encoded>
+SHELL=/bin/sh
+HOME="<your home folder>"
+30 12 * * *  …  bellox memory observe --days 3   ──► native/memory-observe.log
+30 16 * * 1  …  bellox memory reflect            ──► native/memory-reflect.log
+<your crontab's earlier HOME and SHELL lines>
+# bellox-native-memory:<the BellOx home, encoded>:end
+```
+
+- Times are this machine's local time: observe every day at 12:30, reflect every Monday at 16:30. Midday, because cron skips a job while a laptop sleeps. Each observe covers the last three complete days, so one or two missed days are caught up; a day already observed adds nothing.
+- Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. Each run replaces its log in the BellOx home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
+- A BellOx home has one memory block. Running `bellox setup` again reads it back and changes nothing, or refreshes it in place when Node, BellOx or `PATH` moved. Other crontab entries, the Hub check's block among them, are kept unchanged.
+- An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `bellox setup` again.
+- Linux and macOS only. On Windows this step stops with `scheduler-platform`, and the jobs refuse to run there.
+- `bellox setup --independent` installs no schedule.
+- **To stop the memory jobs,** delete the block, from its first line to its `:end` line, with `crontab -e`. The Hub check keeps running. Running `bellox setup` again installs the block again.
 
 ## What the memory jobs need
 
@@ -126,7 +146,7 @@ live files ──copy──► staging ──Codex agent edits the copy──►
 | --- | --- |
 | `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
 | `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
-| `bellox memory observe [DATE \| --since DATE --until DATE]` | Run the observer now: one day by default, at most 14. |
+| `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
 | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | Run the reflector now, for every role. |
 
 ## Where the code comes from

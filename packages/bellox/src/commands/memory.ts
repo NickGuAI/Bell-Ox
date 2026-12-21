@@ -24,12 +24,13 @@ Usage:
       One role's working memory (L2) and long-term memory (L3).
       Native project IDs resolve to their own saved memory role. --legacy
       reads the literal legacy role ID when both kinds share a project ID.
-  bellox memory observe [DATE | --since DATE --until DATE]
+  bellox memory observe [DATE | --since DATE --until DATE | --days N]
       Add the evidence of the previous day's sessions to each role's
-      observations (L1). A daily schedule runs it.
+      observations (L1). --days N covers the last N days (1 to 14). The
+      daily schedule that bellox setup installs runs it with --days 3.
   bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]
       Fold each role's observations into its working and long-term memory.
-      A weekly schedule runs it, for every role.
+      The weekly schedule that bellox setup installs runs it, for every role.
 
 A session of OldBlue or of a project manager loads its own role's L2 and L3,
 at most 64 KiB of each. Workers and reviewers load no memory.
@@ -76,9 +77,12 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
   refuseUnsupportedPlatform(platform);
   const input = job === 'observe'
     ? (() => {
-      const { values, positionals } = parse(args, { since: { type: 'string' }, until: { type: 'string' } });
+      const { values, positionals } = parse(args, { since: { type: 'string' }, until: { type: 'string' }, days: { type: 'string' } });
       noMorePositionals(positionals, 1);
-      return { date: positionals[0], since: values.since as string | undefined, until: values.until as string | undefined };
+      const days = values.days as string | undefined;
+      // Digits only; observeArguments checks the range and names the limit.
+      return { date: positionals[0], since: values.since as string | undefined, until: values.until as string | undefined,
+        days: days === undefined ? undefined : /^\d+$/.test(days) ? Number(days) : Number.NaN };
     })()
     : (() => {
       const { values, positionals } = parse(args, {

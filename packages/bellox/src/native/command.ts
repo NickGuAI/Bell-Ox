@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { belloxHome } from '../artifacts/record.js';
 import { NativeError } from './store.js';
 import { sendIndependent, setupIndependent, type TurnRunner } from './sessions.js';
+import { MEMORY_SCHEDULE_SUMMARY } from './memorySchedule.js';
 
 export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup or bellox setup google-workspace|github|ticktick for an integration.';
 
@@ -128,7 +129,8 @@ New Hubs get one BellOx setup comment on README to bind your Google identity.
 For an older Hub, run bellox access bind-owner explicitly once.
 A saved Google account is never switched. Google and the chosen engine keep their
 own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
-Setup schedules finite Hub checks once per minute through cron on Linux/macOS.
+Setup schedules finite Hub checks once per minute through cron on Linux/macOS,
+and the memory jobs: bellox memory observe daily and bellox memory reflect weekly.
 If scheduling fails, setup prints the Hub link and repair steps and exits nonzero.
 It writes cowork/bellox.plugin.zip in the BellOx home for manual import and
 approval in Cowork. Each connector send requires explicit consent and resumes
@@ -178,13 +180,12 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
       `Drive folder: https://drive.google.com/drive/folders/${encodeURIComponent(result.folder.folder.id)}`,
       `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
       ...(result.watch?.scheduled === false ? [] : ['Comment on the Projects tab to give OldBlue work.']),
+      ...(result.memory?.scheduled ? [`Memory jobs scheduled: ${MEMORY_SCHEDULE_SUMMARY}.`] : []),
       ...(result.cowork ? [`Cowork connector prepared at ${result.cowork.path}. Add it in Cowork and approve its requested access to connect.`] : []),
     ].join('\n'));
-    if (result.watch?.scheduled === false) {
-      if (!json) error(result.watch.error);
-      return 1;
-    }
-    return 0;
+    const failures = [result.watch, result.memory].flatMap(step => step?.scheduled === false ? [step.error] : []);
+    if (!json) failures.forEach(failure => error(failure));
+    return failures.length ? 1 : 0;
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'failed';
     const message = cause instanceof NativeError ? cause.message : 'Setup did not finish. Saved resources were kept. Check Google and the saved provider’s availability, then rerun bellox setup.';

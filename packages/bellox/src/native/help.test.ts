@@ -15,13 +15,13 @@ describe('native help limits', () => {
     const home = join(root, 'home');
     const result = await handleNativeSetup(['setup', '--help', ...(json ? ['--json'] : [])], {
       home, print: line => lines.push(line), error: line => lines.push(line),
-      dependencies: { authorize: unused, run: unused, prepareCoworkPlugin: unused, ensureWatch: unused },
+      dependencies: { authorize: unused, run: unused, prepareCoworkPlugin: unused, ensureWatch: unused, ensureMemory: unused },
     });
     expect(result).toBe(0);
     expect(lines).toHaveLength(1);
     const help = json ? JSON.parse(lines[0]).help : lines[0];
     for (const text of ['cowork/bellox.plugin.zip', 'manual import', 'explicit consent',
-      'never creates sessions', 'Claude Code is not', 'read-only', 'cron',
+      'never creates sessions', 'Claude Code is not', 'read-only', 'cron', 'bellox memory observe daily',
       'desktop visibility is unverified', 'bellox setup google-workspace|github|ticktick']) {
       expect(help).toContain(text);
     }

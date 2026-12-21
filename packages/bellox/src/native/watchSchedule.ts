@@ -6,7 +6,9 @@ import { NativeError } from './store.js';
 export type CronCommand = (args: readonly string[], input?: string) => Promise<{ code: number; stdout: string; stderr: string }>;
 const MAX_STDOUT = 1024 * 1024;
 const MAX_STDERR = 65536;
-const WATCH_LOG_BYTES = 65536;
+/** Each scheduled job keeps only the last 64 KiB of its latest run's output. */
+export const CRON_LOG_BYTES = 65536;
+const WATCH_LOG_BYTES = CRON_LOG_BYTES;
 const command: CronCommand = (args, input) => new Promise((resolve, reject) => {
   // Do not discover crontab through a caller's PATH or inherit loader/shell hooks.
   const child = spawn('/usr/bin/crontab', [...args], {
@@ -53,17 +55,17 @@ function invalidCronText(text: string): boolean {
     return code <= 0x1f || code === 0x7f || character === '%';
   });
 }
-function quote(text: string): string {
+export function quote(text: string): string {
   // Cron interprets percent signs before invoking the shell, even inside quotes.
   if (!text || invalidCronText(text)) throw new NativeError('scheduler-path', 'Cron paths and environment must be nonempty and contain no controls or percent signs.');
   return `'${text.replace(/'/g, `'"'"'`)}'`;
 }
-function absolute(path: string): string {
+export function absolute(path: string): string {
   if (!isAbsolute(path)) throw new NativeError('scheduler-path', 'Cron paths must be absolute.');
   quote(path);
   return path;
 }
-function cronHome(path: string): string {
+export function cronHome(path: string): string {
   // Cron assignment quoting is not shell quoting: embedded double quotes cannot
   // be escaped portably. Refuse them rather than changing the intended HOME.
   absolute(path);
@@ -100,7 +102,7 @@ function watchEntry(home: string, cli: string, executable: string, path: string,
  * Shell-quoted values can change across Node upgrades and terminal environments.
  * Re-rendering the parsed values rules out extra commands or redirected output.
  */
-function ownedBlock(lines: string[], home: string, tag: string): boolean {
+function ownedBlock(lines: readonly string[], home: string, tag: string): boolean {
   if (lines.length !== 7 || lines[0] !== tag || lines[1] !== 'SHELL=/bin/sh' || lines[6] !== `${tag}:end`
     || !/^\s*HOME\s*=/.test(lines[4]!) || !/^\s*SHELL\s*=/.test(lines[5]!)) return false;
   const quoted = String.raw`'((?:[^'\r\n]|'"'"')*)'`;
@@ -119,21 +121,25 @@ function ownedBlock(lines: string[], home: string, tag: string): boolean {
   } catch { return false; }
 }
 
-/** Replace one positively identified job in a single crontab install. */
-export async function scheduleNativeWatch(home: string, options: {
+export interface CronOptions {
   cli?: string; executable?: string; path?: string; userHome?: string;
   platform?: string; command?: CronCommand;
-} = {}) {
-  const platform = options.platform ?? process.platform;
-  if (!['linux', 'darwin'].includes(platform)) throw new NativeError('scheduler-platform', 'Native Docs scheduling supports Linux and macOS system cron.');
+}
+
+/** The checked values that every BellOx job line is built from. */
+export interface CronLaunch { cli: string; executable: string; path: string; userHome: string; run: CronCommand }
+
+/** Check everything before reading crontab: absolute launch paths, a HOME that
+ * cron can assign, and a PATH without working-directory searches. */
+export function cronLaunch(home: string, options: CronOptions, subject: string): CronLaunch {
   const cli = options.cli ?? process.argv[1];
   const executable = options.executable ?? process.execPath;
-  if (!cli) throw new NativeError('scheduler-path', 'The watcher needs an absolute CLI path.');
+  if (!cli) throw new NativeError('scheduler-path', `${subject} needs an absolute CLI path.`);
   [home, cli, executable].forEach(absolute);
   const accountHome = userInfo().homedir;
   const userHome = options.userHome ?? accountHome;
-  const homeAssignment = cronHome(userHome);
-  const defaultHomeAssignment = cronHome(accountHome);
+  cronHome(userHome);
+  cronHome(accountHome);
   const suppliedPath = options.path ?? process.env.PATH ?? '';
   if (invalidCronText(suppliedPath)) throw new NativeError('scheduler-path', 'Cron PATH cannot contain controls or percent signs.');
   // Interactive shells commonly add empty/relative entries. Never carry their
@@ -141,35 +147,54 @@ export async function scheduleNativeWatch(home: string, options: {
   const directories = [...new Set(suppliedPath.split(':').filter(component => isAbsolute(component)))];
   const path = directories.length ? directories.join(':') : '/usr/bin:/bin';
   quote(path);
-  const tag = `# bellox-native-watch:${Buffer.from(home).toString('base64url')}`;
-  const entry = watchEntry(home, cli, executable, path, userHome);
-  const run = options.command ?? command;
+  return { cli, executable, path, userHome, run: options.command ?? command };
+}
+
+/** One BellOx-owned crontab block: its tag line, SHELL and HOME for its jobs,
+ * the jobs, the crontab's earlier HOME and SHELL, then the tag's end line. */
+export interface CronBlock {
+  tag: string;
+  userHome: string;
+  jobs: readonly string[];
+  /** An existing block is ours only when it is a complete copy that re-renders exactly. */
+  owned: (lines: readonly string[]) => boolean;
+  /** A job line outside the block that runs the same work for this BellOx home. */
+  untagged: (line: string) => boolean;
+  /** Names used in errors: the block, and an untagged copy of its job. */
+  names: { block: string; job: string };
+}
+
+/** Replace one positively identified block in a single crontab install. */
+export async function installCronBlock(block: CronBlock, run: CronCommand): Promise<{ reused: boolean }> {
+  const size = block.jobs.length + 6;
+  const homeAssignment = cronHome(block.userHome);
+  const defaultHomeAssignment = cronHome(userInfo().homedir);
   const list = await run(['-l']);
   const current = cronText(list);
   const lines = current.split('\n');
-  const starts = lines.flatMap((line, i) => line.trim() === tag ? [i] : []);
-  const ends = lines.flatMap((line, i) => line.trim() === `${tag}:end` ? [i] : []);
+  const starts = lines.flatMap((line, i) => line.trim() === block.tag ? [i] : []);
+  const ends = lines.flatMap((line, i) => line.trim() === `${block.tag}:end` ? [i] : []);
   const start = starts[0];
   const hasMarkers = starts.length > 0 || ends.length > 0;
-  if (hasMarkers && (starts.length !== 1 || ends.length !== 1 || ends[0] !== start! + 6
-    || !ownedBlock(lines.slice(start!, start! + 7), home, tag))) {
-    throw new NativeError('scheduler-mismatch', 'The BellOx cron block is incomplete, duplicated or has unrecognized content. Inspect crontab -l and repair that block before retrying. It was kept unchanged; no duplicate was added.');
+  if (hasMarkers && (starts.length !== 1 || ends.length !== 1 || ends[0] !== start! + size - 1
+    || !block.owned(lines.slice(start!, start! + size)))) {
+    throw new NativeError('scheduler-mismatch', `The BellOx ${block.names.block} is incomplete, duplicated or has unrecognized content. Inspect crontab -l and repair that block before retrying. It was kept unchanged; no duplicate was added.`);
   }
   // A command with the right home but no intact ownership block is not ours to
   // replace. Also do not append another copy alongside it.
-  if (lines.some((line, index) => !(hasMarkers && index >= start! && index <= start! + 6)
-    && !line.trimStart().startsWith('#') && line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && line.includes(' hub watch'))) {
-    throw new NativeError('scheduler-mismatch', 'An untagged watcher for this BellOx home already exists. Inspect crontab -l and resolve its ownership before retrying. No duplicate was added.');
+  if (lines.some((line, index) => !(hasMarkers && index >= start! && index < start! + size)
+    && !line.trimStart().startsWith('#') && block.untagged(line))) {
+    throw new NativeError('scheduler-mismatch', `An untagged ${block.names.job} for this BellOx home already exists. Inspect crontab -l and resolve its ownership before retrying. No duplicate was added.`);
   }
-  const restoreHome = hasMarkers ? lines[start! + 4]! : previousAssignment(current, 'HOME', defaultHomeAssignment);
-  const restoreShell = hasMarkers ? lines[start! + 5]! : previousAssignment(current, 'SHELL', 'SHELL=/bin/sh');
-  const block = [tag, 'SHELL=/bin/sh', homeAssignment, entry, restoreHome, restoreShell, `${tag}:end`];
+  const restoreHome = hasMarkers ? lines[start! + size - 3]! : previousAssignment(current, 'HOME', defaultHomeAssignment);
+  const restoreShell = hasMarkers ? lines[start! + size - 2]! : previousAssignment(current, 'SHELL', 'SHELL=/bin/sh');
+  const replacement = [block.tag, 'SHELL=/bin/sh', homeAssignment, ...block.jobs, restoreHome, restoreShell, `${block.tag}:end`];
   // Keep the surrounding bytes and the original environment restoration lines.
-  // There is no remove/install interval in which a second watcher can be added.
+  // There is no remove/install interval in which a second copy can be added.
   const next = hasMarkers
-    ? [...lines.slice(0, start), ...block, ...lines.slice(start! + 7)].join('\n')
-    : `${current}${block.join('\n')}\n`;
-  if (next === current) return { scheduled: true, reused: true, scheduler: 'cron', schedule: '* * * * *' };
+    ? [...lines.slice(0, start), ...replacement, ...lines.slice(start! + size)].join('\n')
+    : `${current}${replacement.join('\n')}\n`;
+  if (next === current) return { reused: true };
   if (Buffer.byteLength(next) > MAX_STDOUT) throw new NativeError('scheduler-output', 'The combined crontab exceeds the receipt limit. No schedule was installed.');
   // Refuse to overwrite jobs installed while this command prepared its entry.
   const latest = await run(['-l']);
@@ -181,5 +206,21 @@ export async function scheduleNativeWatch(home: string, options: {
   if (result.code !== 0 || result.stderr !== '' || result.stdout !== '') throw new NativeError('scheduler-write', 'The system scheduler did not confirm installation. Inspect crontab before retrying.');
   const after = await run(['-l']);
   if (after.code !== 0 || after.stderr !== '' || after.stdout !== next) throw new NativeError('scheduler-unconfirmed', 'Could not verify the installed cron job. Inspect crontab before retrying.');
-  return { scheduled: true, reused: false, scheduler: 'cron', schedule: '* * * * *' };
+  return { reused: false };
+}
+
+/** Replace one positively identified job in a single crontab install. */
+export async function scheduleNativeWatch(home: string, options: CronOptions = {}) {
+  const platform = options.platform ?? process.platform;
+  if (!['linux', 'darwin'].includes(platform)) throw new NativeError('scheduler-platform', 'Native Docs scheduling supports Linux and macOS system cron.');
+  const launch = cronLaunch(home, options, 'The watcher');
+  const tag = `# bellox-native-watch:${Buffer.from(home).toString('base64url')}`;
+  const { reused } = await installCronBlock({
+    tag, userHome: launch.userHome,
+    jobs: [watchEntry(home, launch.cli, launch.executable, launch.path, launch.userHome)],
+    owned: lines => ownedBlock(lines, home, tag),
+    untagged: line => line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && line.includes(' hub watch'),
+    names: { block: 'cron block', job: 'watcher' },
+  }, launch.run);
+  return { scheduled: true, reused, scheduler: 'cron', schedule: '* * * * *' };
 }

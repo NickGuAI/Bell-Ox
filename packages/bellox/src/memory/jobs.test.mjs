@@ -10,6 +10,7 @@ import {
   memoryHarness,
   memoryScripts,
   observeArguments,
+  observerDate,
   packageRoot,
   planMemoryJob,
   reflectArguments,
@@ -74,6 +75,20 @@ test('observe passes one date, or a range, and nothing else', () => {
   rejectsCode(() => observeArguments({ date: 'yesterday' }), 'bad-arguments');
   rejectsCode(() => observeArguments({ since: '2026-12-01' }), 'bad-arguments');
   rejectsCode(() => observeArguments({ date: '2026-12-18', since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
+});
+
+test('observe --days N becomes the last N complete days, counted in New York time like the observer', () => {
+  // 03:00 UTC on 2 March is still 1 March in New York: today there is 1 March.
+  const evening = new Date('2026-03-02T03:00:00Z');
+  assert.equal(observerDate(evening, 0), '2026-03-01');
+  assert.deepEqual(observeArguments({ days: 3 }, evening), ['--since', '2026-02-26', '--until', '2026-02-28']);
+  assert.deepEqual(observeArguments({ days: 1 }, new Date('2026-03-02T12:00:00Z')), ['--since', '2026-03-01', '--until', '2026-03-01']);
+  // Across the change to summer time and a year end.
+  assert.deepEqual(observeArguments({ days: 2 }, new Date('2026-03-09T04:30:00Z')), ['--since', '2026-03-07', '--until', '2026-03-08']);
+  assert.deepEqual(observeArguments({ days: 14 }, new Date('2027-01-01T17:00:00Z')), ['--since', '2026-12-18', '--until', '2026-12-31']);
+  for (const days of [0, 15, 2.5, Number.NaN]) rejectsCode(() => observeArguments({ days }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ days: 3, date: '2026-12-18' }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ days: 3, since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
 });
 
 test('reflect runs the weekly mode with the reflector\'s own options', () => {
