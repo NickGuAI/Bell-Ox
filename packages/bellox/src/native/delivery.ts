@@ -302,7 +302,28 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     return report;
 
     async function ensureTab(route: DeliveryRoute, recovering: boolean) {
-      const read = async () => value(await api.docs.read(hubId));
+      const { assertPageLabels, emptyProjectPage, pageText, projectsOverviewRequests,
+        projectReviewRequests, projectThreadLink } = await import('./deliveryPage.js');
+      assertPageLabels(route.projectId, route.title);
+      if (route.title.includes(route.threadId) || route.projectId === route.threadId) return safe('private-output', 'A native session binding cannot appear on the project page.');
+      const origin = state.requests.find(candidate => candidate.plan?.action === 'project'
+        && (candidate.targetProjectId === route.projectId || candidate.plan.projectId === route.projectId
+          || candidate.plan.title.trim().toLowerCase() === route.title.trim().toLowerCase()));
+      if (!origin) return safe('page-source-missing', 'The original Projects thread is missing from the delivery receipt.');
+      const source = { url: projectThreadLink(hubId, origin.tabId, origin.commentId) };
+      const read = readDocument;
+      const revision = (doc: Raw) => {
+        const id = string(doc.revisionId);
+        if (!id) return safe('revision-missing', 'Google returned no revision for safe project page insertion.');
+        return id;
+      };
+      const update = async (doc: Raw, requests: object[]) => {
+        if (!requests.length) return;
+        value(await google.call('docs', 'update_doc', { documentId: hubId,
+          writeControl: JSON.stringify({ requiredRevisionId: revision(doc) }),
+          requests: requests.map(item => JSON.stringify(item)),
+        }));
+      };
       const title = `${route.title} (${route.projectId})`;
       let doc = await read();
       let tab: Raw | undefined;
@@ -313,9 +334,10 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         tab = candidates[0];
         if (!tab) {
           if (recovering && route.tabCreating) return safe('tab-uncertain', 'A tab creation may be in flight. It will not be repeated.');
+          revision(doc);
           route.tabCreating = true; await save();
           // Let Docs assign the tab ID; tabProperties.tabId is output-only on add.
-          value(await api.docs.update(hubId, [{ addDocumentTab: { tabProperties: { title } } }]));
+          await update(doc, [{ addDocumentTab: { tabProperties: { title } } }]);
           doc = await read();
           const created = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).title === title);
           if (created.length !== 1) return safe('tab-unconfirmed', 'Google has not confirmed one project tab.');
@@ -326,24 +348,30 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         delete route.tabCreating; await save();
       }
       if (!tab) return safe('tab-missing', 'The saved project tab disappeared; it was not recreated.');
-      const body = (target: Raw) => array(record(record(target.documentTab).body).content);
-      const text = (target: Raw) => body(target).flatMap(block => array(record(block.paragraph).elements))
-        .map(e => string(record(e.textRun).content)).join('');
       const header = `PM: ${route.title} PM.\nProject: ${route.projectId}\n`;
-      const content = text(tab);
-      // Never replace existing content or its comment anchors. Old native headers
-      // remain supported; only a new, truly empty tab is filled from the template.
-      if (content.startsWith(header) || content.startsWith(`Project: ${route.projectId}\n`)) return;
-      if (content.trim() || Object.keys(record(record(tab.documentTab).commentAnchors)).length
-        || body(tab).some(block => block.table || block.tableOfContents)) return safe('tab-conflict', 'The project tab contains other content.');
-      const revisionId = string(doc.revisionId);
-      if (!revisionId) return safe('revision-missing', 'Google returned no revision for safe project page insertion.');
-      value(await google.call('docs', 'update_doc', {
-        documentId: hubId, writeControl: JSON.stringify({ requiredRevisionId: revisionId }),
-        requests: projectPageRequests(route.projectId, route.title, route.tabId!).map(request => JSON.stringify(request)),
-      }));
-      const after = [...tabs((await read()).tabs)].find(t => record(t.tabProperties).tabId === route.tabId);
-      if (!after || text(after).trimEnd() !== projectPage(route.projectId, route.title)) return safe('tab-unconfirmed', 'The project page has not been confirmed.');
+      const content = pageText(tab);
+      if (!content.startsWith(header) && !content.startsWith(`Project: ${route.projectId}\n`)) {
+        if (!emptyProjectPage(tab)) return safe('tab-conflict', 'The project tab contains other content.');
+        await update(doc, projectPageRequests(route.projectId, route.title, route.tabId!, source));
+        doc = await read();
+        tab = [...tabs(doc.tabs)].find(t => record(t.tabProperties).tabId === route.tabId);
+        if (!tab || pageText(tab).trimEnd() !== projectPage(route.projectId, route.title, source)) return safe('tab-unconfirmed', 'The project page has not been confirmed.');
+      }
+      // Existing pages and rows are preserved. Links serve as durable receipts,
+      // so a lost response is reconciled before another presentation write.
+      const review = projectReviewRequests(tab, source.url);
+      if (review.length) {
+        await update(doc, review);
+        doc = await read();
+        tab = [...tabs(doc.tabs)].find(t => record(t.tabProperties).tabId === route.tabId);
+        if (!tab || projectReviewRequests(tab, source.url).length) return safe('review-unconfirmed', 'The Review thread link has not been confirmed.');
+      }
+      const overview = projectsOverviewRequests(doc, hubId, { tabId: route.tabId!, title: route.title });
+      if (overview.length) {
+        await update(doc, overview);
+        doc = await read();
+        if (projectsOverviewRequests(doc, hubId, { tabId: route.tabId!, title: route.title }).length) return safe('projects-unconfirmed', 'The Projects page link has not been confirmed.');
+      }
     }
   });
 }
