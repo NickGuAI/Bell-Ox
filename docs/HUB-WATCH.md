@@ -30,11 +30,18 @@ and macOS is supported with Node.js 20 or later.
 
 ## Who triggers work
 
-- A comment triggers work only when its author's display name is in the README's **Who may trigger agents** list. By default the list holds only you.
+- The README's **Who may trigger agents** list controls access; by default it holds only you. A bound owner matches by Google user ID while the owner remains listed, even if the comment's display name differs. Other collaborators match exact display names, including case, after trimming surrounding spaces. A different Google user ID cannot impersonate the bound owner's name.
 - The author must not be anonymous. The thread must be open, and its anchor must sit on exactly one tab: the Projects tab or a Project's tab. Other comments are skipped. Ordinary notes and unassigned tabs create no requests or recovery errors; a page with a project identity or prior local binding still needs a trusted route.
-- Agents' posts never trigger work: text that begins with `OldBlue:`, `<name> PM:` or `<label>-agent:`, or ends with a `[bellox-native:…]` marker.
-- **A display name is not a verified identity.** The Doc's sharing decides who can comment, and its edit access decides who can change the list.
+- Agents' posts never trigger work: text that begins with `<label>-agent:`, including the README setup comment, or ends with a native reply marker. Addressing `OldBlue:` or a PM by name alone does not mark a human post as an agent's reply.
+- **Name-based access is not verified identity.** The Doc's sharing decides who can comment, and its edit access decides who can change the list. Anonymous or nameless authors are refused, and contradictory account metadata cannot establish an owner match.
 - The list is read on every pass. Each pass first adds people mentioned with @ on the README tab, once each, as `bellox access sync` does.
+
+Plain setup binds a new Hub's owner through one agent-marked README comment,
+using only Google's signed-in write response. For older Hubs, run
+`bellox access bind-owner [--json]` explicitly. The watcher never creates or
+repairs a binding, and a binding cannot restore removed README access. An
+uncertain write stops without retry: keep the private receipt and inspect the
+README. [Google identity details](GOOGLE.md#who-wrote-a-comment).
 
 ## Routing
 
