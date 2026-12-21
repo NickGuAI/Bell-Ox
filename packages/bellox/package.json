@@ -101,7 +101,7 @@
     "bundle:server:all": "node scripts/bundle-server.cjs --all-platforms",
     "build:capability": "sh scripts/build-capability.sh",
     "test:capability-lifetime": "node scripts/test-capability-parent-lifetime.cjs",
-    "build": "tsc --noEmit && pkgroll && tsc -p tsconfig.modules.json",
+    "build": "shx rm -rf dist && tsc --noEmit && pkgroll && tsc -p tsconfig.modules.json",
     "test": "vitest run --project unit && node scripts/run-module-tests.mjs && node scripts/test-capability-parent-lifetime.cjs",
     "test:integration": "npm run build && vitest run --project integration-empty --project integration-plan-mode --project integration-authenticated",
     "prepublishOnly": "npm test",

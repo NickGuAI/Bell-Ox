@@ -1,11 +1,12 @@
-// Run after build: npm run test:packed --workspace bellox
+// Run when verification is authorized: npm run test:packed --workspace bellox
+// Packing performs one clean build through prepack; no separate build is needed.
 // BELLOX_TARBALL reuses an already built tarball. BELLOX_KEEP_TEST_DIR retains
 // the isolated installation for inspection. This check never launches a provider.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const packageRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -14,6 +15,9 @@ assert.ok(npmCli, 'Run through npm run test:packed');
 const root = mkdtempSync(join(tmpdir(), 'bellox-native-package-'));
 const prefix = join(root, 'prefix');
 const home = join(root, 'home');
+const staleModule = `${basename(root)}-stale.js`;
+const stalePath = join(packageRoot, 'dist', staleModule);
+let wroteStaleProbe = false;
 mkdirSync(home);
 // Do not inherit provider settings or the operator's BellOx/HappyHerd homes.
 const env = Object.fromEntries(['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TMP', 'TEMP', 'LANG']
@@ -31,16 +35,20 @@ function run(command, args, timeout = 30_000) {
 try {
   let tarball = process.env.BELLOX_TARBALL && resolve(process.env.BELLOX_TARBALL);
   if (!tarball) {
-    // Build is a separate step: never silently rebuild a second time here.
-    assert.ok(existsSync(join(packageRoot, 'dist/native/command.js')), 'Build BellOx before checking its package');
+    // A removed module from a previous build must not survive into the tarball.
+    mkdirSync(join(packageRoot, 'dist'), { recursive: true });
+    writeFileSync(stalePath, 'throw new Error("stale build output");\n', { flag: 'wx' });
+    wroteStaleProbe = true;
     const packed = JSON.parse(run(process.execPath, [npmCli, 'pack', packageRoot,
-      '--ignore-scripts', '--json', '--pack-destination', root], 120_000));
+      '--foreground-scripts=false', '--json', '--pack-destination', root], 300_000));
     tarball = join(root, packed[0].filename);
+    assert.ok(!existsSync(stalePath), 'The package build must clean obsolete dist files');
   }
   console.log('[packed-native] Installing with lifecycle scripts enabled');
   run(process.execPath, [npmCli, 'install', '--global', '--prefix', prefix, tarball], 300_000);
   const installed = join(prefix, process.platform === 'win32' ? 'node_modules/bellox' : 'lib/node_modules/bellox');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  assert.ok(!existsSync(join(installed, 'dist', staleModule)), 'Stale output must not ship');
   assert.ok(!existsSync(join(installed, 'vendor/server')), 'The default tarball must not contain a server');
   for (const dependency of ['prisma', '@prisma/client', '@prisma/engines', '@electric-sql/pglite', 'ioredis', 'elevenlabs']) {
     assert.ok(!existsSync(join(installed, 'node_modules', dependency)), `Installed server dependency: ${dependency}`);
@@ -62,6 +70,7 @@ try {
   assert.ok(!existsSync(join(home, '.happyherd')), 'Probes must not touch a HappyHerd home');
   console.log('[packed-native] PASS: installed native commands, version, server exclusion and empty home');
 } finally {
+  if (wroteStaleProbe) rmSync(stalePath, { force: true });
   if (process.env.BELLOX_KEEP_TEST_DIR) console.log(`[packed-native] Kept ${root}`);
   else rmSync(root, { recursive: true, force: true });
 }
