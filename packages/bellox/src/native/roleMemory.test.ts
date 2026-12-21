@@ -1,0 +1,132 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isBackupPath, packSnapshot, verifySnapshot } from '../backup/snapshot.js';
+import { restoreSnapshot } from '../backup/restore.js';
+import type { BackupStore } from '../backup/store.js';
+import { MEMORY_LOAD_LIMIT_BYTES } from '../memory/roles.js';
+import { ensureNativeRoleMemory, loadNativeRoleMemory, nativeMemoryRoleId, type NativeMemoryScope } from './roleMemory.js';
+import { readSession, writeSession } from './store.js';
+
+let root: string;
+let home: string;
+let scope: NativeMemoryScope;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'bellox-role-memory-'));
+  home = join(root, 'home');
+  scope = { role: 'pm', projectId: 'example', path: root };
+});
+afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+describe('native role memory (owner deferred execution)', () => {
+  it('separates OldBlue, a project named oldblue, case variants and maximum-length IDs', async () => {
+    const identities = [undefined, 'oldblue', 'example', 'Example', 'a'.repeat(128)];
+    expect(new Set(identities.map(nativeMemoryRoleId)).size).toBe(identities.length);
+    expect(new Set(identities.map(id => nativeMemoryRoleId(id).toLowerCase())).size).toBe(identities.length);
+    for (const id of identities) expect(nativeMemoryRoleId(id).length).toBeLessThanOrEqual(128);
+    const a = await ensureNativeRoleMemory(home, scope);
+    const b = await ensureNativeRoleMemory(home, { ...scope, projectId: 'other' });
+    const oldblue = await ensureNativeRoleMemory(home, { ...scope, role: 'oldblue', projectId: null });
+    await writeFile(a.working, 'Only project example knows this decision.');
+    await writeFile(b.working, 'Other project private note.');
+    await writeFile(oldblue.working, 'Coordinator private note.');
+    await writeFile(a.observations, 'L1 remains on demand.');
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.context).toContain('Only project example knows this decision.');
+    expect(loaded.context).not.toContain('Other project private note.');
+    expect(loaded.context).not.toContain('Coordinator private note.');
+    expect(loaded.context).not.toContain('L1 remains on demand.');
+  });
+
+  it('loads changed Markdown on the next turn without overwriting it during setup', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    await writeFile(paths.working, 'First decision');
+    await writeFile(paths.longTerm, 'Durable decision');
+    expect((await loadNativeRoleMemory(home, scope)).working.text).toBe('First decision');
+    await writeFile(paths.working, 'Revised decision');
+    await ensureNativeRoleMemory(home, scope);
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.working.text).toBe('Revised decision');
+    expect(loaded.longTerm.text).toBe('Durable decision');
+  });
+
+  it('bounds both Markdown reads at whole UTF-8 characters', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    const prefix = 'x'.repeat(MEMORY_LOAD_LIMIT_BYTES - 1);
+    await writeFile(paths.working, `${prefix}🙂trailing`);
+    await writeFile(paths.longTerm, 'y'.repeat(MEMORY_LOAD_LIMIT_BYTES + 1));
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.working).toMatchObject({ text: prefix, loadedBytes: MEMORY_LOAD_LIMIT_BYTES - 1, truncated: true });
+    expect(loaded.working.text).not.toContain('\uFFFD');
+    expect(loaded.longTerm.loadedBytes).toBe(MEMORY_LOAD_LIMIT_BYTES);
+    expect(loaded.longTerm.truncated).toBe(true);
+  });
+
+  it('refuses linked memory even if an earlier leaf is missing', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    const unrelated = join(root, 'unrelated');
+    await writeFile(unrelated, 'Keep this file unchanged.');
+    await rm(paths.roleFile);
+    await rm(paths.working);
+    await symlink(unrelated, paths.working);
+    await expect(ensureNativeRoleMemory(home, scope)).rejects.toMatchObject({ code: 'unsafe-path' });
+    expect(await readFile(unrelated, 'utf8')).toBe('Keep this file unchanged.');
+    await expect(readFile(paths.roleFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('refuses hard links, invalid UTF-8, and credential assignments without echoing contents', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    await link(paths.working, join(root, 'hard-link'));
+    await expect(loadNativeRoleMemory(home, scope)).rejects.toMatchObject({ code: 'unsafe-path' });
+    await rm(join(root, 'hard-link'));
+    await writeFile(paths.working, Buffer.from([0xff]));
+    await expect(loadNativeRoleMemory(home, scope)).rejects.toThrow('UTF-8 text without credentials');
+    const synthetic = ['pass', 'word = ', 'synthetic-test-value'].join('');
+    await writeFile(paths.working, synthetic);
+    await expect(loadNativeRoleMemory(home, scope)).rejects.toThrow('UTF-8 text without credentials');
+  });
+
+  it('creates memory through common session persistence and never saves a turn body', async () => {
+    const at = new Date().toISOString();
+    await writeSession(home, { ...scope, schemaVersion: 1, threadId: 'fresh-provider-thread', createdAt: at, updatedAt: at });
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.working.text).toBe('');
+    expect(loaded.longTerm.text).toBe('');
+    expect(await readFile(loaded.paths.observations, 'utf8')).toBe('');
+    expect((await readSession(home, 'example'))?.threadId).toBe('fresh-provider-thread');
+  });
+
+  it('restores through the existing backup format and starts with no portable provider thread', async () => {
+    const at = new Date().toISOString();
+    await writeSession(home, { ...scope, schemaVersion: 1, threadId: 'source-thread', createdAt: at, updatedAt: at });
+    const paths = await ensureNativeRoleMemory(home, scope);
+    await writeFile(paths.working, 'Resume the project from its approved milestone.');
+    await writeFile(paths.longTerm, 'Keep the agreed project constraints.');
+    // Excluded files must not be opened or captured, even if credential-like.
+    await mkdir(join(home, 'credentials'));
+    await writeFile(join(home, 'credentials', 'private.txt'), ['token', '= synthetic'].join(''));
+    const { archive, manifest } = await packSnapshot(home, { machine: 'fixture' });
+    const verified = await verifySnapshot(archive);
+    expect(verified.files).toHaveLength(4);
+    expect(verified.files.every(file => file.path.startsWith('commanders/'))).toBe(true);
+    expect(isBackupPath('native/pm-example.json')).toBe(false);
+    expect(isBackupPath('credentials/private.txt')).toBe(false);
+    const destination = join(root, 'recovered');
+    const store: BackupStore = {
+      kind: 'drive', identity: 'fixture', requireIdentity() {}, async prepare() {},
+      async upload() { throw new Error('Restore must not upload.'); },
+      async list() { return []; }, async retention() { return undefined; },
+      async download(_id, file) { await writeFile(file, archive); },
+    };
+    await restoreSnapshot(manifest.id, { home, store, destination });
+    expect(await readSession(destination, 'example')).toBeUndefined();
+    const recoveredScope = { ...scope, path: join(root, 'new-workspace') };
+    const recovered = await loadNativeRoleMemory(destination, recoveredScope);
+    expect(recovered.working.text).toBe('Resume the project from its approved milestone.');
+    expect(recovered.longTerm.text).toBe('Keep the agreed project constraints.');
+    expect(await readFile(recovered.paths.roleFile, 'utf8')).toContain(`workspace: ${recoveredScope.path}`);
+    await writeSession(destination, { ...recoveredScope, schemaVersion: 1, threadId: 'new-provider-thread', createdAt: at, updatedAt: at });
+    expect((await readSession(destination, 'example'))?.threadId).toBe('new-provider-thread');
+  });
+});
