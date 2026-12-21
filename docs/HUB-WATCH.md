@@ -14,14 +14,14 @@ This is implemented and untested: its tests are written and have not run.
 
 ## Schedule
 
-- `bellox setup` installs the schedule after your Hub and OldBlue are ready.
+- `bellox setup` installs the schedule after your Hub and OldBlue are ready. If that step fails, setup still prints the Hub link, reports the scheduler error and exits 1; fix cron, then run `bellox hub watch`.
 - `bellox hub watch` installs it on its own if it is missing. `bellox hub watch --once` runs one pass now. `--json` prints the result as JSON.
 - The schedule is one block in your user's crontab, on Linux or macOS. Windows is not supported: there, setup stops when it reaches this step.
 - The block runs from a line `# bellox-native-watch:` plus the encoded BellOx home to the same line ending in `:end`. Its entry starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR` set, and appends each pass's JSON result to `native/docs-watch.log` in the BellOx home. The block then restores the crontab's earlier `HOME` and `SHELL` settings.
-- Other crontab entries are kept. A BellOx home has at most one block; installing again reuses it.
-- `PATH` must hold only absolute directories, or installing stops with `scheduler-path`.
+- Other crontab entries are kept unchanged. A BellOx home has at most one block. Running setup or `bellox hub watch` again refreshes only that BellOx-owned block in place, for example after Node, BellOx or `PATH` moved.
+- Relative or empty `PATH` entries are left out of the job. A `PATH` with control characters or `%` stops with `scheduler-path`.
 - Before installing, BellOx checks that the Hub is finished, OldBlue exists and the Hub's author list can be read. It stops with `setup-required` or `access-failed` otherwise.
-- If Node or BellOx moves, or your `PATH` changes, installing again stops with `scheduler-mismatch`, and so does setup. Delete the block with `crontab -e`, then run `bellox hub watch`.
+- An incomplete, duplicated or edited block, or an untagged watcher line for the same home, stops installation with `scheduler-mismatch` and is left unchanged. Repair it with `crontab -e`, then run `bellox hub watch`.
 - Each pass also uploads memory backups already waiting in the queue, even when there are no new comments.
 - **To stop the schedule,** delete the block, from its first line to its `:end` line, with `crontab -e`.
 
@@ -35,12 +35,13 @@ This is implemented and untested: its tests are written and have not run.
 
 ## Routing
 
-- **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. For a new Project, BellOx creates its PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose a folder, and a Project ID that exists reuses its PM. Later posts in the same Projects thread go to that PM.
+- **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. If the Project ID names a PM registered on this machine with `bellox setup --independent --project ID --path ABSOLUTE_PATH`, BellOx attaches that PM, with its engine, conversation and folder. Otherwise it creates the PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose or replace a folder, and a Project with a route reuses its PM. A name that matches more than one saved Project gets a reply asking for the exact ID. Later posts in the same Projects thread go to that PM.
 - **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only worker in the PM's engine. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused one gets no reply and no automatic rework.
 - A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments use their PM's engine.
 - A worker's result goes back to the PM that briefed it, in that PM's saved engine; a PM whose saved engine changed is refused. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
 - Agents receive comments as data, with the thread's earlier allowed comments as context. They are told not to use tools, post or change access, and their sessions are read-only.
-- A PM created with `bellox setup --independent` has no Hub tab, so comments do not reach it.
+- A PM created with `bellox setup --independent` gets a Hub tab only when a Projects comment names its exact project ID.
+- A worker run may take up to 30 minutes, a limit separate from the roles' own turns. A worker that stops without a usable result is neither restarted nor delivered to the PM.
 
 ## Replies and recovery
 
@@ -48,8 +49,10 @@ This is implemented and untested: its tests are written and have not run.
 - A reply containing a local path, a local address, or text that looks like a key, token or password is not posted (`private-output`).
 - Before each step and before posting, BellOx checks again that the comment is unchanged, open, on the same tab and by an allowed author, and that the Project's route and PM are the same.
 - Each step is saved before it starts. Creating a Project, its tab, the worker start, the PM review and the acceptance keep their own receipts and resume on the next pass.
-- A provider turn or reply whose outcome is unknown is never repeated. The request stays pending with `delivery-uncertain` until you inspect it. If the reply with its marker already exists in the thread, it is recorded as posted.
-- A busy session, or a pass that finds another one running (`watch-busy`), is tried again on the next pass.
+- A request that fails gets one notice in its original thread, for example when the PM does not accept the result, the answer is invalid or unsafe, the worker stops, the registered folder is unavailable, or an earlier attempt was interrupted. The notice claims no completion; a new reply in that thread asks for another attempt, and the request never runs again by itself.
+- Changes to authorization, to the source comment or to the route, and unsafe or invalid local state, get no notice.
+- A provider turn or reply whose outcome is unknown is never repeated. If the reply with its marker already exists in the thread, it is recorded as posted.
+- A busy session or a CPU and memory refusal is tried again on the next pass, as is a pass that finds another one running (`watch-busy`).
 - Errors appear in the pass's `errors` list, and the command then exits 1.
 
 ## State and privacy
@@ -83,7 +86,7 @@ reaches it.
 The `watch_comments.py` helper is still packaged for existing callers.
 It sends batches and expects the receiving session to post its answer. Its
 flags, start boundary and separate state format below apply only to that helper;
-`bellox hub watch` uses the command behavior above.
+`bellox hub watch` uses the command behavior above and needs no Python.
 
 ### Run and schedule
 

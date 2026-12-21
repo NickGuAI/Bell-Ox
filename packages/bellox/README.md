@@ -77,7 +77,7 @@ bellox setup --independent --project example --path /absolute/workspace
 bellox pm send --project example --json < message.txt
 ```
 
-- `--independent` creates or reuses OldBlue and, with `--project`, that Project's PM in the given folder. It uses no Google account and makes no Hub or schedule, so this PM has no Hub tab.
+- `--independent` creates or reuses OldBlue and, with `--project`, that Project's PM in the given folder. It uses no Google account and makes no Hub or schedule. This PM gets a Hub tab when a Projects comment names its project ID.
 - A new PM uses OldBlue's engine unless you pass `--provider`.
 - `pm send` reads up to 1 MiB from stdin and resumes the PM's saved session.
 - A command on a session that is busy returns `busy`. Retry after the running command finishes.
