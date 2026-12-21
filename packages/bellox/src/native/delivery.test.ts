@@ -901,7 +901,7 @@ describe('failure recovery and trusted local project attachment', () => {
         calls.push(input.prompt);
         // Obtain the page from the synthetic Google document after creation,
         // never from an invented provider URL or a native session binding.
-        const tab = document.tabs.find((tab: Raw) => tab.tabProperties.title === 'Sample');
+        const tab = document.tabs.find((tab: Raw) => tab.tabProperties.title === 'Sample (sample)');
         pageUrl = tab && `https://docs.google.com/document/d/hub-test/edit?tab=${encodeURIComponent(tab.tabProperties.tabId)}`;
         const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
         return { threadId: input.threadId!, text: JSON.stringify({ action: 'worker', taskId,
