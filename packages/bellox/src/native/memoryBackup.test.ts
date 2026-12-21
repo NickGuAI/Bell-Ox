@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBackupQueue } from '../backup/queue.js';
@@ -7,6 +7,7 @@ import { flushNativeMemoryBackup, queueNativeMemoryBackup } from './memoryBackup
 import { ensureNativeRoleMemory } from './roleMemory.js';
 import { verifySnapshot } from '../backup/snapshot.js';
 import { writeSession } from './store.js';
+import { withNativeLock } from './lock.js';
 
 const mocks = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('../google/gwscli.js', async (original) => ({
@@ -23,6 +24,75 @@ beforeEach(async () => {
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 
 describe('native memory queue capture (owner deferred execution)', () => {
+  async function prepareBackup() {
+    await ensureNativeRoleMemory(home, { role: 'oldblue', projectId: null, path: home });
+    await mkdir(join(home, 'google'));
+    await writeFile(join(home, 'google', 'drive-folder.json'), JSON.stringify({ account: 'fixture@example.test', id: 'fixture-folder', name: 'BellOx' }));
+    await mkdir(join(home, 'native'), { recursive: true, mode: 0o700 });
+    return join(home, 'native', 'memory-backup.lock');
+  }
+
+  it('recovers an abandoned owner and queues only once under contention', async () => {
+    const lock = await prepareBackup();
+    const record = await withNativeLock(lock, {}, async () => {
+      expect((await lstat(lock)).mode & 0o777).toBe(0o600);
+      return readFile(lock, 'utf8');
+    });
+    // Keep the exact owner record after its kernel reservation is gone, as after a kill.
+    await writeFile(lock, record, { mode: 0o600 });
+    const results = await Promise.all(Array.from({ length: 3 }, () => queueNativeMemoryBackup(home)));
+    expect(results.filter(result => result.state === 'queued')).toHaveLength(1);
+    for (const result of results.filter(result => result.state !== 'queued')) {
+      expect(result).toMatchObject({ state: 'skipped', reason: expect.stringMatching(/^(busy|unchanged)$/) });
+    }
+    expect(await queueNativeMemoryBackup(home)).toEqual({ state: 'skipped', reason: 'unchanged' });
+    expect((await readdir(join(home, 'backup', 'queue'))).filter(name => /^[0-9a-f-]{36}\.json$/.test(name))).toHaveLength(1);
+    await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it('keeps a live owner intact without enqueueing during contention', async () => {
+    const lock = await prepareBackup();
+    await withNativeLock(lock, {}, async () => {
+      const before = await readFile(lock, 'utf8');
+      expect(await queueNativeMemoryBackup(home)).toEqual({ state: 'skipped', reason: 'busy' });
+      expect(await readFile(lock, 'utf8')).toBe(before);
+      await expect(lstat(join(home, 'native', 'memory-backup-state.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(lstat(join(home, 'backup', 'queue'))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+    expect((await queueNativeMemoryBackup(home)).state).toBe('queued');
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['empty', 'malformed', 'live legacy', 'foreign host'])('keeps an uncertain %s owner unchanged', async kind => {
+    const lock = await prepareBackup();
+    const known = await withNativeLock(lock, {}, async () => JSON.parse(await readFile(lock, 'utf8')));
+    const contents = kind === 'empty' ? '' : kind === 'malformed' ? '{'
+      : JSON.stringify(kind === 'live legacy' ? { pid: process.pid } : { ...known, host: 'foreign-host.invalid' });
+    await writeFile(lock, contents, { mode: 0o600 });
+    expect(await queueNativeMemoryBackup(home)).toEqual({ state: 'skipped', reason: 'busy' });
+    expect(await readFile(lock, 'utf8')).toBe(contents);
+    await expect(lstat(join(home, 'backup', 'queue'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
+  it.each(['symlink', 'hardlink', 'public permissions'])('refuses a lock with %s without changing it', async kind => {
+    const lock = await prepareBackup();
+    const record = await withNativeLock(lock, {}, async () => readFile(lock, 'utf8'));
+    const target = kind === 'public permissions' ? lock : join(home, 'owner-fixture');
+    await writeFile(target, record, { mode: 0o600 });
+    if (kind === 'symlink') await symlink(target, lock);
+    else if (kind === 'hardlink') await link(target, lock);
+    else await chmod(lock, 0o644);
+    const before = await lstat(lock);
+    expect(await queueNativeMemoryBackup(home)).toEqual({ state: 'failed' });
+    expect(await readFile(target, 'utf8')).toBe(record);
+    const after = await lstat(lock);
+    expect([after.ino, after.mode, after.nlink]).toEqual([before.ino, before.mode, before.nlink]);
+    await expect(lstat(join(home, 'backup', 'queue'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(mocks.call).not.toHaveBeenCalled();
+  });
+
   it('does not queue duplicate snapshots when only the session timestamp changes', async () => {
     const at = '2026-01-01T00:00:00.000Z';
     await mkdir(join(home, 'google'));

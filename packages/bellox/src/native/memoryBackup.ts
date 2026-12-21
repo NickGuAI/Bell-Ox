@@ -1,13 +1,12 @@
 import { createHash } from 'node:crypto';
-import { open, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { createBackupQueue } from '../backup/queue.js';
 import { readBackupSelection } from '../backup/selection.js';
 import { packSnapshot, verifySnapshot, type SnapshotManifest } from '../backup/snapshot.js';
 import { createGwscli } from '../google/gwscli.js';
 import { readGoogleSelection } from '../google/managedFolder.js';
-import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
+import { withNativeLock } from './lock.js';
+import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
 
 export type NativeMemoryBackupResult =
   | { state: 'queued'; snapshotId: string }
@@ -34,50 +33,48 @@ async function selection(home: string) {
 
 /** Local capture only. Snapshot allowlists exclude native records, prompts and provider auth. */
 export async function queueNativeMemoryBackup(home: string): Promise<NativeMemoryBackupResult> {
-  let queue: ReturnType<typeof createBackupQueue> | undefined;
-  let lock: Awaited<ReturnType<typeof open>> | undefined;
   const lockPath = join(home, 'native', 'memory-backup.lock');
   try {
     const selected = await selection(home);
     if (selected.state !== 'ready') return selected;
     await nativeDirectory(join(home, 'native'), true, true);
-    await nativeRegular(lockPath).catch(error => { if (!missingNativeFile(error)) throw error; });
-    for (let attempt = 0; !lock; attempt++) {
-      try { lock = await open(lockPath, 'wx', 0o600); }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        if (attempt === 200) return { state: 'skipped', reason: 'busy' };
-        await delay(25);
+    // The shared lock recovers identifiable abandoned owners and keeps uncertain
+    // records. Hold it through deduplication, enqueue, marker write and queue stop.
+    return await withNativeLock<NativeMemoryBackupResult>(lockPath, { busyCode: 'memory-backup-busy' }, async () => {
+      let queue: ReturnType<typeof createBackupQueue> | undefined;
+      try {
+        const account = selected.account.trim().toLowerCase();
+        // The digest excludes timestamps, session IDs and backup IDs. Credential checks
+        // and the existing curated-memory allowlist run before any queue job is written.
+        const { manifest } = await packSnapshot(home);
+        const digest = fingerprint(manifest), marker = join(home, 'native', 'memory-backup-state.json');
+        try {
+          const previous = JSON.parse((await readNativeFile(marker, 4096)).toString('utf8'));
+          if (previous.version === 1 && previous.account === account && previous.digest === digest && snapshotId(previous.snapshotId)) {
+            const job = JSON.parse((await readNativeFile(jobPath(home, previous.snapshotId), 128 * 1024 * 1024)).toString('utf8'));
+            if (job.id === previous.snapshotId && job.account === account && (job.store ?? 'drive') === 'drive' && !job.receipt?.trashed) {
+              return { state: 'skipped', reason: 'unchanged' };
+            }
+          }
+        } catch (error) { if (!missingNativeFile(error)) throw error; }
+        queue = createBackupQueue({ home, gwscli: createGwscli({ account: selected.account }) });
+        const id = await queue.enqueue();
+        // enqueue captures once more under its own contract. Record its actual contents,
+        // not the earlier view, so a concurrent curated-memory edit is never lost.
+        const job = JSON.parse((await readNativeFile(jobPath(home, id), 128 * 1024 * 1024)).toString('utf8'));
+        const captured = await verifySnapshot(Buffer.from(job.archive, 'base64'));
+        await writeNativeFile(marker, JSON.stringify({ version: 1, account, snapshotId: id, digest: fingerprint(captured.manifest) }));
+        return { state: 'queued', snapshotId: id };
+      } finally {
+        await queue?.stop();
       }
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | undefined)?.code === 'memory-backup-busy') {
+      return { state: 'skipped', reason: 'busy' };
     }
-    const account = selected.account.trim().toLowerCase();
-    // The digest excludes timestamps, session IDs and backup IDs. Credential checks
-    // and the existing curated-memory allowlist run before any queue job is written.
-    const { manifest } = await packSnapshot(home);
-    const digest = fingerprint(manifest), marker = join(home, 'native', 'memory-backup-state.json');
-    try {
-      const previous = JSON.parse((await readNativeFile(marker, 4096)).toString('utf8'));
-      if (previous.version === 1 && previous.account === account && previous.digest === digest && snapshotId(previous.snapshotId)) {
-        const job = JSON.parse((await readNativeFile(jobPath(home, previous.snapshotId), 128 * 1024 * 1024)).toString('utf8'));
-        if (job.id === previous.snapshotId && job.account === account && (job.store ?? 'drive') === 'drive' && !job.receipt?.trashed) {
-          return { state: 'skipped', reason: 'unchanged' };
-        }
-      }
-    } catch (error) { if (!missingNativeFile(error)) throw error; }
-    queue = createBackupQueue({ home, gwscli: createGwscli({ account: selected.account }) });
-    const id = await queue.enqueue();
-    // enqueue captures once more under its own contract. Record its actual contents,
-    // not the earlier view, so a concurrent curated-memory edit is never lost.
-    const job = JSON.parse((await readNativeFile(jobPath(home, id), 128 * 1024 * 1024)).toString('utf8'));
-    const captured = await verifySnapshot(Buffer.from(job.archive, 'base64'));
-    await writeNativeFile(marker, JSON.stringify({ version: 1, account, snapshotId: id, digest: fingerprint(captured.manifest) }));
-    return { state: 'queued', snapshotId: id };
-  } catch {
     // Never convert a completed provider turn into a replay or expose private data.
     return { state: 'failed' };
-  } finally {
-    try { await queue?.stop(); }
-    finally { if (lock) { await lock.close(); await unlink(lockPath); } }
   }
 }
 
