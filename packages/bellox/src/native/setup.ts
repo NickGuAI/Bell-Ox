@@ -7,7 +7,7 @@ import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
 import { setupIndependent, type TurnRunner } from './sessions.js';
 import { NativeError, readSession, workspace } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
-import { selectNativeProvider } from './claudeProvider.js';
+import { installedNativeProvider, selectNativeProvider, type NativeProvider } from './claudeProvider.js';
 import { withNativeLock } from './lock.js';
 import { bindOwnerIdentity, readOwnerIdentity } from '../google/ownerIdentity.js';
 
@@ -30,6 +30,8 @@ export interface NativeSetupDependencies {
   prepareCoworkPlugin?: (home: string) => Promise<{ path: string } | undefined>;
   /** A finite completion hook for the scheduling owner; never the polling loop. */
   afterSetup?: (result: NativeSetupResult) => Promise<void>;
+  /** The engine of a new OldBlue when --provider is omitted; it throws when none is installed. */
+  installedProvider?: () => NativeProvider;
 }
 
 const DOCUMENT = 'application/vnd.google-apps.document';
@@ -92,6 +94,7 @@ export async function setupNative(input: { home: string; account?: string; crede
     ? async (home: string) => (await import('./watch.js')).ensureNativeWatch(home) : undefined);
   const prepareCowork = dependencies.prepareCoworkPlugin ?? (injected === undefined
     ? async (home: string) => (await import('./coworkPlugin.js')).prepareCoworkPlugin(home) : undefined);
+  const installedProvider = dependencies.installedProvider ?? (injected === undefined ? installedNativeProvider : undefined);
   if (input.account !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.account)) throw new NativeError('usage', '--account must be an email address.');
   if (input.provider !== undefined && !['codex', 'claude'].includes(input.provider)) throw new NativeError('usage', '--provider must be codex or claude.');
   return withSetupLock(input.home, async () => {
@@ -106,6 +109,9 @@ export async function setupNative(input: { home: string; account?: string; crede
     // Check native state before any Google mutation; its owner keeps validation.
     const savedOldBlue = await readSession(input.home);
     selectNativeProvider(input.provider, savedOldBlue);
+    // A new OldBlue without --provider gets the installed engine, chosen before
+    // any Google step: Codex when it is installed, otherwise Claude Code.
+    const newOldBlueProvider = input.provider ?? (savedOldBlue ? undefined : installedProvider?.());
     const accounts = [input.account, folder?.account, hub?.account, pending?.account].filter((value): value is string => value !== undefined);
     const selected = accounts[0];
     if (selected && accounts.some(account => !sameAccount(account, selected))) throw new NativeError('wrong-account', 'The requested account conflicts with saved setup state. Use the saved Google account or a separate BELLOX_HOME_DIR.');
@@ -192,9 +198,9 @@ export async function setupNative(input: { home: string; account?: string; crede
       // when its proof is pending/damaged; retry must not skip that uncertainty.
       await readOwnerIdentity(input.home, { account, id: ensuredHub.id, filled: true });
     }
-    // Omission preserves the engine in the saved native session. The sessions
-    // owner selects the default only when it creates a new session.
-    const sessionInput = { home: input.home, provider: input.provider };
+    // Omission preserves the engine in the saved native session. Only a new
+    // session receives the engine chosen above.
+    const sessionInput = { home: input.home, provider: newOldBlueProvider };
     // A saved session is already initialized. Re-entering setupIndependent here
     // would acquire its turn lock and race a live watcher (and rerun desktop IO).
     // Read the atomic record without changing the session or its memory.

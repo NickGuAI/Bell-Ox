@@ -127,7 +127,8 @@ Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread
 New Hubs get one BellOx setup comment on README to bind your Google identity.
 For an older Hub, run bellox access bind-owner explicitly once.
 A saved Google account is never switched. Google and the chosen engine keep their
-own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
+own sign-in. Omit --provider to reuse the saved engine. A new OldBlue then uses
+Codex when it is on PATH, otherwise Claude Code; with neither, setup stops first.
 Setup schedules finite Hub checks once per minute through cron on Linux/macOS.
 If scheduling fails, setup prints the Hub link and repair steps and exits nonzero.
 It writes cowork/bellox.plugin.zip in the BellOx home for manual import and

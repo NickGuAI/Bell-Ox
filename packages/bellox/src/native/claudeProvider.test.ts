@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runClaudeTurn } from './claude.js';
 import { runCodexTurn } from './codex.js';
-import { nativeRunnerForProvider, selectNativeProvider, type NativeProvider } from './claudeProvider.js';
+import { installedNativeProvider, nativeRunnerForProvider, selectNativeProvider, type NativeProvider } from './claudeProvider.js';
 
 vi.mock('./claude.js', () => ({ runClaudeTurn: vi.fn() }));
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
@@ -57,5 +60,49 @@ describe('saved native provider selection', () => {
 
     it('refuses invalid runtime routes instead of defaulting', () => {
         expect(() => nativeRunnerForProvider('cowork' as NativeProvider)).toThrow(/must be codex or claude/);
+    });
+});
+
+describe('the engine of a new OldBlue when setup names none', () => {
+    let root: string;
+    // One folder per installed tool, as separate install locations on PATH.
+    async function installed(...tools: string[]): Promise<NodeJS.ProcessEnv> {
+        const folders = [];
+        for (const tool of tools) {
+            const folder = await mkdtemp(join(root, 'bin-'));
+            const file = join(folder, process.platform === 'win32' ? `${tool}.exe` : tool);
+            await writeFile(file, '#!/bin/sh\nexit 0\n');
+            await chmod(file, 0o755);
+            folders.push(folder);
+        }
+        return { PATH: [join(root, 'empty'), ...folders].join(delimiter) };
+    }
+    beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'bellox-engine-')); await mkdir(join(root, 'empty')); });
+    afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+    it('keeps Codex when Codex is installed, with or without Claude Code', async () => {
+        expect(installedNativeProvider(await installed('codex'))).toBe('codex');
+        expect(installedNativeProvider(await installed('claude', 'codex'))).toBe('codex');
+    });
+
+    it('uses Claude Code when it is the only engine installed', async () => {
+        expect(installedNativeProvider(await installed('claude'))).toBe('claude');
+    });
+
+    it('stops with both --provider values when neither engine is installed', async () => {
+        for (const env of [{ PATH: join(root, 'empty') }, {}]) {
+            let error: unknown;
+            try { installedNativeProvider(env); } catch (cause) { error = cause; }
+            expect(error).toMatchObject({ code: 'provider-unavailable' });
+            expect((error as Error).message).toContain('--provider claude');
+            expect((error as Error).message).toContain('--provider codex');
+        }
+    });
+
+    it.skipIf(process.platform === 'win32')('ignores a codex entry that cannot run', async () => {
+        const env = await installed('claude');
+        await writeFile(join(root, 'empty', 'codex'), 'not a program', { mode: 0o644 });
+        await mkdir(join(env.PATH!.split(delimiter)[1], 'codex'));
+        expect(installedNativeProvider(env)).toBe('claude');
     });
 });
