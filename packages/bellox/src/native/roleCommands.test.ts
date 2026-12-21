@@ -15,17 +15,13 @@ vi.mock('./claude.js', () => { throw new Error('Claude imported'); });
 
 let root: string;
 let home: string;
-let previousExitCode: typeof process.exitCode;
 beforeEach(async () => {
-  previousExitCode = process.exitCode;
-  process.exitCode = undefined;
   root = await mkdtemp(join(tmpdir(), 'bellox-native-roles-'));
   home = join(root, 'selected');
   vi.stubEnv('BELLOX_HOME_DIR', home);
   vi.stubEnv('HAPPYHERD_HOME_DIR', join(root, 'other-account'));
 });
 afterEach(async () => {
-  process.exitCode = previousExitCode;
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(root, { recursive: true, force: true });
@@ -116,20 +112,15 @@ describe('saved native role queries (no runtime)', () => {
 });
 
 describe('standalone routing', () => {
-  it.each(['credentials', 'archive', 'backup', 'memory', 'access', 'drive', 'hub', 'artifact', 'integration', 'tracker'])('serves %s help without initializing legacy state', async command => {
+  it.each(['credentials', 'archive', 'backup', 'memory', 'artifact'])('serves %s help without initializing legacy state', async command => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await handleStandaloneCommand([command, '--help'])).toBe(0);
     expect(await readdir(root)).toEqual([]);
   });
 
   it.each([
-    { args: ['access', 'list'], code: 2, result: { kind: 'no-hub' } },
-    { args: ['access', 'sync', '--once'], code: 2, result: { kind: 'no-hub' } },
     { args: ['backup', 'status'], code: 0, result: { pending: 0 } },
     { args: ['backup', 'now'], code: 1, result: { code: 'setup-required' } },
-    { args: ['drive', 'show'], code: 0, result: { name: 'BellOx', id: null, account: null } },
-    { args: ['hub', 'show'], code: 2, result: { error: 'No BellOx Hub is recorded yet.' } },
-    { args: ['tracker', 'show'], code: 1, result: { error: expect.stringContaining('Account-level machine control is not linked.') } },
   ])('runs $args without legacy initialization and keeps its receipt', async ({ args, code, result }) => {
     const print = vi.spyOn(console, 'log').mockImplementation(() => {});
     expect(await handleStandaloneCommand([...args, '--json'])).toBe(code);
@@ -154,6 +145,9 @@ describe('standalone routing', () => {
 
   it('hands unowned commands back without doing work', async () => {
     expect(await handleStandaloneCommand(['pm', 'create', '--project', 'alpha'])).toBeUndefined();
+    for (const command of ['access', 'drive', 'hub', 'integration', 'tracker']) {
+      expect(await handleStandaloneCommand([command, '--help'])).toBeUndefined();
+    }
     expect(await readdir(root)).toEqual([]);
   });
 });
