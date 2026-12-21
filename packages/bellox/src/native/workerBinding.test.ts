@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -11,6 +12,7 @@ import { runCodexWorker } from './codex.js';
 import { runCodexAppServerTurn } from './providerCodex.js';
 import { runRemoteAgent } from './remoteTransport.js';
 import { guardNativeLaunch } from './resource.js';
+import { nativeLockIdentity } from './lock.js';
 import { loadNativeRoleMemory } from './roleMemory.js';
 import * as sessions from './sessions.js';
 import { NativeError, readSession, sessionPath, writeSession } from './store.js';
@@ -100,6 +102,34 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => { vi.restoreAllMocks(); await rm(home, { recursive: true, force: true }); });
+
+it.each(['worker', 'pm'] as const)('preserves the %s guard-port diagnostic and pending result through the worker wrapper', async role => {
+  await setup('codex'); await ready('codex');
+  const before = await record();
+  const directory = role === 'worker' ? await folder() : join(home, 'native');
+  const name = role === 'worker' ? 'lock' : 'pm-project.json.lock';
+  const { port } = nativeLockIdentity(await lstat(directory), name);
+  const occupied = createServer(socket => { socket.destroy(); });
+  await new Promise<void>((resolve, reject) => {
+    occupied.once('error', reject);
+    occupied.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+  });
+  try {
+    const blocked = finish('codex');
+    await expect(blocked).rejects.toMatchObject({ code: 'busy', message: expect.stringContaining(`127.0.0.1:${port}`) });
+    await expect(blocked).rejects.toThrow('unrelated software');
+    await expect(blocked).rejects.toThrow('Never remove a lock of an active owner');
+    expect(await record()).toMatchObject(before);
+    expect(await readFile(join(await folder(), 'result.txt'), 'utf8')).toBe(RESULT);
+    expect(runCodexAppServerTurn).not.toHaveBeenCalled();
+    expect(runClaudeTurn).not.toHaveBeenCalled();
+    await expect(lstat(join(directory, name))).rejects.toMatchObject({ code: 'ENOENT' });
+  } finally { await new Promise<void>(resolve => { occupied.close(() => resolve()); }); }
+  expect(await finish('codex')).toMatchObject({ status: 'delivered', text: ANSWER });
+  await finish('codex');
+  expect(runCodexAppServerTurn).toHaveBeenCalledOnce();
+  expect(runCodexWorker).toHaveBeenCalledOnce();
+});
 
 describe.each(routes)('%s worker returns to its saved PM', via => {
   it.each(['codex', 'claude'] as const)('binds and delivers to %s once through the real session owner', async provider => {

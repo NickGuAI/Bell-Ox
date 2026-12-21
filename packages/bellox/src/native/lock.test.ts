@@ -34,7 +34,9 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
       const before = await readFile(file, 'utf8');
       port = JSON.parse(before).port;
       const action = vi.fn();
-      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
+      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({
+        code: 'busy', message: expect.stringContaining(`127.0.0.1:${port}`),
+      });
       expect(action).not.toHaveBeenCalled();
       expect(await readFile(file, 'utf8')).toBe(before);
     });
@@ -62,7 +64,10 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     await expect(withNativeLock(file, {}, async () => 'entered')).resolves.toBe('entered');
   });
 
-  it('treats an unrelated port collision as busy without switching guard identities', async () => {
+  it.each([
+    { options: {}, code: 'busy' },
+    { options: { busyCode: 'watch-busy', busyMessage: 'The watch pass is busy.' }, code: 'watch-busy' },
+  ])('reports an unrelated port collision with $code without switching guard identities', async ({ options, code }) => {
     const { port } = nativeLockIdentity(await lstat(home), 'operation.lock');
     const occupied = createServer(socket => { socket.destroy(); });
     await new Promise<void>((resolve, reject) => {
@@ -71,7 +76,11 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     });
     try {
       const action = vi.fn();
-      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
+      const blocked = withNativeLock(file, options, action);
+      await expect(blocked).rejects.toMatchObject({ code, message: expect.stringContaining(`127.0.0.1:${port}`) });
+      await expect(blocked).rejects.toThrow('unrelated software');
+      await expect(blocked).rejects.toThrow('Do not delete lock files or change the guard port');
+      if (options.busyMessage) await expect(blocked).rejects.toThrow(options.busyMessage);
       expect(action).not.toHaveBeenCalled();
       await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
     } finally { await new Promise<void>(resolve => { occupied.close(() => resolve()); }); }

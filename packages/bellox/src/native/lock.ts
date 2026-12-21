@@ -13,8 +13,9 @@ type Owner = {
 };
 type Snapshot = { info: Stats; text: string; value: Record<string, unknown> };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
-const busy = (options: Options) => new NativeError(options.busyCode ?? 'busy', options.busyMessage
-  ?? 'This operation is busy or its previous owner cannot be identified safely. Retry after it finishes. Keep uncertain lock and operation records; never delete a live owner’s lock.');
+const busy = (options: Options, port?: number) => new NativeError(options.busyCode ?? 'busy',
+  (options.busyMessage ?? 'This operation is busy or its previous owner cannot be identified safely. Retry after it finishes. Keep uncertain lock and operation records; never delete a live owner’s lock.')
+  + (port === undefined ? '' : ` Local lock guard 127.0.0.1:${port} is already in use. This may be another BellOx command or unrelated software. Inspect the owner of this TCP port before retrying. Do not delete lock files or change the guard port.`));
 const unsafe = () => new NativeError('unsafe-lock', 'Lock storage must be private, owned regular files without links. It was kept unchanged.');
 const sameFile = (left: Stats, right: Stats) => left.dev === right.dev && left.ino === right.ino;
 const privateFile = (info: Stats) => info.isFile() && info.nlink === 1 && !(info.mode & 0o077)
@@ -34,7 +35,7 @@ async function kernelGuard(port: number, options: Options): Promise<() => Promis
   const server = createServer({ pauseOnConnect: true }, socket => { socket.destroy(); });
   await new Promise<void>((resolve, reject) => {
     server.once('error', (error: NodeJS.ErrnoException) => {
-      reject(error.code === 'EADDRINUSE' ? busy(options)
+      reject(error.code === 'EADDRINUSE' ? busy(options, port)
         : new NativeError('lock-unavailable', 'Could not reserve the local native lock. The operation was not started.'));
     });
     server.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
