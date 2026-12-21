@@ -1920,6 +1920,10 @@
         "reason": "Native default path: shared OldBlue handover instructions for native setup and Projects comments."
       },
       {
+        "path": "packages/bellox/src/native/projectAgreements.ts",
+        "reason": "Native project delivery: records bounded owner preferences for the bound project manager."
+      },
+      {
         "path": "packages/bellox/src/native/provider.test.ts",
         "reason": "Offline tests of native provider runners for OldBlue and project managers."
       },
