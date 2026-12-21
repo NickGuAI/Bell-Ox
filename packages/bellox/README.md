@@ -84,14 +84,15 @@ bellox pm send --project example --json < message.txt
 - A new PM uses OldBlue's engine unless you pass `--provider`.
 - `pm send` reads up to 1 MiB from stdin and resumes the PM's saved session.
 - A command on a session that is busy returns `busy`. Retry after the running command finishes.
+- `bellox pm list`, `bellox pm show example`, `bellox oldblue status` and `bellox oldblue show` read the saved records only. They start no provider and read no conversation.
 - Records stay under `BELLOX_HOME_DIR`, by default `~/.bellox`. BellOx never reads or changes `~/.happyherd`.
 
 ## Workers
 
 ```text
-         ┌→ --via codex                    a new Codex session: read-only, one run ──────┐
-PM start ┼→ --via happyherd --provider X   a session in your installed HappyHerd        ├→ result → same PM → accept
-         └→ --via ssh --target ID          an opted-in agent on another machine ────────┘
+         ┌→ --via codex | --via claude     a new Codex or Claude Code session: read-only, one run ─┐
+PM start ┼→ --via happyherd --provider X   a session in your installed HappyHerd                  ├→ result → same PM → accept
+         └→ --via ssh --target ID          an opted-in agent on another machine ──────────────────┘
 ```
 
 ```sh
@@ -109,6 +110,7 @@ bellox worker accept --via codex --project example --task task-001 --json
 | Route | What runs | Notes |
 | --- | --- | --- |
 | `--via codex` | A new Codex session, read-only, for one run | Takes no `--provider`. The JSON `sessionId` is the Codex thread ID. |
+| `--via claude` | A new Claude Code session, read-only, for one run | Takes no `--provider`. A task cannot switch to another route. |
 | `--via happyherd --provider ENGINE` | A session of your installed HappyHerd | `--provider` on `start` only. `accept` archives that session. The session must be allowed to write its result under the BellOx home. Archiving needs HappyHerd's account control. |
 | `--via ssh --target ID` | One run of an existing Codex agent on another machine that opted in | Both machines name each other in a private `native/remote.json`. OpenSSH uses your existing keys and known hosts. A comment or brief cannot choose a machine. |
 
@@ -122,8 +124,8 @@ bellox worker accept --via codex --project example --task task-001 --json
 
 ## Older service-backed commands
 
-`bellox session`, `daemon`, `server`, `machine`, `oldblue`, `automation`,
-`pm list|create|show|remove` and the setup options `--server`,
+`bellox session`, `daemon`, `server`, `machine`, `oldblue ensure`, `automation`,
+`pm create|remove` and the setup options `--server`,
 `--recovery-file` and `--link-account` come from HappyHerd's runtime. They need
 its sync server and daemon. The default package does not contain that server:
 point them at one with `--server URL`, or build it in a source checkout with
