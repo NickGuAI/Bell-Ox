@@ -136,7 +136,8 @@ the scheduled jobs do not see it
 | Network for the shell | off | off: the sandbox allows no host, and no command may leave it |
 | Settings, hooks, tool servers | user configuration and rules ignored (reflector) | user, project and local settings, hooks, slash commands and MCP servers off |
 | Environment (reflector) | a short allowlist with Codex's sign-in location | the same allowlist with Claude Code's configuration location; the observer's agent gets it too |
-| Model, effort | `gpt-5.6-sol` (reflector), maximum reasoning | `opus`, maximum effort; `--model` changes the reflector's |
+| Model, effort | Codex's own default for your account; none is forced | Claude Code's own default for your account; none is forced |
+| `bellox memory reflect --model M` | passed to every agent as is | passed to every agent as is |
 | The answer | the reflector's report, read from a capped file | the reflector's report, read from Claude Code's capped JSON result |
 | Leftover processes | any process left in the agent's group fails that run | the same, after two seconds for sandbox helpers that are already exiting |
 

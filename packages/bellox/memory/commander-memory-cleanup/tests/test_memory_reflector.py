@@ -3361,7 +3361,7 @@ class ClaudeHarnessTests(unittest.TestCase):
         value = lambda flag: command[command.index(flag) + 1]
         self.assertEqual(value("--output-format"), "json")
         self.assertEqual(value("--model"), "opus")
-        self.assertEqual(value("--effort"), "max")
+        self.assertNotIn("--effort", command)
         self.assertEqual(value("--permission-mode"), "dontAsk")
         self.assertEqual(value("--setting-sources"), "")
         self.assertEqual(value("--mcp-config"), '{"mcpServers":{}}')
@@ -3751,11 +3751,12 @@ class ClaudeHarnessTests(unittest.TestCase):
         # Claude Code runs stage under the resolved temporary folder.
         self.assertEqual(staging_roots, [Path(tempfile.gettempdir()).resolve()])
 
-    def test_parser_picks_each_harness_default_model(self) -> None:
+    def test_parser_forces_no_model_and_keeps_an_explicit_one(self) -> None:
         for argv, harness, model in (
-            (["weekly"], "codex", memory_reflector.DEFAULT_MODEL),
-            (["weekly", "--harness", "claude"], "claude", memory_reflector.DEFAULT_CLAUDE_MODEL),
+            (["weekly"], "codex", None),
+            (["weekly", "--harness", "claude"], "claude", None),
             (["weekly", "--harness", "claude", "--model", "sonnet"], "claude", "sonnet"),
+            (["weekly", "--model", "gpt-test-model"], "codex", "gpt-test-model"),
         ):
             stdout = mock.Mock()
             stdout.buffer = io.BytesIO()
@@ -3769,6 +3770,16 @@ class ClaudeHarnessTests(unittest.TestCase):
                 self.assertEqual((parsed.harness, parsed.model), (harness, model))
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             memory_reflector.build_parser().parse_args(["weekly", "--harness", "gemini"])
+        # Without --model, neither engine gets a model or an effort.
+        for harness in memory_reflector.AGENT_HARNESSES:
+            with tempfile.TemporaryDirectory() as temporary:
+                schema_path = Path(temporary) / "schema.json"
+                schema_path.write_text("{}", encoding="utf-8")
+                command = memory_reflector.agent_exec_command(
+                    harness, [harness], Path(temporary), schema_path,
+                    Path(temporary) / "last.json", "workspace-write", None,
+                )
+            self.assertFalse({"--model", "--effort", "model_reasoning_effort=max"} & set(command), harness)
 
 
 if __name__ == "__main__":

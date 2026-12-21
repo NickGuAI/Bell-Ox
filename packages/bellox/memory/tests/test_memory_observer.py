@@ -127,8 +127,6 @@ class MemoryObserverTest(unittest.TestCase):
                 "-c",
                 'approval_policy="never"',
                 "-c",
-                'model_reasoning_effort="max"',
-                "-c",
                 "sandbox_workspace_write.exclude_tmpdir_env_var=true",
                 "-c",
                 "sandbox_workspace_write.exclude_slash_tmp=true",
@@ -166,7 +164,9 @@ class MemoryObserverTest(unittest.TestCase):
         self.assertIn("--print", command)
         self.assertIn("--no-session-persistence", command)
         self.assertEqual(value("--output-format"), "json")
-        self.assertEqual(value("--effort"), "max")
+        # Claude Code's own default model and effort for the account.
+        self.assertNotIn("--model", command)
+        self.assertNotIn("--effort", command)
         self.assertEqual(value("--permission-mode"), "dontAsk")
         self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
         self.assertEqual(value("--setting-sources"), "")
