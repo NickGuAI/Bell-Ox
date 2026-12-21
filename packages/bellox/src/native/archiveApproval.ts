@@ -37,6 +37,11 @@ export const archiveIntake = archiveApproval.pick({ hubId: true, account: true, 
   provider: true, pmThreadId: true, path: true, routeTabId: true }).strict();
 export type ArchiveIntake = z.infer<typeof archiveIntake>;
 export const archiveRequested = (content: string) => /^\[UWA\](?:[ \t]|\r?\n)/.test(content);
+export const archiveTopicInvalidated = (blocked?: string) => !!blocked && (blocked.startsWith('archive-topic-') || blocked.startsWith('owner-identity-')
+    || ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch', 'provider-mismatch', 'thread-mismatch',
+      'archive-scope', 'archive-binding-changed', 'archive-credential-scope', 'hub-recovery-required',
+      'unsafe-watch-state', 'unsafe-path', 'invalid-record'].includes(blocked));
+
 export const archiveTopicName = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(40);
 export const topicRequested = (content: string) => /^\[UWA:([^\]\r\n]{1,128})\](?:[ \t]|\r?\n)/.exec(content)?.[1];
 export const archiveTopic = archiveApproval.omit({ source: true }).extend({

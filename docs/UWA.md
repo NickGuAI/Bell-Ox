@@ -462,6 +462,23 @@ inherit a grant. The exact source and grant are rechecked on resume. A safety
 failure remains blocked; restoring or regranting a topic does not silently release
 that task. Boundaries and uncertain write reservations are never reset.
 
+A failed or demonstrably incomplete source/access recheck reports
+`archive-read-deferred`, without invalidating the topic or posting a failure
+notice. A later watcher pass revalidates the original source, owner, access,
+project and grant in full. Missing source/author/anchor data is not proof of an
+edit. Explicit edits, closure, removed access, identity changes and revocation
+remain sticky. A reserved action is never reissued, even if the failed read
+happened before its outcome could be recorded.
+
+If a topic task stops after a GitHub write was reserved or attempted, the watcher
+can send one fixed, content-free stop notice in the original Workspace thread.
+This uses a separate check of the unchanged source, original bound owner, current
+access and original project/PM. It neither restores archive authority nor calls
+the provider again. If that check is unsafe or unreadable, nothing is sent. A
+lost notice response is only reconciled by its existing owned receipt; no second
+reply is attempted. `requests` keeps the invalidation reason and reports
+`stopNotice: posted` when the notice is confirmed. Human acceptance stays separate.
+
 ```sh
 bellox archive requests --project sample --json
 bellox archive revoke --project sample --topic fixture-sum --json

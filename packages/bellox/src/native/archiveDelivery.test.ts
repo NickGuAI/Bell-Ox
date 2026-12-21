@@ -23,7 +23,7 @@ import { deliverNativeComments } from './delivery.js';
 import { handleNativeWatch } from './watch.js';
 import { projectsTab, textTab } from './deliveryPage.testSupport.js';
 import type { ArchiveApproval } from './archiveApproval.js';
-import { isNativeArchiveReply, type NativeArchiveFactory } from './archiveDelivery.js';
+import { ARCHIVE_STOP_NOTICE, isNativeArchiveReply, type NativeArchiveFactory } from './archiveDelivery.js';
 import { assertArchiveReply } from './archiveProjection.js';
 import type { TurnRunner } from './sessions.js';
 import { authorBinding } from './deliveryGoogle.js';
@@ -986,5 +986,241 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
     expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, errors: [] } });
     expect(fake.state.calls).toHaveLength(calls);
     expect((await saved()).requests.at(-1).archive).toBeUndefined();
+  });
+
+
+  describe('b1 next1 delta: deferred reads and independent stop notices', () => {
+    const unavailable = () => ({ ok: false as const, error: { kind: 'rate-limited' as const, message: 'Synthetic read failure', hint: 'Wait.' } });
+    function interruptRead(kind: 'source' | 'access' | 'profile', at: number,
+      replace: (result: Awaited<ReturnType<Gwscli['call']>>) => Awaited<ReturnType<Gwscli['call']>>) {
+      const original = google.call;
+      let seen = 0;
+      google.call = vi.fn<Gwscli['call']>(async (...args) => {
+        const match = kind === 'profile' ? args[1] === 'get_user_profile'
+          : args[1] === 'read_doc' && (kind === 'source' ? args[2]?.commentsIncluded === true : args[2]?.commentsIncluded !== true);
+        const result = await original(...args);
+        return match && ++seen === at ? replace(result) : result;
+      });
+    }
+    function partial(result: Awaited<ReturnType<Gwscli['call']>>, edit: (raw: any) => void) {
+      if (!result.ok) throw new Error('Expected the original offline read to succeed.');
+      const value = structuredClone(result.value); edit(value);
+      return { ok: true as const, value };
+    }
+    async function pausedAfterAsk() {
+      await setupTopic(); fresh('stopped-topic');
+      const result = await deliverNativeComments(home, { google: () => google, run, archiveFetch: fake.fetch,
+        start: async () => { throw new NativeError('busy', 'Fixture pause before dispatch.'); } });
+      expect(result.errors).toContainEqual(expect.objectContaining({ code: 'busy' }));
+      expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk']);
+      expect(workspaceWrites).toBe(0);
+    }
+    function expectNotice() {
+      expect(document.comments[0].replies).toHaveLength(1);
+      expect(document.comments[0].replies[0].content).toMatch(new RegExp('^sample-PM-agent: '));
+      expect(document.comments[0].replies[0].content).toContain(ARCHIVE_STOP_NOTICE);
+      expect(document.comments[0].replies[0].content).not.toMatch(/https:|@|SOURCE_CANARY|Verified archive/);
+    }
+
+    it.each(['access-failed', 'access-throw', 'access-tabs', 'access-readme', 'profile-email', 'source-failed',
+      'comments-missing', 'source-absent', 'author-missing', 'anchor-missing', 'status-missing', 'paginated', 'thread-partial'] as const)
+    ('defers %s without poisoning the grant or publishing, then resumes the same source', async kind => {
+      await setupTopic(); fresh('read-once');
+      const config = await readFile(topicFile(), 'utf8');
+      const channel = kind.startsWith('access-') ? 'access' : kind === 'profile-email' ? 'profile' : 'source';
+      interruptRead(channel, 2, result => {
+        if (kind.endsWith('-failed')) return unavailable();
+        if (kind === 'access-throw') throw new Error('Synthetic transport interruption.');
+        return partial(result, raw => {
+          if (kind === 'access-tabs') delete raw.content.tabs;
+          if (kind === 'access-readme') raw.content.tabs = raw.content.tabs.filter((t: any) => t.tabProperties.title !== 'README');
+          if (kind === 'profile-email') delete raw.emailAddress;
+          if (kind === 'comments-missing') delete raw.content.comments;
+          if (kind === 'source-absent') raw.content.comments = [];
+          if (kind === 'author-missing') delete raw.content.comments[0].headPost.author.user;
+          if (kind === 'anchor-missing') raw.content.tabs.find((t: any) => t.tabProperties.tabId === 'sample-tab').documentTab.commentAnchors = {};
+          if (kind === 'status-missing') delete raw.content.comments[0].status;
+          if (kind === 'paginated') raw.nextPageToken = 'fixture-next-page';
+          if (kind === 'thread-partial') raw.content.comments[0].hasMore = true;
+        });
+      });
+      expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
+      const before = (await saved()).requests[0];
+      expect(before.archiveBlocked).toBeUndefined(); expect(before.pending).toBeUndefined();
+      expect(prompts).toEqual([]); expect(writes()).toEqual([]); expect(workspaceWrites).toBe(0);
+      expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, pending: 0, errors: [] } });
+      expect((await saved()).requests[0].archiveTopic.grant).toEqual(before.archiveTopic.grant);
+      expect(await readFile(topicFile(), 'utf8')).toBe(config);
+      expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+      expect(workerPrompts).toHaveLength(1);
+    });
+
+    it.each(['context', 'before-reservation', 'after-question', 'before-review'] as const)
+    ('defers a failed read at %s and completes without repeating committed work', async stage => {
+      await setupTopic(); fresh('later-read');
+      if (stage === 'context') interruptRead('access', 3, unavailable);
+      if (stage === 'before-reservation') interruptRead('source', 3, unavailable);
+      if (stage === 'after-question') {
+        const original = google.call; let interrupted = false;
+        google.call = vi.fn<Gwscli['call']>(async (...args) => {
+          if (!interrupted && writes().length === 1 && args[1] === 'read_doc' && args[2]?.commentsIncluded === true) {
+            interrupted = true; return unavailable();
+          }
+          return original(...args);
+        });
+      }
+      if (stage === 'before-review') afterWorker = async () => { interruptRead('access', 1, unavailable); };
+      expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
+      const before = (await saved()).requests[0];
+      expect(before.archiveBlocked).toBeUndefined(); expect(before.pending).toBeUndefined();
+      expect(workspaceWrites).toBe(0);
+      afterWorker = undefined;
+      expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, errors: [] } });
+      expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+      expect(workerPrompts).toHaveLength(1); expect(prompts).toHaveLength(2);
+      expect((await saved()).requests[0].archiveTopic.grant).toEqual(before.archiveTopic.grant);
+    });
+
+    it('never releases a reserved provider action when its inner recheck fails before dispatch', async () => {
+      await setupTopic(); fresh('reserved-read');
+      interruptRead('source', 4, unavailable);
+      expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
+      expect((await saved()).requests[0]).toMatchObject({ pending: 'archive-authorize' });
+      expect((await saved()).requests[0].archiveBlocked).toBeUndefined();
+      expect(prompts).toEqual([]); expect(workspaceWrites).toBe(0);
+      await pass(); await pass();
+      expect(prompts).toEqual([]); expect(writes()).toEqual([]); expect(spawn).not.toHaveBeenCalled();
+      expect(workspaceWrites).toBe(1);
+      expect(document.comments[0].replies[0].content).toContain('before any GitHub write was attempted');
+      expect((await saved()).requests[0].pending).toBe('failure-posted:archive-authorize');
+    });
+
+    it('keeps a proven owner account substitution sticky after a later successful read', async () => {
+      await setupTopic(); fresh('account-swap');
+      interruptRead('profile', 2, result => partial(result, raw => { raw.emailAddress = 'different@example.com'; }));
+      expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'owner-mismatch' }));
+      await pass();
+      expect((await saved()).requests[0].archiveBlocked).toBe('owner-mismatch');
+      expect(prompts).toEqual([]); expect(writes()).toEqual([]); expect(workspaceWrites).toBe(0);
+    });
+
+    it('notifies once after revocation without restoring authority or invoking the provider', async () => {
+      await pausedAfterAsk();
+      expect((await command(['revoke', '--project', 'sample', '--topic', 'fixture-sum', '--json'])).code).toBe(0);
+      const turns = prompts.length, calls = fake.state.calls.length;
+      await pass(); expectNotice();
+      const row = (await saved()).requests[0];
+      expect(row.archiveBlocked).toBe('archive-topic-revoked'); expect(row.accepted).toBe(false);
+      expect((await command(['requests', '--project', 'sample', '--json'])).value.requests[0])
+        .toMatchObject({ status: 'blocked', stopNotice: 'posted', blockedReason: 'archive-topic-revoked' });
+      await pass();
+      expect(workspaceWrites).toBe(1); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+      expect(spawn).not.toHaveBeenCalled();
+    });
+
+    it.each(['source-edit', 'access-removal', 'owner-proof', 'project-pm', 'creation-time'] as const)
+    ('sends nothing with unsafe %s; restoration permits only a stop notice, never work', async kind => {
+      await pausedAfterAsk();
+      const originalDoc = structuredClone(document), ownerPath = join(home, 'google', 'owner-identity.json');
+      const proof = await readFile(ownerPath, 'utf8'), pmPath = sessionPath(home, 'sample'), pm = await readFile(pmPath, 'utf8');
+      if (kind === 'source-edit') document.comments[0].headPost.content += ' SOURCE_CANARY changed scope';
+      if (kind === 'access-removal') document.tabs.find((t: any) => t.tabProperties.title === 'README').documentTab.body =
+        textTab('readme', 'README', 'Who may trigger agents\n- Colleague\n').documentTab.body;
+      if (kind === 'owner-proof') await writeFile(ownerPath, JSON.stringify({ ...JSON.parse(proof), user: 'users/100000000000000000099' }));
+      if (kind === 'project-pm') await writeSession(home, { ...JSON.parse(pm), threadId: WORKER });
+      if (kind === 'creation-time') document.comments[0].headPost.createTime = new Date(now + 1).toISOString();
+      const turns = prompts.length, calls = fake.state.calls.length;
+      await pass();
+      expect(workspaceWrites).toBe(0); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+      const blocked = (await saved()).requests[0].archiveBlocked; expect(blocked).toBeTruthy();
+      document = originalDoc;
+      await writeFile(ownerPath, proof); await writeSession(home, JSON.parse(pm));
+      await pass(); expectNotice(); await pass();
+      expect((await saved()).requests[0].archiveBlocked).toBe(blocked);
+      expect(workspaceWrites).toBe(1); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+      expect(spawn).not.toHaveBeenCalled();
+    });
+
+    it.each(['access-list', 'owner-proof'] as const)('keeps proven %s invalidation even when the next source read is incomplete', async kind => {
+      await pausedAfterAsk();
+      const originalDoc = structuredClone(document), proofPath = join(home, 'google', 'owner-identity.json');
+      const proof = await readFile(proofPath, 'utf8'), original = google.call;
+      if (kind === 'access-list') document.tabs.find((t: any) => t.tabProperties.title === 'README').documentTab.body =
+        textTab('readme', 'README', 'Who may trigger agents\n- Colleague\n').documentTab.body;
+      else await writeFile(proofPath, JSON.stringify({ ...JSON.parse(proof), user: 'users/100000000000000000099' }));
+      interruptRead('source', 2, result => partial(result, raw => { delete raw.content.comments; }));
+      const turns = prompts.length, calls = fake.state.calls.length;
+      await pass();
+      const blocked = (await saved()).requests[0].archiveBlocked;
+      expect(blocked).toBe(kind === 'access-list' ? 'access-changed' : 'archive-topic-owner');
+      expect(workspaceWrites).toBe(0);
+      google.call = original; document = originalDoc; await writeFile(proofPath, proof);
+      await pass(); expectNotice(); await pass();
+      expect((await saved()).requests[0].archiveBlocked).toBe(blocked);
+      expect(workspaceWrites).toBe(1); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+    });
+
+    it.each(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept'])('never repeats an ambiguous %s after its one safe stop notice', async operation => {
+      await setupTopic(); fresh('uncertain-write');
+      fake.state.response = (call: any) => call.operationName === operation ? { status: 503, body: { message: 'Synthetic lost response' } } : undefined;
+      await pass(); expectNotice();
+      const before = (await saved()).requests[0], turns = prompts.length, calls = fake.state.calls.length;
+      expect(before.pending).toContain(`archive-${operation.slice(7).toLowerCase()}`);
+      expect(before.accepted).toBe(false);
+      fake.state.response = undefined;
+      await pass(); await pass();
+      expect(fake.state.calls).toHaveLength(calls); expect(prompts).toHaveLength(turns);
+      expect(writes().filter((c: any) => c.operationName === operation)).toHaveLength(1);
+      expect(workspaceWrites).toBe(1);
+    });
+
+    it('defers an incomplete notice check after a stopped write, then publishes without replay', async () => {
+      await pausedAfterAsk();
+      expect((await command(['revoke', '--project', 'sample', '--topic', 'fixture-sum', '--json'])).code).toBe(0);
+      // First source read is intake, second sees revocation, third is notice-only.
+      interruptRead('source', 3, result => partial(result, raw => { delete raw.content.comments; }));
+      const turns = prompts.length, calls = fake.state.calls.length;
+      expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
+      expect(workspaceWrites).toBe(0); expect((await saved()).requests[0].archiveBlocked).toBe('archive-topic-revoked');
+      await pass(); expectNotice(); await pass();
+      expect(workspaceWrites).toBe(1); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+    });
+
+    it.each([true, false])('never repeats a notice with a lost response (service wrote: %s)', async serviceWrote => {
+      await pausedAfterAsk();
+      expect((await command(['revoke', '--project', 'sample', '--topic', 'fixture-sum', '--json'])).code).toBe(0);
+      const original = google.call; let attempts = 0;
+      google.call = vi.fn<Gwscli['call']>(async (...args) => {
+        if (args[1] === 'add_comment_reply') {
+          attempts++; if (serviceWrote) await original(...args);
+          return unavailable();
+        }
+        return original(...args);
+      });
+      const turns = prompts.length, calls = fake.state.calls.length;
+      await pass();
+      expect((await saved()).requests[0].pending).toMatch(/^failure-reply:/);
+      await pass(); await pass();
+      expect(attempts).toBe(1); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
+      expect((await saved()).requests[0].archiveBlocked).toBe('archive-topic-revoked');
+      if (serviceWrote) { expectNotice(); expect((await saved()).requests[0].posted).toBeTruthy(); }
+      else { expect(document.comments[0].replies).toEqual([]); expect((await saved()).requests[0].posted).toBeUndefined(); }
+    });
+
+    it('leaves plain delivery and pending one-shot approval usable beside a deferred topic', async () => {
+      await setupTopic(); fresh('deferred-topic');
+      fresh('held-ticket', '[UWA] Explain the fixture sum.');
+      fresh('plain', 'Please record my ordinary Workspace review.');
+      interruptRead('source', 2, unavailable);
+      const first = await pass();
+      expect(first.report).toMatchObject({ posted: 1, pending: 2 });
+      const rows = (await saved()).requests;
+      expect(rows[0].archiveBlocked).toBeUndefined(); expect(rows[1].archiveHold).toBeTruthy();
+      expect(rows[1].archive).toBeUndefined(); expect(rows[2].archive).toBeUndefined(); expect(rows[2].posted).toBeTruthy();
+      expect(writes()).toEqual([]);
+      expect((await pass()).report).toMatchObject({ posted: 1, pending: 1 });
+      expect((await saved()).requests[1].archive).toBeUndefined();
+      expect(workspaceWrites).toBe(2);
+    });
   });
 });

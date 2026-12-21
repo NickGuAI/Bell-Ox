@@ -5,7 +5,7 @@ import { belloxHome } from '../artifacts/record.js';
 import { readHub } from '../google/hub.js';
 import { readAllowedAuthors } from '../google/access.js';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
-import { archiveApproval, archiveFailure, archiveIntake, archiveRequested, archiveTopic, archiveTopicName, readArchiveApprovals, readArchiveIntake, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, writeArchiveApprovals, writeArchiveIntake, writeArchiveTopic, type ArchiveApproval } from './archiveApproval.js';
+import { archiveApproval, archiveFailure, archiveIntake, archiveRequested, archiveTopicInvalidated, archiveTopic, archiveTopicName, readArchiveApprovals, readArchiveIntake, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, writeArchiveApprovals, writeArchiveIntake, writeArchiveTopic, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
 import { assertArchiveProjection } from './archiveProjection.js';
 import { agentPost, allowedPost, anchors, array, authorBinding, openThread, postId, posts, publicText, record, string, tabs } from './deliveryGoogle.js';
@@ -149,11 +149,12 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
             return {
               ticket: `uwa-${r.id}`, preview: publicText(r.content) ? r.content.slice(0, 240) : '[private text omitted; open the Workspace source]',
               sourceUrl: `https://docs.google.com/document/d/${encodeURIComponent(hub.id)}/edit?tab=${encodeURIComponent(r.tabId)}&disco=${encodeURIComponent(r.commentId)}`,
-              status: r.posted ? (r.accepted ? 'ready-for-human-review' : 'stopped') : configuration !== 'valid' ? 'configuration-unreadable'
+              status: r.archiveTopic && archiveTopicInvalidated(r.archiveBlocked) ? 'blocked' : r.posted ? (r.accepted ? 'ready-for-human-review' : 'stopped') : configuration !== 'valid' ? 'configuration-unreadable'
                 : reason ? 'blocked' : r.archive || r.pending ? 'started-or-stopped' : r.archiveTopic?.grant ? 'topic-authorized'
                   : approvals.some(a => a.source.commentId === r.commentId && a.source.postId === r.postId) ? 'authorized' : 'awaiting-approval',
               ...(reason ? { blockedReason: reason, detail: 'The saved source, owner, topic or project binding is not eligible. No automatic rebind or replay. See docs/UWA.md.' } : {}),
               githubWrite: r.archive?.question || /archive-(?:ask|answer|accept)(?:$|:)/.test(r.pending ?? '') ? 'reserved-or-attempted' : 'not-attempted',
+              ...(r.archiveTopic && r.posted && !r.accepted ? { stopNotice: 'posted' } : {}),
               ...(r.pending ? { phase: r.pending } : {}), ...(r.archive?.question ? { discussion: r.archive.question.url } : {}),
             };
           }) };

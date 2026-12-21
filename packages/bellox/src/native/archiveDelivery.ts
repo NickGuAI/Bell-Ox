@@ -6,7 +6,7 @@ import { sendIndependent, type TurnRunner } from './sessions.js';
 import type { startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import type { DeliveryRequest, DeliveryState } from './deliveryStore.js';
 import { NativeError } from './store.js';
-import { archiveApproval, archiveEvidence, archiveFailure, archiveRequested, archiveTopicName, readArchiveIntake, readArchiveApprovals, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, type ArchiveApproval } from './archiveApproval.js';
+import { archiveApproval, archiveEvidence, archiveFailure, archiveRequested, archiveTopicInvalidated, archiveTopicName, readArchiveIntake, readArchiveApprovals, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
 import { assertArchiveProjection, assertArchiveReply } from './archiveProjection.js';
 import { accountAuthor, author, string, type Raw } from './deliveryGoogle.js';
@@ -51,22 +51,25 @@ export async function captureNativeArchive(home: string, request: DeliveryReques
   }
 }
 
-export async function validateNativeArchiveTopic(home: string, request: DeliveryRequest, post?: Raw, ownerIdentity?: OwnerIdentity) {
+/** The saved owner binding can authorize a content-free stop notice, never archive work. */
+export async function validateNativeArchiveOwner(home: string, request: DeliveryRequest, post?: Raw, ownerIdentity?: OwnerIdentity) {
   const selected = request.archiveTopic;
-  if (!selected) return;
-  const blocked = request.archiveBlocked;
-  if (blocked && (blocked.startsWith('archive-topic-') || blocked.startsWith('owner-identity-')
-    || ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch', 'provider-mismatch', 'thread-mismatch',
-      'archive-scope', 'archive-binding-changed', 'archive-credential-scope', 'hub-recovery-required',
-      'unsafe-watch-state', 'unsafe-path', 'invalid-record'].includes(blocked))) return archiveFailure(blocked);
+  if (!selected) return archiveFailure();
   const grant = selected.grant;
   if (!grant) return archiveFailure(request.archiveBlocked ?? 'archive-topic-unavailable');
-  const current = await readArchiveTopic(home, grant.projectId);
-  if (!current || JSON.stringify(topicGrant(current)) !== JSON.stringify(grant)) return archiveFailure('archive-topic-revoked');
   const owner = ownerIdentity ?? await readOwnerIdentity(home, { id: grant.hubId, account: grant.account, filled: true });
   if (!owner || JSON.stringify(owner) !== JSON.stringify(grant.ownerIdentity)) return archiveFailure('archive-topic-owner');
   if (post && (author(post).user !== owner.user || !accountAuthor(post, grant.account, owner)
     || (string(post.createTime) || string(post.createdTime)) !== selected.createdTime)) return archiveFailure('archive-topic-owner');
+}
+
+export async function validateNativeArchiveTopic(home: string, request: DeliveryRequest, post?: Raw, ownerIdentity?: OwnerIdentity) {
+  if (!request.archiveTopic) return;
+  if (archiveTopicInvalidated(request.archiveBlocked)) return archiveFailure(request.archiveBlocked);
+  await validateNativeArchiveOwner(home, request, post, ownerIdentity);
+  const grant = request.archiveTopic.grant!;
+  const current = await readArchiveTopic(home, grant.projectId);
+  if (!current || JSON.stringify(topicGrant(current)) !== JSON.stringify(grant)) return archiveFailure('archive-topic-revoked');
 }
 
 /** Before ordinary consumption: a marker can only select a local owner's hold. */
@@ -106,9 +109,10 @@ export function isNativeArchiveReply(request: DeliveryRequest): boolean {
   } catch { return false; }
 }
 
+export const archiveWriteAttempted = (request: DeliveryRequest) => !!request.archive?.question || /archive-(?:ask|answer|accept)(?:$|:)/.test(request.pending ?? '');
+export const ARCHIVE_STOP_NOTICE = 'The archive task stopped after a GitHub write was reserved or attempted. It will not be replayed. No completion is claimed. Your review and acceptance remain here in Workspace.';
 export function archiveFailureReply(request: DeliveryRequest): string {
-  const attempted = !!request.archive?.question || /archive-(?:ask|answer|accept)(?:$|:)/.test(request.pending ?? '');
-  return (attempted
+  return (archiveWriteAttempted(request)
     ? 'The archive task stopped after a GitHub write was reserved or attempted. Its outcome may need reconciliation; it will not be replayed. The local owner can use archive requests and the read-only search/show commands to inspect it.'
     : 'The archive task stopped before any GitHub write was attempted. No archive content was posted by this task. The local owner can use archive requests to inspect the refusal.')
     + ' No completion is claimed. Your review and acceptance remain here in Workspace.';
