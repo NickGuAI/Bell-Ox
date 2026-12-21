@@ -451,6 +451,18 @@ describe('the engine bare setup picks for a new OldBlue', () => {
     expect(await readSession(home)).toBeUndefined();
   });
 
+  it('looks at the real PATH when nothing is injected, and stops there before Google', async () => {
+    // The plain CLI passes no dependencies. Nothing on this PATH, so a regression
+    // would reach Google's CLI or npm and fail on them instead of this stop.
+    vi.stubEnv('PATH', await mkdtemp(join(home, 'empty-path-')));
+    const lines: string[] = [];
+    try {
+      expect(await handleNativeSetup(['setup', '--json'], { home, print: line => { lines.push(line); }, error: line => { lines.push(line); } })).toBe(1);
+    } finally { vi.unstubAllEnvs(); }
+    expect(JSON.parse(lines.at(-1)!)).toMatchObject({ code: 'provider-unavailable', error: expect.stringContaining('--provider claude') });
+    expect(await readSession(home)).toBeUndefined();
+  });
+
   it('never looks when --provider is given or an OldBlue is saved', async () => {
     const installedProvider = vi.fn(await onPath());
     const lines: string[] = [];

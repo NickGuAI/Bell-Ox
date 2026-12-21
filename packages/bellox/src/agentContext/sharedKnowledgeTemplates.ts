@@ -91,10 +91,12 @@ reuses the BellOx Drive folder and Hub, prepares the coordinator, and installs a
 once-per-minute Hub check. No BellOx account, server or daemon is required.
 BellOx neither ships nor starts a sync server; bellox server is retired.
 
-Install and sign in to Codex first, or use --provider claude with a signed-in
-Claude Code CLI. Saved sessions keep their engine. New PMs inherit the coordinator's
-engine unless explicitly selected. Google and the provider keep their own
-sign-in; setup never switches a saved Google account or engine.
+Install and sign in to Codex or Claude Code first. A new coordinator uses Codex
+when it is on PATH, otherwise Claude Code; --provider codex|claude chooses, and
+with neither installed setup stops before Google. Saved sessions keep their
+engine. New PMs inherit the coordinator's engine unless explicitly selected.
+Google and the provider keep their own sign-in; setup never switches a saved
+Google account or engine.
 
 Comment on the Hub's Projects tab to create or reuse a Project and its PM.
 To use an existing absolute workspace, register the native PM first:

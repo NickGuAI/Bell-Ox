@@ -177,7 +177,7 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
     print(json ? JSON.stringify({ schemaVersion: 1, type: 'native-setup', ...result }) : [
       `Your BellOx Hub: ${result.hub.link}`,
       `Drive folder: https://drive.google.com/drive/folders/${encodeURIComponent(result.folder.folder.id)}`,
-      `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
+      `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue (${result.oldblue.session.provider === 'claude' ? 'Claude Code' : 'Codex'}): ${result.oldblue.session.threadId}`,
       ...(result.watch?.scheduled === false ? [] : ['Comment on the Projects tab to give OldBlue work.']),
       ...(result.cowork ? [`Cowork connector prepared at ${result.cowork.path}. Add it in Cowork and approve its requested access to connect.`] : []),
     ].join('\n'));
