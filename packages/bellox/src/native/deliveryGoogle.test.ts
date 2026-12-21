@@ -14,6 +14,12 @@ describe('native Docs author and output boundaries', () => {
     expect(allowedPost({ postId: 'variant', author: { displayName } }, ['Owner'])).toBe(false);
     expect(allowedPost({ postId: 'variant', authorName: displayName }, ['Owner'])).toBe(false);
   });
+  it('keeps the Docs user resource in a source binding even when display names match', () => {
+    const original = { author: { displayName: 'Owner', user: 'users/100000000000000000001' } };
+    const replacement = { author: { displayName: 'Owner', user: 'users/100000000000000000002' } };
+    expect(authorBinding(original)).not.toBe(authorBinding(replacement));
+    expect(authorBinding(original)).not.toBe(authorBinding({ author: { displayName: 'Owner' } }));
+  });
   it('retains identity in source bindings and rejects every leading agent role marker', () => {
     expect(authorBinding({ authorName: 'A', identity: { id: 'one' } })).not.toBe(authorBinding({ authorName: 'A', identity: { id: 'two' } }));
     for (const content of ['OldBlue-agent: Answer', 'Project-PM-agent: Answer', 'Worker-agent: Answer', '  sample.v2_PM-agent\t: Answer']) expect(agentPost({ content })).toBe(true);

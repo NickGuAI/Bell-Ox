@@ -445,6 +445,19 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
   });
 
+  it('does not replay or publish a pending request after its Docs user resource changes', async () => {
+    addThread('changed-user', 'projects', 'Start Sample');
+    document.comments[0].headPost.author.user = 'users/100000000000000000001';
+    hideReply = true;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
+    const count = calls.length;
+    document.comments[0].headPost.author.user = 'users/100000000000000000002';
+    expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
+    expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies).toHaveLength(0);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+
   it('uses the returned reply ID to confirm name-only Google responses', async () => {
     const route = await createProject();
     addThread('name-only', route.tabId, 'Explain the next step');
