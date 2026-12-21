@@ -19,6 +19,12 @@ beforeEach(async () => {
       return 0;
     }
   `);
+  await writeFile(join(root, 'dist', 'native', 'workerCommand.js'), `
+    export async function handleWorkerCommand(args) {
+      console.log(JSON.stringify({ worker: true, args }));
+      return args.includes('invalid') ? 2 : 0;
+    }
+  `);
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
@@ -43,10 +49,29 @@ describe('native launcher isolation', () => {
         ['setup', '--', '--independent'],
         ['pm', 'send', '--', '--independent'],
         ['setup', '--help'],
+        ['pm', 'send', '--project', 'example'],
+        ['codex', '--', 'worker', 'start'],
       ]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({ legacy: true, args });
+      }
+    });
+
+    it(`routes all worker actions and errors without loading either legacy or independent commands ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("LEGACY ENTRY MUST NOT LOAD");');
+      await writeFile(join(root, 'dist', 'native', 'command.js'), 'throw new Error("INDEPENDENT ENTRY MUST NOT LOAD");');
+      for (const args of [
+        ['worker', '--help'],
+        ['worker', 'start', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--provider', 'codex', '--json'],
+        ['worker', 'result', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--json'],
+        ['worker', 'accept', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--json'],
+        ['worker', 'invalid', '--json'],
+      ]) {
+        const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
+        expect(result.status, result.stderr).toBe(args.includes('invalid') ? 2 : 0);
+        expect(result.stderr).toBe('');
+        expect(JSON.parse(result.stdout)).toEqual({ worker: true, args });
       }
     });
   }

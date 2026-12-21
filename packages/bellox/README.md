@@ -25,6 +25,35 @@ says what was imported and how to verify it.
 
 It requires Node.js 20 or later.
 
+## Local worker for an independent PM
+
+```text
+independent PM → explicit worker start → result back to same PM → explicit accept
+```
+
+After `bellox setup --independent --project example --path /absolute/workspace`,
+use the local CLI controller to run one task through an installed HappyHerd:
+
+```sh
+bellox worker start --via happyherd --project example --task task-001 --provider codex --json < brief.txt
+bellox worker result --via happyherd --project example --task task-001 --json
+bellox worker accept --via happyherd --project example --task task-001 --json
+```
+
+Keep the task ID stable across retries and these three actions. Start reads a
+non-empty text brief from stdin (up to 64 KiB); the workspace comes from the saved
+independent PM record. `--provider` selects HappyHerd's engine, not a direct
+provider integration. HappyHerd is used only when explicitly selected; setup
+and independent PM commands keep their existing behavior.
+
+`result` delivers the task's private result to the same PM and prints its answer.
+If the PM is busy, retry `result` with the same IDs. Inspect that answer before
+running `accept`: acceptance is explicit approval after delivery and archives
+only the owned worker. Neither command reads stdin or takes `--provider`.
+The read-only PM does not dispatch workers or approve them automatically.
+Run `bellox worker --help` for usage. This path is covered by simulated tests;
+real provider/session verification is separate.
+
 Once a release in this repository links its npm package, install with:
 
 ```sh
