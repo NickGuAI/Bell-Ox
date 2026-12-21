@@ -11,9 +11,11 @@ const OUTPUT_LIMIT = 256 * 1024;
 const TIMEOUT_MS = 120_000;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const HASH = /^[a-f0-9]{64}$/;
-type State = 'reserved' | 'creating' | 'created' | 'queued' | 'delivering' | 'delivered' | 'archiving' | 'archived';
+type Route = 'happyherd' | 'codex';
+type State = 'reserved' | 'creating' | 'created' | 'queued' | 'ready' | 'delivering' | 'delivered' | 'archiving' | 'archived' | 'accepted';
 interface Worker {
   schemaVersion: 1;
+  via?: Route; // Records from before direct Codex belong to HappyHerd.
   projectId: string;
   taskId: string;
   pmThreadId: string;
@@ -76,16 +78,22 @@ async function readPrivate(path: string, limit: number): Promise<string> {
     catch { return fail('unsafe-file', 'Worker files must contain valid UTF-8 text.'); }
   } finally { await file.close(); }
 }
-async function save(folder: string, worker: Worker) {
+async function saveFile(folder: string, name: string, text: string) {
   const temp = join(folder, `${randomUUID()}.tmp`);
   const handle = await open(temp, 'wx', 0o600);
-  try { await handle.writeFile(JSON.stringify(worker)); await handle.sync(); }
+  try { await handle.writeFile(text); await handle.sync(); }
   finally { await handle.close(); }
   try {
-    await rename(temp, join(folder, 'worker.json'));
+    await rename(temp, join(folder, name));
     const dir = await open(folder, 'r');
     try { await dir.sync(); } finally { await dir.close(); }
   } finally { await unlink(temp).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
+}
+async function save(folder: string, worker: Worker) {
+  await saveFile(folder, 'worker.json', JSON.stringify(worker));
+}
+function checkRoute(worker: Worker | undefined, via: Route) {
+  if (worker && (worker.via ?? 'happyherd') !== via) fail('route-mismatch', 'This task already belongs to a different worker route. Use its original --via route.');
 }
 async function load(folder: string, task: Task): Promise<Worker | undefined> {
   let value: unknown;
@@ -96,21 +104,25 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     return fail('invalid-worker', 'Cannot safely read the worker record. It has been kept unchanged.');
   }
   if (!object(value) || value.schemaVersion !== 1 || value.projectId !== task.projectId || value.taskId !== task.taskId
+    || (value.via !== undefined && value.via !== 'happyherd' && value.via !== 'codex')
     || typeof value.pmThreadId !== 'string' || !value.pmThreadId.trim() || /[\r\n\0]/.test(value.pmThreadId)
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
     || [value.reservedAt, value.deliveryStartedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
     || (value.candidateSessionId !== undefined && !id(value.candidateSessionId))
-    || !['reserved', 'creating', 'created', 'queued', 'delivering', 'delivered', 'archiving', 'archived'].includes(String(value.state))) {
+    || !(value.via === 'codex'
+      ? ['reserved', 'creating', 'ready', 'delivering', 'delivered', 'accepted']
+      : ['reserved', 'creating', 'created', 'queued', 'delivering', 'delivered', 'archiving', 'archived']).includes(String(value.state))) {
     return fail('invalid-worker', 'The worker record is invalid or belongs to another task.');
   }
   const worker = value as unknown as Worker;
   const known = !['reserved', 'creating'].includes(worker.state);
-  if ((known && (!id(worker.sessionId) || !id(worker.machineId)))
+  if ((known && (!id(worker.sessionId) || (worker.via !== 'codex' && !id(worker.machineId))))
+    || (worker.via === 'codex' && (worker.provider !== 'codex' || worker.machineId !== undefined || worker.sessionId === worker.pmThreadId))
     || (!known && (worker.sessionId !== undefined || worker.machineId !== undefined))
-    || (['delivering', 'delivered', 'archiving', 'archived'].includes(worker.state)
+    || (['ready', 'delivering', 'delivered', 'archiving', 'archived', 'accepted'].includes(worker.state)
       && (typeof worker.resultDigest !== 'string' || !HASH.test(worker.resultDigest)))
-    || (['delivered', 'archiving', 'archived'].includes(worker.state) && !textValid(worker.text))) {
+    || (['delivered', 'archiving', 'archived', 'accepted'].includes(worker.state) && !textValid(worker.text))) {
     return fail('invalid-worker', 'The worker lifecycle record is incomplete.');
   }
   return worker;
@@ -121,9 +133,11 @@ function recoveryContext(task: Task, folder: string, worker: Pick<Worker, 'pmThr
 }
 const lockRecovery = 'Never remove a lock of an active owner. Wait for its command to finish. Only after confirming that no owning bellox worker or PM command, provider turn, or child CLI is still running may an operator remove that exact abandoned lock. Lock age alone is not evidence; no lock is removed automatically.';
 function createRecovery(task: Task, folder: string, worker: Worker) {
+  if (worker.via === 'codex') return `Codex execution is uncertain; no replacement will be created and no automatic redispatch is allowed. ${recoveryContext(task, folder, worker)} ${lockRecovery} Keep the reservation unchanged. Reconcile the one-shot native Codex thread and saved result manually before using a new task ID. Do not resume the PM or OldBlue as a worker. No fallback was attempted.`;
   return `Creation is uncertain; no replacement will be created. ${recoveryContext(task, folder, worker)} ${lockRecovery} After all creating processes have stopped, locate candidate HappyHerd sessions at the saved PM workspace from the reservation time. Path and time are search hints only: inspect each exact candidate session ID and verify its project/task ownership against this reservation and the same PM. Never archive by path alone. Only after verifying ownership and explicit acceptance, run happyherd session archive VERIFIED_SESSION_ID --json with that exact verified ID, and verify its archive receipt. Keep the reservation unchanged. Use a new task ID only after reconciliation confirms the owned worker was accepted and archived, or conclusively confirms that no worker was created. If uncertain, stop for manual reconciliation.`;
 }
 function deliveryRecovery(task: Task, folder: string, worker: Worker) {
+  if (worker.via === 'codex') return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded'}. ${lockRecovery} Verify receipt with the same PM without resending the result. Keep the reservation unchanged for manual reconciliation; no automatic acceptance or redispatch is authorized.`;
   return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded in this older reservation'}. ${lockRecovery} Verify the saved PM record still names the same thread, then ask that same PM whether it received this task's result using bellox pm send --independent --project ${task.projectId} --json with BellOx home ${JSON.stringify(task.home)} and a receipt-check question on stdin, without resending the result. Verify task ownership of session ${worker.sessionId} with happyherd session inspect ${worker.sessionId} --json and this reservation. Only after the same PM confirms receipt, ownership is verified, and explicit acceptance is given, run happyherd session archive ${worker.sessionId} --json and verify its archive receipt. Keep the reservation unchanged; no automatic resend or acceptance is authorized.`;
 }
 async function busy(task: Task, folder: string, lockPath: string): Promise<never> {
@@ -250,6 +264,7 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
   if (!id(input.provider) || !textValid(input.brief)) fail('usage', 'Provide a safe provider name and a nonempty plain text brief of at most 64 KiB.');
   return locked(input, (task, folder) => withSessionLock(task.home, task.projectId, async () => {
     let worker = await load(folder, task);
+    checkRoute(worker, 'happyherd');
     const reused = !!worker;
     const pm = await pmFor(task, worker);
     if (worker && (worker.provider !== input.provider || worker.briefDigest !== digest(input.brief))) {
@@ -305,22 +320,88 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
   }));
 }
 
-export async function finishHappyHerdWorker(input: Task & { action: 'result' | 'accept' }): Promise<{
-  projectId: string; taskId: string; sessionId: string; status: string; text?: string;
+/** One fresh read-only turn; only this controller writes the final result file. */
+export async function startCodexWorker(input: Task & { brief: string }): Promise<{
+  projectId: string; taskId: string; sessionId: string; status: string; reused: boolean;
 }> {
+  if (!textValid(input.brief)) fail('usage', 'Provide a nonempty plain text brief of at most 64 KiB.');
+  return locked(input, (task, folder) => withSessionLock(task.home, task.projectId, async () => {
+    let worker = await load(folder, task);
+    checkRoute(worker, 'codex');
+    const reused = !!worker;
+    const pm = await pmFor(task, worker);
+    if (worker && worker.briefDigest !== digest(input.brief)) fail('worker-mismatch', 'This task already has a worker with a different brief.');
+    if (!worker) {
+      worker = { schemaVersion: 1, via: 'codex', projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId,
+        path: pm.path, provider: 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString() };
+      await save(folder, worker);
+    }
+    if (worker.state === 'creating') fail('create-uncertain', createRecovery(task, folder, worker));
+    if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
+    if (worker.state === 'reserved') {
+      // Read only our independent coordinator record, never daemon/provider state.
+      const oldblue = await independentOldBlue(task.home);
+      worker.state = 'creating';
+      await save(folder, worker);
+      try {
+        const { runCodexTurn } = await import('./codex.js');
+        const receipt = await runCodexTurn({ cwd: pm.path,
+          prompt: `You are a one-shot, read-only worker for project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}. Return your final result as plain text, at most ${TEXT_LIMIT} bytes. The outer controller saves it; do not write a result file.\n\n${input.brief}` });
+        if (id(receipt?.threadId)) { worker.candidateSessionId = receipt.threadId; await save(folder, worker); }
+        const currentOldblue = await independentOldBlue(task.home);
+        if (!id(receipt?.threadId) || receipt.threadId === pm.threadId || receipt.threadId === oldblue?.threadId
+          || receipt.threadId === currentOldblue?.threadId || !textValid(receipt.text)) {
+          fail('invalid-response', 'Codex did not confirm a distinct worker thread and bounded result.');
+        }
+        await saveFile(folder, 'result.txt', receipt.text);
+        worker.sessionId = receipt.threadId; worker.resultDigest = digest(receipt.text); worker.state = 'ready';
+        await save(folder, worker);
+      } catch (error) {
+        const unavailable = error instanceof Error && error.message === 'Could not start native Codex.';
+        fail(unavailable ? 'codex-unavailable' : 'create-uncertain',
+          `${unavailable ? 'Could not start the installed Codex command. ' : ''}${createRecovery(task, folder, worker)}`);
+      }
+    }
+    return { projectId: task.projectId, taskId: task.taskId, sessionId: worker.sessionId!, status: worker.state, reused };
+  }));
+}
+
+async function independentOldBlue(home: string) {
+  try { await readPrivate(sessionPath(home), OUTPUT_LIMIT); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  return readSession(home);
+}
+
+type FinishInput = Task & { action: 'result' | 'accept' };
+type FinishResult = { projectId: string; taskId: string; sessionId: string; status: string; text?: string };
+export async function finishHappyHerdWorker(input: FinishInput): Promise<FinishResult> {
+  return finishWorker(input, 'happyherd');
+}
+export async function finishCodexWorker(input: FinishInput): Promise<FinishResult> {
+  return finishWorker(input, 'codex');
+}
+async function finishWorker(input: FinishInput, via: Route): Promise<FinishResult> {
   if (!['result', 'accept'].includes(input.action)) fail('usage', 'Worker action must be result or accept.');
   return locked(input, async (task, folder) => {
     const worker = await load(folder, task);
     if (!worker) fail('worker-missing', 'No worker reservation exists for this task.');
+    checkRoute(worker, via);
     await pmFor(task, worker);
     const response = () => ({ projectId: task.projectId, taskId: task.taskId, sessionId: worker.sessionId!, status: worker.state, ...(worker.text === undefined ? {} : { text: worker.text }) });
     if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
+    if (via === 'codex' && worker.state === 'creating') fail('create-uncertain', createRecovery(task, folder, worker));
+    const readyState = via === 'codex' ? 'ready' : 'queued';
     if (input.action === 'result') {
-      if (!['queued', 'delivered', 'archiving', 'archived'].includes(worker.state)) fail('result-not-ready', 'The worker brief has not been confirmed queued.');
+      if (![readyState, 'delivered', 'archiving', 'archived', 'accepted'].includes(worker.state)) {
+        fail('result-not-ready', via === 'codex' ? 'The worker has not confirmed a result for delivery.' : 'The worker brief has not been confirmed queued.');
+      }
       const result = await readResult(folder);
       const resultDigest = digest(result);
       if (worker.resultDigest && worker.resultDigest !== resultDigest) fail('result-mismatch', 'This task already has a different result reserved for delivery.');
-      if (worker.state !== 'queued') return response();
+      if (worker.state !== readyState) return response();
       worker.resultDigest = resultDigest; worker.state = 'delivering'; worker.deliveryStartedAt = new Date().toISOString();
       await save(folder, worker);
       try {
@@ -337,16 +418,20 @@ export async function finishHappyHerdWorker(input: Task & { action: 'result' | '
         await save(folder, worker);
       } catch (error) {
         if (error instanceof NativeError && ['busy', 'owner-mismatch', 'setup-required', 'workspace-mismatch'].includes(error.code)) {
-          worker.state = 'queued'; await save(folder, worker); throw error;
+          worker.state = readyState; await save(folder, worker); throw error;
         }
         fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
       }
       return response();
     }
-    if (worker.state === 'archived') return response();
+    if (worker.state === 'archived' || worker.state === 'accepted') return response();
     if (!['delivered', 'archiving'].includes(worker.state)) fail('accept-not-ready', 'Deliver the worker result to its PM successfully before explicit acceptance.');
     if (digest(await readResult(folder)) !== worker.resultDigest) {
-      fail('result-mismatch', `The result at ${JSON.stringify(join(folder, 'result.txt'))} differs from the result delivered to the same PM. No archive command was issued for worker ${worker.sessionId} by this attempt; reconcile the changed result with that PM before acceptance.`);
+      fail('result-mismatch', `The result at ${JSON.stringify(join(folder, 'result.txt'))} differs from the result delivered to the same PM. ${via === 'happyherd' ? `No archive command was issued for worker ${worker.sessionId} by this attempt; reconcile` : 'Reconcile'} the changed result with that PM before acceptance.`);
+    }
+    if (via === 'codex') {
+      worker.state = 'accepted'; await save(folder, worker);
+      return response();
     }
     worker.state = 'archiving'; await save(folder, worker);
     const receipt = await command(['session', 'archive', worker.sessionId!, '--json'], worker.path);
