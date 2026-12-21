@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -46,13 +47,14 @@ CLAUDE_ENV_ALLOWLIST = frozenset(
         "CURL_CA_BUNDLE",
     }
 )
-# Invocation-only settings: no hooks or auto memory, and Bash inside Claude
-# Code's sandbox with no network, no unsandboxed retry, and no start at all
-# when the sandbox is unavailable. Like Codex's workspace-write sandbox, shell
-# writes stay in the working folder.
+# Invocation-only settings: no hooks or auto memory, file tools that refuse
+# writes outside the working folder, and Bash inside Claude Code's sandbox with
+# no network, no unsandboxed retry, and no start at all when the sandbox is
+# unavailable. The working folder is the roles' folder, where L1 lives.
 CLAUDE_SETTINGS = {
     "autoMemoryEnabled": False,
     "disableAllHooks": True,
+    "permissions": {"blockWritesOutsideWorkingDirectories": True},
     "sandbox": {
         "allowUnsandboxedCommands": False,
         "autoAllowBashIfSandboxed": True,
@@ -390,9 +392,9 @@ def claude_command(claude_binary: str = "claude") -> list[str]:
     """One non-interactive Claude Code agent, the counterpart of codex_command.
 
     No session is saved, so the next observer pass does not observe itself.
-    File edits are allowed only under the working folder, as Codex's sandbox
-    allows; user, project and local settings, MCP servers and slash commands
-    are off.
+    File edits are allowed only under the working folder, the roles' folder
+    that holds every L1; user, project and local settings, MCP servers and
+    slash commands are off.
     """
     return [
         claude_binary,
@@ -445,25 +447,38 @@ def run_claude(window: EvidenceWindow, claude_binary: str | None = None) -> None
     if shutil.which(binary) is None:
         raise FileNotFoundError(f"Claude Code executable not found: {binary}")
 
-    environment = {
-        key: value for key, value in os.environ.items() if key in CLAUDE_ENV_ALLOWLIST
-    }
-    environment["HAPPYHERD_HOME_DIR"] = HAPPYHERD_HOME
+    # The agent works in the roles' folder, not the home folder: its edits
+    # and sandboxed shell writes stay with the L1 files it appends to.
+    roles = Path(HAPPYHERD_HOME) / "commanders"
+    if not roles.is_dir():
+        print("No role folders yet; nothing to observe.", flush=True)
+        return
     command = claude_command(binary)
     print(
         f"Starting HappyHerd Observer for {window.label} "
         f"({window.days} day{'s' if window.days != 1 else ''}) with Claude Code",
         flush=True,
     )
-    completed = subprocess.run(
-        command,
-        input=build_prompt(window),
-        text=True,
-        stdout=subprocess.PIPE,
-        env=environment,
-        cwd=WORKSPACE,
-        check=False,
-    )
+    # Claude Code's own temporary files, its scratchpad among them, go to a
+    # private folder that is deleted after the run.
+    with tempfile.TemporaryDirectory(prefix="memory-observer-") as private:
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key in CLAUDE_ENV_ALLOWLIST
+        }
+        environment.update(
+            HAPPYHERD_HOME_DIR=HAPPYHERD_HOME, TMPDIR=private, CLAUDE_CODE_TMPDIR=private
+        )
+        completed = subprocess.run(
+            command,
+            input=build_prompt(window),
+            text=True,
+            stdout=subprocess.PIPE,
+            env=environment,
+            cwd=str(roles),
+            check=False,
+        )
     succeeded, text = claude_outcome(completed.stdout)
     if completed.returncode != 0 or not succeeded:
         raise subprocess.CalledProcessError(

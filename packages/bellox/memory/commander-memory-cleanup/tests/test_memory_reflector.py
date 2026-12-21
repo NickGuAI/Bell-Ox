@@ -3324,7 +3324,8 @@ from pathlib import Path
 config = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
 prompt = sys.stdin.read()
 Path(config["record"]).write_text(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
-    "env": sorted(os.environ), "prompt_bytes": len(prompt.encode("utf-8"))}), encoding="utf-8")
+    "env": sorted(os.environ), "tmp": os.environ.get("CLAUDE_CODE_TMPDIR"),
+    "prompt_bytes": len(prompt.encode("utf-8"))}), encoding="utf-8")
 if config["live_l2"]:
     Path(config["live_l2"]).write_text("An agent wrote live memory.\\n", encoding="utf-8")
 Path("1-working-memory.md").write_text(config["staged_l2"], encoding="utf-8")
@@ -3369,6 +3370,7 @@ class ClaudeHarnessTests(unittest.TestCase):
         self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
         self.assertNotIn("WebFetch", value("--tools"))
         settings = json.loads(value("--settings"))
+        self.assertEqual(settings["permissions"], {"blockWritesOutsideWorkingDirectories": True})
         self.assertEqual(
             settings["sandbox"],
             {
@@ -3455,22 +3457,32 @@ class ClaudeHarnessTests(unittest.TestCase):
 
         captured_out = io.StringIO()
         captured_err = io.StringIO()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        workspace = Path(temporary.name) / "workspace"
+        workspace.mkdir()
         with mock.patch.object(
             memory_reflector.subprocess, "Popen", return_value=FakeProcess()
         ) as popen, mock.patch.object(
             memory_reflector, "isolated_claude_env", return_value={"PATH": "/safe/bin"}
         ), contextlib.redirect_stdout(captured_out), contextlib.redirect_stderr(captured_err):
             result = memory_reflector.invoke_agent(
-                "claude", ["claude"], "prompt", Path("/stage/workspace"),
-                Path("/stage/control/last.json"), 30,
+                "claude", ["claude"], "prompt", workspace,
+                workspace.parent / "control" / "last.json", 30,
             )
 
         self.assertTrue(result.success)
         self.assertEqual(result.message, {"status": "success"})
         self.assertEqual(captured_out.getvalue() + captured_err.getvalue(), "")
         kwargs = popen.call_args.kwargs
-        self.assertEqual(kwargs["cwd"], Path("/stage/workspace"))
-        self.assertEqual(kwargs["env"], {"PATH": "/safe/bin"})
+        agent_tmp = workspace.parent / "agent-tmp"
+        self.assertEqual(kwargs["cwd"], workspace)
+        # Claude Code's own temporary files stay inside the run folder.
+        self.assertEqual(
+            kwargs["env"],
+            {"PATH": "/safe/bin", "TMPDIR": str(agent_tmp), "CLAUDE_CODE_TMPDIR": str(agent_tmp)},
+        )
+        self.assertEqual(agent_tmp.stat().st_mode & 0o777, 0o700)
         self.assertTrue(kwargs["start_new_session"])
         self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
 
@@ -3505,7 +3517,7 @@ class ClaudeHarnessTests(unittest.TestCase):
             with self.subTest(code=code, stdout=stdout[:60]), mock.patch.object(
                 memory_reflector.subprocess, "Popen", return_value=FakeProcess()
             ):
-                result = memory_reflector.invoke_claude(["claude"], "prompt", Path("/stage"), 30)
+                result = memory_reflector.invoke_claude(["claude"], "prompt", self._run_folder(), 30)
                 self.assertFalse(result.success)
                 self.assertEqual(result.error_code, code)
                 self.assertIsNone(result.message)
@@ -3526,11 +3538,70 @@ class ClaudeHarnessTests(unittest.TestCase):
         with mock.patch.object(
             memory_reflector.subprocess, "Popen", return_value=process
         ), mock.patch.object(memory_reflector, "_terminate_process_group") as terminate:
-            result = memory_reflector.invoke_claude(["claude"], "prompt", Path("/stage"), 0)
+            result = memory_reflector.invoke_claude(["claude"], "prompt", self._run_folder(), 0)
 
         self.assertFalse(result.success)
         self.assertEqual(result.error_code, "claude_timeout")
         terminate.assert_called_once_with(process)
+
+    def _run_folder(self) -> Path:
+        """A fresh workspace inside a run folder, as the launcher stages it."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        workspace = Path(temporary.name) / "workspace"
+        workspace.mkdir()
+        return workspace
+
+    def _completed_claude(self):
+        class CompleteProcess:
+            pid = 12345
+            returncode = 0
+
+            def __init__(self) -> None:
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO(json.dumps({
+                    "type": "result", "subtype": "success", "is_error": False,
+                    "structured_output": {"status": "success"},
+                }).encode())
+
+            def poll(self):
+                return self.returncode
+
+        return CompleteProcess()
+
+    def test_claude_lets_an_exited_sandbox_helper_leave_its_group(self) -> None:
+        # Claude Code 2.1.334 sometimes ends while its sandbox's socat bridge
+        # is exited but not yet reaped; it leaves the group within moments.
+        started = time.monotonic()
+        lingering = lambda _group: time.monotonic() - started < 0.2
+        process = self._completed_claude()
+        active_children: set[object] = set()
+        with mock.patch.object(memory_reflector, "ACTIVE_CHILDREN", active_children), \
+                mock.patch.object(memory_reflector.subprocess, "Popen", return_value=process), \
+                mock.patch.object(memory_reflector, "_process_group_exists", side_effect=lingering), \
+                mock.patch.object(memory_reflector, "_terminate_process_group") as terminate:
+            result = memory_reflector.invoke_claude(["claude"], "prompt", self._run_folder(), None)
+
+        self.assertTrue(result.success, result.error_code)
+        self.assertEqual(result.message, {"status": "success"})
+        terminate.assert_not_called()
+        self.assertEqual(active_children, set())
+
+    def test_claude_group_member_that_stays_is_still_a_leak(self) -> None:
+        # The member stays through the settle window until BellOx ends the group.
+        process = self._completed_claude()
+        terminated: list[object] = []
+        with mock.patch.object(memory_reflector, "CLAUDE_GROUP_SETTLE_SECONDS", 0.1), \
+                mock.patch.object(memory_reflector, "ACTIVE_CHILDREN", set()), \
+                mock.patch.object(memory_reflector.subprocess, "Popen", return_value=process), \
+                mock.patch.object(memory_reflector, "_process_group_exists", side_effect=lambda _group: not terminated), \
+                mock.patch.object(memory_reflector, "_terminate_process_group", side_effect=terminated.append) as terminate:
+            result = memory_reflector.invoke_claude(["claude"], "prompt", self._run_folder(), None)
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.error_code, "claude_process_group_leaked")
+        terminate.assert_called_once_with(process)
+        self.assertFalse(memory_reflector.SHUTDOWN_REQUESTED.is_set())
 
     def _staged_report(self, root: Path, commander, staged_l2: bytes) -> dict[str, object]:
         before = memory_reflector._hash_snapshot(commander)
@@ -3572,9 +3643,13 @@ class ClaudeHarnessTests(unittest.TestCase):
             self.assertIn("--json-schema", run["argv"])
             self.assertGreater(run["prompt_bytes"], 0)
             self.assertEqual(
-                set(run["env"]) - memory_reflector.CLAUDE_ENV_ALLOWLIST - {"__CF_USER_TEXT_ENCODING"},
+                set(run["env"]) - memory_reflector.CLAUDE_ENV_ALLOWLIST
+                - {"CLAUDE_CODE_TMPDIR", "__CF_USER_TEXT_ENCODING"},
                 set(),
             )
+            # Claude Code's temporary files went beside the workspace and
+            # left with the run folder.
+            self.assertEqual(Path(run["tmp"]), Path(run["cwd"]).parent / "agent-tmp")
             self.assertEqual(list(staging.iterdir()), [])
 
     def test_stand_in_claude_engine_cannot_publish_after_touching_live_memory(self) -> None:
@@ -3615,6 +3690,14 @@ class ClaudeHarnessTests(unittest.TestCase):
             self.assertEqual(result.error_code, "claude_failed")
             self.assertEqual(commander.l2_file.read_bytes(), before)
 
+    def test_claude_refuses_to_start_without_its_private_temporary_folder(self) -> None:
+        workspace = self._run_folder()
+        (workspace.parent / "agent-tmp").mkdir()
+        with mock.patch.object(memory_reflector.subprocess, "Popen") as popen:
+            result = memory_reflector.invoke_claude(["claude"], "prompt", workspace, 30)
+        self.assertEqual((result.success, result.error_code), (False, "claude_start_failed"))
+        popen.assert_not_called()
+
     def test_execute_runs_every_agent_on_the_chosen_harness(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary) / ".happyherd"
@@ -3627,8 +3710,11 @@ class ClaudeHarnessTests(unittest.TestCase):
             )
             harnesses: list[object] = []
 
-            def fake_run(commander, _mode, _inventory, command, *_args, **kwargs):
+            staging_roots: list[object] = []
+
+            def fake_run(commander, _mode, _inventory, command, *args, **kwargs):
                 harnesses.append((command, kwargs["harness"]))
+                staging_roots.append(args[2])
                 return success_result(commander)
 
             def fake_audit(_mode, _commanders, _results, _inventory, command, *rest):
@@ -3661,6 +3747,8 @@ class ClaudeHarnessTests(unittest.TestCase):
         self.assertEqual(harnesses, [(["claude"], "claude"), (["claude"], "claude")])
         self.assertEqual(summary["harness"], "claude")
         self.assertEqual(summary["model"], "opus")
+        # Claude Code runs stage under the resolved temporary folder.
+        self.assertEqual(staging_roots, [Path(tempfile.gettempdir()).resolve()])
 
     def test_parser_picks_each_harness_default_model(self) -> None:
         for argv, harness, model in (

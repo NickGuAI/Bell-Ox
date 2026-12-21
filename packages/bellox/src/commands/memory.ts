@@ -3,8 +3,8 @@
  * jobs that keep it.
  *
  * `list` and `show` read the role folders (src/memory/roles.ts). `observe` and
- * `reflect` run HappyHerd's observer and reflector, shipped unchanged in the
- * package's memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
+ * `reflect` run HappyHerd's observer and reflector, shipped in the package's
+ * memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
  */
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';

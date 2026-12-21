@@ -47,7 +47,7 @@ One L1 line:
       └─ (the same three files)
 ```
 
-- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer, reflector and session loader run unchanged.
+- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer, reflector and session loader read them as they are.
 - `COMMANDER.md` here is a short role file that BellOx writes: the role's name, workspace and duties, and no persona. The role's ID is its folder name. No HappyHerd Commander file is copied.
 - The role file starts with the block the loader reads. The `workspace` must be an absolute folder; the observer uses it to tell which sessions belong to the role.
 
@@ -111,9 +111,9 @@ HOME="<your home folder>"
 
 | Need | Why |
 | --- | --- |
-| Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the reflector are HappyHerd's Python scripts, shipped unchanged. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
-| The engine OldBlue was set up with, installed and signed in: Codex (`codex`, or `CODEX_BIN`) or Claude Code (`claude`, or `CLAUDE_BIN`) | Each job's semantic work is done by agents on that engine; see [the engine](#the-engine). If it is not found, the job stops before running anything and names the engine to install. |
-| For Claude Code on Linux: `bubblewrap` and `socat` | Claude Code runs the agents' shell in its sandbox and refuses to start without it. macOS needs nothing more. |
+| Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the reflector are HappyHerd's Python scripts, shipped with a Claude Code harness added; their Codex path is unchanged. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
+| The engine OldBlue was set up with, installed and signed in: Codex (`codex`, or `CODEX_BIN`) or Claude Code (`claude`, or `CLAUDE_BIN`) | Each job's semantic work is done by agents on that engine; see [the engine](#the-engine). If it is not found, the job stops before running anything and names the engine to install. Sign in through the engine itself: the agents get a short list of variables, so a key or token held only in an environment variable does not reach them. |
+| For Claude Code on Linux: `bubblewrap` and `socat` (`bwrap` and `socat` on `PATH`) | Claude Code runs the agents' shell in its sandbox and refuses to start without it, so a Claude Code job checks for both first and names what is missing (`sandbox-missing`). macOS needs nothing more. |
 | Linux or macOS | The reflector stops its agents through POSIX process groups. On Windows, sessions still load memory, but `bellox memory observe` and `reflect` refuse with this reason before running anything, and exit with an error. |
 
 Loading memory at session start needs none of these.
@@ -123,19 +123,21 @@ Loading memory at session start needs none of these.
 ```text
 native/oldblue.json  provider: claude ──► the memory agents run on Claude Code
                      provider: codex, none saved, or no OldBlue ──► on Codex
-BELLOX_MEMORY_HARNESS=codex|claude overrides both
+BELLOX_MEMORY_HARNESS=codex|claude, set in your shell, overrides both for a job you run;
+the scheduled jobs do not see it
 ```
 
 | | Codex | Claude Code |
 | --- | --- | --- |
 | Agent command | `codex exec --ephemeral`, as HappyHerd ships it | `claude --print --no-session-persistence --output-format json` |
-| Where it works | the observer: your home folder; a reflector agent: its staged copy | the same folders, as its working folder |
-| What it may write | Codex's `workspace-write` sandbox: the working folder | edits only under the working folder; the shell in Claude Code's sandbox, which also allows its own temporary folder |
+| Where it works | the observer: your home folder; a reflector agent: its staged copy | the observer: the roles' folder, `commanders/` in the BellOx home; a reflector agent: its staged copy, under the resolved temporary folder |
+| What it may write | Codex's `workspace-write` sandbox: the working folder | file tools refuse writes outside the working folder; the shell runs in Claude Code's sandbox; Claude Code's own temporary files, its scratchpad among them, go to a private folder that is deleted after the run |
 | Network for the shell | off | off: the sandbox allows no host, and no command may leave it |
 | Settings, hooks, tool servers | user configuration and rules ignored (reflector) | user, project and local settings, hooks, slash commands and MCP servers off |
 | Environment (reflector) | a short allowlist with Codex's sign-in location | the same allowlist with Claude Code's configuration location; the observer's agent gets it too |
 | Model, effort | `gpt-5.6-sol` (reflector), maximum reasoning | `opus`, maximum effort; `--model` changes the reflector's |
 | The answer | the reflector's report, read from a capped file | the reflector's report, read from Claude Code's capped JSON result |
+| Leftover processes | any process left in the agent's group fails that run | the same, after two seconds for sandbox helpers that are already exiting |
 
 Everything around the agents is the same for both: the staging copy, the checks, publishing whole or not at all, at most three agents at a time, and command output with no memory text. No session is saved, so the next observer pass does not observe the memory agents. Both engines were tested with stand-in programs; a real run of either is still to come.
 

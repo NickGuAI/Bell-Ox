@@ -45,9 +45,10 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.
 process.exit(${exitCode});
 `);
   chmodSync(path.join(bin, 'python3'), 0o755);
-  for (const engine of engines) {
-    writeFileSync(path.join(bin, engine), '#!/bin/sh\nexit 0\n');
-    chmodSync(path.join(bin, engine), 0o755);
+  // Claude Code's sandbox tools on Linux are stand-ins too.
+  for (const tool of [...engines, 'bwrap', 'socat']) {
+    writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 0\n');
+    chmodSync(path.join(bin, tool), 0o755);
   }
   process.env.PATH = bin;
   return () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);

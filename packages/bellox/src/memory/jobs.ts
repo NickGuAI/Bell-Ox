@@ -1,6 +1,6 @@
 /**
- * Run HappyHerd's memory jobs, shipped unchanged in this package's `memory/`
- * folder, for BellOx's roles:
+ * Run HappyHerd's memory jobs, shipped in this package's `memory/` folder with
+ * a Claude Code harness added, for BellOx's roles:
  *
  *   bellox memory observe  →  python3 memory/memory-observer.py [DATE | --since D --until D]
  *                             (--days N becomes --since/--until for the last N days)
@@ -26,6 +26,7 @@ export type MemoryJobErrorCode =
   | 'python-too-old'
   | 'harness-unsupported'
   | 'harness-missing'
+  | 'sandbox-missing'
   | 'bellox-missing'
   | 'bad-arguments';
 
@@ -39,6 +40,9 @@ export class MemoryJobError extends Error {
     this.code = code;
   }
 }
+
+/** What Claude Code's sandbox, which runs the memory agents' shell, needs on Linux. */
+export const CLAUDE_SANDBOX_TOOLS_LINUX = ['bwrap', 'socat'] as const;
 
 /** The oldest Python the shipped scripts run on. */
 export const MIN_PYTHON = [3, 9] as const;
@@ -233,7 +237,8 @@ export function refuseUnsupportedPlatform(platform: NodeJS.Platform = process.pl
 /** Check everything a job needs and return the exact command to run. */
 export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
   const env = context.env ?? process.env;
-  refuseUnsupportedPlatform(context.platform ?? process.platform);
+  const platform = context.platform ?? process.platform;
+  refuseUnsupportedPlatform(platform);
   const harnessName = memoryHarness(env, context.engine);
   const harness = MEMORY_HARNESSES[harnessName];
   // Codex keeps the scripts' default command line; Claude Code is named.
@@ -244,6 +249,15 @@ export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput
     throw new MemoryJobError(
       'harness-missing',
       `The memory jobs run their agents on ${harness.label}${why}: install \`${harness.command}\` and sign in. It was not found on PATH. No job was started.`,
+    );
+  }
+  // Claude Code refuses to start without its sandbox; say why before it does.
+  const sandboxMissing = harnessName === 'claude' && platform === 'linux'
+    ? CLAUDE_SANDBOX_TOOLS_LINUX.filter((tool) => !findExecutable(tool, env)) : [];
+  if (sandboxMissing.length) {
+    throw new MemoryJobError(
+      'sandbox-missing',
+      `Claude Code runs the memory agents' shell in its sandbox, which on Linux needs ${sandboxMissing.map((tool) => `\`${tool}\``).join(' and ')} on PATH: install the bubblewrap and socat packages (for example, sudo apt-get install bubblewrap socat). No job was started.`,
     );
   }
   const operatorHome = context.operatorHome ?? homedir();

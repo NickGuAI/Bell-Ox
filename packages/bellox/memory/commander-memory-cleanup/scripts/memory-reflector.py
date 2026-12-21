@@ -60,6 +60,9 @@ MAX_COVERAGE_SIDECAR_BYTES = 512 * 1024
 STDOUT_READ_CHUNK_BYTES = 64 * 1024
 PROCESS_POLL_SECONDS = 0.05
 PROCESS_TERMINATION_GRACE_SECONDS = 5.0
+# Claude Code's sandbox can leave a helper that has exited but is not yet
+# reaped in the group as Claude Code ends; it is gone within moments.
+CLAUDE_GROUP_SETTLE_SECONDS = 2.0
 DEFAULT_MODEL = "gpt-5.6-sol"
 DEFAULT_CLAUDE_MODEL = "opus"
 AGENT_HARNESSES = ("codex", "claude")
@@ -142,12 +145,14 @@ CLAUDE_ENV_ALLOWLIST = frozenset(
         "CURL_CA_BUNDLE",
     }
 )
-# Invocation-only Claude Code settings: no hooks or auto memory, and Bash only
-# inside Claude Code's sandbox, with no network and no unsandboxed retry. If
-# the sandbox cannot start, Claude Code refuses to run at all.
+# Invocation-only Claude Code settings: no hooks or auto memory, file tools that
+# refuse writes outside the working folder, and Bash only inside Claude Code's
+# sandbox, with no network and no unsandboxed retry. If the sandbox cannot
+# start, Claude Code refuses to run at all.
 CLAUDE_AGENT_SETTINGS = {
     "autoMemoryEnabled": False,
     "disableAllHooks": True,
+    "permissions": {"blockWritesOutsideWorkingDirectories": True},
     "sandbox": {
         "allowUnsandboxedCommands": False,
         "autoAllowBashIfSandboxed": True,
@@ -1624,12 +1629,15 @@ def _run_agent_process(
     cwd: Path | None,
     prefix: str,
     discard: Callable[[], None],
+    settle_seconds: float = 0.0,
 ) -> CodexResult | _AgentRun:
     """Run one agent in its own process group, with a byte cap and a deadline.
 
     Shared by both harnesses. A failure comes back as a CodexResult whose code
     starts with the harness prefix, after ``discard`` removed its leftovers;
     otherwise the exit code and the raw stdout, which the caller checks.
+    ``settle_seconds`` lets members that are already exiting leave the
+    group before it counts as leaked; Codex uses none.
     """
     if not _begin_child_spawn():
         return CodexResult(False, "launcher_shutdown", None)
@@ -1734,6 +1742,13 @@ def _run_agent_process(
         if stdout_failed.is_set():
             discard()
             return CodexResult(False, f"{prefix}_stdout_read_failed", None)
+        if settle_seconds > 0:
+            settle_deadline = time.monotonic() + settle_seconds
+            while (
+                _process_group_exists(process.pid)
+                and time.monotonic() < settle_deadline
+            ):
+                time.sleep(PROCESS_POLL_SECONDS)
         if _process_group_exists(process.pid):
             _terminate_process_group(process)
             reader.join(timeout=1)
@@ -1815,14 +1830,26 @@ def invoke_claude(
     workspace: Path,
     timeout_seconds: int | None,
 ) -> CodexResult:
+    # Claude Code's own temporary files, its scratchpad among them, go to a
+    # private folder beside the workspace, so they are deleted with the run.
+    agent_tmp = workspace.parent / "agent-tmp"
+    try:
+        agent_tmp.mkdir(mode=0o700)
+    except OSError:
+        return CodexResult(False, "claude_start_failed", None)
     run = _run_agent_process(
         command,
         prompt,
         timeout_seconds,
-        env=isolated_claude_env(),
+        env={
+            **isolated_claude_env(),
+            "TMPDIR": str(agent_tmp),
+            "CLAUDE_CODE_TMPDIR": str(agent_tmp),
+        },
         cwd=workspace,
         prefix="claude",
         discard=lambda: None,
+        settle_seconds=CLAUDE_GROUP_SETTLE_SECONDS,
     )
     if isinstance(run, CodexResult):
         return run
@@ -4061,6 +4088,11 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     )
     if staging_root is not None and not staging_root.is_dir():
         raise LauncherError("staging_root_invalid")
+    if args.harness == "claude" and staging_root is None:
+        # Claude Code allows an edit only when the path as written and the path
+        # it resolves to both match: stage where they are the same (macOS
+        # reaches the default temporary folder through a symbolic link).
+        staging_root = Path(tempfile.gettempdir()).resolve()
     happyherd_command = default_happyherd_command()
     commanders = discover_commanders(happyherd_command, happyherd_home)
     if (

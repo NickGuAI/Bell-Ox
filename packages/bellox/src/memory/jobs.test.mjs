@@ -29,7 +29,7 @@ function folder() {
 }
 
 /** A PATH holding only fake `python3`, `codex` and `claude`. The fake python records each run. */
-function fakeTools({ pythonVersion = '3.12', codex = true, claude = false, pythonExit = 0 } = {}) {
+function fakeTools({ pythonVersion = '3.12', codex = true, claude = false, sandbox = ['bwrap', 'socat'], pythonExit = 0 } = {}) {
   const bin = folder();
   const record = join(bin, 'runs.jsonl');
   writeFileSync(join(bin, 'python3'), `#!${process.execPath}
@@ -41,7 +41,7 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.
 process.exit(${pythonExit});
 `);
   chmodSync(join(bin, 'python3'), 0o755);
-  for (const [engine, installed] of [['codex', codex], ['claude', claude]]) {
+  for (const [engine, installed] of [['codex', codex], ['claude', claude], ...sandbox.map((tool) => [tool, true])]) {
     if (!installed) continue;
     writeFileSync(join(bin, engine), '#!/bin/sh\nexit 0\n');
     chmodSync(join(bin, engine), 0o755);
@@ -177,6 +177,23 @@ test('a missing engine stops before Python runs, with a message that names it', 
   assert.throws(() => planMemoryJob('observe', {}, context({ ...onlyClaude.env, BELLOX_MEMORY_HARNESS: 'codex' }, { engine: 'claude' })),
     named(/on Codex, as BELLOX_MEMORY_HARNESS asks/));
   assert.deepEqual([...onlyCodex.runs(), ...onlyClaude.runs()], []);
+});
+
+test('on Linux, Claude Code\'s missing sandbox tools are named before anything starts', { skip: posixOnly }, () => {
+  for (const [sandbox, named] of [[[], /needs `bwrap` and `socat` on PATH/], [['socat'], /needs `bwrap` on PATH: install the bubblewrap and socat packages/], [['bwrap'], /needs `socat` on PATH/]]) {
+    const tools = fakeTools({ codex: false, claude: true, sandbox });
+    assert.throws(() => planMemoryJob('observe', {}, context(tools.env, { engine: 'claude' })), (error) => {
+      assert.equal(error.code, 'sandbox-missing');
+      assert.match(error.message, named);
+      assert.match(error.message, /No job was started\.$/);
+      return true;
+    });
+    assert.deepEqual(tools.runs(), []);
+  }
+  // macOS has its sandbox built in, and Codex needs neither tool.
+  const bare = fakeTools({ codex: true, claude: true, sandbox: [] });
+  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(bare.env, { engine: 'claude', platform: 'darwin' })));
+  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(bare.env, { engine: 'codex' })));
 });
 
 test('a missing or old Python, or a missing harness, is named', { skip: posixOnly }, () => {

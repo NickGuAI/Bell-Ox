@@ -228,12 +228,16 @@ With `--harness claude`, each child is `claude --print` started in its staged
 workspace, with the same minimal environment (Claude Code's configuration
 location instead of Codex's), no saved session, no user, project or local
 settings, hooks, slash commands or MCP servers, maximum effort and an explicit
-model (`opus` by default). File edits are allowed only under the workspace;
-the shell runs in Claude Code's sandbox with no network and no unsandboxed
-retry, writing only to the workspace and Claude Code's own temporary folder,
-and Claude Code refuses to start when that sandbox is unavailable. Its single
-JSON result is drained under the same byte cap; only the structured report
-is kept, and nothing is printed.
+model (`opus` by default). Its file tools refuse writes outside the
+workspace; the shell runs in Claude Code's sandbox with no network and no
+unsandboxed retry, and Claude Code refuses to start when that sandbox is
+unavailable. Claude Code's own temporary files, its scratchpad among them, go
+to a private folder beside the workspace that is deleted with the run, and
+staging uses the resolved temporary folder so that edit rules match the
+paths as written. Its single JSON result is drained under the same byte cap;
+only the structured report is kept, and nothing is printed. Sandbox helpers
+that are already exiting get two seconds to leave the process group before a
+remaining member counts as a leak.
 
 Without `--no-timeout`, one fleet deadline bounds agents, corrections, and
 audits. The installed default is 18,000 seconds (300 minutes); the weekly

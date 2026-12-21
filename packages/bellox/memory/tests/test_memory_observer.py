@@ -164,7 +164,9 @@ class MemoryObserverTest(unittest.TestCase):
         self.assertEqual(value("--permission-mode"), "dontAsk")
         self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
         self.assertEqual(value("--setting-sources"), "")
-        sandbox = json.loads(value("--settings"))["sandbox"]
+        settings = json.loads(value("--settings"))
+        self.assertEqual(settings["permissions"], {"blockWritesOutsideWorkingDirectories": True})
+        sandbox = settings["sandbox"]
         self.assertTrue(sandbox["enabled"])
         self.assertTrue(sandbox["failIfUnavailable"])
         self.assertFalse(sandbox["allowUnsandboxedCommands"])
@@ -182,21 +184,28 @@ class MemoryObserverTest(unittest.TestCase):
         )
         window = memory_observer.EvidenceWindow(date(2026, 6, 1), date(2026, 6, 7))
         output = io.StringIO()
+        home = self.bellox_home()
         with mock.patch.dict(
             memory_observer.os.environ,
             {"CLAUDECODE": "1", "ANTHROPIC_MODEL": "leak", "HAPPYHERD_SESSION": "leak", "CODEX_HOME": "leak"},
-        ), contextlib.redirect_stdout(output):
+        ), mock.patch.object(memory_observer, "HAPPYHERD_HOME", home), contextlib.redirect_stdout(output):
             memory_observer.run_claude(window)
 
         run.assert_called_once()
         args, kwargs = run.call_args
         self.assertEqual(args[0], memory_observer.claude_command("claude"))
-        self.assertEqual(kwargs["cwd"], memory_observer.WORKSPACE)
+        # It works in the roles' folder, not the home folder.
+        self.assertEqual(kwargs["cwd"], str(Path(home) / "commanders"))
         self.assertIn("2026-06-01 through 2026-06-07", kwargs["input"])
-        self.assertEqual(kwargs["env"]["HAPPYHERD_HOME_DIR"], memory_observer.HAPPYHERD_HOME)
+        env = kwargs["env"]
+        self.assertEqual(env["HAPPYHERD_HOME_DIR"], home)
         self.assertEqual(
-            set(kwargs["env"]) - memory_observer.CLAUDE_ENV_ALLOWLIST, {"HAPPYHERD_HOME_DIR"}
+            set(env) - memory_observer.CLAUDE_ENV_ALLOWLIST, {"HAPPYHERD_HOME_DIR", "CLAUDE_CODE_TMPDIR"}
         )
+        # Claude Code's temporary files went to a private folder, gone after the run.
+        self.assertEqual(env["TMPDIR"], env["CLAUDE_CODE_TMPDIR"])
+        self.assertTrue(Path(env["TMPDIR"]).name.startswith("memory-observer-"))
+        self.assertFalse(Path(env["TMPDIR"]).exists())
         self.assertIn("| claude | 2 |", output.getvalue())
 
     @mock.patch.object(memory_observer.shutil, "which", return_value="/usr/bin/claude")
@@ -211,7 +220,8 @@ class MemoryObserverTest(unittest.TestCase):
             (0, "not json"),
         ):
             run.return_value = subprocess.CompletedProcess(["claude"], returncode, stdout=stdout)
-            with self.subTest(stdout=stdout), contextlib.redirect_stdout(io.StringIO()):
+            with self.subTest(stdout=stdout), contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(memory_observer, "HAPPYHERD_HOME", self.bellox_home()):
                 with self.assertRaises(subprocess.CalledProcessError) as raised:
                     memory_observer.run_claude(window)
                 self.assertEqual(raised.exception.returncode, returncode or 1)
@@ -234,7 +244,9 @@ class MemoryObserverTest(unittest.TestCase):
             )
             claude.chmod(0o755)
             output, errors = io.StringIO(), io.StringIO()
+            home = self.bellox_home()
             with mock.patch.dict(memory_observer.os.environ, {"CLAUDE_BIN": str(claude)}), \
+                    mock.patch.object(memory_observer, "HAPPYHERD_HOME", home), \
                     mock.patch.object(memory_observer, "run_codex") as codex, \
                     contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
                 self.assertEqual(memory_observer.main(["2026-06-01", "--harness", "claude"]), 0)
@@ -242,7 +254,7 @@ class MemoryObserverTest(unittest.TestCase):
                 run = json.loads(record.read_text(encoding="utf-8"))
                 self.assertIn("--print", run["argv"])
                 self.assertGreater(run["prompt"], 0)
-                self.assertEqual(os.path.realpath(run["cwd"]), os.path.realpath(memory_observer.WORKSPACE))
+                self.assertEqual(os.path.realpath(run["cwd"]), os.path.realpath(Path(home) / "commanders"))
                 self.assertIn("zero-write: no material sessions", output.getvalue())
 
                 Path(f"{claude}.fail").write_text("", encoding="utf-8")
@@ -253,6 +265,26 @@ class MemoryObserverTest(unittest.TestCase):
                 # Codex stays the default harness.
                 self.assertEqual(memory_observer.main(["2026-06-01"]), 0)
                 codex.assert_called_once()
+
+    def test_claude_observer_without_role_folders_starts_no_agent(self) -> None:
+        empty = tempfile.TemporaryDirectory()
+        self.addCleanup(empty.cleanup)
+        window = memory_observer.EvidenceWindow(date(2026, 6, 1), date(2026, 6, 1))
+        output = io.StringIO()
+        with mock.patch.object(memory_observer.shutil, "which", return_value="/usr/bin/claude"), \
+                mock.patch.object(memory_observer.subprocess, "run") as run, \
+                mock.patch.object(memory_observer, "HAPPYHERD_HOME", empty.name), \
+                contextlib.redirect_stdout(output):
+            memory_observer.run_claude(window)
+        run.assert_not_called()
+        self.assertIn("No role folders yet; nothing to observe.", output.getvalue())
+
+    def bellox_home(self) -> str:
+        """A BellOx home with its roles' folder, removed after the test."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        (Path(temporary.name) / "commanders").mkdir()
+        return temporary.name
 
     def test_a_missing_claude_code_is_named(self) -> None:
         errors = io.StringIO()
