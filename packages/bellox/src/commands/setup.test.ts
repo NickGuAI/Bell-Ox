@@ -596,11 +596,17 @@ describe('bellox setup', () => {
       documentTab: { body: { content: [{ sectionBreak: {} }, { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
     });
     const read = (...tabs: unknown[]) => ({ stdout: { content: { documentId: 'fixture-hub', tabs } } });
+    const resolvedReadme = { tabProperties: { tabId: 't.0', title: 'README' }, documentTab: { body: { content: [
+      { sectionBreak: {} }, { startIndex: 1, paragraph: { elements: [
+        { startIndex: 1, person: { personProperties: { email: 'fixture@example.com', name: 'Fixture' } } },
+        { startIndex: 2, textRun: { content: '\n' } },
+      ] } },
+    ] } } };
     await writeFile(path.join(scenario, 'scenario.json'), JSON.stringify({
       'drive search_files': { stdout: { files: [] } },
       'drive create_file': { stdout: file },
       'drive get_file_metadata': { stdout: file },
-      'docs read_doc': [read(tab('t.0', 'Tab 1', '{{OWNER}}\n')), read(tab('t.0', 'README', 'Fixture\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
+      'docs read_doc': [read(tab('t.0', 'Tab 1', '{{OWNER}}\n')), read(resolvedReadme, tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
       'docs update_doc': { stdout: { replies: [] } },
     }));
     const withHub = { FAKE_GWSCLI_DIR: scenario, FAKE_GWSCLI_STANDIN: gwscliStandIn };
@@ -615,7 +621,7 @@ describe('bellox setup', () => {
     expect(await hubCalls()).toEqual(['drive search_files', 'drive create_file', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc',
       'drive get_file_metadata', 'drive get_file_metadata']);
     const owner = (await calls()).find(([tool, , command]) => tool === 'gwscli' && command === 'update_doc');
-    expect(owner).toContain('--requests={"insertPerson":{"personProperties":{"email":"fixture@example.com","name":"Fixture"},"location":{"index":1,"tabId":"t.0"}}}');
+    expect(owner).toContain('--requests={"insertPerson":{"personProperties":{"email":"fixture@example.com"},"location":{"index":1,"tabId":"t.0"}}}');
     expect(JSON.parse(await readFile(record, 'utf8'))).toEqual({ account: 'fixture@example.com', id: 'fixture-hub', filled: true });
 
     // A damaged record stops setup with its path; it stays as it is, and nothing is copied.

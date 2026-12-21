@@ -97,15 +97,15 @@ describe('access sync', () => {
     assert.deepEqual(readmeMentions(doc(OTHER_TAB)), []);
   });
 
-  it('adds the people not on the list as mentions on new lines after its last line', () => {
+  it('keeps names from Google for authorization but sends email-only mentions on new lines', () => {
     const at = README_END - 1;
     assert.deepEqual(planAccessSync(HUB, 'Owner'), { ok: true, value: {
       list: { authors: ['Owner'], owner: 'Owner', source: 'readme' },
       add: [ADA, BOB],
       requests: [
         { insertText: { text: '\n\n', location: { index: at, tabId: 't.readme' } } },
-        { insertPerson: { personProperties: BOB, location: { index: at + 2, tabId: 't.readme' } } },
-        { insertPerson: { personProperties: ADA, location: { index: at + 1, tabId: 't.readme' } } },
+        { insertPerson: { personProperties: { email: BOB.email }, location: { index: at + 2, tabId: 't.readme' } } },
+        { insertPerson: { personProperties: { email: ADA.email }, location: { index: at + 1, tabId: 't.readme' } } },
       ],
     } });
   });
@@ -152,6 +152,16 @@ describe('readAllowedAuthors and syncAllowedAuthors', () => {
     assert.deepEqual(result.value.authors, ['Owner', 'Ada', 'Bob']);
     const requests = planAccessSync(HUB, 'Owner').value.requests;
     assert.deepEqual(sync.calls(), [PROFILE, PROFILE, READ, ['docs', 'update_doc', '--documentId=HUB1', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)]]);
+
+    // Read responses still carry Google-resolved names after email-only writes.
+    const resolved = doc(tab('README', [heading(LIST), OWNER_LINE,
+      para([chip('Ada', ADA.email), run('\n')], { bullet: true }),
+      para([chip('Bob', BOB.email), run('\n')], { bullet: true, end: README_END + 4 }),
+      heading('Tabs'), ...MENTIONS]), OTHER_TAB);
+    const readback = fakeGwscli({ 'docs read_doc': { stdout: { content: resolved } } });
+    assert.deepEqual((await readAllowedAuthors(home, readback.gwscli)).value.authors, ['Owner', 'Ada', 'Bob']);
+    assert.deepEqual(planAccessSync(resolved, 'Owner').value.add, []);
+    assert.deepEqual(JSON.parse(readFileSync(accessSyncPath(home), 'utf8')), { hubId: 'HUB1', seen: [OWNER, ADA.email, BOB.email] });
   });
 
   it('add each mentioned person once: a second sync adds nobody, and a person the owner removed stays removed', async () => {

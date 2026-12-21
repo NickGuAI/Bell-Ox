@@ -122,6 +122,15 @@ describe('bellox access', () => {
 
   it('lists who may trigger agents from the Hub README, the list hub watch reads, and sync adds who is mentioned on that tab', async () => {
     await recordHub();
+    // Google resolves the inserted email back to a named chip on later reads.
+    const syncedDocument = structuredClone(hubDocument);
+    syncedDocument.tabs[0]!.documentTab.body.content.splice(3, 0,
+      { endIndex: 42, ...paragraph([chip(ada), text('\n')], { bullet: { listId: 'kix.list' } }) });
+    await writeFile(path.join(state, 'scenario.json'), JSON.stringify({
+      'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
+      'docs read_doc': [hubDocument, hubDocument, hubDocument, syncedDocument].map(content => ({ stdout: { content } })),
+      'docs update_doc': { stdout: { replies: [{}, {}] } },
+    }));
     const list = bellox('list', '--json');
     expect(list.status, list.stderr).toBe(0);
     expect(list.json()).toEqual({ authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
@@ -132,15 +141,18 @@ describe('bellox access', () => {
     expect(sync.json()).toEqual({ added: [ada], authors: ['Owner', 'Ada'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
     const requests = [
       { insertText: { text: '\n', location: { index: 39, tabId: 't.0' } } },
-      { insertPerson: { personProperties: { email: ada.email, name: ada.name }, location: { index: 40, tabId: 't.0' } } },
+      { insertPerson: { personProperties: { email: ada.email }, location: { index: 40, tabId: 't.0' } } },
     ];
     // Each person once: a second sync adds nobody and writes nothing.
-    expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner'] });
+    expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner', 'Ada'] });
+    expect(bellox('list', '--json').json()).toEqual({ authors: ['Owner', 'Ada'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
+    expect(JSON.parse(await readFile(path.join(home, 'google', 'access-sync.json'), 'utf8'))).toEqual({ hubId: 'hub-fixture', seen: [owner, ada.email] });
     expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
     expect(existsSync(path.join(home, 'logs'))).toBe(false);
     expect(await googleCalls()).toEqual([
       ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'],
       ['docs', 'update_doc', '--documentId=hub-fixture', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)],
+      ['docs', 'read_doc', '--documentId=hub-fixture'],
       ['docs', 'read_doc', '--documentId=hub-fixture'],
     ]);
   }, 60_000);

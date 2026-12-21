@@ -18,17 +18,22 @@ const READ = ['docs', 'read_doc', '--documentId=HUB1'];
 
 // Docs API JSON as read_doc returns it: a section break, then paragraphs with their start index.
 const paragraph = (startIndex, content) => ({ startIndex, paragraph: { elements: [{ startIndex, textRun: { content } }] } });
+// Google resolves the name on reads; insertPerson accepts only the email.
+const ownerChip = (startIndex) => ({ startIndex, endIndex: startIndex + 2, paragraph: { bullet: { listId: 'kix.list' }, elements: [
+  { startIndex, endIndex: startIndex + 1, person: { personProperties: { email: OWNER, name: 'Owner' } } },
+  { startIndex: startIndex + 1, endIndex: startIndex + 2, textRun: { content: '\n' } },
+] } });
 const tab = (tabId, title, ...blocks) => ({ tabProperties: { tabId, title }, documentTab: { body: { content: [{ sectionBreak: {} }, ...blocks] } } });
 const doc = (...tabs) => ({ stdout: { content: { documentId: 'HUB1', tabs } } });
 // What Drive's Markdown import makes of the README: one tab, with the placeholder at index 35.
 const IMPORTED = doc(tab('t.0', 'Tab 1', paragraph(1, 'BellOx Hub\n'), paragraph(12, 'Who may trigger agents\n'), paragraph(35, '{{OWNER}}\n')));
-const TABBED = doc(tab('t.0', 'README', paragraph(1, 'BellOx Hub\n')), tab('t.p', 'Projects', paragraph(1, '\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
+const TABBED = doc(tab('t.0', 'README', paragraph(1, 'BellOx Hub\n'), paragraph(12, 'Who may trigger agents\n'), ownerChip(35)), tab('t.p', 'Projects', paragraph(1, '\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
 const TABS_REQUESTS = [
   { updateDocumentTabProperties: { tabProperties: { tabId: 't.0', title: 'README' }, fields: 'title' } },
   { addDocumentTab: { tabProperties: { title: 'Projects', index: 1 } } },
   { addDocumentTab: { tabProperties: { title: 'Global Rules', index: 2 } } },
   { deleteContentRange: { range: { startIndex: 35, endIndex: 44, tabId: 't.0' } } },
-  { insertPerson: { personProperties: { email: OWNER, name: 'Owner' }, location: { index: 35, tabId: 't.0' } } },
+  { insertPerson: { personProperties: { email: OWNER }, location: { index: 35, tabId: 't.0' } } },
 ];
 const update = (requests) => ['docs', 'update_doc', '--documentId=HUB1', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)];
 const CONTENT = update([...markdownRequests(HUB_TABS[1].markdown, 't.p'), ...markdownRequests(HUB_TABS[2].markdown, 't.g')]);
@@ -139,14 +144,18 @@ describe('ensureHub', () => {
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB1', filled: true });
   });
 
-  it('fills only what an earlier run left empty, and leaves the placeholder when Google gives no name', async () => {
+  it('fills only what an earlier run left empty and inserts the owner by email when the profile has no name', async () => {
     const { store } = home();
     await store.write({ account: OWNER, id: 'HUB1', filled: false });
     const half = doc(tab('t.0', 'README', paragraph(1, '{{OWNER}}\n')), tab('t.p', 'Projects', paragraph(1, 'Projects\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
-    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': half, 'docs update_doc': { stdout: {} },
+    const resolved = doc(tab('t.0', 'README', ownerChip(1)), tab('t.p', 'Projects', paragraph(1, 'Projects\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
+    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': [half, resolved], 'docs update_doc': { stdout: {} },
       'people get_user_profile': { stdout: { emailAddress: OWNER } } });
     assert.deepEqual(await ensureHub(gwscli, 'FOLDER', store), created('completed'));
-    assert.deepEqual(calls(), [PROFILE, METADATA, READ, PROFILE, update(markdownRequests(HUB_TABS[2].markdown, 't.g'))]);
+    assert.deepEqual(calls(), [PROFILE, METADATA, READ, PROFILE, update([
+      { deleteContentRange: { range: { startIndex: 1, endIndex: 10, tabId: 't.0' } } },
+      { insertPerson: { personProperties: { email: OWNER }, location: { index: 1, tabId: 't.0' } } },
+    ]), READ, update(markdownRequests(HUB_TABS[2].markdown, 't.g'))]);
   });
 
   it('records a Hub already in the folder and changes nothing in it', async () => {
