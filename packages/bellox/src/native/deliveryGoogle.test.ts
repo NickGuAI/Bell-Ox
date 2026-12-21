@@ -10,6 +10,47 @@ describe('native Docs author and output boundaries', () => {
     expect(allowedPost({ postId: 'e', authorName: 'allowed' }, ['Allowed'])).toBe(false);
     expect(allowedPost({ postId: 'f', authorName: 'Allowed' }, [])).toBe(false);
   });
+  it.each(['Own', 'Owner Extra', 'owner'])('does not authorize a name variant: %s', displayName => {
+    expect(allowedPost({ postId: 'variant', author: { displayName } }, ['Owner'])).toBe(false);
+    expect(allowedPost({ postId: 'variant', authorName: displayName }, ['Owner'])).toBe(false);
+  });
+  it('keeps the Docs user resource in a source binding even when display names match', () => {
+    const original = { author: { displayName: 'Owner', user: 'users/100000000000000000001' } };
+    const replacement = { author: { displayName: 'Owner', user: 'users/100000000000000000002' } };
+    expect(authorBinding(original)).not.toBe(authorBinding(replacement));
+    expect(authorBinding(original)).not.toBe(authorBinding({ author: { displayName: 'Owner' } }));
+  });
+  describe('verified owner resource with a different Docs display name', () => {
+    const identity = { account: 'owner@example.test', user: 'users/100000000000000000001' };
+    const docsAuthor = { displayName: 'Owner | Example Company', user: identity.user };
+
+    it('authorizes the exact bound user while the profile name remains on the README list', () => {
+      expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, ['Owner'], identity, 'Owner')).toBe(true);
+      expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, ['Owner'])).toBe(false);
+    });
+
+    it.each([
+      { displayName: 'Owner | Example Company' },
+      { ...docsAuthor, user: 'users/100000000000000000002' },
+      { displayName: 'Owner', user: 'users/100000000000000000002' },
+      { ...docsAuthor, user: 'people/100000000000000000001' },
+      { ...docsAuthor, user: [identity.user, 'users/100000000000000000002'] },
+      { ...docsAuthor, anonymous: true },
+      { ...docsAuthor, me: false },
+      { ...docsAuthor, emailAddress: 'different@example.test' },
+    ])('rejects missing, mismatched, ambiguous or contradictory identity: %j', candidate => {
+      expect(allowedPost({ postId: 'owner-post', author: candidate }, ['Owner'], identity, 'Owner')).toBe(false);
+    });
+
+    it.each([{ names: [] }, { names: ['Collaborator'] }])('does not restore a removed owner via identity: %j', ({ names }) => {
+      expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, names, identity, 'Owner')).toBe(false);
+    });
+
+    it('retains the exact-name collaborator contract with an owner binding present', () => {
+      expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(true);
+      expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator Extra' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(false);
+    });
+  });
   it('retains identity in source bindings and rejects every leading agent role marker', () => {
     expect(authorBinding({ authorName: 'A', identity: { id: 'one' } })).not.toBe(authorBinding({ authorName: 'A', identity: { id: 'two' } }));
     for (const content of ['OldBlue-agent: Answer', 'Project-PM-agent: Answer', 'Worker-agent: Answer', '  sample.v2_PM-agent\t: Answer']) expect(agentPost({ content })).toBe(true);

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubStore } from '../google/hub.js';
+import { readAllowedAuthors } from '../google/access.js';
+import { bindOwnerIdentity } from '../google/ownerIdentity.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { runCodexTurn } from './codex.js';
 import { runCodexAppServerTurn } from './providerCodex.js';
@@ -14,7 +16,7 @@ import { withDeliveryStore } from './deliveryStore.js';
 import { NativeError, sessionPath } from './store.js';
 import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import { handleNativeWatch } from './watch.js';
-import { applyPresentationRequest, projectsTab } from './deliveryPage.testSupport.js';
+import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.testSupport.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
@@ -108,6 +110,193 @@ async function changeSession(projectId: string | undefined, change: Raw) {
   const saved = JSON.parse(await readFile(file, 'utf8'));
   await writeFile(file, JSON.stringify({ ...saved, ...change }), { mode: 0o600 });
 }
+
+// Synthetic Docs author shape: the profile/README name differs, and the API
+// supplies a user resource without me/email. Only a direct write may bind it.
+const docsOwner = { displayName: 'Owner | Example Company', user: 'users/100000000000000000001' };
+function ownerReadme(names = ['Owner']) {
+  const readme = textTab('readme', 'README', `README\nWho may trigger agents\n${names.map(name => `- ${name}\n`).join('')}`);
+  for (const block of readme.documentTab.body.content) {
+    Object.assign(block.paragraph.elements[0], { startIndex: block.startIndex, endIndex: block.endIndex });
+  }
+  const index = document.tabs.findIndex((tab: Raw) => tab.tabProperties.tabId === 'readme');
+  if (index < 0) document.tabs.push(readme);
+  else document.tabs[index] = readme;
+}
+function ownerIdentityFixture(bindingAuthors: Raw[] = [docsOwner]) {
+  ownerReadme();
+  const original = google.call;
+  google.call = vi.fn<Gwscli['call']>(async (service, operation, args, timeout) => {
+    if (service === 'people' && operation === 'get_user_profile') {
+      return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
+    }
+    if (operation === 'update_doc' && (args?.requests as string[]).some(raw => JSON.parse(raw).insertComment)) {
+      return { ok: true, value: { replies: [{ errors: [], warnings: [], api_replies: bindingAuthors.map(author => ({
+        insertComment: { commentThread: { commentId: 'binding-comment', anchorId: 'binding-anchor', status: 'OPEN',
+          headPost: { postId: 'binding-post', author, content: 'BellOx-agent: Owner binding ready.' } } },
+      })) }], writeControl: { requiredRevisionId: document.revisionId } } };
+    }
+    try { return await original(service, operation, args, timeout); }
+    finally {
+      if (operation === 'add_comment_reply') {
+        const reply = document.comments.find((thread: Raw) => thread.commentId === args?.commentId)?.replies.at(-1);
+        if (reply) reply.author = { ...docsOwner };
+      }
+    }
+  });
+}
+async function bindFixtureOwner() {
+  ownerIdentityFixture();
+  await bindOwnerIdentity(home, google);
+  expect(await readAllowedAuthors(home, google)).toMatchObject({ ok: true, value: {
+    owner: 'Owner', authors: ['Owner'], ownerIdentity: { account: google.account, user: docsOwner.user },
+  } });
+}
+
+describe('native delivery for an owner with a different Docs display name', () => {
+  it('reuses a completed binding without another onboarding comment', async () => {
+    await bindFixtureOwner();
+    await expect(bindOwnerIdentity(home, google)).resolves.toMatchObject({ bound: true, reused: true });
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'update_doc')).toHaveLength(1);
+  });
+
+  it.each([
+    { authors: [docsOwner, { ...docsOwner, user: 'users/100000000000000000002' }] },
+    { authors: [{ ...docsOwner, emailAddress: 'different@example.test' }] },
+  ])('rejects ambiguous or mismatched direct proof and never retries that write: %j', async ({ authors }) => {
+    ownerIdentityFixture(authors);
+    await expect(bindOwnerIdentity(home, google)).rejects.toMatchObject({ code: 'owner-identity-uncertain' });
+    addThread('uncertain-owner', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = { ...docsOwner };
+    const count = calls.length;
+    await expect(deliver()).rejects.toMatchObject({ code: 'access-failed' });
+    await expect(bindOwnerIdentity(home, google)).rejects.toMatchObject({ code: 'owner-identity-uncertain' });
+    expect(calls).toHaveLength(count);
+    expect(started).not.toHaveBeenCalled();
+    expect(document.comments[0].replies).toHaveLength(0);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'update_doc')).toHaveLength(1);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(0);
+  });
+
+  it('creates one PM, routes the owner follow-up with earlier context, and never replays either post', async () => {
+    await bindFixtureOwner();
+    addThread('bound-owner', 'projects', 'Start Sample project');
+    const thread = document.comments[0];
+    thread.headPost.author = { ...docsOwner };
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    const route = (await state()).routes[0];
+    expect(thread.replies).toHaveLength(1);
+    expect(thread.replies[0].content).toContain(`tab=${route.tabId}`);
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [] });
+    expect(calls).toHaveLength(count);
+    thread.replies.push({ postId: 'bound-followup', content: 'Explain the next step', author: { ...docsOwner } });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect((await state()).requests[1]).toMatchObject({ projectId: route.projectId, threadId: route.threadId, accepted: true });
+    expect(calls.filter(prompt => prompt.includes('Coordinate this Projects comment'))).toHaveLength(1);
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can')).at(-1)).toContain('Start Sample project');
+    const afterFollowup = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [] });
+    expect(calls).toHaveLength(afterFollowup);
+    expect((await state()).routes).toHaveLength(1);
+    expect(thread.replies).toHaveLength(3);
+    expect(started).not.toHaveBeenCalled();
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(2);
+  });
+
+  it('does not bootstrap owner proof from a previously read comment or write from watch', async () => {
+    ownerIdentityFixture();
+    addThread('read-proof', 'readme', 'BellOx-agent: Owner binding ready.');
+    addThread('unbound-owner', 'projects', 'Start Sample project');
+    for (const thread of document.comments) thread.headPost.author = { ...docsOwner };
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+    expect(calls).toHaveLength(count);
+    expect((await state()).requests).toHaveLength(0);
+    expect(vi.mocked(google.call).mock.calls.filter(call => ['update_doc', 'add_comment_reply'].includes(call[1]))).toHaveLength(0);
+  });
+
+  it.each([
+    { displayName: 'Owner Extra' },
+    { ...docsOwner, user: 'users/100000000000000000002' },
+    { displayName: 'Owner', user: 'users/100000000000000000002' },
+    { ...docsOwner, user: [docsOwner.user, 'users/100000000000000000002'] },
+    { ...docsOwner, anonymous: true },
+    { ...docsOwner, me: false },
+    { ...docsOwner, emailAddress: 'different@example.test' },
+  ])('rejects unproved or contradictory sources with a saved owner binding: %j', async candidate => {
+    await bindFixtureOwner();
+    addThread('rejected-owner', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = candidate;
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+    expect((await state()).requests).toHaveLength(0);
+    expect(calls).toHaveLength(count);
+    expect(started).not.toHaveBeenCalled();
+    expect(document.comments[0].replies).toHaveLength(0);
+  });
+
+  it.each([{ names: [] }, { names: ['Collaborator'] }])('rejects the bound owner when the README removes authorization: %j', async ({ names }) => {
+    await bindFixtureOwner();
+    ownerReadme(names);
+    addThread('revoked-owner', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = { ...docsOwner };
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+    expect((await state()).requests).toHaveLength(0);
+    expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies).toHaveLength(0);
+  });
+
+  it('rechecks README authorization after the owner turn before creating a PM or publishing', async () => {
+    await bindFixtureOwner();
+    addThread('revoked-in-turn', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = { ...docsOwner };
+    const run = vi.mocked(runCodexTurn).getMockImplementation()!;
+    vi.mocked(runCodexTurn).mockImplementationOnce(async input => {
+      const result = await run(input);
+      ownerReadme(['Collaborator']);
+      return result;
+    });
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [{ code: 'source-changed' }] });
+    expect(calls).toHaveLength(count + 1);
+    expect((await state()).routes).toHaveLength(0);
+    expect(document.comments[0].replies).toHaveLength(0);
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('reconciles a lost reply response from the verified user without another turn or write', async () => {
+    await bindFixtureOwner();
+    addThread('lost-owner-reply', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = { ...docsOwner };
+    failReply = true;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'operation-failed' }] });
+    const count = calls.length;
+    failReply = false;
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies).toHaveLength(1);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+
+  it('rejects a forged reply from another user and never resends the uncertain write', async () => {
+    await bindFixtureOwner();
+    addThread('forged-owner-reply', 'projects', 'Start Sample project');
+    document.comments[0].headPost.author = { ...docsOwner };
+    hideReply = true;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
+    const request = (await state()).requests[0];
+    document.comments[0].replies.push({ postId: request.replyPostId,
+      content: `${request.projectId}-PM-agent: ${request.reply}\n\n[bellox-native:${request.id}]`,
+      author: { ...docsOwner, user: 'users/100000000000000000002' },
+    });
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect(calls).toHaveLength(count);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+});
 
 describe('native Docs delivery with native session records and injected turns', () => {
   // Restored PR79 scenarios, exercised at the native controller boundary.
@@ -416,12 +605,46 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
   });
 
+  it.each(['same-name-prefix', 'anonymous', 'removed-owner'] as const)(
+    'does not dispatch or reply to a %s source', async scenario => {
+      document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
+        { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
+        { paragraph: { elements: [{ textRun: { content: scenario === 'removed-owner' ? '- Collaborator' : '- Owner' } }] } },
+      ] } } });
+      addThread('blocked-owner', 'projects', 'Start Sample');
+      document.comments[0].headPost.author = scenario === 'same-name-prefix'
+        ? { displayName: 'Owner Extra' }
+        : { ...owner, ...(scenario === 'anonymous' ? { anonymous: true } : {}) };
+      const count = calls.length;
+      expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+      expect((await state()).requests).toHaveLength(0);
+      expect((await state()).routes).toHaveLength(0);
+      expect(calls).toHaveLength(count);
+      expect(started).not.toHaveBeenCalled();
+      expect(document.comments[0].replies).toHaveLength(0);
+      expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(0);
+    },
+  );
+
   it('binds a pending source to its original anchor and author identity', async () => {
     addThread('create', 'projects', 'Start Sample'); hideReply = true;
     await deliver();
     document.comments[0].headPost.author.identity = { emailAddress: 'different@example.test' };
     expect(owner).toEqual({ displayName: 'Owner', me: true });
     expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
+  });
+
+  it('does not replay or publish a pending request after its Docs user resource changes', async () => {
+    addThread('changed-user', 'projects', 'Start Sample');
+    document.comments[0].headPost.author.user = 'users/100000000000000000001';
+    hideReply = true;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
+    const count = calls.length;
+    document.comments[0].headPost.author.user = 'users/100000000000000000002';
+    expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
+    expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies).toHaveLength(0);
+    expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(1);
   });
 
   it('uses the returned reply ID to confirm name-only Google responses', async () => {
