@@ -84,3 +84,60 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
     return code === 'usage' ? 2 : 1;
   }
 }
+
+export const NATIVE_SETUP_HELP = `BellOx setup
+
+  bellox setup [--account EMAIL] [--json]
+  bellox setup --independent [--project ID --path ABSOLUTE_PATH] [--json]
+  bellox setup google-workspace
+
+Plain setup uses your signed-in Google account, creates or reuses the BellOx
+Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread.
+A saved Google account is never switched. Google and Codex keep their own sign-in.
+No BellOx account, bundled server, daemon or second terminal is required.
+--independent prepares native sessions only, without Google or a Hub.
+Explicit integration and server/recovery setup options remain available.`;
+
+export interface NativeSetupIO {
+  home?: string;
+  dependencies?: import('./setup.js').NativeSetupDependencies;
+  print?: (text: string) => void;
+  error?: (text: string) => void;
+}
+
+export async function handleNativeSetup(args: readonly string[], io: NativeSetupIO = {}): Promise<number> {
+  const print = io.print ?? console.log;
+  const error = io.error ?? console.error;
+  const json = args.includes('--json');
+  try {
+    let parsed;
+    try {
+      parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
+        account: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      } });
+    } catch { throw new NativeError('usage', 'Invalid setup arguments. Run bellox setup --help.'); }
+    const { values, positionals, tokens } = parsed;
+    const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
+    const help = values.help || (positionals.length === 2 && positionals[1] === 'help');
+    if (positionals[0] !== 'setup' || (positionals.length !== 1 && !(help && positionals.length === 2 && positionals[1] === 'help'))
+      || new Set(options).size !== options.length) throw new NativeError('usage', 'Use bellox setup [--account EMAIL] [--json].');
+    if (help) {
+      print(json ? JSON.stringify({ help: NATIVE_SETUP_HELP }) : NATIVE_SETUP_HELP);
+      return 0;
+    }
+    const { setupNative } = await import('./setup.js');
+    const result = await setupNative({ home: io.home ?? belloxHome(), account: values.account }, io.dependencies);
+    print(json ? JSON.stringify({ schemaVersion: 1, type: 'native-setup', ...result }) : [
+      `Your BellOx Hub: ${result.hub.link}`,
+      `Drive folder: https://drive.google.com/drive/folders/${encodeURIComponent(result.folder.folder.id)}`,
+      `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
+      'Comment on the Projects tab to give OldBlue work.',
+    ].join('\n'));
+    return 0;
+  } catch (cause) {
+    const code = cause instanceof NativeError ? cause.code : 'failed';
+    const message = cause instanceof NativeError ? cause.message : 'Setup did not finish. Saved resources were kept. Check Google and Codex availability, then rerun bellox setup.';
+    (json ? print : error)(json ? JSON.stringify({ error: message, code }) : message);
+    return code === 'usage' ? 2 : 1;
+  }
+}
