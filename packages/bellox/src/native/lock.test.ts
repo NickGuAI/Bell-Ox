@@ -1,15 +1,16 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { link, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { withNativeLock } from './lock.js';
+import { nativeLockIdentity, withNativeLock } from './lock.js';
 import { sessionPath, withSessionLock } from './store.js';
 import { withDeliveryStore } from './deliveryStore.js';
 
-// Deliberately uses actual local files + the finite Python flock helper, with
-// no providers/accounts. This source has not been run (owner deferred testing).
+// Uses only Node and local files/loopback reservations, with no interpreters,
+// providers or accounts. Not run: testing remains deferred by the owner.
 describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ownership', () => {
   let home: string, file: string;
   beforeEach(async () => {
@@ -27,24 +28,25 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     return child.pid!;
   }
 
-  it('keeps one owner and a permanent guard inode across normal acquisitions', async () => {
-    let guardInode: number | undefined;
+  it('keeps one owner and releases its kernel guard after normal acquisition', async () => {
+    let port: number | undefined;
     await withNativeLock(file, {}, async () => {
       const before = await readFile(file, 'utf8');
-      guardInode = (await lstat(`${file}.guard`)).ino;
+      port = JSON.parse(before).port;
       const action = vi.fn();
       await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
       expect(action).not.toHaveBeenCalled();
       expect(await readFile(file, 'utf8')).toBe(before);
     });
     await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(`${file}.guard`)).rejects.toMatchObject({ code: 'ENOENT' });
     await withNativeLock(file, {}, async () => {
-      expect((await lstat(`${file}.guard`)).ino).toBe(guardInode);
+      expect(JSON.parse(await readFile(file, 'utf8')).port).toBe(port);
     });
   });
 
-  it('does not reclaim an alive owner even if its kernel guard is no longer held', async () => {
-    const record = await ownerRecord();
+  it('does not reclaim a live legacy owner that does not participate in the new guard', async () => {
+    const record = { pid: process.pid, startedAt: new Date().toISOString() };
     await writeFile(file, JSON.stringify(record), { mode: 0o600 });
     const action = vi.fn();
     await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
@@ -52,11 +54,38 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(record);
   });
 
-  it.each(['boot', 'birth'])('reclaims a proven obsolete %s identity without relying on age', async field => {
+  it('reclaims a released kernel identity even when the old PID has been reused', async () => {
     const record = await ownerRecord();
-    record[field] = `obsolete-${record[field]}`;
+    // A live PID alone cannot revive the dead command's exclusive reservation.
+    record.pid = process.pid;
     await writeFile(file, JSON.stringify(record), { mode: 0o600 });
     await expect(withNativeLock(file, {}, async () => 'entered')).resolves.toBe('entered');
+  });
+
+  it('treats an unrelated port collision as busy without switching guard identities', async () => {
+    const { port } = nativeLockIdentity(await lstat(home), 'operation.lock');
+    const occupied = createServer(socket => { socket.destroy(); });
+    await new Promise<void>((resolve, reject) => {
+      occupied.once('error', reject);
+      occupied.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+    });
+    try {
+      const action = vi.fn();
+      await expect(withNativeLock(file, {}, action)).rejects.toMatchObject({ code: 'busy' });
+      expect(action).not.toHaveBeenCalled();
+      await expect(lstat(file)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally { await new Promise<void>(resolve => { occupied.close(() => resolve()); }); }
+    await expect(withNativeLock(file, {}, async () => 1)).resolves.toBe(1);
+  });
+
+  it('keeps the same guard when its directory is renamed during an operation', async () => {
+    await withNativeLock(file, {}, async () => {
+      const moved = `${home}-moved`;
+      await rename(home, moved);
+      try {
+        await expect(withNativeLock(join(moved, 'operation.lock'), {}, async () => 1)).rejects.toMatchObject({ code: 'busy' });
+      } finally { await rename(moved, home); }
+    });
   });
 
   it('keeps a foreign-host owner and malformed files untouched', async () => {
@@ -95,18 +124,29 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
     await expect(withNativeLock(file, {}, async () => 1)).resolves.toBe(1);
   });
 
-  it('moves a dead session lock to durable uncertainty and never calls a replacement turn', async () => {
+  it('reports a dead session attempt once and keeps its receipt without stranding new work', async () => {
     await mkdir(join(home, 'native'), { mode: 0o700 });
     const lock = `${sessionPath(home, 'sample')}.lock`;
     const original = JSON.stringify({ pid: await exitedPid(), startedAt: new Date().toISOString() });
     await writeFile(lock, original, { mode: 0o600 });
     const action = vi.fn();
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await expect(withSessionLock(home, 'sample', action)).rejects.toMatchObject({ code: 'session-interrupted' });
-      expect(await readFile(`${lock}.interrupted`, 'utf8')).toBe(original);
-      await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
-    }
+    await expect(withSessionLock(home, 'sample', action)).rejects.toMatchObject({ code: 'session-interrupted' });
     expect(action).not.toHaveBeenCalled();
+    const receipt = await readFile(`${lock}.interrupted`, 'utf8');
+    expect(JSON.parse(receipt)).toMatchObject({ status: 'reported', previousOwner: JSON.parse(original) });
+    await expect(lstat(lock)).rejects.toMatchObject({ code: 'ENOENT' });
+    await withSessionLock(home, 'sample', action);
+    expect(action).toHaveBeenCalledOnce();
+    expect(await readFile(`${lock}.interrupted`, 'utf8')).toBe(receipt);
+  });
+
+  it('does not treat a prior draft interruption receipt as a permanent session gate', async () => {
+    await mkdir(join(home, 'native'), { mode: 0o700 });
+    const lock = `${sessionPath(home, 'sample')}.lock`;
+    const receipt = JSON.stringify({ pid: await exitedPid(), startedAt: new Date().toISOString() });
+    await writeFile(`${lock}.interrupted`, receipt, { mode: 0o600 });
+    await expect(withSessionLock(home, 'sample', async () => 'new command')).resolves.toBe('new command');
+    expect(await readFile(`${lock}.interrupted`, 'utf8')).toBe(receipt);
   });
 
   it('recovers the watch lock without resetting a pending reply or any stored receipt', async () => {

@@ -106,7 +106,7 @@ export async function writeSession(home: string, record: NativeSession): Promise
   await queueNativeMemoryBackup(home);
 }
 
-/** Reclaim dead owners without replaying an interrupted provider turn. */
+/** Report an interrupted attempt once; its receipt does not gate new commands. */
 export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>): Promise<T> {
   const file = `${sessionPath(home, projectId)}.lock`;
   await ensureFolder(home);
