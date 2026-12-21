@@ -35,7 +35,7 @@ export async function sampleNativeResources(): Promise<ResourceReading> {
     if (total > 0 && idle >= 0) busyPercent = Math.round(Math.max(0, Math.min(100, (total - idle) / total * 100)) * 100) / 100;
   } catch { /* Explicit unavailable metric; policy owns admission. */ }
   let total: number | null = null;
-  let available: number | null = null;
+  let available: number | null;
   try {
     total = totalmem();
     if (process.platform === 'darwin') {

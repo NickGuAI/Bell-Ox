@@ -177,10 +177,10 @@ export async function ensureNativeRoleMemory(home: string, scope: NativeMemorySc
   const role = await readBounded(paths.roleFile);
   if (role.truncated) throw new RoleMemoryError('unsafe-path', 'The native role file exceeds the memory load limit.');
   const block = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(role.text)?.[0];
-  if (!block || !/^  workspace: .+$/m.test(block)) {
+  if (!block || !/^ {2}workspace: .+$/m.test(block)) {
     throw new RoleMemoryError('invalid-role', 'Native role metadata is missing its workspace. The file was kept unchanged.');
   }
-  const updated = block.replace(/^  workspace: .+$/m, () => `  workspace: ${scope.path}`) + role.text.slice(block.length);
+  const updated = block.replace(/^ {2}workspace: .+$/m, () => `  workspace: ${scope.path}`) + role.text.slice(block.length);
   if (updated !== role.text) {
     checkText(Buffer.from(updated, 'utf8'));
     const temporary = `${paths.roleFile}.${randomUUID()}.tmp`;

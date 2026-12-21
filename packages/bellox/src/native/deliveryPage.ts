@@ -8,7 +8,10 @@ export const projectThreadLink = (hubId: string, tabId: string, commentId: strin
   `${projectTabLink(hubId, tabId)}&disco=${encodeURIComponent(commentId)}`;
 
 export function assertPageLabels(projectId: string, title: string): void {
-  if (![projectId, title].every(text => text.trim() && publicText(text) && !/[\x00-\x1f\x7f]/.test(text))) {
+  if (![projectId, title].every(text => text.trim() && publicText(text) && [...text].every(character => {
+    const code = character.charCodeAt(0);
+    return code > 0x1f && code !== 0x7f;
+  }))) {
     fail('private-output', 'The project page labels contain private material or invalid text.');
   }
 }

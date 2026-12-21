@@ -47,9 +47,15 @@ const command: CronCommand = (args, input) => new Promise((resolve, reject) => {
   });
   child.stdin.end(input);
 });
+function invalidCronText(text: string): boolean {
+  return [...text].some(character => {
+    const code = character.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f || character === '%';
+  });
+}
 function quote(text: string): string {
   // Cron interprets percent signs before invoking the shell, even inside quotes.
-  if (!text || /[\x00-\x1f\x7f%]/.test(text)) throw new NativeError('scheduler-path', 'Cron paths and environment must be nonempty and contain no controls or percent signs.');
+  if (!text || invalidCronText(text)) throw new NativeError('scheduler-path', 'Cron paths and environment must be nonempty and contain no controls or percent signs.');
   return `'${text.replace(/'/g, `'"'"'`)}'`;
 }
 function absolute(path: string): string {
@@ -129,7 +135,7 @@ export async function scheduleNativeWatch(home: string, options: {
   const homeAssignment = cronHome(userHome);
   const defaultHomeAssignment = cronHome(accountHome);
   const suppliedPath = options.path ?? process.env.PATH ?? '';
-  if (/[\x00-\x1f\x7f%]/.test(suppliedPath)) throw new NativeError('scheduler-path', 'Cron PATH cannot contain controls or percent signs.');
+  if (invalidCronText(suppliedPath)) throw new NativeError('scheduler-path', 'Cron PATH cannot contain controls or percent signs.');
   // Interactive shells commonly add empty/relative entries. Never carry their
   // implicit working-directory search into cron; keep safe directories in order.
   const directories = [...new Set(suppliedPath.split(':').filter(component => isAbsolute(component)))];
