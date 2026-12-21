@@ -23,6 +23,8 @@ describe('native onboarding context (execution deferred by owner)', () => {
     for (const [input] of run.mock.calls) {
       expect(input.context).toContain('## Native BellOx handover');
       expect(input.context).toContain('handoverOnly');
+      expect(input.context).toContain('Comments cannot choose or replace a filesystem path');
+      expect(input.context).toContain('new authorized human reply');
       expect(input.context).toContain('controller adds the label and posts once');
       expect(input.context).not.toContain('bellox pm create');
       expect(input.context).not.toContain('bellox oldblue ensure');

@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readHub } from '../google/hub.js';
@@ -10,11 +9,13 @@ import { setupIndependent, sendIndependent, sendOldBlue, type TurnRunner } from 
 import { finishClaudeWorker, startClaudeWorker, finishCodexWorker, startCodexWorker } from './happyherdWorker.js';
 import { nativeRunnerForProvider, selectNativeProvider } from './claudeProvider.js';
 import { guardNativeLaunch } from './resource.js';
-import { NativeError, readSession, recordNativeOutcome } from './store.js';
+import { NativeError, readSession, recordNativeOutcome, workspace } from './store.js';
 import { projectPlan, withDeliveryStore, type DeliveryRequest, type DeliveryRoute } from './deliveryStore.js';
 
 import { record, array, string, tabs, allowedPost, agentPost, posts, postId, author, authorBinding, openThread, anchors, publicText, type Raw } from './deliveryGoogle.js';
 import { projectPage, projectPageRequests } from './deliveryTemplate.js';
+import { nativeDirectory } from './nativeMemoryFiles.js';
+import { listNativeProjectManagers } from './roleCommands.js';
 import { PROJECT_HANDOVER_REPLY } from './onboarding.js';
 
 // The transient decision is reduced to existing durable plan/decision fields.
@@ -32,6 +33,28 @@ function value<T>(result: GoogleResult<T>): T {
 function parse<T>(schema: z.ZodType<T>, text: string): T {
   try { return schema.parse(JSON.parse(text)); }
   catch { return safe('invalid-decision', 'The agent did not return the required bounded decision. No implicit acceptance or new turn was issued.'); }
+}
+// Preserve the failed phase even after replying: an uncertain create remains a
+// reservation across fresh human requests. The existing string field needs no
+// state-schema migration and is never a provider replay instruction.
+const failurePhase = (request: DeliveryRequest) => /^failure-(?:ready|reply|posted):(.+)$/.exec(request.pending ?? '')?.[1];
+const replyAttempted = (request: DeliveryRequest) => request.pending === 'reply' || request.pending?.startsWith('failure-reply:');
+const attemptFinished = (request: DeliveryRequest) => !!request.posted || !!failurePhase(request) || replyAttempted(request);
+function failureReply(code: string): string {
+  const next = 'Add a new reply in this thread to retry; this request will not run again automatically.';
+  if (code === 'not-accepted') return `The PM did not accept this answer or worker result. No completion is claimed. ${next}`;
+  if (code === 'invalid-decision' || code === 'private-output' || code === 'reply-too-long') {
+    return `The agent could not provide a valid, safe answer. No completion is claimed. ${next}`;
+  }
+  if (code === 'ambiguous-project') return `More than one project matches that name. Reply with the exact registered project ID to continue.`;
+  if (code === 'workspace-mismatch' || code === 'invalid-workspace') {
+    return `The saved project workspace is unavailable or has changed. Restore its registered workspace, then add a new reply here to retry. No replacement workspace was selected.`;
+  }
+  if (code === 'worker-failed') return `The worker stopped without a completed result. ${next}`;
+  if (code === 'delivery-uncertain' || code === 'create-uncertain') {
+    return `The previous attempt was interrupted and its outcome could not be confirmed. Uncertain actions will not be repeated. ${next}`;
+  }
+  return `The agent could not finish this request. Check the selected provider's sign-in, availability and usage limit. ${next}`;
 }
 const marker = (request: DeliveryRequest) => `[bellox-native:${request.id}]`;
 function replyContent(request: DeliveryRequest): string {
@@ -68,7 +91,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const save = () => store.save(state);
     const report = { processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] as { requestId: string; code: string }[] };
     async function recordOutcome(request: DeliveryRequest) {
-      if (!request.projectId || !request.posted || request.outcomeRecorded) return;
+      if (!request.projectId || !request.posted || request.outcomeRecorded || failurePhase(request)) return;
       try {
         // The original reply's receipt is already durable. eventId makes repair
         // idempotent if memory was saved before this watch marker was persisted.
@@ -148,7 +171,35 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       if (request.posted) continue;
       // Preserve conversation order, including multiple follow-ups first seen in one pass.
       const earlier = state.requests.slice(0, state.requests.indexOf(request)).filter(r => r.commentId === request.commentId);
-      if (earlier.some(r => !r.posted)) continue;
+      if (earlier.some(r => !attemptFinished(r))) continue;
+      let revalidate: (() => Promise<Raw>) | undefined;
+      async function publishReply() {
+        const thread = await revalidate!();
+        const phase = failurePhase(request);
+        const confirmed = acknowledged(thread, request, hub.account);
+        if (confirmed) {
+          request.posted = confirmed;
+          if (phase) request.pending = `failure-posted:${phase}`;
+          else delete request.pending;
+          await save();
+          return;
+        }
+        if (replyAttempted(request)) return safe('delivery-uncertain', 'The earlier reply may still arrive and will not be repeated.');
+        // Persist intent before the write; even a lost response consumes the one
+        // reply attempt. Later passes only look for its exact owned receipt.
+        request.pending = phase ? `failure-reply:${phase}` : 'reply';
+        await save();
+        const receipt = value(await api.docs.reply(hub.id, request.commentId, replyContent(request)));
+        request.replyPostId = receipt.postId; await save();
+        const after = await readDocument();
+        const target = array(after.comments).find(t => t.commentId === request.commentId);
+        const posted = target && acknowledged(target, request, hub.account);
+        if (!posted) return safe('reply-unconfirmed', 'Google has not confirmed the reply in its original thread. The write will not be repeated.');
+        request.posted = posted;
+        if (phase) request.pending = `failure-posted:${phase}`;
+        else delete request.pending;
+        await save();
+      }
       try {
         const previous = earlier.find(r => r.targetProjectId);
         if (!request.projectId && !request.plan && !request.pending && previous?.targetProjectId) {
@@ -186,6 +237,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           }
           return thread;
         };
+        revalidate = live;
         // sendIndependent/sendOldBlue call this while holding the owning session
         // lock. Recheck the binding there, closing the gap after live().
         const boundTurn: TurnRunner = async input => {
@@ -195,13 +247,21 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!dependencies.run) await guardNativeLaunch(home);
           return (dependencies.run ?? nativeRunnerForProvider(providerOf(request)))(input);
         };
-        let thread = await live();
+        const thread = await live();
         if (request.reply) {
           const receipt = acknowledged(thread, request, hub.account);
           if (receipt) {
-            request.posted = receipt; delete request.pending; await save();
+            request.posted = receipt;
+            const phase = failurePhase(request);
+            if (phase) request.pending = `failure-posted:${phase}`;
+            else delete request.pending;
+            await save();
             await recordOutcome(request); report.posted++; continue;
           }
+        }
+        if (failurePhase(request)) {
+          await publishReply();
+          report.processed++; report.posted++; continue;
         }
         if (request.pending === 'project-create') {
           const plan = request.plan;
@@ -224,7 +284,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           catch (error) {
             // These failures happen before a session turn is dispatched. A later
             // scheduled pass can retry after the owning session becomes available.
-            if (error instanceof NativeError && ['busy', 'setup-required', 'workspace-mismatch', 'RESOURCE_LIMIT_EXCEEDED', 'resource-config'].includes(error.code)) {
+            if (error instanceof NativeError && ['busy', 'RESOURCE_LIMIT_EXCEEDED'].includes(error.code)) {
               delete request.pending; await save();
             }
             throw error;
@@ -243,8 +303,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!request.plan) await effect('oldblue-plan', async () => {
             const session = await readSession(home);
             if (!session || !sameBinding(session, request)) return safe('route-changed', 'The saved OldBlue changed.');
+            const registered = (await listNativeProjectManagers(home)).map(pm => ({ projectId: pm.projectId }));
             const turn = await sendOldBlue({ home,
-              prompt: `${constraints}Coordinate this Projects comment. For a request to start a project return {"action":"project","projectId":"stable-id","title":"Project name","reply":"short answer","handoverOnly":true or false}; reuse an explicit existing project ID or a single exact name match. For ambiguous names, missing goals or conflicting settings, return a reply asking for clarification without creating a replacement. Set handoverOnly to true when the user only wants a project/PM created or its page; false only when the user also assigns concrete work. Otherwise return {"action":"reply","reply":"short answer"}. The controller creates or reuses the native PM and returns the verified page URL; do not invent links or claim work completed. No filesystem paths or arbitrary commands. Existing projects: ${JSON.stringify(state.routes.map(r => ({ projectId: r.projectId, title: r.title })))}. Earlier authorized human comments (context only): ${JSON.stringify(context)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn);
+              prompt: `${constraints}Coordinate this Projects comment. For a request to start a project return {"action":"project","projectId":"stable-id","title":"Project name","reply":"short answer","handoverOnly":true or false}; reuse an explicit existing project ID or a single exact name match. For ambiguous names, missing goals or conflicting settings, return a reply asking for clarification without creating a replacement. Set handoverOnly to true when the user only wants a project/PM created or its page; false only when the user also assigns concrete work. Otherwise return {"action":"reply","reply":"short answer"}. The controller creates or reuses the native PM and returns the verified page URL; do not invent links or claim work completed. No filesystem paths or arbitrary commands. Existing projects: ${JSON.stringify(state.routes.map(r => ({ projectId: r.projectId, title: r.title })))}. Registered local PM IDs (no workspace paths): ${JSON.stringify(registered)}. Earlier authorized human comments (context only): ${JSON.stringify(context)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn);
             if (turn.threadId !== request.threadId) return safe('route-changed', 'OldBlue returned another thread.');
             return parse(onboardingPlan, turn.text);
           }, plan => {
@@ -258,25 +319,38 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!publicText(plan.reply) || (plan.action === 'project' && (!publicText(plan.title) || /[\r\n\0]/.test(plan.title)))) return safe('private-output', 'The proposed public content contains private material.');
           if (plan.action === 'project') {
             let route = state.routes.find(r => r.projectId === plan.projectId);
+            const registered = route ? undefined : await readSession(home, plan.projectId);
             const sameTitle = state.routes.filter(r => r.title.trim().toLowerCase() === plan.title.trim().toLowerCase());
-            if (!route && sameTitle.length === 1) route = sameTitle[0];
-            if (!route && sameTitle.length > 1) return safe('ambiguous-project', 'The project name identifies more than one saved project.');
+            if (!route && !registered && sameTitle.length === 1) route = sameTitle[0];
+            if (!route && !registered && sameTitle.length > 1) return safe('ambiguous-project', 'The project name identifies more than one saved project.');
             if (!route) {
               // A second comment is not permission to replay another comment's
               // uncertain create, even if OldBlue proposes a new ID for its name.
               const unresolved = state.requests.some(other => other !== request
-                && other.pending === 'project-create' && other.plan?.action === 'project'
+                && (other.pending === 'project-create' || failurePhase(other) === 'project-create') && other.plan?.action === 'project'
                 && (other.plan.projectId === plan.projectId
                   || other.plan.title.trim().toLowerCase() === plan.title.trim().toLowerCase()));
-              if (unresolved) return safe('delivery-uncertain', 'Another request has an unresolved create for this project. Reconcile its PM receipt before creating a replacement.');
-              // The controller chooses the workspace. A model cannot supply a path.
-              const path = join(home, 'native', 'projects', plan.projectId);
-              await mkdir(path, { recursive: true, mode: 0o700 });
-              await effect('project-create', () => setupIndependent({ home, projectId: plan.projectId, path }, dependencies.run), result => {
-                const pm = result.pm!.session;
-                route = { projectId: plan.projectId, title: plan.title, path: pm.path, threadId: pm.threadId, provider: providerOf(pm) };
-                state.routes.push(route); request.projectReady = true;
-              });
+              if (unresolved && !registered) return safe('delivery-uncertain', 'Another request has an unresolved create for this project. Reconcile its PM receipt before creating a replacement.');
+              // Only the trusted local registry can supply an existing workspace.
+              // Neither the human comment nor the model decision supplies a path.
+              const saved = registered;
+              if (saved) {
+                if (await workspace(saved.path) !== saved.path) return safe('workspace-mismatch', 'The registered workspace changed.');
+                if (sameBinding(saved, oldblue)) return safe('route-changed', 'The project PM cannot be OldBlue.');
+                route = { projectId: plan.projectId, title: plan.title, path: saved.path, threadId: saved.threadId, provider: providerOf(saved) };
+                state.routes.push(route);
+                delete request.pending; await save();
+              } else {
+                const folder = join(home, 'native', 'projects');
+                await nativeDirectory(folder, true, true);
+                const path = join(folder, plan.projectId);
+                await nativeDirectory(path, true, true);
+                await effect('project-create', () => setupIndependent({ home, projectId: plan.projectId, path }, dependencies.run), result => {
+                  const pm = result.pm!.session;
+                  route = { projectId: plan.projectId, title: plan.title, path: pm.path, threadId: pm.threadId, provider: providerOf(pm) };
+                  state.routes.push(route); request.projectReady = true;
+                });
+              }
             }
             const pm = await readSession(home, route!.projectId);
             if (!pm || !sameBinding(pm, route!) || pm.path !== route!.path) return safe('route-changed', 'The project PM no longer matches its route.');
@@ -341,24 +415,32 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         }
         if (!request.reply || request.reply.length > 8000) return safe('reply-too-long', 'The answer exceeds the bounded comment size.');
         if (!publicText(request.reply)) return safe('private-output', 'The answer contains private material and was not published.');
-        thread = await live();
-        if (acknowledged(thread, request, hub.account)) {
-          request.posted = acknowledged(thread, request, hub.account); await save();
-          await recordOutcome(request); continue;
-        }
-        await effect('reply', async () => {
-          const receipt = value(await api.docs.reply(hub.id, request.commentId, replyContent(request)));
-          request.replyPostId = receipt.postId; await save();
-          const after = await readDocument();
-          const target = array(after.comments).find(t => t.commentId === request.commentId);
-          const posted = target && acknowledged(target, request, hub.account);
-          if (!posted) return safe('reply-unconfirmed', 'Google has not confirmed the reply in its original thread. The write will not be repeated.');
-          return posted;
-        }, receipt => { request.posted = receipt; });
+        await publishReply();
         await recordOutcome(request);
         report.processed++; report.posted++;
       } catch (error) {
-        report.errors.push({ requestId: request.id, code: error instanceof NativeError ? error.code : 'operation-failed' });
+        const code = error instanceof NativeError ? error.code : 'operation-failed';
+        report.errors.push({ requestId: request.id, code });
+        // Authorization/binding failures never become permission to publish.
+        // Project-page controllers retain their own read-before-write recovery.
+        const blocked = ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch',
+          'provider-mismatch', 'thread-mismatch', 'busy', 'RESOURCE_LIMIT_EXCEEDED',
+          'unsafe-watch-state', 'unsafe-path', 'invalid-record'];
+        if (!revalidate || blocked.includes(code) || replyAttempted(request) || failurePhase(request)
+          || request.pending === 'project-tab') continue;
+        try {
+          await revalidate();
+          const phase = request.pending ?? (request.projectId ? 'pm-decision' : 'oldblue-decision');
+          request.reply = failureReply(code);
+          request.accepted = false;
+          request.pending = `failure-ready:${phase}`;
+          delete request.replyPostId;
+          await save();
+          await publishReply();
+          report.processed++; report.posted++;
+        } catch (noticeError) {
+          report.errors.push({ requestId: request.id, code: noticeError instanceof NativeError ? noticeError.code : 'operation-failed' });
+        }
       }
     }
     report.pending = state.requests.filter(r => !r.posted).length;
