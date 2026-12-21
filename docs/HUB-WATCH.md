@@ -16,12 +16,13 @@ This is implemented and untested: its tests are written and have not run.
 
 - `bellox setup` installs the schedule after your Hub and OldBlue are ready.
 - `bellox hub watch` installs it on its own if it is missing. `bellox hub watch --once` runs one pass now. `--json` prints the result as JSON.
-- The schedule is one entry in your user's crontab, on Linux or macOS. Windows is not supported: there, setup stops when it reaches this step.
-- The entry sits below a comment line `# bellox-native-watch:` followed by the encoded BellOx home. It starts Node and BellOx by their absolute paths, with `HOME`, `PATH` and `BELLOX_HOME_DIR` set, and appends each pass's JSON result to `native/docs-watch.log` in the BellOx home.
-- Other crontab entries are kept. A BellOx home has at most one entry; installing again reuses it.
+- The schedule is one block in your user's crontab, on Linux or macOS. Windows is not supported: there, setup stops when it reaches this step.
+- The block runs from a line `# bellox-native-watch:` plus the encoded BellOx home to the same line ending in `:end`. Its entry starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR` set, and appends each pass's JSON result to `native/docs-watch.log` in the BellOx home. The block then restores the crontab's earlier `HOME` and `SHELL` settings.
+- Other crontab entries are kept. A BellOx home has at most one block; installing again reuses it.
+- `PATH` must hold only absolute directories, or installing stops with `scheduler-path`.
 - Before installing, BellOx checks that the Hub is finished, OldBlue exists and the Hub's author list can be read. It stops with `setup-required` or `access-failed` otherwise.
-- If Node or BellOx moves, or your `PATH` changes, installing again stops with `scheduler-mismatch`, and so does setup. Delete the two lines with `crontab -e`, then run `bellox hub watch`.
-- **To stop the schedule,** delete its two lines with `crontab -e`.
+- If Node or BellOx moves, or your `PATH` changes, installing again stops with `scheduler-mismatch`, and so does setup. Delete the block with `crontab -e`, then run `bellox hub watch`.
+- **To stop the schedule,** delete the block, from its first line to its `:end` line, with `crontab -e`.
 
 ## Who triggers work
 
