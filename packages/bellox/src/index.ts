@@ -10,7 +10,95 @@
 import type { StartOptions } from '@/claude/runClaude'
 import type { AgyPermissionMode } from '@/agy/cliArgs'
 import packageJson from '../package.json'
-import { handleStandaloneCommand } from './native/roleCommandsRouter.js'
+
+const ROOT_HELP = `BellOx - persistent agents in your own tools
+
+Usage:
+  bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
+  bellox <command> --help
+  bellox --version
+
+Default journey:
+  setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> scheduled Hub checks
+  Projects comment -> OldBlue -> project tab + PM -> replies in the same thread
+
+Plain setup installs Google's Workspace CLI if needed, runs or reuses its sign-in,
+creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check.
+It needs Linux/macOS with cron and a signed-in Codex or Claude Code CLI. No BellOx
+account, bundled server, daemon or second terminal is required. Existing Google
+accounts and session engines are never switched by setup.
+
+Native commands:
+  bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH]
+                           Prepare sessions only, without Google, Hub or schedule
+  bellox oldblue status    Show the saved OldBlue (show is an alias)
+  bellox pm list          List saved native project managers
+  bellox pm show ID       Show a saved native PM
+  bellox pm send --project ID [--json] < message.txt
+                           Resume that PM; read up to 1 MiB from stdin
+  bellox hub watch        Install the minute-by-minute Hub check
+  bellox hub watch --once  Process allowed comments and queued memory backups now
+  bellox worker           Start, deliver a result to its PM, then explicitly accept
+                           --via codex|claude: direct, read-only workers
+                           --via happyherd: your installed HappyHerd; --provider on start
+                           --via ssh: opted-in remote Codex agent; --target required
+  bellox cowork serve     Local connector started by Cowork after approval
+
+Provider and consent limits:
+  Native OldBlue/PMs use Codex by default or --provider claude (Claude Code).
+  Saved sessions keep their engine; new PMs inherit OldBlue's unless selected.
+  Native roles and direct workers are read-only. Hub-started workers use Codex.
+  Only authors allowed in the Hub README trigger work; agent posts are ignored.
+  Setup writes cowork/bellox.plugin.zip in the BellOx home for manual import and
+  approval in Cowork. Every send needs explicit consent and resumes a saved
+  session; the connector never creates sessions. Claude Code is not Cowork.
+  Codex thread names/history are registered; desktop visibility is unverified.
+  Same-session concurrent commands return busy; retry after the active turn ends.
+
+Data and integrations (each command has its own setup and access requirements):
+  bellox drive            Show or create the BellOx Google Drive folder
+  bellox hub              Show or ensure the Hub; use hub watch for native comments
+  bellox access           Show allowed Hub authors; sync --once refreshes access
+  bellox artifact         Publish Vercel previews and read their comments
+  bellox memory           Read and maintain OldBlue/PM role memory
+  bellox backup           Back up, archive, list and restore; now drains the queue
+  bellox credentials      Manage encrypted Google Sheet credentials
+  bellox archive          Search/contribute to an archive; public reads separately
+  bellox integration      Show integration state on this machine
+  bellox tracker          Show the selected task tracker
+  bellox setup google-workspace|github|ticktick
+                           Explicit integration setup
+
+Earlier service-backed commands (require the corresponding runtime):
+  bellox setup --legacy   Create or restore the service account
+  bellox oldblue ensure   Ensure the legacy assistant
+  bellox pm list --legacy / bellox pm show ID --legacy
+                           Query legacy project managers
+  bellox pm create / bellox pm remove
+                           Create or remove legacy project managers
+  bellox auth             Manage service authentication
+  bellox machine          Discover and control account machines
+  bellox project          List account Projects
+  bellox session          Create, inspect, send to and manage service sessions
+  bellox resume           Resume by BellOx service session ID
+  bellox automation       Manage daemon schedules and runs
+  bellox server           Manage a sync server (not bundled in the default package)
+  bellox connect          Connect provider tokens or named local accounts
+  bellox accounts         List, select or remove named provider accounts
+  bellox sandbox          Configure OS sandboxing for service sessions
+  bellox notify           Send a push notification
+  bellox daemon           Manage the background service
+  bellox doctor           Diagnose the service runtime
+  bellox [options]        Start Claude Code with service/mobile control
+  bellox claude --help    Show Claude passthrough options
+  bellox codex / bellox agy / bellox grok / bellox dsh / bellox acp
+                           Launch providers through the service runtime
+  bellox gemini           Deprecated; use agy
+
+Service setup also accepts --server URL, --recovery-file FILE or --link-account.
+Access sync scheduling uses the daemon; native Hub checks use cron.
+Local records use BELLOX_HOME_DIR (default ~/.bellox).
+`;
 
 
 (async () => {
@@ -22,6 +110,11 @@ import { handleStandaloneCommand } from './native/roleCommandsRouter.js'
     console.log(`bellox version: ${packageJson.version}`)
     return
   }
+  if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0])) {
+    console.log(ROOT_HELP)
+    return
+  }
+  const { handleStandaloneCommand } = await import('./native/roleCommandsRouter.js')
   const standalone = await handleStandaloneCommand(args)
   if (standalone !== undefined) {
     process.exitCode = standalone
@@ -81,7 +174,7 @@ import { handleStandaloneCommand } from './native/roleCommandsRouter.js'
   }
 
   // Installation prepares package files only. Seed user-owned guidance on
-  // first CLI use, preserving the side-effect-free version probe above.
+  // first CLI use, preserving the side-effect-free help and version probes above.
   // The explicit guide command owns its creation receipt (and help behavior).
   if (!(args[0] === 'commander' && args[1] === 'guide')) {
     await ensureSharedKnowledge(configuration.happyHomeDir)
@@ -826,83 +919,9 @@ ${chalk.bold('To clean up runaway processes:')} Use ${chalk.cyan('bellox doctor 
 
     // Show help
     if (showHelp) {
-      console.log(`
-${chalk.bold('bellox')} - Claude Code On the Go
+      console.log(ROOT_HELP)
+      console.log(chalk.bold.cyan('Claude Code options (from claude --help):'))
 
-${chalk.bold('Usage:')}
-  bellox [options]         Start Claude with mobile control
-  bellox auth              Manage authentication
-  bellox machine           Discover account machines
-  bellox project           List existing account Projects
-  bellox pm                Create, list, show or remove a Project's manager
-  bellox drive             Show or create BellOx's folder in Google Drive
-  bellox hub               Copy your Hub into that folder once, and show its link
-  bellox access            Show and update who may give agents work in the Hub
-  bellox artifact          Publish HTML as Vercel previews and read their comments
-  bellox setup             Create or restore an account; connect optional integrations
-  bellox integration       Show each integration's state on this machine
-  bellox tracker           Show the task tracker chosen on this machine
-  bellox backup            Back up memory and records; archive finished work; list and restore snapshots
-  bellox session           Create, inspect, send to, and manage sessions/side chats
-  bellox resume            Resume a previous BellOx session by BellOx session ID
-  bellox codex             Start Codex mode
-  bellox gemini            Start Gemini mode (ACP) [deprecated — use agy]
-  bellox agy               Start agy (Antigravity CLI) mode
-  bellox grok              Start GrokBuild through ACP
-  bellox dsh               Start dsh through ACP
-  bellox acp               Start a generic ACP-compatible agent
-  bellox oldblue           Show saved native OldBlue; ensure the explicit legacy assistant
-  bellox memory            Show and keep what OldBlue and project managers remember
-  bellox hub watch         Relay allowed Hub comments and schedule the watcher
-  bellox automation        Manage machine-local schedules and runs
-  bellox server            Run a local sync server and web app
-  bellox connect           Connect provider tokens or named local accounts
-  bellox accounts          List, select, or remove named provider accounts
-  bellox credentials       Add, remove, list or use encrypted Google Sheet credentials
-  bellox archive           Search and contribute to a private agent archive; public reads separately
-  bellox sandbox           Configure and manage OS-level sandboxing
-  bellox notify            Send push notification
-  bellox daemon            Manage background service that allows
-                            to spawn new sessions away from your computer
-  bellox doctor            System diagnostics & troubleshooting
-
-${chalk.bold('Examples:')}
-  bellox                    Start session
-  bellox resume cmmij8      Resume a previous session by BellOx session ID
-  bellox --yolo             Start with bypassing permissions
-                                Shortcut for --dangerously-skip-permissions
-  bellox --chrome           Enable Chrome browser access for this session
-  bellox --no-chrome        Disable Chrome even if default is on
-  bellox --no-sandbox       Disable the sandbox for this session
-  bellox --js-runtime bun   Use bun instead of node to spawn Claude Code
-  bellox --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
-                           Use a custom API endpoint (e.g., claude-code-router)
-  bellox acp gemini         Start Gemini via generic ACP runner
-  bellox grok               Start GrokBuild with its fixed ACP stdio command
-  bellox dsh                Start dsh with its fixed ACP profile
-  bellox acp -- opencode --acp
-                           Start a custom ACP command
-  bellox acp opencode --verbose
-                           Print raw ACP backend/envelope events
-  bellox auth login --force Authenticate
-  bellox setup             Start the bundled server and create an account
-  bellox machine auth login Request account control from an existing terminal
-  bellox machine auth approve PUBLIC_KEY
-  bellox machine pair check CODE --json
-  bellox machine pair confirm CODE --machine ID --host HOST --request-id ID --json
-  bellox machine list --json
-  bellox session create --machine workstation --path /srv/project --provider codex --json
-  bellox doctor             Run diagnostics
-
-${chalk.bold('BellOx supports ALL Claude options!')}
-  Use any Claude flag with bellox as you would with claude. Our favorite:
-
-  bellox --resume
-
-${chalk.gray('─'.repeat(60))}
-${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
-`)
-      
       // Run the maintained Node launcher directly so Windows never asks the OS
       // to execute an npm .cmd shim through execFileSync.
       try {

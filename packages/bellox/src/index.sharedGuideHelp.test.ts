@@ -45,7 +45,10 @@ describe('installed shared guide help against the built CLI', () => {
     expect(result.stdout).toContain('Usage:');
     expect(result.stdout).not.toContain('Doctor diagnosis complete!');
     if (command === 'bellox --help') {
-      expect(result.stdout).toContain('Isolated Claude help fixture');
+      expect(result.stdout).toContain('Default journey:');
+      expect(result.stdout).toContain('bellox pm send');
+      expect(result.stdout).not.toContain('Isolated Claude help fixture');
+      expect(existsSync(happyherdHome)).toBe(false);
     }
     expect(result.stderr).toBe('');
     for (const state of ['access.key', 'agent.key', 'daemon.state.json', 'daemon.state.json.lock', 'sessions.json']) {
