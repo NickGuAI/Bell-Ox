@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { link, lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
@@ -247,8 +248,9 @@ describe.skipIf(!['linux', 'darwin'].includes(process.platform))('native lock ow
   });
 
   it('recovers the watch lock without resetting a pending reply or any stored receipt', async () => {
+    const requestId = randomUUID();
     const state = { version: 1 as const, hubId: 'hub', account: 'owner@example.com', routes: [], requests: [{
-      id: 'd571ff1a-93fb-42b1-ab15-a546d30be6f2', commentId: 'comment', postId: 'post', tabId: 'tab',
+      id: requestId, commentId: 'comment', postId: 'post', tabId: 'tab',
       content: 'request', threadId: 'thread', pending: 'reply', reply: 'already attempted',
     }] };
     await withDeliveryStore(home, store => store.save(state));
