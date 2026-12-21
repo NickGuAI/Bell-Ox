@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { open, realpath, stat, unlink } from 'node:fs/promises';
+import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { appendNativeRoleActivity, ensureNativeRoleMemory } from './roleMemory.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
 import type { NativeProvider } from './claudeProvider.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
+import { withNativeLock } from './lock.js';
 
 export class NativeError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -105,22 +106,12 @@ export async function writeSession(home: string, record: NativeSession): Promise
   await queueNativeMemoryBackup(home);
 }
 
-/** The same lock protects creation and turns; never reclaim an uncertain live turn. */
+/** Reclaim dead owners without replaying an interrupted provider turn. */
 export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>): Promise<T> {
   const file = `${sessionPath(home, projectId)}.lock`;
   await ensureFolder(home);
   await nativeRegular(file).catch(error => { if (!missingNativeFile(error)) throw error; });
-  const handle = await open(file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') throw new NativeError('busy', `This native session is busy. Retry after its command finishes. After an interrupted process, confirm its provider has stopped before removing ${file}.`);
-    throw error;
-  });
-  try {
-    await handle.writeFile(`${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`);
-    return await action();
-  } finally {
-    await handle.close();
-    await unlink(file);
-  }
+  return withNativeLock(file, { protectInterrupted: true }, action);
 }
 
 
@@ -163,7 +154,7 @@ export async function recordNativeOutcome(input: {
       await writeNativeFile(receipt, completed);
     };
     if (input.projectCreated) {
-      // Match setup's PM -> OldBlue lock order. Never reclaim a busy/stale lock.
+      // Match setup's PM -> OldBlue lock order. Keep interrupted turns uncertain.
       await withSessionLock(input.home, undefined, async () => {
         const oldblue = await readSession(input.home);
         if (!oldblue) throw new NativeError('setup-required', 'OldBlue must exist before recording project creation.');

@@ -288,7 +288,7 @@ describe('explicit local HappyHerd worker', () => {
     expect(stale).toMatchObject({ code: 'busy' });
     expect(stale.message).toContain((await lstat(lockPath)).mtime.toISOString());
     expect(stale.message).toContain(SESSION);
-    expect(stale.message).toContain('no lock is removed automatically');
+    expect(stale.message).toContain('uncertain owners and operation records are kept');
     expect(await readFile(lockPath, 'utf8')).toBe('stale');
     expect(calls).toHaveLength(2);
   });
