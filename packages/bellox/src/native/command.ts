@@ -127,6 +127,7 @@ Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread
 A saved Google account is never switched. Google and the chosen engine keep their
 own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
 Setup schedules finite Hub checks once per minute through cron on Linux/macOS.
+If scheduling fails, setup prints the Hub link and repair steps and exits nonzero.
 It writes cowork/bellox.plugin.zip in the BellOx home for manual import and
 approval in Cowork. Each connector send requires explicit consent and resumes
 an existing session; the connector never creates sessions. Claude Code is not
@@ -173,9 +174,13 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
       `Your BellOx Hub: ${result.hub.link}`,
       `Drive folder: https://drive.google.com/drive/folders/${encodeURIComponent(result.folder.folder.id)}`,
       `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
-      'Comment on the Projects tab to give OldBlue work.',
+      ...(result.watch?.scheduled === false ? [] : ['Comment on the Projects tab to give OldBlue work.']),
       ...(result.cowork ? [`Cowork connector prepared at ${result.cowork.path}. Add it in Cowork and approve its requested access to connect.`] : []),
     ].join('\n'));
+    if (result.watch?.scheduled === false) {
+      if (!json) error(result.watch.error);
+      return 1;
+    }
     return 0;
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'failed';

@@ -7,7 +7,8 @@ import { managedFolderStore } from '../google/managedFolder.js';
 import { hubStore } from '../google/hub.js';
 import { setupNative, type NativeSetupDependencies } from './setup.js';
 import { handleNativeSetup } from './command.js';
-import { readSession } from './store.js';
+import { NativeError, readSession, withSessionLock } from './store.js';
+import { withDeliveryStore } from './deliveryStore.js';
 
 const ACCOUNT = 'owner@example.com';
 const FOLDER = { id: 'folder-1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', trashed: false };
@@ -138,16 +139,60 @@ describe('plain native setup', () => {
     expect(authorize).toHaveBeenCalledWith({ account: ACCOUNT, credentials: undefined });
     expect(events).toEqual(['google', 'cowork', 'schedule']);
     expect(ensureWatch).toHaveBeenCalledOnce();
+    expect(result.watch).toEqual({ scheduled: true });
   });
 
   it('does not announce absent Cowork and preserves resources when scheduling fails', async () => {
     const prepareCoworkPlugin = vi.fn(async () => undefined);
     const ensureWatch = vi.fn(async () => { throw new Error('schedule unavailable'); });
-    await expect(setupNative({ home }, { ...dependencies, prepareCoworkPlugin, ensureWatch })).rejects.toThrow('schedule unavailable');
+    const partial = await setupNative({ home }, { ...dependencies, prepareCoworkPlugin, ensureWatch });
+    expect(partial).toMatchObject({ hub: { link: 'https://docs.google.com/document/d/hub-1/edit' }, watch: { scheduled: false, code: 'scheduler-failed' } });
+    expect(partial.cowork).toBeUndefined();
+    expect(JSON.stringify(partial)).not.toContain('schedule unavailable');
     expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
     const result = await setupNative({ home }, { ...dependencies, prepareCoworkPlugin, ensureWatch: async () => {} });
     expect(result.cowork).toBeUndefined();
     expect(result.oldblue.created).toBe(false);
+    expect(creates()).toHaveLength(2);
+  });
+
+  it('reuses setup while both the delivery pass and OldBlue turn are locked', async () => {
+    await setupNative({ home }, dependencies);
+    const saved = await readSession(home);
+    const ensureWatch = vi.fn(async () => {});
+    await withDeliveryStore(home, async () => withSessionLock(home, undefined, async () => {
+      const lock = await readFile(join(home, 'native', 'oldblue.json.lock'), 'utf8');
+      const watchLock = await readFile(join(home, 'native', 'docs-watch.lock'), 'utf8');
+      const result = await setupNative({ home }, { ...dependencies, ensureWatch });
+      expect(result.oldblue).toMatchObject({ created: false, session: saved });
+      expect(result.watch).toEqual({ scheduled: true });
+      expect(await readFile(join(home, 'native', 'oldblue.json.lock'), 'utf8')).toBe(lock);
+      expect(await readFile(join(home, 'native', 'docs-watch.lock'), 'utf8')).toBe(watchLock);
+    }));
+    expect(ensureWatch).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
+    expect(creates()).toHaveLength(2);
+  });
+
+  it.each([false, true])('returns the Hub and explicit partial failure in JSON=%s, then repairs on rerun', async json => {
+    const print = vi.fn();
+    const error = vi.fn();
+    const ensureWatch = vi.fn(async () => {});
+    ensureWatch.mockRejectedValueOnce(new NativeError('scheduler-unavailable', 'The system crontab command is unavailable.'));
+    const args = json ? ['setup', '--json'] : ['setup'];
+    const io = { home, dependencies: { ...dependencies, ensureWatch }, print, error };
+    expect(await handleNativeSetup(args, io)).toBe(1);
+    expect(print).toHaveBeenCalledOnce();
+    expect(print.mock.calls[0][0]).toContain('https://docs.google.com/document/d/hub-1/edit');
+    if (json) {
+      expect(JSON.parse(print.mock.calls[0][0])).toMatchObject({ type: 'native-setup', watch: { scheduled: false, code: 'scheduler-unavailable', error: expect.stringContaining('bellox hub watch') } });
+      expect(error).not.toHaveBeenCalled();
+    } else {
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('/usr/bin/crontab'));
+      expect(print.mock.calls[0][0]).not.toContain('Comment on the Projects tab');
+    }
+    expect(await handleNativeSetup(args, io)).toBe(0);
+    expect(run).toHaveBeenCalledOnce();
     expect(creates()).toHaveLength(2);
   });
 

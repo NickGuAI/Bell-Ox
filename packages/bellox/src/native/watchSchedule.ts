@@ -80,7 +80,31 @@ function previousAssignment(prefix: string, key: 'HOME' | 'SHELL', fallback: str
   return prefix.split('\n').filter(line => pattern.test(line)).at(-1) ?? fallback;
 }
 
-/** Install the same one-minute job once; retain all unrelated crontab entries. */
+function watchEntry(home: string, cli: string, executable: string, path: string, userHome: string): string {
+  return `* * * * * umask 077; cd ${quote(home)} && /usr/bin/env -i HOME=${quote(userHome)} PATH=${quote(path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json >> ${quote(`${home}/native/docs-watch.log`)} 2>&1`;
+}
+
+/** Recognize the complete generated command, not just its comment or a substring.
+ * Shell-quoted values can change across Node upgrades and terminal environments.
+ * Re-rendering the parsed values rules out extra commands or redirected output.
+ */
+function ownedBlock(lines: string[], home: string, tag: string): boolean {
+  if (lines.length !== 7 || lines[0] !== tag || lines[1] !== 'SHELL=/bin/sh' || lines[6] !== `${tag}:end`
+    || !/^\s*HOME\s*=/.test(lines[4]!) || !/^\s*SHELL\s*=/.test(lines[5]!)) return false;
+  const quoted = String.raw`'((?:[^'\r\n]|'"'"')*)'`;
+  const pattern = new RegExp(`^\\* \\* \\* \\* \\* umask 077; cd ${quoted} && /usr/bin/env -i HOME=${quoted} PATH=${quoted} SHELL=/bin/sh BELLOX_HOME_DIR=${quoted} ${quoted} ${quoted} hub watch --once --json >> ${quoted} 2>&1$`);
+  const match = pattern.exec(lines[3]!);
+  if (!match) return false;
+  const [cwd, userHome, path, recordedHome, executable, cli, log] = match.slice(1).map(value => value.replace(/'"'"'/g, "'"));
+  if (cwd !== home || recordedHome !== home || log !== `${home}/native/docs-watch.log`) return false;
+  try {
+    [userHome!, executable!, cli!].forEach(absolute);
+    if (!path || path.split(':').some(component => !isAbsolute(component))) return false;
+    return lines[2] === cronHome(userHome!) && lines[3] === watchEntry(home, cli!, executable!, path, userHome!);
+  } catch { return false; }
+}
+
+/** Replace one positively identified job in a single crontab install. */
 export async function scheduleNativeWatch(home: string, options: {
   cli?: string; executable?: string; path?: string; userHome?: string;
   platform?: string; command?: CronCommand;
@@ -95,31 +119,42 @@ export async function scheduleNativeWatch(home: string, options: {
   const userHome = options.userHome ?? accountHome;
   const homeAssignment = cronHome(userHome);
   const defaultHomeAssignment = cronHome(accountHome);
-  const path = options.path ?? process.env.PATH ?? '';
-  // Empty and relative PATH components search an uncontrolled working directory.
-  if (!path || path.split(':').some(component => !isAbsolute(component))) {
-    throw new NativeError('scheduler-path', 'Cron PATH must contain only nonempty absolute directories.');
-  }
+  const suppliedPath = options.path ?? process.env.PATH ?? '';
+  if (/[\x00-\x1f\x7f%]/.test(suppliedPath)) throw new NativeError('scheduler-path', 'Cron PATH cannot contain controls or percent signs.');
+  // Interactive shells commonly add empty/relative entries. Never carry their
+  // implicit working-directory search into cron; keep safe directories in order.
+  const directories = [...new Set(suppliedPath.split(':').filter(component => isAbsolute(component)))];
+  const path = directories.length ? directories.join(':') : '/usr/bin:/bin';
   quote(path);
   const tag = `# bellox-native-watch:${Buffer.from(home).toString('base64url')}`;
-  const entry = `* * * * * umask 077; cd ${quote(home)} && /usr/bin/env -i HOME=${quote(userHome)} PATH=${quote(path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json >> ${quote(`${home}/native/docs-watch.log`)} 2>&1`;
-  const block = (prefix: string) => [tag, 'SHELL=/bin/sh', homeAssignment, entry,
-    previousAssignment(prefix, 'HOME', defaultHomeAssignment), previousAssignment(prefix, 'SHELL', 'SHELL=/bin/sh'),
-    `${tag}:end`];
+  const entry = watchEntry(home, cli, executable, path, userHome);
   const run = options.command ?? command;
   const list = await run(['-l']);
   const current = cronText(list);
   const lines = current.split('\n');
-  const matches = lines.flatMap((line, i) => line === tag ? [i] : []);
-  if (matches.length) {
-    const start = matches[0]!;
-    const expected = block(lines.slice(0, start).join('\n'));
-    if (matches.length !== 1 || expected.some((line, offset) => lines[start + offset] !== line)) {
-      throw new NativeError('scheduler-mismatch', 'The saved cron job has different settings. It was not replaced.');
-    }
-    return { scheduled: true, reused: true, scheduler: 'cron', schedule: '* * * * *' };
+  const starts = lines.flatMap((line, i) => line.trim() === tag ? [i] : []);
+  const ends = lines.flatMap((line, i) => line.trim() === `${tag}:end` ? [i] : []);
+  const start = starts[0];
+  const hasMarkers = starts.length > 0 || ends.length > 0;
+  if (hasMarkers && (starts.length !== 1 || ends.length !== 1 || ends[0] !== start! + 6
+    || !ownedBlock(lines.slice(start!, start! + 7), home, tag))) {
+    throw new NativeError('scheduler-mismatch', 'The BellOx cron block is incomplete, duplicated or has unrecognized content. Inspect crontab -l and repair that block before retrying. It was kept unchanged; no duplicate was added.');
   }
-  const next = `${current}${block(current).join('\n')}\n`;
+  // A command with the right home but no intact ownership block is not ours to
+  // replace. Also do not append another copy alongside it.
+  if (lines.some((line, index) => !(hasMarkers && index >= start! && index <= start! + 6)
+    && !line.trimStart().startsWith('#') && line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && line.includes(' hub watch'))) {
+    throw new NativeError('scheduler-mismatch', 'An untagged watcher for this BellOx home already exists. Inspect crontab -l and resolve its ownership before retrying. No duplicate was added.');
+  }
+  const restoreHome = hasMarkers ? lines[start! + 4]! : previousAssignment(current, 'HOME', defaultHomeAssignment);
+  const restoreShell = hasMarkers ? lines[start! + 5]! : previousAssignment(current, 'SHELL', 'SHELL=/bin/sh');
+  const block = [tag, 'SHELL=/bin/sh', homeAssignment, entry, restoreHome, restoreShell, `${tag}:end`];
+  // Keep the surrounding bytes and the original environment restoration lines.
+  // There is no remove/install interval in which a second watcher can be added.
+  const next = hasMarkers
+    ? [...lines.slice(0, start), ...block, ...lines.slice(start! + 7)].join('\n')
+    : `${current}${block.join('\n')}\n`;
+  if (next === current) return { scheduled: true, reused: true, scheduler: 'cron', schedule: '* * * * *' };
   if (Buffer.byteLength(next) > MAX_STDOUT) throw new NativeError('scheduler-output', 'The combined crontab exceeds the receipt limit. No schedule was installed.');
   // Refuse to overwrite jobs installed while this command prepared its entry.
   const latest = await run(['-l']);
