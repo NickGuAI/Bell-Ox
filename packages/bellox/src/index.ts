@@ -23,7 +23,8 @@ Default journey:
   Projects comment -> OldBlue -> project tab + PM -> replies in the same thread
 
 Plain setup installs Google's Workspace CLI if needed, runs or reuses its sign-in,
-creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check.
+creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check
+and the daily and weekly memory jobs.
 It needs Linux/macOS with cron and a signed-in Codex or Claude Code CLI. No BellOx
 account, bundled server, daemon or second terminal is required. Existing Google
 accounts and session engines are never switched by setup.
@@ -41,7 +42,7 @@ Native commands:
   bellox worker           Start, deliver a result to its PM, then explicitly accept
                            --via codex|claude: direct, read-only workers
                            --via happyherd: your installed HappyHerd; --provider on start
-                           --via ssh: opted-in remote Codex agent; --target required
+                           --via ssh: opted-in remote Codex/Claude Code agent; --target ID
   bellox cowork serve     Local connector started by Cowork after approval
 
 Provider and consent limits:

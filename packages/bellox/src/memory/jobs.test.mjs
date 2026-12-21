@@ -10,6 +10,7 @@ import {
   memoryHarness,
   memoryScripts,
   observeArguments,
+  observerDate,
   packageRoot,
   planMemoryJob,
   reflectArguments,
@@ -27,8 +28,8 @@ function folder() {
   return path;
 }
 
-/** A PATH holding only fake `python3` and `codex`. The fake python records each run. */
-function fakeTools({ pythonVersion = '3.12', codex = true, pythonExit = 0 } = {}) {
+/** A PATH holding only fake `python3`, `codex` and `claude`. The fake python records each run. */
+function fakeTools({ pythonVersion = '3.12', codex = true, claude = false, sandbox = ['bwrap', 'socat'], pythonExit = 0 } = {}) {
   const bin = folder();
   const record = join(bin, 'runs.jsonl');
   writeFileSync(join(bin, 'python3'), `#!${process.execPath}
@@ -40,9 +41,10 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.
 process.exit(${pythonExit});
 `);
   chmodSync(join(bin, 'python3'), 0o755);
-  if (codex) {
-    writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n');
-    chmodSync(join(bin, 'codex'), 0o755);
+  for (const [engine, installed] of [['codex', codex], ['claude', claude], ...sandbox.map((tool) => [tool, true])]) {
+    if (!installed) continue;
+    writeFileSync(join(bin, engine), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(bin, engine), 0o755);
   }
   const runs = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
   return { env: { PATH: bin }, bin, runs };
@@ -74,6 +76,20 @@ test('observe passes one date, or a range, and nothing else', () => {
   rejectsCode(() => observeArguments({ date: 'yesterday' }), 'bad-arguments');
   rejectsCode(() => observeArguments({ since: '2026-12-01' }), 'bad-arguments');
   rejectsCode(() => observeArguments({ date: '2026-12-18', since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
+});
+
+test('observe --days N becomes the last N complete days, counted in New York time like the observer', () => {
+  // 03:00 UTC on 2 March is still 1 March in New York: today there is 1 March.
+  const evening = new Date('2026-03-02T03:00:00Z');
+  assert.equal(observerDate(evening, 0), '2026-03-01');
+  assert.deepEqual(observeArguments({ days: 3 }, evening), ['--since', '2026-02-26', '--until', '2026-02-28']);
+  assert.deepEqual(observeArguments({ days: 1 }, new Date('2026-03-02T12:00:00Z')), ['--since', '2026-03-01', '--until', '2026-03-01']);
+  // Across the change to summer time and a year end.
+  assert.deepEqual(observeArguments({ days: 2 }, new Date('2026-03-09T04:30:00Z')), ['--since', '2026-03-07', '--until', '2026-03-08']);
+  assert.deepEqual(observeArguments({ days: 14 }, new Date('2027-01-01T17:00:00Z')), ['--since', '2026-12-18', '--until', '2026-12-31']);
+  for (const days of [0, 15, 2.5, Number.NaN]) rejectsCode(() => observeArguments({ days }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ days: 3, date: '2026-12-18' }), 'bad-arguments');
+  rejectsCode(() => observeArguments({ days: 3, since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
 });
 
 test('reflect runs the weekly mode with the reflector\'s own options', () => {
@@ -110,12 +126,74 @@ test('on Windows, bellox memory observe and reflect print the reason and exit 1'
   }
 });
 
-test('the harness is one setting; Codex is the first supported', () => {
+test('the harness is one setting; an unknown one is refused', () => {
   assert.equal(DEFAULT_MEMORY_HARNESS, 'codex');
   assert.equal(memoryHarness({}), 'codex');
   assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'codex' }), 'codex');
   rejectsCode(() => memoryHarness({ BELLOX_MEMORY_HARNESS: 'other-agent' }), 'harness-unsupported');
   rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: '', BELLOX_MEMORY_HARNESS: 'other-agent' })), 'harness-unsupported');
+});
+
+test('the harness follows the engine OldBlue was set up with; BELLOX_MEMORY_HARNESS overrides it', () => {
+  assert.equal(memoryHarness({}, 'claude'), 'claude');
+  assert.equal(memoryHarness({}, 'codex'), 'codex');
+  assert.equal(memoryHarness({}, undefined), 'codex');
+  assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'codex' }, 'claude'), 'codex');
+  assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'claude' }), 'claude');
+});
+
+test('with Claude Code as the engine, both jobs run their agents on Claude Code', { skip: posixOnly }, async () => {
+  const tools = fakeTools({ codex: false, claude: true });
+  const observe = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'claude' }));
+  const reflect = planMemoryJob('reflect', { maxConcurrency: 2 }, context(tools.env, { engine: 'claude', belloxCommand: '/usr/local/bin/bellox' }));
+
+  assert.equal(await runMemoryJob(observe), 0);
+  assert.equal(await runMemoryJob(reflect), 0);
+
+  assert.deepEqual(tools.runs().map((run) => run.args), [
+    ['-B', memoryScripts().observer, '2026-12-18', '--harness', 'claude'],
+    ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2', '--harness', 'claude'],
+  ]);
+});
+
+test('with Codex as the engine, the scripts get their unchanged Codex command line', { skip: posixOnly }, () => {
+  const tools = fakeTools({ codex: true, claude: true });
+  assert.deepEqual(planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'codex' })).args, ['2026-12-18']);
+  assert.deepEqual(planMemoryJob('reflect', {}, context(tools.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })).args, ['weekly']);
+});
+
+test('a missing engine stops before Python runs, with a message that names it', { skip: posixOnly }, () => {
+  const named = (pattern) => (error) => {
+    assert.equal(error.code, 'harness-missing');
+    assert.match(error.message, pattern);
+    return true;
+  };
+  const onlyCodex = fakeTools({ codex: true, claude: false });
+  assert.throws(() => planMemoryJob('observe', {}, context(onlyCodex.env, { engine: 'claude' })),
+    named(/^The memory jobs run their agents on Claude Code, the engine OldBlue was set up with: install `claude` and sign in\. It was not found on PATH\. No job was started\.$/));
+  const onlyClaude = fakeTools({ codex: false, claude: true });
+  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })),
+    named(/on Codex, the engine OldBlue was set up with: install `codex`/));
+  assert.throws(() => planMemoryJob('observe', {}, context({ ...onlyClaude.env, BELLOX_MEMORY_HARNESS: 'codex' }, { engine: 'claude' })),
+    named(/on Codex, as BELLOX_MEMORY_HARNESS asks/));
+  assert.deepEqual([...onlyCodex.runs(), ...onlyClaude.runs()], []);
+});
+
+test('on Linux, Claude Code\'s missing sandbox tools are named before anything starts', { skip: posixOnly }, () => {
+  for (const [sandbox, named] of [[[], /needs `bwrap` and `socat` on PATH/], [['socat'], /needs `bwrap` on PATH: install the bubblewrap and socat packages/], [['bwrap'], /needs `socat` on PATH/]]) {
+    const tools = fakeTools({ codex: false, claude: true, sandbox });
+    assert.throws(() => planMemoryJob('observe', {}, context(tools.env, { engine: 'claude' })), (error) => {
+      assert.equal(error.code, 'sandbox-missing');
+      assert.match(error.message, named);
+      assert.match(error.message, /No job was started\.$/);
+      return true;
+    });
+    assert.deepEqual(tools.runs(), []);
+  }
+  // macOS has its sandbox built in, and Codex needs neither tool.
+  const bare = fakeTools({ codex: true, claude: true, sandbox: [] });
+  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(bare.env, { engine: 'claude', platform: 'darwin' })));
+  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(bare.env, { engine: 'codex' })));
 });
 
 test('a missing or old Python, or a missing harness, is named', { skip: posixOnly }, () => {
@@ -125,16 +203,17 @@ test('a missing or old Python, or a missing harness, is named', { skip: posixOnl
   rejectsCode(() => planMemoryJob('reflect', {}, context(fakeTools().env)), 'bellox-missing');
 });
 
-test('observe runs the observer script with the BellOx home', { skip: posixOnly }, async () => {
+test('observe\'s plan names no home folder; each role\'s private copy is set per run', { skip: posixOnly }, async () => {
   const tools = fakeTools();
-  const plan = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env));
+  const plan = planMemoryJob('observe', { date: '2026-12-18' }, context({ ...tools.env, SECRET_SENTINEL: 'not passed' }));
 
   assert.equal(await runMemoryJob(plan), 0);
 
   assert.deepEqual(tools.runs(), [{
     args: ['-B', memoryScripts().observer, '2026-12-18'],
-    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: null },
+    env: { HAPPYHERD_HOME_DIR: null, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: null },
   }]);
+  assert.equal(plan.env.SECRET_SENTINEL, undefined);
 });
 
 test('reflect runs the reflector with bellox as its roster command, and passes its exit code back', { skip: posixOnly }, async () => {
@@ -145,6 +224,6 @@ test('reflect runs the reflector with bellox as its roster command, and passes i
 
   assert.deepEqual(tools.runs(), [{
     args: ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2'],
-    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
+    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
   }]);
 });

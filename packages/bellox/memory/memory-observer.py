@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Run one bounded HappyHerd L1 Observer pass through Codex."""
+"""Run one bounded HappyHerd L1 Observer pass through Codex or Claude Code."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -21,6 +23,50 @@ CLAUDE_SESSIONS = str(OPERATOR_HOME / ".claude" / "projects" / "**" / "*.jsonl")
 CODEX_SESSIONS = str(OPERATOR_HOME / ".codex" / "sessions" / "**" / "*.jsonl")
 NEW_YORK = ZoneInfo("America/New_York")
 MAX_WINDOW_DAYS = 14
+HARNESS_LABELS = {"codex": "Codex", "claude": "Claude Code"}
+# Claude Code runs with only these variables, like the reflector's agents: no
+# parent-session, provider or HappyHerd state leaks into the agent.
+CLAUDE_ENV_ALLOWLIST = frozenset(
+    {
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TERM",
+        "TMPDIR",
+        "TZ",
+        "CLAUDE_CONFIG_DIR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+    }
+)
+# Invocation-only settings: no hooks or auto memory, file tools and sandboxed
+# commands that cannot read or write outside the working folder, and Bash
+# inside Claude Code's sandbox with no network, no unsandboxed retry, and no
+# start at all when the sandbox is unavailable. The working folder is the
+# private copy BellOx prepares for one role (HAPPYHERD_WORKSPACE_ROOT).
+CLAUDE_SETTINGS = {
+    "autoMemoryEnabled": False,
+    "disableAllHooks": True,
+    "permissions": {
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+    },
+    "sandbox": {
+        "allowUnsandboxedCommands": False,
+        "autoAllowBashIfSandboxed": True,
+        "enabled": True,
+        "failIfUnavailable": True,
+        "network": {"allowedDomains": [], "strictAllowlist": True},
+    },
+}
 
 
 @dataclass(frozen=True)
@@ -307,10 +353,17 @@ explicitly. Do not include raw messages or secrets in the report.
 
 
 def codex_command(codex_binary: str = "codex") -> list[str]:
+    # BellOx runs each pass in a private folder holding one role's own
+    # session copies and L1 (HAPPYHERD_WORKSPACE_ROOT), on Codex's default
+    # model and effort for the account. Writes stay there:
+    # /tmp and $TMPDIR are not writable, and user configuration and rules
+    # (tool servers among them) are ignored, as for the reflector's agents.
     return [
         codex_binary,
         "exec",
         "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
         "-C",
         WORKSPACE,
         "--sandbox",
@@ -318,7 +371,9 @@ def codex_command(codex_binary: str = "codex") -> list[str]:
         "-c",
         'approval_policy="never"',
         "-c",
-        'model_reasoning_effort="max"',
+        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c",
+        "sandbox_workspace_write.exclude_slash_tmp=true",
         "--skip-git-repo-check",
         "-",
     ]
@@ -345,9 +400,105 @@ def run_codex(window: EvidenceWindow, codex_binary: str = "codex") -> None:
     print(f"Completed HappyHerd Observer for {window.label}", flush=True)
 
 
+def claude_command(claude_binary: str = "claude") -> list[str]:
+    """One non-interactive Claude Code agent, the counterpart of codex_command.
+
+    No session is saved, so the next observer pass does not observe itself.
+    Reads and edits stay in the working folder, the private copy of one
+    role's session transcripts and L1; user, project and local settings, MCP
+    servers and slash commands are off.
+    """
+    return [
+        claude_binary,
+        "--print",
+        "--input-format",
+        "text",
+        "--output-format",
+        "json",
+        "--no-session-persistence",
+        "--permission-mode",
+        "dontAsk",
+        "--tools",
+        "Read,Glob,Grep,Edit,Write,Bash",
+        "--allowedTools",
+        "Read,Glob,Grep,Edit(./**),Bash",
+        "--strict-mcp-config",
+        "--mcp-config",
+        '{"mcpServers":{}}',
+        "--setting-sources",
+        "",
+        "--settings",
+        json.dumps(CLAUDE_SETTINGS, separators=(",", ":"), sort_keys=True),
+        "--disable-slash-commands",
+        "--no-chrome",
+    ]
+
+
+def claude_outcome(stdout: str) -> tuple[bool, str]:
+    """Claude Code's JSON result: success, and its final text or its reason."""
+    try:
+        result = json.loads(stdout)
+    except json.JSONDecodeError:
+        return False, "no JSON result"
+    if not isinstance(result, dict) or result.get("type") != "result":
+        return False, "no JSON result"
+    text = result.get("result")
+    text = text if isinstance(text, str) else ""
+    if result.get("subtype") != "success" or result.get("is_error") is not False:
+        reason = text.strip().splitlines()[0][:200] if text.strip() else str(result.get("subtype"))
+        return False, reason
+    return True, text
+
+
+def run_claude(window: EvidenceWindow, claude_binary: str | None = None) -> None:
+    binary = claude_binary or os.environ.get("CLAUDE_BIN") or "claude"
+    if shutil.which(binary) is None:
+        raise FileNotFoundError(f"Claude Code executable not found: {binary}")
+
+    # The agent works in the private copy BellOx prepared for one role (its
+    # session transcripts and L1), not in the home folder.
+    roles = Path(HAPPYHERD_HOME) / "commanders"
+    if not roles.is_dir():
+        print("No role folders yet; nothing to observe.", flush=True)
+        return
+    command = claude_command(binary)
+    print(
+        f"Starting HappyHerd Observer for {window.label} "
+        f"({window.days} day{'s' if window.days != 1 else ''}) with Claude Code",
+        flush=True,
+    )
+    # Claude Code's own temporary files, its scratchpad among them, go to a
+    # private folder that is deleted after the run. TMPDIR stays short: the
+    # sandbox puts its socket bridges there.
+    with tempfile.TemporaryDirectory(prefix="memory-observer-") as private:
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key in CLAUDE_ENV_ALLOWLIST
+        }
+        environment.update(HAPPYHERD_HOME_DIR=HAPPYHERD_HOME, CLAUDE_CODE_TMPDIR=private)
+        completed = subprocess.run(
+            command,
+            input=build_prompt(window),
+            text=True,
+            stdout=subprocess.PIPE,
+            env=environment,
+            cwd=WORKSPACE,
+            check=False,
+        )
+    succeeded, text = claude_outcome(completed.stdout)
+    if completed.returncode != 0 or not succeeded:
+        raise subprocess.CalledProcessError(
+            completed.returncode or 1, command[:1], output=text
+        )
+    # The agent's completion report: counts and files, never raw messages.
+    print(text.rstrip(), flush=True)
+    print(f"Completed HappyHerd Observer for {window.label}", flush=True)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run one date-bounded HappyHerd L1 Observer through Codex."
+        description="Run one date-bounded HappyHerd L1 Observer through Codex or Claude Code."
     )
     parser.add_argument(
         "target_date",
@@ -357,6 +508,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--since", type=parse_date, help="inclusive start date")
     parser.add_argument("--until", type=parse_date, help="inclusive end date")
+    parser.add_argument(
+        "--harness",
+        choices=sorted(HARNESS_LABELS),
+        default="codex",
+        help="agent command: codex (default) or claude (Claude Code)",
+    )
     return parser
 
 
@@ -365,7 +522,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         window = resolve_window(args.target_date, args.since, args.until)
-        run_codex(window)
+        if args.harness == "claude":
+            run_claude(window)
+        else:
+            run_codex(window)
     except ValueError as error:
         parser.error(str(error))
     except FileNotFoundError as error:
@@ -373,9 +533,12 @@ def main(argv: list[str] | None = None) -> int:
         return 127
     except subprocess.CalledProcessError as error:
         print(
-            f"Codex Observer failed for {window.label} with exit code {error.returncode}",
+            f"{HARNESS_LABELS[args.harness]} Observer failed for {window.label} "
+            f"with exit code {error.returncode}",
             file=sys.stderr,
         )
+        if args.harness == "claude" and error.output:
+            print(f"Claude Code reported: {error.output}", file=sys.stderr)
         return error.returncode or 1
     return 0
 

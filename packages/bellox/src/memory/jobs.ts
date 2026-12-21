@@ -1,18 +1,19 @@
 /**
- * Run HappyHerd's memory jobs, shipped unchanged in this package's `memory/`
- * folder, for BellOx's roles:
+ * Run HappyHerd's memory jobs, shipped in this package's `memory/` folder with
+ * a Claude Code harness added, for BellOx's roles:
  *
  *   bellox memory observe  →  python3 memory/memory-observer.py [DATE | --since D --until D]
+ *                             (--days N becomes --since/--until for the last N days)
  *   bellox memory reflect  →  python3 memory/commander-memory-cleanup/scripts/memory-reflector.py weekly
  *
  * The scripts are given the folders and settings they already read: the
  * BellOx home as HAPPYHERD_HOME_DIR, and for the reflector's roster the
  * `bellox` command as HAPPYHERD_CLI_BIN. Their agents run on one harness,
- * chosen in one place below; first supported: Codex. See docs/MEMORY.md.
+ * chosen in one place below: the engine OldBlue was set up with, Codex or
+ * Claude Code (`--harness claude`). See docs/MEMORY.md.
  */
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +25,7 @@ export type MemoryJobErrorCode =
   | 'python-too-old'
   | 'harness-unsupported'
   | 'harness-missing'
+  | 'sandbox-missing'
   | 'bellox-missing'
   | 'bad-arguments';
 
@@ -38,22 +40,38 @@ export class MemoryJobError extends Error {
   }
 }
 
+/** What Claude Code's sandbox, which runs the memory agents' shell, needs on Linux. */
+export const CLAUDE_SANDBOX_TOOLS_LINUX = ['bwrap', 'socat'] as const;
+
+/** The variables the memory scripts may see: system basics, the engines' own
+ * locations and certificates, and the BellOx home for the reflector's roster. */
+const JOB_ENVIRONMENT = new Set([
+  'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ',
+  'CODEX_HOME', 'CODEX_BIN', 'CODEX_CI', 'CODEX_MANAGED_BY_NPM', 'CODEX_MANAGED_PACKAGE_ROOT', 'CLAUDE_CONFIG_DIR', 'CLAUDE_BIN',
+  'BELLOX_HOME_DIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+]);
+
 /** The oldest Python the shipped scripts run on. */
 export const MIN_PYTHON = [3, 9] as const;
 
 /**
- * The harnesses the memory agents can run on. The shipped scripts start their
- * agents with `codex exec`, so Codex is the first and, for now, only one.
+ * The harnesses the memory agents can run on: the two engines BellOx sets up.
+ * The scripts start Codex with `codex exec`, and Claude Code with
+ * `claude --print` when given `--harness claude`.
  */
 export const MEMORY_HARNESSES = {
   codex: { label: 'Codex', command: 'codex', commandSetting: 'CODEX_BIN' },
+  claude: { label: 'Claude Code', command: 'claude', commandSetting: 'CLAUDE_BIN' },
 } as const;
 export type MemoryHarness = keyof typeof MEMORY_HARNESSES;
 export const DEFAULT_MEMORY_HARNESS: MemoryHarness = 'codex';
 
-/** The one place the harness is chosen: BELLOX_MEMORY_HARNESS, or Codex. */
-export function memoryHarness(env: NodeJS.ProcessEnv): MemoryHarness {
-  const chosen = env.BELLOX_MEMORY_HARNESS || DEFAULT_MEMORY_HARNESS;
+/**
+ * The one place the harness is chosen: BELLOX_MEMORY_HARNESS when set, else
+ * the engine OldBlue was set up with, else Codex.
+ */
+export function memoryHarness(env: NodeJS.ProcessEnv, engine?: MemoryHarness): MemoryHarness {
+  const chosen = env.BELLOX_MEMORY_HARNESS || engine || DEFAULT_MEMORY_HARNESS;
   if (!Object.prototype.hasOwnProperty.call(MEMORY_HARNESSES, chosen)) {
     throw new MemoryJobError(
       'harness-unsupported',
@@ -121,6 +139,19 @@ export interface ObserveInput {
   date?: string;
   since?: string;
   until?: string;
+  /** The last N complete days, 1 to 14, ending yesterday in New York time. */
+  days?: number;
+}
+
+/** The observer's longest window, and its time zone for days. */
+export const MAX_OBSERVE_DAYS = 14;
+const OBSERVER_TIME_ZONE = 'America/New_York';
+
+/** The calendar date `offset` days from today in the observer's time zone. */
+export function observerDate(now: Date, offset: number): string {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: OBSERVER_TIME_ZONE, year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(now);
+  const part = (type: string) => Number(parts.find((entry) => entry.type === type)?.value);
+  return new Date(Date.UTC(part('year'), part('month') - 1, part('day') + offset)).toISOString().slice(0, 10);
 }
 
 export interface ReflectInput {
@@ -133,10 +164,27 @@ function badArguments(message: string): never {
   throw new MemoryJobError('bad-arguments', message);
 }
 
+/** The window's first day, in the observer's time zone: what `observeArguments` covers. */
+export function observeWindowStart(input: ObserveInput, now: Date = new Date()): string {
+  if (input.days !== undefined) return observerDate(now, -input.days);
+  return input.date ?? input.since ?? observerDate(now, -1);
+}
+
 /** The observer's own arguments. The script itself checks the window (at most 14 days). */
-export function observeArguments(input: ObserveInput): string[] {
+export function observeArguments(input: ObserveInput, now: Date = new Date()): string[] {
   for (const value of [input.date, input.since, input.until]) {
     if (value !== undefined && !DATE.test(value)) badArguments(`"${value}" is not a date; use YYYY-MM-DD.`);
+  }
+  if (input.days !== undefined) {
+    if (input.date !== undefined || input.since !== undefined || input.until !== undefined) {
+      badArguments('Give one DATE, --since with --until, or --days, not more than one.');
+    }
+    if (!Number.isInteger(input.days) || input.days < 1 || input.days > MAX_OBSERVE_DAYS) {
+      badArguments(`--days takes a whole number from 1 to ${MAX_OBSERVE_DAYS}.`);
+    }
+    // Complete days only, counted like the observer counts them; a day already
+    // observed adds nothing, so a repeated window is safe.
+    return ['--since', observerDate(now, -input.days), '--until', observerDate(now, -1)];
   }
   if (input.date !== undefined && (input.since !== undefined || input.until !== undefined)) {
     badArguments('Give one DATE, or --since with --until, not both.');
@@ -167,12 +215,15 @@ export interface MemoryJobContext {
   belloxHome: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  /** The home folder whose Claude and Codex transcripts the observer reads. */
+  /** The home folder that holds the engines' stores, where each role's own
+   * session transcripts are found by name. Nothing else there is read. */
   operatorHome?: string;
   /** The `bellox` executable; the reflector runs `bellox commander list --json` for its roster. */
   belloxCommand?: string;
   /** The installed package folder that holds `memory/`. */
   root?: string;
+  /** The engine OldBlue was set up with; the jobs' agents run on it. */
+  engine?: MemoryHarness;
 }
 
 export interface MemoryJobPlan {
@@ -200,24 +251,35 @@ export function refuseUnsupportedPlatform(platform: NodeJS.Platform = process.pl
 /** Check everything a job needs and return the exact command to run. */
 export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
   const env = context.env ?? process.env;
-  refuseUnsupportedPlatform(context.platform ?? process.platform);
-  const args = job === 'observe' ? observeArguments(input) : reflectArguments(input);
-  const harness = MEMORY_HARNESSES[memoryHarness(env)];
+  const platform = context.platform ?? process.platform;
+  refuseUnsupportedPlatform(platform);
+  const harnessName = memoryHarness(env, context.engine);
+  const harness = MEMORY_HARNESSES[harnessName];
+  // Codex keeps the scripts' default command line; Claude Code is named.
+  const args = [...(job === 'observe' ? observeArguments(input) : reflectArguments(input)), ...(harnessName === 'claude' ? ['--harness', 'claude'] : [])];
   const python = findPython(env);
   if (!findExecutable(env[harness.commandSetting] || harness.command, env)) {
+    const why = env.BELLOX_MEMORY_HARNESS ? ', as BELLOX_MEMORY_HARNESS asks' : context.engine ? ', the engine OldBlue was set up with' : '';
     throw new MemoryJobError(
       'harness-missing',
-      `The memory jobs run their agents on ${harness.label}: install \`${harness.command}\` and sign in. It was not found on PATH.`,
+      `The memory jobs run their agents on ${harness.label}${why}: install \`${harness.command}\` and sign in. It was not found on PATH. No job was started.`,
     );
   }
-  const operatorHome = context.operatorHome ?? homedir();
-  const jobEnv: NodeJS.ProcessEnv = {
-    ...env,
-    HAPPYHERD_HOME_DIR: context.belloxHome,
-    HAPPYHERD_OPERATOR_HOME: operatorHome,
-    HAPPYHERD_WORKSPACE_ROOT: operatorHome,
-  };
+  // Claude Code refuses to start without its sandbox; say why before it does.
+  const sandboxMissing = harnessName === 'claude' && platform === 'linux'
+    ? CLAUDE_SANDBOX_TOOLS_LINUX.filter((tool) => !findExecutable(tool, env)) : [];
+  if (sandboxMissing.length) {
+    throw new MemoryJobError(
+      'sandbox-missing',
+      `Claude Code runs the memory agents' shell in its sandbox, which on Linux needs ${sandboxMissing.map((tool) => `\`${tool}\``).join(' and ')} on PATH: install the bubblewrap and socat packages (for example, sudo apt-get install bubblewrap socat). No job was started.`,
+    );
+  }
+  // The scripts and their agents get a short list of variables. The observer's
+  // folders are set for each role's private copy (src/memory/observeScope.ts),
+  // never the home folder.
+  const jobEnv: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(env).filter(([key]) => JOB_ENVIRONMENT.has(key)));
   if (job === 'reflect') {
+    jobEnv.HAPPYHERD_HOME_DIR = context.belloxHome;
     const bellox = context.belloxCommand ?? findExecutable('bellox', env);
     if (!bellox) {
       throw new MemoryJobError('bellox-missing', 'The reflector reads its roster through `bellox commander list --json`, but no `bellox` command was found on PATH.');

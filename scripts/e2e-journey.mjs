@@ -369,6 +369,19 @@ try {
     'The scheduled entry must use the installed CLI whose package target was verified');
   assert.ok(entries[0].includes(`HOME='${paths.home}'`));
   assert.ok(entries[0].includes(`BELLOX_HOME_DIR='${belloxHome}'`));
+  // The memory jobs get their own block; the reuse checks below cover it too.
+  const memoryTag = `# bellox-native-memory:${Buffer.from(belloxHome).toString('base64url')}`;
+  const cronLines = cron.split('\n');
+  const memoryStart = cronLines.indexOf(memoryTag);
+  assert.ok(memoryStart >= 0 && cronLines.lastIndexOf(memoryTag) === memoryStart, 'Setup must install exactly one memory jobs block');
+  assert.equal(cronLines[memoryStart + 7], `${memoryTag}:end`);
+  const memoryJobs = cronLines.slice(memoryStart + 3, memoryStart + 5);
+  assert.match(memoryJobs[0], /^30 12 \* \* \* .* memory observe --days 3 2>&1 /);
+  assert.match(memoryJobs[1], /^30 16 \* \* 1 .* memory reflect 2>&1 /);
+  for (const job of memoryJobs) {
+    assert.ok(job.includes(`${quote(join(paths.prefix, 'bin/bellox'))} memory `), 'The memory jobs must use the installed CLI');
+    assert.ok(job.includes(`BELLOX_HOME_DIR='${belloxHome}'`));
+  }
   const scheduled = JSON.parse(await cli(['hub', 'watch', '--json']));
   assert.equal(scheduled.reused, true);
   assert.equal(readFileSync(cronFile, 'utf8'), cron, 'Schedule reuse must preserve every entry');

@@ -14,7 +14,7 @@ bellox                         bare: runs setup
 │  └─ side-chat   create · list · status · stop · close · reopen        ← HappyHerd runtime sessions
 ├─ oldblue     status · show · ensure                                    status, show: native; ensure was `session ensure-assistant`
 ├─ pm          send · list · show · create · remove                      (new) send, list, show: native
-├─ worker      start · result · accept                                   (new) native: via codex, happyherd or ssh
+├─ worker      start · result · accept                                   (new) native: via codex, claude, happyherd or ssh
 ├─ hub         show · ensure · watch                                     (new) watch: the one-minute crontab check
 ├─ cowork      serve                                                     (new) local connector that Claude Cowork starts
 ├─ access      list · sync · bind-owner                                  (new)
@@ -199,12 +199,16 @@ delivery of a result to the PM, is refused with `RESOURCE_LIMIT_EXCEEDED` while
 CPU or memory is above the limits in the BellOx home's `settings.json`; retry
 later. There is no override. `--via ssh` runs
 the fixed internal command `bellox worker remote-run --json` on the other
-machine. Formats and limits: [the package README](../packages/bellox/README.md#workers)
+machine. There, the agent's engine is the `provider` that both machines'
+`native/remote.json` name, `codex` or `claude`. The other machine refuses
+before anything runs when it did not opt in that agent or names a different
+engine, and no engine stands in for the other.
+Formats and limits: [the package README](../packages/bellox/README.md#workers)
 and `bellox worker --help`.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. |
+| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex or Claude Code agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. Both entries name the same agent and engine (`provider`: `codex` or `claude`); a target named on one machine only, or with a different engine on each, is refused before it runs. |
 | `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. The result goes to the saved PM session in its own engine, Codex or Claude Code; a PM whose saved engine changed is refused. If the PM is busy, retry with the same IDs. |
 | `bellox worker accept` | Record your explicit acceptance after the result was delivered. With `--via happyherd` it also archives the worker's HappyHerd session. | `bellox worker accept --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. |
 
@@ -247,8 +251,8 @@ ID is not exposed.
 | --- | --- | --- | --- |
 | `bellox memory list` | List the memory of OldBlue and of each Project's manager, with the size of each memory file. | `bellox memory list [--json]` | New (h). |
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory, with the file paths. | `bellox memory show <oldblue\|project-id> [--json]` | New (h). |
-| `bellox memory observe` | Record the evidence of the previous day's Claude and Codex sessions on this machine in each role's observations. A daily schedule runs it. | `bellox memory observe [DATE \| --since DATE --until DATE]` | New (h). Runs HappyHerd's observer script as it is. |
-| `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. A weekly schedule runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script as it is; it always takes every role. |
+| `bellox memory observe` | For each role with a saved session, record the evidence of that session from the previous day in the role's observations. Only that session's transcripts are read, from a private copy; other sessions are never opened. The daily schedule that `bellox setup` installs runs it with `--days 3`. | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | New (h). Runs HappyHerd's observer script on OldBlue's engine, Codex or Claude Code. `--days N` covers the last N complete days, 1 to 14. |
+| `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. The weekly schedule that `bellox setup` installs runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script on OldBlue's engine, Codex or Claude Code; it always takes every role. `--model` names a model of that engine. |
 | `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
 | `bellox drive ensure` | Find or create the managed BellOx folder. | `bellox drive ensure [--account EMAIL] [--json]` | Adapted (e): through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): implemented with transfers, checked restore, retry and retention. GitHub must be private and uses a named credential in the existing Google credential store; selection pins its repository ID and default branch. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |
@@ -331,9 +335,9 @@ bellox setup --help
 ```
 
 ```text
-bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab block
-               installed if missing;      found or created      filled   Codex or   to add and     bellox hub watch
-               sign-in here or reused                            tabs     Claude     approve        --once, each minute
+bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab blocks
+               installed if missing;      found or created      filled   Codex or   to add and     hub watch, each minute;
+               sign-in here or reused                            tabs     Claude     approve        memory jobs, daily and weekly
 ```
 
 Bare `bellox setup`, like bare `bellox`, is the native setup. It needs no BellOx account,

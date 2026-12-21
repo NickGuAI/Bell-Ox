@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { runRemoteAgent, REMOTE_COMMAND } from './remoteTransport.js';
+import { remoteArguments, runRemoteAgent, REMOTE_COMMAND } from './remoteTransport.js';
 import { agentIdentity, type RemoteTarget } from './remoteConfig.js';
 import type { RemoteRequest } from './remoteAgent.js';
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
@@ -47,6 +47,21 @@ describe('SSH transport with no real connections', () => {
   it('never treats arbitrary output or a failed SSH exit as a result', async () => {
     response = 'private diagnostics'; exitCode = 255;
     await expect(runRemoteAgent(target, request, '/work')).rejects.toMatchObject({ code: 'remote-uncertain' });
+  });
+  it('carries a Claude Code target over the same fixed command and accepts only its own receipt', async () => {
+    const claudeTarget: RemoteTarget = { ...target, provider: 'claude' };
+    const claudeRequest: RemoteRequest = { ...request, agent: agentIdentity(claudeTarget) };
+    response = { ...claudeRequest, type: 'remote-worker-result', threadId: target.threadId, text: 'Claude result.' };
+    expect(await runRemoteAgent(claudeTarget, claudeRequest, '/work')).toMatchObject({ agent: { provider: 'claude' }, text: 'Claude result.' });
+    expect(vi.mocked(spawn).mock.calls[0][1]).toEqual(remoteArguments(target));
+    expect(JSON.parse(stdin)).toEqual(claudeRequest);
+    // A receipt from the other engine is not this task's result.
+    response = { ...claudeRequest, agent: request.agent, type: 'remote-worker-result', threadId: target.threadId, text: 'Codex result.' };
+    await expect(runRemoteAgent(claudeTarget, claudeRequest, '/work')).rejects.toMatchObject({ code: 'remote-uncertain' });
+  });
+  it('refuses a request whose engine differs from the selected target before connecting', async () => {
+    await expect(runRemoteAgent({ ...target, provider: 'claude' }, request, '/work')).rejects.toMatchObject({ code: 'remote-identity' });
+    expect(spawn).not.toHaveBeenCalled();
   });
   it('only accepts a bound pre-execution refusal as retry safe', async () => {
     response = { schemaVersion: 1, type: 'remote-worker-refused', requestId: request.requestId, code: 'remote-busy', retrySafe: true }; exitCode = 1;
