@@ -1,5 +1,7 @@
 # Hub template
 
+The default `bellox setup` creates the BellOx Drive folder and copies this template itself: see [Onboarding](../docs/ONBOARDING.md).
+
 The Hub is one Google Doc with tabs: the user gives work by commenting on it, and each Project's PM keeps its own page there. This folder holds the template the first run copies for each user, and the text OldBlue gives the user with the link.
 
 ```text

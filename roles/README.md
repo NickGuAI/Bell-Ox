@@ -1,5 +1,7 @@
 # Roles
 
+The default, native `bellox setup` creates OldBlue itself; `bellox oldblue ensure` belongs to the service-backed path. See [Onboarding](../docs/ONBOARDING.md).
+
 BellOx runs three kinds of agent session. Two of them remember; the third starts blank every time.
 
 ```text

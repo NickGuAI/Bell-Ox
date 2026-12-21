@@ -5,7 +5,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
 - **OldBlue, the super agent.** One per installation: it answers on your Hub, a Google Doc, creates a manager for each Project and routes work between them.
 - **A manager per Project.** It keeps the Project's context, takes your comments on the Project's page and answers in the same thread.
 - **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank, runs once and is accepted explicitly.
-- **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. `bellox backup now` copies it to your Google Drive.
+- **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. The Hub check backs it up to your Google Drive.
 
 **Pre-release: there is nothing to install yet.** The default path, from `bellox setup` to a reply in your Hub, is implemented and untested: its tests are written and have not run, and the clean-machine run has not been done. See [Status](#status).
 
@@ -24,7 +24,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
                                              worker: one task, starts blank
 
  Memory           OldBlue and each manager: local Markdown files, carried into
-                  each turn; bellox backup now copies them to your Google Drive
+                  each turn; the Hub check backs them up to your Google Drive
 
  Underneath       Codex or Claude Code sessions on your machine, Google's
                   Workspace CLI, and one cron entry that checks the Hub every
@@ -52,7 +52,7 @@ Task point states, as of 20 December 2026, from the [roadmap](ROADMAP.md#task-po
 What that means today:
 
 - **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
-- **The default path: implemented, untested.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only Codex worker, accepts the result and replies once in the same thread. A manager in Claude Code cannot receive a worker's result yet, so keep managers that use workers on Codex. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
+- **The default path: implemented, untested.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. A manager in Claude Code cannot receive a worker's result yet, so keep managers that use workers on Codex. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
 - **Also in this repository:** CI and the release pipeline; the Hub template, the role guides and their skills; the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups; and HappyHerd's runtime under the BellOx name, as the older service-backed path. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd.
 - **Open before a release:** run the tests; adapt the clean-install and end-to-end CI jobs, which still expect a bundled server ([CI.md](docs/CI.md#k-clean-machine-run)); then the clean-machine run (k).
 

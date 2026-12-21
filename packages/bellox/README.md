@@ -21,12 +21,11 @@ The commands below are implemented; their tests are written and have not run yet
 You need Node.js 20 or later, Linux or macOS with cron for the Hub check, and
 Codex installed and signed in. Windows is not supported. Claude Code can run
 OldBlue and the PMs instead (`--provider claude`); workers started from Hub
-comments always use Codex.
+comments use their PM's engine.
 
-**Incomplete: a PM in Claude Code cannot receive a worker's result.** Result
-delivery still runs through Codex, for `bellox worker result` and for Hub
-comments. Until this is finished, keep OldBlue, and so its new PMs, on Codex if
-they will use workers.
+**Not supported yet: a PM in Claude Code cannot receive a worker's result,**
+from `bellox worker result` or from Hub comments. Until it is, keep OldBlue, and
+so its new PMs, on Codex if they will use workers.
 
 ## First run
 
@@ -60,12 +59,13 @@ in your terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/
 
 ```text
 comment on Projects      → OldBlue → an answer, or a new Project with its PM and its own tab
-comment on a Project tab → its PM  → an answer, or one read-only Codex worker → PM review → accept
+comment on a Project tab → its PM  → an answer, or one read-only worker → PM review → accept
                                      → one reply in the same thread
 ```
 
 - Only names in the README's **Who may trigger agents** list trigger work. By default that is only you. Agents' replies never trigger work.
 - Each pass checks the list, the thread and the route again before every step.
+- Each pass also adds people mentioned with @ on the README tab to the list, and uploads memory backups that are waiting in the queue.
 - An action with an unknown outcome is kept for you to inspect and is never repeated automatically.
 - `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
 - To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
