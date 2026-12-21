@@ -13,7 +13,7 @@ const text = z.string().min(1);
 const base = z.object({ version: z.literal(1), account: text, hubId: text });
 const binding = z.discriminatedUnion('status', [
   base.extend({ status: z.literal('pending') }),
-  base.extend({ status: z.literal('bound'), user: z.string().regex(/^users\/[0-9]+$/), commentId: text, postId: text }),
+  base.extend({ status: z.literal('bound'), user: z.string().regex(/^users\/[0-9]+$/), commentId: text, postId: text.optional() }),
 ]);
 const pathFor = (home: string) => join(home, 'google', 'owner-identity.json');
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -91,12 +91,12 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
     const user = string(who.user);
     if (!/^users\/[0-9]+$/.test(user) || who.anonymous === true || who.me === false
       || (who.emailAddress !== undefined && !same(string(who.emailAddress), hub.account))
-      || !string(thread.commentId) || !string(post.postId)) throw uncertain();
+      || !string(thread.commentId)) throw uncertain();
     // Recheck the account and active README membership after the write too.
     // Only this direct response supplies user; check() never reads comments.
     await check();
     await writeNativeFile(pathFor(home), JSON.stringify({ ...pending, status: 'bound', user,
-      commentId: thread.commentId, postId: post.postId }));
+      commentId: thread.commentId, ...(string(post.postId) ? { postId: post.postId } : {}) }));
     return { bound: true, reused: false };
   });
 }

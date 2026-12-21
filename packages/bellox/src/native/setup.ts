@@ -9,7 +9,7 @@ import { NativeError, readSession, workspace } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
 import { selectNativeProvider } from './claudeProvider.js';
 import { withNativeLock } from './lock.js';
-import { bindOwnerIdentity } from '../google/ownerIdentity.js';
+import { bindOwnerIdentity, readOwnerIdentity } from '../google/ownerIdentity.js';
 
 export interface NativeSetupResult {
   account: string;
@@ -187,6 +187,10 @@ export async function setupNative(input: { home: string; account?: string; crede
     if (ensuredHub.state === 'kept') await requireFilledHub(google, ensuredHub.id);
     if (ensuredHub.state === 'created' || ensuredHub.state === 'completed') {
       await bindOwnerIdentity(input.home, google);
+    } else {
+      // A failed binding may have left a filled Hub. Stop before native setup
+      // when its proof is pending/damaged; retry must not skip that uncertainty.
+      await readOwnerIdentity(input.home, { account, id: ensuredHub.id, filled: true });
     }
     // Omission preserves the engine in the saved native session. The sessions
     // owner selects the default only when it creates a new session.
