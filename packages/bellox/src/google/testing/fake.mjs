@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +12,7 @@ const directories = [];
 
 /** A new empty directory, removed by cleanup(). */
 export function temporaryDirectory() {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-google-test-'));
+  const directory = mkdtempSync(join(realpathSync(tmpdir()), 'bellox-google-test-'));
   directories.push(directory);
   return directory;
 }

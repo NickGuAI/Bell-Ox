@@ -30,7 +30,7 @@ and macOS is supported with Node.js 20 or later.
 
 ## Who triggers work
 
-- The README's **Who may trigger agents** list controls access; by default it holds only you. A bound owner matches by Google user ID while the owner remains listed, even if the comment's display name differs. Other collaborators match exact display names, including case, after trimming surrounding spaces. A different Google user ID cannot impersonate the bound owner's name.
+- The README's **Who may trigger agents** list controls access; by default it holds only you. A bound Hub needs an explicit, active list containing the signed-in profile's name. A bound owner matches by Google user ID while that name remains listed, even if the comment's display name differs. Other collaborators match exact display names, including case, after trimming surrounding spaces. A different Google user ID cannot impersonate the bound owner's name.
 - The author must not be anonymous. The thread must be open, and its anchor must sit on exactly one tab: the Projects tab or a Project's tab. Other comments are skipped. Ordinary notes and unassigned tabs create no requests or recovery errors; a page with a project identity or prior local binding still needs a trusted route.
 - Agents' posts never trigger work: text that begins with `<label>-agent:`, including the README setup comment, or ends with a native reply marker. Addressing `OldBlue:` or a PM by name alone does not mark a human post as an agent's reply.
 - **Name-based access is not verified identity.** The Doc's sharing decides who can comment, and its edit access decides who can change the list. Anonymous or nameless authors are refused, and contradictory account metadata cannot establish an owner match.
@@ -41,7 +41,8 @@ using only Google's signed-in write response. For older Hubs, run
 `bellox access bind-owner [--json]` explicitly. The watcher never creates or
 repairs a binding, and a binding cannot restore removed README access. An
 uncertain write stops without retry: keep the private receipt and inspect the
-README. [Google identity details](GOOGLE.md#who-wrote-a-comment).
+README; this version has no supported recovery for a pending binding.
+[Google identity details and setup recovery limits](GOOGLE.md#who-wrote-a-comment).
 
 ## Routing
 
@@ -75,6 +76,7 @@ Uncertain provider turn or reply → inspect original outcome → new request on
 ```
 
 - `hub-recovery-required` holds the affected thread, tab or Project identity. Restore this Hub's `native/docs-watch.json` and matching `native/pm-ID.json` records from a trusted backup. Keep the pages and receipts; do not invent a route or recreate an old PM. A Hub page or reply marker alone cannot restore a local conversation. Held posts are not replayed automatically after recovery; submit a new request once the original state is reconciled.
+- Pending requests saved before the owner-identity upgrade, or owner requests in flight when `bind-owner` changes their author identity, can be held as `source-changed` without a thread notice. Inspect the pass's `errors` or private `native/docs-watch.log`. Reconcile any existing PM, page, worker or reply effects before using a fresh thread; do not replay the old request or edit its saved state to resume it.
 - A Project with an unresolved identity stays reserved, so a new comment cannot create a duplicate PM or page with that ID or title. Unrelated Projects comments and correctly bound Project pages can continue.
 - If PM creation is unconfirmed, reconcile the original PM and restore its record if it exists. Only after confirming that no PM was created, run `bellox setup --independent --project ID --path ABSOLUTE_PATH` with the reserved ID and your selected workspace. Then add a new Projects comment naming that ID.
 - Do not delete or hand-edit state to clear a hold or resend an uncertain action.

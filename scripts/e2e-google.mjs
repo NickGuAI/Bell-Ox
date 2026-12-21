@@ -65,7 +65,7 @@ function applyPresentation(tab, request) {
         for (const key of operation.fields.split(',').filter(key => key !== 'namedStyleType')) {
           assert.deepEqual(operation.paragraphStyle[key], { magnitude: 0, unit: 'PT' });
         }
-      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_DIGIT_DIGIT', 'NUMBERED_DECIMAL_ALPHA_ROMAN']
+      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DECIMAL_NESTED', 'NUMBERED_DECIMAL_ALPHA_ROMAN']
         .includes(operation.bulletPreset), 'Unsupported bullet preset');
       const starts = [0, ...chars.flatMap((char, index) => char.text === '\n' && index + 1 < chars.length ? [index + 1] : [])];
       // Removing list indentation changes later indices, so visit backwards.

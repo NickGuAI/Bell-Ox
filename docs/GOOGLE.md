@@ -98,14 +98,29 @@ Older Hub: bellox access bind-owner [--json] → the same binding step, explicit
 Setup binds the owner's stable Google user ID from that write response, never
 from an existing comment or its display name. The private receipt,
 `google/owner-identity.json` in the BellOx home, ties the account and Hub to that
-user ID and the setup comment's IDs. A saved binding is reused. If the write is
-uncertain, BellOx retains the pending receipt and stops without repeating it;
-keep the receipt and inspect the README before recovery. The watcher never
-creates or repairs this binding. Rerunning setup does not retrofit older Hubs.
+user ID and the setup comment's IDs. A saved binding is reused. The watcher
+never creates or repairs this binding. Rerunning setup does not retrofit older
+Hubs: run `bellox access bind-owner [--json]` explicitly. This also applies when
+the first setup bind failed before issuing its Google write and left no receipt;
+a successful setup rerun can still leave that Hub unbound.
+
+Use a real, private BellOx home, with no symlink in its path or any parent
+directory. A symlinked path can fail receipt reads even when no receipt exists;
+use the resolved path to the same home, keeping its state in place.
+
+On `owner-identity-uncertain`, preserve the pending receipt and inspect the
+README setup comment directly to reconcile whether the write happened. This
+version has no supported recovery for a pending binding. Seeing a comment
+cannot prove the owner identity or promote the receipt. Do not hand-edit or
+delete it, guess an identity, or retry the write; setup and the watcher cannot
+recover it automatically.
 
 The README's **Who may trigger agents** list stays authoritative. Binding
-requires the owner to remain listed. A comment with the bound user ID can
-match the listed owner even when its display name differs from the profile's
+requires an explicit, active list containing the signed-in profile's name,
+including when the entry is a person mention; an email alone is not enough.
+The profile must have a display name, and that name must remain listed.
+A comment with the bound user ID can match the listed owner even when its
+display name differs from the profile's
 name; contradictory account metadata is refused. A different Google user ID
 cannot use the owner's name to gain that access.
 
@@ -114,15 +129,17 @@ trimming surrounding spaces. Without a bound user match, name-based access
 retains this limit: **a display name is not a verified identity.** The Doc's
 sharing controls who can comment, and edit access controls who can change the
 list. Pending suggestions add nobody; an empty list permits nobody. A missing
-README or section defaults to the profile's owner name, but cannot establish
-a binding. Missing or anonymous authors and denied posts are excluded from
-delivery and forwarded history. List changes take effect on the next pass;
+README or section defaults to the profile's owner name only on an unbound
+Hub, and cannot establish a binding. A bound Hub fails with `no-list` until
+its active README list is restored. Missing or anonymous authors and denied
+posts are excluded from delivery and forwarded history. List changes take effect on the next pass;
 removal cannot retract a message already queued.
 
 ## Live verification scope
 
-Existing real Google setup evidence covers the signed-in profile, folders,
-Hub Doc filling including a person mention with email, tab reading and a real
-comment. It does not establish live owner-binding acceptance or the complete
+Real macOS setup evidence on a private Hub covers the signed-in profile,
+folders, Hub Doc filling including a person mention with email, tab reading
+and a real comment. The profile name matched the listed README person mention.
+These checks do not establish live owner-binding acceptance or the complete
 comment-to-reply journey. Sheets writes, the full Drive comment output, live
 error cases and sign-in reuse across every command are outside that evidence.

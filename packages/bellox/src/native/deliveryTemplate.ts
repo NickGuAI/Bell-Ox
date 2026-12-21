@@ -56,7 +56,7 @@ export function projectPageRequests(projectId: string, title: string, tabId: str
   // Lists remove leading tabs. Work backwards after all styles/links so their
   // original UTF-16 ranges remain valid, including non-ASCII project names.
   for (const list of lists.reverse()) requests.push({ createParagraphBullets: {
-    range: range(list.start, list.end), bulletPreset: list.numbered ? 'NUMBERED_DIGIT_DIGIT_DIGIT' : 'BULLET_DISC_CIRCLE_SQUARE',
+    range: range(list.start, list.end), bulletPreset: list.numbered ? 'NUMBERED_DECIMAL_NESTED' : 'BULLET_DISC_CIRCLE_SQUARE',
   } });
   return requests;
 }
