@@ -14,7 +14,7 @@ const OUTPUT_LIMIT = 256 * 1024;
 const TIMEOUT_MS = 120_000;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const HASH = /^[a-f0-9]{64}$/;
-type Route = 'happyherd' | 'codex' | 'ssh';
+type Route = 'happyherd' | 'codex' | 'claude' | 'ssh';
 type State = 'reserved' | 'creating' | 'created' | 'queued' | 'ready' | 'delivering' | 'delivered' | 'archiving' | 'archived' | 'accepted';
 interface Worker {
   schemaVersion: 1;
@@ -109,13 +109,13 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     return fail('invalid-worker', 'Cannot safely read the worker record. It has been kept unchanged.');
   }
   if (!object(value) || value.schemaVersion !== 1 || value.projectId !== task.projectId || value.taskId !== task.taskId
-    || (value.via !== undefined && value.via !== 'happyherd' && value.via !== 'codex' && value.via !== 'ssh')
+    || (value.via !== undefined && value.via !== 'happyherd' && value.via !== 'codex' && value.via !== 'claude' && value.via !== 'ssh')
     || typeof value.pmThreadId !== 'string' || !value.pmThreadId.trim() || /[\r\n\0]/.test(value.pmThreadId)
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
     || [value.reservedAt, value.deliveryStartedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
     || (value.candidateSessionId !== undefined && !id(value.candidateSessionId))
-    || !((value.via === 'codex' || value.via === 'ssh')
+    || !((value.via === 'codex' || value.via === 'claude' || value.via === 'ssh')
       ? ['reserved', 'creating', 'ready', 'delivering', 'delivered', 'accepted']
       : ['reserved', 'creating', 'created', 'queued', 'delivering', 'delivered', 'archiving', 'archived']).includes(String(value.state))) {
     return fail('invalid-worker', 'The worker record is invalid or belongs to another task.');
@@ -123,7 +123,8 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
   const worker = value as unknown as Worker;
   const known = !['reserved', 'creating'].includes(worker.state);
   if ((known && (!id(worker.sessionId) || ((worker.via ?? 'happyherd') === 'happyherd' && !id(worker.machineId))))
-    || ((worker.via === 'codex' || worker.via === 'ssh') && (worker.provider !== 'codex' || worker.machineId !== undefined || worker.sessionId === worker.pmThreadId))
+    || ((worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh')
+      && (worker.provider !== (worker.via === 'claude' ? 'claude' : 'codex') || worker.machineId !== undefined || worker.sessionId === worker.pmThreadId))
     || (!known && (worker.sessionId !== undefined || worker.machineId !== undefined))
     || (['ready', 'delivering', 'delivered', 'archiving', 'archived', 'accepted'].includes(worker.state)
       && (typeof worker.resultDigest !== 'string' || !HASH.test(worker.resultDigest)))
@@ -148,11 +149,14 @@ function recoveryContext(task: Task, folder: string, worker: Pick<Worker, 'pmThr
 const lockRecovery = 'Never remove a lock of an active owner. Wait for its command to finish. Only after confirming that no owning bellox worker or PM command, provider turn, or child CLI is still running may an operator remove that exact abandoned lock. Lock age alone is not evidence; no lock is removed automatically.';
 function createRecovery(task: Task, folder: string, worker: Worker) {
   if (worker.via === 'ssh') return `Remote execution is uncertain; do not redispatch. ${recoveryContext(task, folder, worker)} Selected target: ${JSON.stringify(worker.remoteTargetId)}, agent: ${JSON.stringify(worker.remoteTarget?.agentId)}. ${lockRecovery} Reconcile the remote agent's saved request ${JSON.stringify(worker.messageId)} and turn before any new task. A disconnected SSH client does not prove the remote turn stopped. No relay or fallback was attempted.`;
-  if (worker.via === 'codex') return `Codex execution is uncertain; no replacement will be created and no automatic redispatch is allowed. ${recoveryContext(task, folder, worker)} ${lockRecovery} Keep the reservation unchanged. Reconcile the one-shot native Codex thread and saved result manually before using a new task ID. Do not resume the PM or OldBlue as a worker. No fallback was attempted.`;
+  if (worker.via === 'codex' || worker.via === 'claude') {
+    const provider = worker.via === 'claude' ? 'Claude Code' : 'Codex';
+    return `${provider} execution is uncertain; no replacement will be created and no automatic redispatch is allowed. ${recoveryContext(task, folder, worker)} ${lockRecovery} Keep the reservation unchanged. Reconcile the one-shot native ${provider} thread and saved result manually before using a new task ID. Do not resume the PM or OldBlue as a worker. No fallback was attempted.`;
+  }
   return `Creation is uncertain; no replacement will be created. ${recoveryContext(task, folder, worker)} ${lockRecovery} After all creating processes have stopped, locate candidate HappyHerd sessions at the saved PM workspace from the reservation time. Path and time are search hints only: inspect each exact candidate session ID and verify its project/task ownership against this reservation and the same PM. Never archive by path alone. Only after verifying ownership and explicit acceptance, run happyherd session archive VERIFIED_SESSION_ID --json with that exact verified ID, and verify its archive receipt. Keep the reservation unchanged. Use a new task ID only after reconciliation confirms the owned worker was accepted and archived, or conclusively confirms that no worker was created. If uncertain, stop for manual reconciliation.`;
 }
 function deliveryRecovery(task: Task, folder: string, worker: Worker) {
-  if (worker.via === 'codex' || worker.via === 'ssh') return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded'}. ${lockRecovery} Verify receipt with the same PM without resending the result. Keep the reservation unchanged for manual reconciliation; no automatic acceptance or redispatch is authorized.`;
+  if (worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh') return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded'}. ${lockRecovery} Verify receipt with the same PM without resending the result. Keep the reservation unchanged for manual reconciliation; no automatic acceptance or redispatch is authorized.`;
   return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded in this older reservation'}. ${lockRecovery} Verify the saved PM record still names the same thread, then ask that same PM whether it received this task's result using bellox pm send --independent --project ${task.projectId} --json with BellOx home ${JSON.stringify(task.home)} and a receipt-check question on stdin, without resending the result. Verify task ownership of session ${worker.sessionId} with happyherd session inspect ${worker.sessionId} --json and this reservation. Only after the same PM confirms receipt, ownership is verified, and explicit acceptance is given, run happyherd session archive ${worker.sessionId} --json and verify its archive receipt. Keep the reservation unchanged; no automatic resend or acceptance is authorized.`;
 }
 async function busy(task: Task, folder: string, lockPath: string): Promise<never> {
@@ -336,14 +340,17 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
   }));
 }
 
-/** Local API remains unchanged; both routes reuse the same durable task lifecycle. */
+/** Native workers reuse the same durable task lifecycle. */
 export async function startCodexWorker(input: Task & { brief: string }) {
   return startNativeWorker(input, 'codex');
+}
+export async function startClaudeWorker(input: Task & { brief: string }) {
+  return startNativeWorker(input, 'claude');
 }
 export async function startRemoteWorker(input: Task & { brief: string; target: string }) {
   return startNativeWorker(input, 'ssh');
 }
-async function startNativeWorker(input: Task & { brief: string; target?: string }, via: 'codex' | 'ssh') {
+async function startNativeWorker(input: Task & { brief: string; target?: string }, via: 'codex' | 'claude' | 'ssh') {
   if (!textValid(input.brief)) fail('usage', 'Provide a nonempty plain text brief of at most 64 KiB.');
   if (via === 'ssh' && !remoteId(input.target)) fail('usage', 'Explicitly select a configured remote target.');
   return locked(input, (task, folder) => withSessionLock(task.home, task.projectId, async () => {
@@ -359,7 +366,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
     }
     if (!worker) {
       worker = { schemaVersion: 1, via, projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId,
-        path: pm.path, provider: 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
+        path: pm.path, provider: via === 'claude' ? 'claude' : 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
         ...(target ? { remoteTargetId: input.target, remoteTarget: target } : {}) };
       await save(folder, worker);
     }
@@ -372,12 +379,15 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
       worker.state = 'creating';
       await save(folder, worker);
       try {
+        const nativeInput = { cwd: pm.path,
+          prompt: `You are a one-shot, read-only worker for project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}. Return your final result as plain text, at most ${TEXT_LIMIT} bytes. The outer controller saves it; do not write a result file.\n\n${input.brief}` };
         const receipt = target
           ? await runRemoteAgent(target, { schemaVersion: 1, requestId: worker.messageId,
             projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId,
             agent: agentIdentity(target), brief: input.brief }, pm.path)
-          : await (await import('./codex.js')).runCodexTurn({ cwd: pm.path,
-            prompt: `You are a one-shot, read-only worker for project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}. Return your final result as plain text, at most ${TEXT_LIMIT} bytes. The outer controller saves it; do not write a result file.\n\n${input.brief}` });
+          : worker.via === 'claude'
+            ? await (await import('./claude.js')).runClaudeWorker(nativeInput)
+            : await (await import('./codex.js')).runCodexTurn(nativeInput);
         if (id(receipt?.threadId)) { worker.candidateSessionId = receipt.threadId; await save(folder, worker); }
         const currentOldblue = await independentOldBlue(task.home);
         if (!id(receipt?.threadId) || receipt.threadId === pm.threadId || receipt.threadId === oldblue?.threadId
@@ -389,9 +399,12 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
         await save(folder, worker);
       } catch (error) {
         if (error instanceof RemotePreflightError) { worker.state = 'reserved'; await save(folder, worker); throw error; }
-        const unavailable = error instanceof Error && error.message === 'Could not start native Codex.';
-        fail(unavailable ? 'codex-unavailable' : 'create-uncertain',
-          `${unavailable ? 'Could not start the installed Codex command. ' : ''}${createRecovery(task, folder, worker)}`);
+        const provider = worker.via === 'claude' ? 'claude' : 'codex';
+        const unavailable = provider === 'claude'
+          ? error instanceof NativeError && error.code === 'claude-unavailable'
+          : error instanceof Error && error.message === 'Could not start native Codex.';
+        fail(unavailable ? `${provider}-unavailable` : 'create-uncertain',
+          `${unavailable ? `Could not start the installed ${provider === 'claude' ? 'Claude Code' : 'Codex'} command. ` : ''}${createRecovery(task, folder, worker)}`);
       }
     }
     return { projectId: task.projectId, taskId: task.taskId, sessionId: worker.sessionId!, status: worker.state, reused };
@@ -414,6 +427,9 @@ export async function finishHappyHerdWorker(input: FinishInput): Promise<FinishR
 }
 export async function finishCodexWorker(input: FinishInput): Promise<FinishResult> {
   return finishWorker(input, 'codex');
+}
+export async function finishClaudeWorker(input: FinishInput): Promise<FinishResult> {
+  return finishWorker(input, 'claude');
 }
 export async function finishRemoteWorker(input: FinishInput & { target: string }): Promise<FinishResult> {
   if (!remoteId(input.target)) fail('usage', 'Explicitly select the original remote target.');
