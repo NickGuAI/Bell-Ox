@@ -1,11 +1,10 @@
-// Installed product journey. Preparation downloads npm dependencies; from setup
-// onward every Node child inherits the write and loopback-only network guards.
-// Reuses clean-install's guard/isolation and google/testing's process stand-in.
-// Unlike packed-home-check, only the product creates account and machine state.
+// Installed DEFAULT CLI journey, with offline Google/Codex/system-cron boundaries.
+// This is never real-account acceptance or default production behavior.
+// Preparation downloads npm dependencies; every runtime Node child inherits the
+// existing write/network guards. Only the installed product creates BellOx state.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
 import { delimiter, join } from 'node:path';
@@ -20,7 +19,7 @@ const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, 'Run through npm run test:e2e');
 const startedAt = performance.now();
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-e2e-')));
-const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google', 'provider', 'project']
+const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google', 'provider', 'project', 'scheduler']
   .map(name => [name, join(root, name)]));
 for (const directory of Object.values(paths)) mkdirSync(directory);
 const belloxHome = join(paths.home, '.bellox');
@@ -73,6 +72,7 @@ for (const [source, destination] of [
   ['packages/bellox/src/pm/testing/gwscli.mjs', 'pm/testing/gwscli.mjs'],
   ['scripts/e2e-google.mjs', 'e2e-google.mjs'],
   ['scripts/e2e-codex.mjs', 'e2e-codex.mjs'],
+  ['scripts/e2e-native-codex.mjs', 'e2e-native-codex.mjs'],
 ]) {
   mkdirSync(join(paths.bin, destination, '..'), { recursive: true });
   copyFileSync(join(repository, source), join(paths.bin, destination));
@@ -94,7 +94,7 @@ const tab = (tabId, title, content) => ({
 const document = (...tabs) => ({ stdout: { content: { documentId: hubId, tabs } } });
 // Human comments intentionally have no agent label. Only external Google data
 // is supplied here: the harness never seeds a PM, session or watcher record.
-const humanRequest = 'Please calculate 2 + 3. I quote "Example-agent: note" here as a person.';
+const humanRequest = 'Start Project A and calculate 2 + 3 using one worker. I quote "Example-agent: note" here as a person.';
 const deniedRequest = 'Please answer this request from an unlisted visitor.';
 const comment = (id, author, content) => ({
   commentId: `thread-${id}`, anchorId: `anchor-${id}`, status: 'OPEN', replies: [],
@@ -105,14 +105,14 @@ const readme = tab('t.0', 'README', 'Who may trigger agents\n');
 readme.documentTab.body.content.push({ paragraph: { bullet: { listId: 'fixture-list' },
   elements: [{ person: { personProperties: { name: 'Owner', email: owner } } }] } });
 const projects = tab('t.1', 'Projects', 'Projects\n');
-// Projects belongs to OldBlue. Exercise no-manager refusal on a separate tab
-// until the real PM command creates its own tab below.
+// An unassigned tab must never be guessed as a PM destination.
 const unassignedTabId = 't.unassigned';
 const unassigned = tab(unassignedTabId, 'Unassigned', '\n');
-unassigned.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
+unassigned.documentTab.commentAnchors = { 'anchor-unassigned': {} };
+projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {} };
 const hubComments = { stdout: { content: { documentId: hubId,
-  tabs: [readme, projects, tab('t.2', 'Global Rules', '\n'), unassigned],
-  comments: [comment('human', 'Owner', humanRequest), comment('denied', 'Visitor', deniedRequest)],
+  tabs: [readme, projects, tab('t.2', 'Global Rules', 'Global Rules\nFollow the owner scope.\n'), unassigned],
+  comments: [],
 } } };
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
@@ -139,7 +139,8 @@ const env = {
   NODE_OPTIONS: `--require ${JSON.stringify(processTracker)} --require ${JSON.stringify(writeGuard)}`,
   BELLOX_WRITE_ROOTS: JSON.stringify(Object.entries(paths).filter(([key]) => key !== 'home').map(([, value]) => value)),
   BELLOX_WRITE_LOG: writeLog, BELLOX_NETWORK_LOG: networkLog, FAKE_GWSCLI_DIR: paths.google,
-  BELLOX_E2E_PROVIDER: paths.provider,
+  BELLOX_E2E_PROVIDER: paths.provider, BELLOX_E2E_NATIVE: '1',
+  BELLOX_E2E_SCHEDULER: paths.scheduler,
 };
 const children = [];
 const cancellation = new globalThis.AbortController();
@@ -148,7 +149,6 @@ const onTerminate = () => cancellation.abort(new Error('Journey interrupted by S
 process.on('SIGINT', onInterrupt);
 process.on('SIGTERM', onTerminate);
 const journeyDeadline = setTimeout(() => cancellation.abort(new Error('Journey exceeded its 12 minute deadline')), 12 * 60_000);
-let daemonPid;
 const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
 const googleCalls = () => readFileSync(join(paths.google, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
 const validPid = pid => Number.isInteger(pid) && pid > 0;
@@ -224,20 +224,6 @@ async function run(label, executable, args, options = {}) {
   }
 }
 const cli = args => run(`bellox ${args.join(' ')}`, join(paths.prefix, 'bin/bellox'), args);
-async function portIsFree() {
-  const probe = createServer();
-  await new Promise((resolve, reject) => {
-    probe.once('error', reject);
-    probe.listen(3005, '127.0.0.1', resolve);
-  });
-  await new Promise((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
-}
-async function stopSetup(record) {
-  assert.ok(validPid(record.child.pid), 'Setup must have a process ID');
-  signalTarget(-record.child.pid, 'SIGTERM');
-  await until('setup and its server to close', () => record.closed);
-  await until('setup process group to exit', () => !alive(-record.child.pid));
-}
 function registeredTargets() {
   const live = new Set();
   const groups = new Set(children.filter(record => validPid(record.child.pid)).map(record => -record.child.pid));
@@ -258,7 +244,6 @@ function registeredTargets() {
 async function cleanup() {
   const errors = [];
   const known = new Set(children.filter(record => validPid(record.child.pid)).map(record => -record.child.pid));
-  if (validPid(daemonPid)) known.add(daemonPid);
   const reported = new Set();
   const report = error => {
     if (!reported.has(error.message)) { reported.add(error.message); errors.push(error); }
@@ -304,268 +289,196 @@ try {
   assert.deepEqual(readdirSync(paths.home), process.platform === 'darwin' ? ['Library'] : []);
   const installed = join(paths.prefix, 'lib/node_modules/bellox');
   assert.ok(realpathSync(join(paths.prefix, 'bin/bellox')).startsWith(`${installed}/`));
-  assert.ok(existsSync(join(installed, 'vendor/server/dist/standalone.mjs')), 'Installed bundled server is required');
-  env.NODE_OPTIONS += ` --require ${JSON.stringify(networkGuard)}`;
+  // Native setup must work without an account, enrollment or listening service.
+  env.NODE_OPTIONS += ` --require ${JSON.stringify(networkGuard)} --require ${JSON.stringify(join(repository, 'scripts/e2e-scheduler.cjs'))}`;
   env.BELLOX_WRITE_ROOTS = JSON.stringify([belloxHome, paths.tmp, paths.google, paths.provider,
-    paths.project, join(paths.home, '.codex')]);
+    paths.project, paths.scheduler, join(paths.home, '.codex')]);
   assert.equal((await cli(['--version'])).trim(), `bellox version: ${readJson(join(repository, 'packages/bellox/package.json')).version}`);
   assert.ok(!existsSync(belloxHome), 'Version must not initialize a home');
-  // setup currently owns only the default port. Refuse any pre-existing service.
-  await portIsFree();
-  console.log('[e2e] bellox setup (bundled server and account)');
-  const setup = launch('bellox setup', join(paths.prefix, 'bin/bellox'), ['setup']);
-  await until('setup account readiness', () => {
-    assert.ifError(setup.error);
-    assert.equal(setup.closed, false, 'Setup exited before readiness');
-    assert.equal(setup.child.exitCode, null, 'Setup exited before readiness');
-    assert.equal(setup.child.signalCode, null, 'Setup was interrupted');
-    return setup.stdout.includes('Account ready on http://127.0.0.1:3005');
-  }, 90_000).catch(error => {
-    throw new Error(`${error.message}\nSetup output:\n${diagnostics(setup.stdout + '\n' + setup.stderr)}`, { cause: error });
-  });
-  assert.match(setup.stdout, /Starting the bundled local server/);
-  for (const file of ['agent.key', 'access.key', 'account-recovery.json', 'settings.json', 'server-data', 'AGENTS.md']) {
-    assert.ok(existsSync(join(belloxHome, file)), `Setup must create ${file}`);
-  }
-  for (const file of ['agent.key', 'access.key', 'account-recovery.json']) {
-    assert.equal(statSync(join(belloxHome, file)).mode & 0o777, 0o600, `${file} must be private`);
-  }
-  const settings = readJson(join(belloxHome, 'settings.json'));
-  assert.equal(settings.serverUrl, 'http://127.0.0.1:3005');
-  assert.equal(settings.webappUrl, settings.serverUrl);
-  const access = readJson(join(belloxHome, 'access.key'));
-  assert.ok(access.token && access.encryption?.machineKey, 'Setup must enroll this machine');
-  const response = await fetch(`${settings.serverUrl}/health`, { signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(5000)]) });
-  assert.equal(response.status, 200);
-  assert.equal((await response.json()).service, 'happyherd-server');
-  guardsClean();
-
-  const receipt = JSON.parse(await cli(['drive', 'ensure', '--account', owner, '--json']));
-  assert.deepEqual(receipt, { name: 'BellOx', id: 'fixture-folder',
-    link: 'https://drive.google.com/drive/folders/fixture-folder', account: owner, created: true });
+  const noLegacyState = () => {
+    for (const name of ['agent.key', 'access.key', 'account-recovery.json', 'server-data', 'daemon.state.json']) {
+      assert.ok(!existsSync(join(belloxHome, name)), `Default CLI must not create ${name}`);
+    }
+  };
+  const providerCalls = () => existsSync(join(paths.provider, 'calls.jsonl'))
+    ? readFileSync(join(paths.provider, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
+  const turns = () => providerCalls().filter(call => call.method === 'native/turn');
+  const privateFile = file => assert.equal(statSync(file).mode & 0o777, 0o600, `${file} must be private`);
+  const setup = JSON.parse(await cli(['setup', '--json']));
+  assert.equal(setup.type, 'native-setup');
+  assert.equal(setup.account, owner);
+  assert.equal(setup.hub.id, hubId);
+  assert.equal(setup.hub.link, hubLink);
+  assert.equal(setup.folder.folder.id, 'fixture-folder');
+  assert.equal(setup.oldblue.created, true);
+  assert.equal(setup.oldblue.session.role, 'oldblue');
+  assert.equal(setup.oldblue.session.provider, 'codex');
+  assert.equal(setup.pm, null, 'Setup must not fabricate a project before a request');
   assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
-  assert.deepEqual(googleCalls(), [
-    ['people', 'get_user_profile'],
-    ['drive', 'search_files', `--query=title = 'BellOx' and mimeType = '${folderType}' and parentId = 'root' and owner = 'me' and trashed = false`, '--excludeContentSnippets'],
-    ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`],
-  ]);
-  const hubRecord = join(belloxHome, 'google/hub.json');
-  assert.ok(!existsSync(hubRecord), 'The Hub must start absent');
-  assert.deepEqual(JSON.parse(await cli(['hub', 'ensure', '--json'])), {
-    state: 'created', id: hubId, account: owner, link: hubLink,
-  });
-  assert.deepEqual(readJson(hubRecord), { account: owner, id: hubId, filled: true });
-  assert.equal(statSync(hubRecord).mode & 0o777, 0o600, 'The Hub record must be private');
-  const hubCalls = googleCalls().slice(3);
-  assert.deepEqual(hubCalls.map(call => call.slice(0, 2)), [
-    ['people', 'get_user_profile'], ['drive', 'search_files'], ['drive', 'create_file'],
-    ['docs', 'read_doc'], ['people', 'get_user_profile'], ['docs', 'update_doc'],
-    ['docs', 'read_doc'], ['docs', 'update_doc'],
-  ]);
-  assert.deepEqual(hubCalls[1], ['drive', 'search_files',
-    "--query=parentId = 'fixture-folder' and title = 'BellOx Hub' and mimeType = 'application/vnd.google-apps.document' and trashed = false", '--excludeContentSnippets']);
-  assert.deepEqual(hubCalls[2], ['drive', 'create_file', '--title=BellOx Hub', '--parentId=fixture-folder',
-    `--textContent=${readFileSync(join(repository, 'hub/template/1-readme.md'), 'utf8')}`, '--contentMimeType=text/markdown']);
-  for (const index of [3, 6]) assert.deepEqual(hubCalls[index], ['docs', 'read_doc', `--documentId=${hubId}`]);
-  const updates = [5, 7].map(index => {
-    assert.deepEqual(hubCalls[index].slice(0, 3), ['docs', 'update_doc', `--documentId=${hubId}`]);
-    return hubCalls[index].slice(3).map(argument => {
-      assert.ok(argument.startsWith('--requests='));
-      return JSON.parse(argument.slice('--requests='.length));
-    });
-  });
-  assert.deepEqual(updates[0], [
-    { updateDocumentTabProperties: { tabProperties: { tabId: 't.0', title: 'README' }, fields: 'title' } },
-    { addDocumentTab: { tabProperties: { title: 'Projects', index: 1 } } },
-    { addDocumentTab: { tabProperties: { title: 'Global Rules', index: 2 } } },
-    { deleteContentRange: { range: { startIndex: 1, endIndex: 10, tabId: 't.0' } } },
-    { insertPerson: { personProperties: { email: owner, name: 'Owner' }, location: { index: 1, tabId: 't.0' } } },
-  ]);
-  const inserted = updates[1].filter(request => request.insertText).map(request => request.insertText);
-  assert.deepEqual(inserted.map(request => request.location), [{ index: 1, tabId: 't.1' }, { index: 1, tabId: 't.2' }]);
-  assert.match(inserted[0].text, /^Projects\nOne line per Project\./);
-  assert.match(inserted[0].text, /Inbox\nNone\.\nMessage to post\nNone\.$/);
-  assert.match(inserted[1].text, /^Global Rules\nEvery agent follows these rules\./);
-  assert.match(inserted[1].text, /No secret goes into a Doc, a comment, a brief or a log\./);
-  const callsBeforeShow = googleCalls();
-  assert.deepEqual(JSON.parse(await cli(['hub', 'show', '--json'])), {
-    id: hubId, account: owner, link: hubLink, filled: true,
-  });
-  assert.deepEqual(googleCalls(), callsBeforeShow, 'Hub show must use the saved record without contacting Google');
+  assert.deepEqual(readJson(join(belloxHome, 'google/hub.json')), { account: owner, id: hubId, filled: true });
+  for (const name of ['google/drive-folder.json', 'google/hub.json', 'native/oldblue.json']) privateFile(join(belloxHome, name));
+  noLegacyState();
+  const creates = googleCalls().filter(call => call[0] === 'drive' && call[1] === 'create_file');
+  assert.equal(creates.length, 2, 'Setup must create exactly one Drive folder and one Hub');
+  assert.ok(creates[0].includes(`--contentMimeType=${folderType}`));
+  assert.ok(creates[1].includes('--parentId=fixture-folder'));
+  assert.ok(creates[1].includes('--contentMimeType=text/markdown'));
+  const setupUpdates = googleCalls().filter(call => call[0] === 'docs' && call[1] === 'update_doc')
+    .flatMap(call => call.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))));
+  assert.ok(setupUpdates.some(request => request.insertPerson?.personProperties.email === owner));
+  for (const title of ['Projects', 'Global Rules']) {
+    assert.ok(setupUpdates.some(request => request.addDocumentTab?.tabProperties.title === title));
+  }
+  for (const tabId of ['t.1', 't.2']) {
+    assert.ok(setupUpdates.some(request => request.insertText?.location.tabId === tabId && request.insertText.text.trim()));
+  }
+  assert.deepEqual(turns().map(turn => turn.kind), ['initialize']);
 
   const documentFile = join(paths.google, 'document.json');
   writeFileSync(documentFile, JSON.stringify({ ...hubComments.stdout.content, revisionId: '1' }));
-
   assert.deepEqual(JSON.parse(await cli(['access', 'list', '--json'])), {
     authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: hubId, link: hubLink },
   });
-  const readsBeforeWatch = googleCalls().length;
-  assert.ok(!existsSync(join(belloxHome, 'pm')), 'No PM may be fabricated before its creation command exists');
-  assert.doesNotMatch(humanRequest, /^[\w.-]+-agent:/, 'A simulated human must remain unmarked');
-  const noManager = { sent: 0, posted: 0, pending: 0, ignored: [
-    { commentId: 'thread-human', postId: 'post-human', reason: 'no-project-manager' },
-    { commentId: 'thread-denied', postId: 'post-denied', reason: 'author-not-allowed' },
-  ], errors: [] };
-  // --once never installs a schedule. A second poll is a behavior assertion,
-  // not a retry: the first command must succeed with the exact same refusal.
-  for (let pass = 0; pass < 2; pass++) {
-    assert.deepEqual(JSON.parse(await cli(['hub', 'watch', '--once', '--json'])), noManager);
-  }
-  const watched = googleCalls().slice(readsBeforeWatch);
-  assert.ok(watched.some(call => call[0] === 'docs' && call[1] === 'read_doc'
-    && call.includes('--commentsIncluded')), 'The installed watcher must read actual stand-in comments');
-  assert.ok(watched.every(call => (call[0] === 'people' && call[1] === 'get_user_profile')
-    || (call[0] === 'docs' && call[1] === 'read_doc')), 'Refused requests must not write to Google');
-  const watchFolder = join(belloxHome, 'hub/watch');
-  const journals = readdirSync(watchFolder).filter(name => name.endsWith('.json'));
-  assert.equal(journals.length, 1, 'The real watcher must persist one Hub journal');
-  const journal = readJson(join(watchFolder, journals[0]));
-  assert.deepEqual(journal.requests, {}, 'Neither refused comment may queue a session request');
-  assert.deepEqual(journal.places, { 'thread-human': unassignedTabId, 'thread-denied': unassignedTabId });
-  assert.equal(statSync(watchFolder).mode & 0o777, 0o700);
-  assert.equal(statSync(join(watchFolder, journals[0])).mode & 0o777, 0o600);
-  assert.ok(!existsSync(join(belloxHome, 'pm')), 'Watching must not invent a PM');
-  assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'Refused requests must not start a daemon');
+  const cronFile = join(paths.scheduler, 'crontab');
+  const cron = readFileSync(cronFile, 'utf8');
+  const entries = cron.split('\n').filter(line => line.startsWith('* * * * * '));
+  assert.equal(entries.length, 1, 'Setup must install exactly one finite Docs schedule');
+  assert.match(entries[0], /hub watch --once --json/);
+  assert.ok(entries[0].includes(installed), 'The scheduled entry must use the installed package');
+  assert.ok(entries[0].includes(`HOME='${paths.home}'`));
+  assert.ok(entries[0].includes(`BELLOX_HOME_DIR='${belloxHome}'`));
+  const scheduled = JSON.parse(await cli(['hub', 'watch', '--json']));
+  assert.equal(scheduled.reused, true);
+  assert.equal(readFileSync(cronFile, 'utf8'), cron, 'Schedule reuse must preserve every entry');
+  const setupAgain = JSON.parse(await cli(['setup', '--json']));
+  assert.equal(setupAgain.oldblue.created, false);
+  assert.equal(setupAgain.oldblue.session.threadId, setup.oldblue.session.threadId);
+  assert.equal(googleCalls().filter(call => call[0] === 'drive' && call[1] === 'create_file').length, 2);
+  assert.equal(readFileSync(cronFile, 'utf8'), cron);
 
-  await cli(['daemon', 'start']);
-  const stateFile = join(belloxHome, 'daemon.state.json');
-  assert.ok(existsSync(stateFile), 'Successful daemon start must persist state');
-  daemonPid = readJson(stateFile).pid;
-  assert.ok(Number.isInteger(daemonPid) && daemonPid > 0 && alive(daemonPid));
-  const machineId = readJson(join(belloxHome, 'settings.json')).machineId;
-  assert.ok(machineId, 'Daemon must assign a machine ID');
-  await until('the enrolled machine on the real server', async () => {
-    assert.ok(alive(daemonPid), 'Daemon exited before registration');
-    const machines = await fetch(`${settings.serverUrl}/v1/machines`, {
-      headers: { Authorization: `Bearer ${access.token}` }, signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(5000)]),
-    });
-    assert.equal(machines.status, 200, 'Setup credentials must authorize the machine catalog');
-    return (await machines.json()).some(machine => machine.id === machineId);
-  });
-  assert.match(await cli(['daemon', 'status']), /✓ Daemon is running/);
-  const project = JSON.parse(await cli(['project', 'create', '--name', 'Project A', '--json'])).project;
-  assert.equal(project.name, 'Project A');
-  const created = JSON.parse(await cli(['pm', 'create', '--project', project.id,
-    '--path', paths.project, '--provider', 'codex', '--json']));
-  assert.equal(created.type, 'pm-created');
-  assert.equal(created.created, true);
-  const pm = created.projectManager;
-  assert.equal(pm.id, project.id);
-  assert.equal(pm.memoryRoleId, project.id);
-  assert.equal(pm.projectName, project.name);
-  assert.equal(pm.hubAccount, owner);
-  assert.equal(pm.hubDocumentId, hubId);
-  assert.deepEqual(JSON.parse(await cli(['pm', 'list', '--json'])).projectManagers, [pm]);
-  const providerCalls = () => existsSync(join(paths.provider, 'calls.jsonl'))
-    ? readFileSync(join(paths.provider, 'calls.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
-  assert.equal(providerCalls().filter(call => call.method === 'turn/start').length, 0,
-    'PM creation must not send any task');
-  const l1Relative = `commanders/${project.id}/agentcontext/memory/0-observations.jsonl`;
-  const l1 = join(belloxHome, l1Relative);
-  const memoryBefore = readFileSync(l1, 'utf8');
-  const liveDocument = readJson(documentFile);
-  const pmTab = liveDocument.tabs.find(tab => tab.tabProperties.tabId === pm.hubTabId);
-  assert.ok(pmTab, 'The real PM command must create its Hub tab');
-  delete liveDocument.tabs.find(tab => tab.tabProperties.tabId === unassignedTabId).documentTab.commentAnchors;
-  pmTab.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {} };
-  writeFileSync(documentFile, JSON.stringify(liveDocument));
-  const firstPoll = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
-  assert.deepEqual(firstPoll.errors, []);
-  assert.equal(firstPoll.sent, 1);
-  assert.equal(firstPoll.posted + firstPoll.pending, 1);
-  assert.ok(firstPoll.ignored.some(item => item.postId === 'post-denied' && item.reason === 'author-not-allowed'));
-  // Read readiness, not a second send. A pending outbox is completed by the
-  // next explicit poll only after the real session exposes its assistant turn.
-  const inspected = await until('the real PM session answer', async () => {
-    assert.deepEqual(providerCalls().filter(call => call.method === 'context/rejected'), [],
-      'Codex must accept the actually delivered PM context');
-    const receipt = JSON.parse(await cli(['session', 'inspect', pm.sessionId, '--limit', '100', '--json']));
-    assert.equal(receipt.session.id, pm.sessionId);
-    assert.equal(receipt.session.projectId, project.id);
-    assert.equal(receipt.session.metadata.commanderId, project.id);
-    assert.equal(receipt.session.metadata.commanderName, 'Project A PM');
-    assert.equal(receipt.session.metadata.path, paths.project);
-    return JSON.stringify(receipt.messages).includes('2 + 3 = 5.') && receipt;
-  }, 60_000);
-  const userMessages = inspected.messages.filter(message => message.content?.role === 'user');
-  assert.equal(userMessages.length, 1, 'The intended PM session must receive exactly one user task');
-  const decodedRequest = userMessages[0].content.content.text;
-  assert.equal(typeof decodedRequest, 'string');
-  assert.equal(decodedRequest.split('\n\nComment:\n')[1]?.split('\n\n<happyherd-system>')[0], humanRequest,
-    'The decoded user message must preserve the entire unmarked human comment and its interior quote');
-  const requests = Object.values(readJson(join(watchFolder, journals[0])).requests);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].sessionId, pm.sessionId);
-  assert.equal(requests[0].pmId, project.id);
-  assert.equal(requests[0].messageId, userMessages[0].localId);
-  assert.equal(requests[0].seq, userMessages[0].seq);
-  const contexts = providerCalls().filter(call => call.method === 'context/accepted');
-  assert.equal(contexts.length, 1);
-  assert.equal(contexts[0].roleId, project.id);
-  assert.equal(contexts[0].workspace, paths.project);
-  assert.equal(contexts[0].contextPath, join(belloxHome, 'commanders', project.id, 'agentcontext'));
-  assert.equal(providerCalls().find(call => call.method === 'turn/start').threadId, contexts[0].threadId);
-  if (firstPoll.pending) {
-    const completed = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
-    assert.deepEqual(completed.errors, []);
-    assert.equal(completed.sent, 0);
-    assert.equal(completed.posted, 1);
-    assert.equal(completed.pending, 0);
-  }
+  // Exercise the product-generated command, including its installed entry and
+  // clean environment. Add ONLY offline boundary/guard variables to env -i;
+  // this does not claim cron daemon execution or real provider acceptance.
+  const quote = text => "'" + text.replaceAll("'", "'\"'\"'") + "'";
+  const fixtureKeys = ['NODE_OPTIONS', 'BELLOX_WRITE_ROOTS', 'BELLOX_WRITE_LOG', 'BELLOX_NETWORK_LOG',
+    'FAKE_GWSCLI_DIR', 'BELLOX_E2E_PROVIDER', 'BELLOX_E2E_NATIVE', 'BELLOX_E2E_SCHEDULER',
+    'TMPDIR', 'TMP', 'TEMP', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME'];
+  const cronCommand = entries[0].slice('* * * * * '.length);
+  assert.equal(cronCommand.split('/usr/bin/env -i ').length, 2);
+  const guardedCommand = cronCommand.replace('/usr/bin/env -i ',
+    `/usr/bin/env -i ${fixtureKeys.map(key => `${key}=${quote(env[key])}`).join(' ')} `);
+  const watchLog = join(belloxHome, 'native/docs-watch.log');
+  const scheduledPass = async label => {
+    const before = existsSync(watchLog) ? readFileSync(watchLog, 'utf8').length : 0;
+    await run(label, '/bin/sh', ['-c', guardedCommand]);
+    const result = JSON.parse(readFileSync(watchLog, 'utf8').slice(before).trim());
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.pending, 0);
+    noLegacyState();
+    return result;
+  };
+  writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
+  const injectComments = comments => {
+    const doc = readJson(documentFile); doc.comments = comments; writeFileSync(documentFile, JSON.stringify(doc));
+  };
+  const denied = comment('denied', 'Visitor', deniedRequest);
+  const bot = comment('bot', 'Owner', 'Example-agent: bot-only request');
+  const unassignedComment = comment('unassigned', 'Owner', 'This tab has no PM.');
+  injectComments([denied, bot, unassignedComment]);
+  assert.equal((await scheduledPass('Scheduled refusal pass')).processed, 0);
+  const watchFile = join(belloxHome, 'native/docs-watch.json');
+  assert.deepEqual(readJson(watchFile).requests, []);
+  assert.deepEqual(readJson(watchFile).routes, []);
+  assert.equal(turns().length, 1, 'Denied, bot and unassigned posts cannot launch a task');
+  assert.ok(!existsSync(join(belloxHome, 'native/pm-project-a.json')));
+  assert.ok(readJson(documentFile).comments.every(thread => thread.replies.length === 0));
+
+  const human = comment('human', 'Owner', humanRequest);
+  injectComments([human, denied, bot, unassignedComment]);
+  assert.doesNotMatch(humanRequest, /^[\w.-]+-agent:/);
+  const first = await scheduledPass('Scheduled Projects comment creates project and delivers accepted worker answer');
+  assert.equal(first.processed, 1); assert.equal(first.posted, 1);
+  const state = readJson(watchFile);
+  assert.equal(state.routes.length, 1); assert.equal(state.requests.length, 1);
+  const route = state.routes[0], request = state.requests[0];
+  const pmFile = join(belloxHome, 'native/pm-project-a.json');
+  const pm = readJson(pmFile);
+  assert.equal(route.projectId, 'project-a'); assert.equal(route.threadId, pm.threadId);
+  assert.equal(route.path, pm.path); assert.equal(pm.provider, 'codex');
+  assert.equal(pm.path, join(belloxHome, 'native/projects/project-a'));
+  assert.notEqual(pm.threadId, setup.oldblue.session.threadId);
+  assert.equal(request.content, humanRequest, 'The full human comment and interior quote must survive delivery');
+  assert.equal(request.commentId, 'thread-human'); assert.equal(request.postId, 'post-human');
+  assert.equal(request.threadId, pm.threadId); assert.equal(request.workerStarted, true);
+  assert.equal(request.accepted, true); assert.ok(request.posted); assert.equal(request.outcomeRecorded, true);
+  privateFile(pmFile); privateFile(watchFile);
+  assert.equal(statSync(join(belloxHome, 'native')).mode & 0o777, 0o700);
+  const pmTab = readJson(documentFile).tabs.find(tab => tab.tabProperties.tabId === route.tabId);
+  assert.ok(pmTab, 'The product must create its project page');
+  const page = pmTab.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
+    .map(element => element.textRun?.content ?? '').join('');
+  assert.match(page, /^PM: Project A PM\.\nProject: project-a\n/);
+  for (const section of ['Project Level Rules', 'Inbox', 'Workstreams', 'Completed']) assert.ok(page.includes(section));
+  const workerRoot = join(belloxHome, 'native/happyherd-workers');
+  const workers = readdirSync(workerRoot).map(name => join(workerRoot, name, 'worker.json'));
+  assert.equal(workers.length, 1);
+  const worker = readJson(workers[0]); privateFile(workers[0]);
+  assert.equal(worker.via, 'codex'); assert.equal(worker.state, 'accepted');
+  assert.equal(worker.pmThreadId, pm.threadId); assert.equal(worker.taskId, `docs-${request.id}`);
+  assert.notEqual(worker.sessionId, pm.threadId); assert.notEqual(worker.sessionId, setup.oldblue.session.threadId);
+  assert.deepEqual(turns().map(turn => turn.kind), ['initialize', 'plan', 'initialize', 'brief', 'worker', 'review']);
+  assert.equal(turns().find(turn => turn.kind === 'review').threadId, pm.threadId);
   const replies = () => readJson(documentFile).comments.find(thread => thread.commentId === 'thread-human').replies;
   assert.equal(replies().length, 1);
-  assert.equal(replies()[0].author.me, true, 'Follow-up reads must identify the posting account');
-  assert.match(replies()[0].content, /^Project-A-PM-agent: 2 \+ 3 = 5\.\n\n\[bellox-hub:[a-f0-9]{32}:1\]$/,
-    'The actual PM answer must have one canonical leading marker');
-  const repeat = JSON.parse(await cli(['hub', 'watch', '--once', '--json']));
-  assert.deepEqual({ sent: repeat.sent, posted: repeat.posted, pending: repeat.pending, errors: repeat.errors },
-    { sent: 0, posted: 0, pending: 0, errors: [] });
-  assert.ok(repeat.ignored.some(item => item.postId === 'fixture-posted-answer' && item.reason === 'agent-reply'));
-  assert.ok(repeat.ignored.some(item => item.postId === 'post-denied' && item.reason === 'author-not-allowed'));
-  assert.equal(replies().length, 1);
-  assert.equal(providerCalls().filter(call => call.method === 'turn/start').length, 1,
-    'Neither denied authors nor the PM reply nor repeat polls may send another task');
-  assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === 'thread-denied').replies.length, 0);
-  assert.equal(readFileSync(l1, 'utf8'), memoryBefore, 'Watching does not substitute for scheduled observation');
-  const transcriptFile = join(paths.home, '.codex/sessions', `${contexts[0].threadId}.jsonl`);
-  const transcript = readFileSync(transcriptFile, 'utf8').split('\n').filter(Boolean).map(JSON.parse);
-  const recordedTurns = transcript.filter(record => record.type === 'response_item' && record.payload.role === 'assistant');
-  assert.equal(recordedTurns.length, 1, 'Observation must use the single recorded assistant turn');
-  const turnTimestamp = recordedTurns[0].timestamp;
-  assert.equal(typeof turnTimestamp, 'string');
-  // Observe the turn's Eastern date even if the observer starts after midnight.
-  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(new Date(turnTimestamp));
-  await cli(['memory', 'observe', day]);
-  const memoryAfter = readFileSync(l1, 'utf8');
-  assert.notEqual(memoryAfter, memoryBefore);
-  const observation = memoryAfter.trim().split('\n').map(JSON.parse).at(-1);
-  assert.equal(observation.source, `session-observer:codex:${day}`);
-  assert.equal(observation.text, 'Answered the authorized arithmetic request: 2 + 3 = 5.');
-  assert.equal(providerCalls().filter(call => call.method === 'observer/complete').length, 1);
-  const appends = providerCalls().filter(call => call.method === 'observer/append');
-  assert.equal(appends.length, 1);
-  assert.equal(appends[0].roleId, project.id);
-  assert.equal(appends[0].roleFile, join(belloxHome, 'commanders', project.id, 'COMMANDER.md'));
-  assert.equal(appends[0].native, transcriptFile);
-  assert.equal(appends[0].output, l1);
+  assert.equal(replies()[0].author.me, true);
+  assert.ok(replies()[0].content.startsWith('project-a-PM-agent: 2 + 3 = 5.\n'));
+  assert.ok(replies()[0].content.includes(`${hubLink}?tab=${encodeURIComponent(route.tabId)}`));
+  assert.ok(replies()[0].content.endsWith(`[bellox-native:${request.id}]`));
+  assert.equal((await scheduledPass('Repeated schedule does not create another project, worker or reply')).posted, 0);
+  assert.equal(replies().length, 1); assert.equal(turns().length, 6);
+
+  // Setup and every earlier CLI process have exited. A new scheduled process
+  // must route a Projects-thread follow-up to that SAME PM, not back to OldBlue.
+  const doc = readJson(documentFile);
+  doc.comments.find(thread => thread.commentId === 'thread-human').replies.push({ postId: 'post-follow-up',
+    content: 'What was the accepted result?', author: { displayName: 'Owner' }, createTime: new Date(Date.now() + 1000).toISOString() });
+  writeFileSync(documentFile, JSON.stringify(doc));
+  const follow = await scheduledPass('Scheduled original-thread follow-up resumes the accepting PM');
+  assert.equal(follow.posted, 1); assert.equal(follow.processed, 1);
+  const followed = readJson(watchFile);
+  assert.equal(followed.routes.length, 1); assert.equal(followed.requests.length, 2);
+  assert.ok(followed.requests.every(item => item.threadId === pm.threadId && item.accepted && item.posted));
+  assert.equal(turns().at(-1).kind, 'follow-up'); assert.equal(turns().at(-1).threadId, pm.threadId);
+  assert.equal(readdirSync(workerRoot).length, 1, 'A direct follow-up must not create another worker');
+  assert.equal(replies().length, 3);
+  assert.match(replies().at(-1).content, /^project-a-PM-agent: The accepted result was 2 \+ 3 = 5\./);
+  const finalPass = await scheduledPass('Repeated follow-up pass ignores both agent answers');
+  assert.equal(finalPass.processed, 0); assert.equal(finalPass.posted, 0);
+  assert.equal(turns().length, 7); assert.equal(replies().length, 3);
+  for (const id of ['thread-denied', 'thread-bot', 'thread-unassigned']) {
+    assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === id).replies.length, 0);
+  }
+  // Native memory is captured by the actual product; the provider does not
+  // fabricate an observer append or write any product-owned state.
+  const roleFolders = readdirSync(join(belloxHome, 'commanders'));
+  assert.equal(roleFolders.length, 2);
+  const pmRole = roleFolders.find(name => name !== 'oldblue');
+  const l1Relative = `commanders/${pmRole}/agentcontext/memory/0-observations.jsonl`;
+  const memory = readFileSync(join(belloxHome, l1Relative), 'utf8');
+  assert.ok(memory.trim(), 'Accepted native outcomes must have durable role memory');
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const backup = JSON.parse(await cli(['backup', 'now', '--json']));
-  assert.equal(backup.queued, true);
-  assert.equal(backup.uploaded, false);
+  assert.equal(backup.queued, true); assert.equal(backup.uploaded, false);
   const queued = readJson(join(belloxHome, 'backup/queue', `${backup.snapshotId}.json`));
   assert.equal(queued.account, owner);
   const snapshot = JSON.parse(gunzipSync(Buffer.from(queued.archive, 'base64')).toString('utf8'));
   const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === l1Relative);
-  assert.ok(memoryIndex >= 0, 'The durable backup must include the changed role memory');
-  assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memoryAfter);
+  assert.ok(memoryIndex >= 0);
+  assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memory);
+  assert.ok(snapshot.manifest.files.every(file => !file.path.startsWith('native/') && !file.path.startsWith('.codex/')),
+    'Provider transcripts and delivery requests must not enter curated-memory backups');
   assert.ok(JSON.parse(await cli(['backup', 'status', '--json'])).pending >= 1);
-  await cli(['pm', 'remove', project.id, '--json']);
-  await cli(['daemon', 'stop']);
-  await until('daemon exit', () => !alive(daemonPid));
-  await stopSetup(setup);
-  await portIsFree();
-  guardsClean();
-  assert.deepEqual(readdirSync(paths.home).sort(), process.platform === 'darwin' ? ['.bellox', '.codex', 'Library'] : ['.bellox', '.codex']);
+  guardsClean(); noLegacyState();
   assert.deepEqual(readdirSync(paths.work), [], 'CLI must not write into the working directory');
 } catch (error) {
   failure = error;
@@ -581,8 +494,7 @@ try {
   clearTimeout(journeyDeadline);
 }
 const cleanupErrors = await cleanup();
-// Daemon stop intentionally leaves provider sessions alive. Close all owned
-// fixture processes first, then require the same zero-process postcondition.
+// Require zero remaining owned processes, including detached provider children.
 try {
   await until('every registered child to exit', () => registeredTargets().every(pid => !alive(pid)), 10_000, null);
 } catch (error) { cleanupErrors.push(error); }
@@ -597,4 +509,4 @@ if (failure || cleanupErrors.length) {
   console.error(`[e2e] Failed after ${((performance.now() - startedAt) / 1000).toFixed(1)}s; ${cleanupErrors.length ? 'cleanup errors; fixture retained at ' + root : 'all children stopped and fixture removed'}.`);
   throw new AggregateError([...(failure ? [failure] : []), ...cleanupErrors], 'Installed journey failed');
 }
-console.log(`[e2e] Passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: packed install → setup/server/account → Drive/Hub/access → watch refusal → daemon → project/PM create → unmarked human comment with interior agent quote → one intended-PM answer and same-thread canonical reply → denied author/repeat-poll refusal → explicit memory observe CLI → explicit backup CLI/durable memory snapshot → cleanup; all children stopped.`);
+console.log(`[e2e] Offline coverage passed in ${((performance.now() - startedAt) / 1000).toFixed(1)}s: installed default CLI → finite setup → captured cron command → owner-only Docs project creation → one worker → same PM acceptance → original-thread answer and follow-up → duplicate refusal → memory backup → cleanup. Google, Codex and OS scheduling were fixtures; this is not real-account acceptance.`);

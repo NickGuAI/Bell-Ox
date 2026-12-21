@@ -39,7 +39,9 @@ function requirePmContext(instructions, cwd) {
   ]) assert.ok(selected.includes(instruction), `Delivered PM context lacks: ${instruction}`);
   return { roleId, contextPath, workspace: cwd };
 }
-if (args.includes('--version')) {
+if (process.env.BELLOX_E2E_NATIVE === '1') {
+  await import('./e2e-native-codex.mjs');
+} else if (args.includes('--version')) {
   console.log('codex-cli 0.153.0');
 } else if (args[0] === 'exec') {
   let prompt = '';
