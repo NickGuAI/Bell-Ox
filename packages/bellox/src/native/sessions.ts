@@ -1,6 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NativeError, readSession, validateProjectId, withSessionLock, workspace, writeSession, type NativeSession } from './store.js';
+import { registerCodexDesktop, type DesktopRegistrar } from './desktop.js';
+import { COWORK_DESKTOP_SUPPORT } from './cowork.js';
 
 export type TurnRunner = (input: { cwd: string; prompt: string; threadId?: string }) => Promise<{ threadId: string; text: string }>;
 
@@ -37,23 +39,27 @@ async function create(home: string, path: string, run: TurnRunner, projectId?: s
   return session;
 }
 
-async function ensureOldBlue(home: string, run: TurnRunner) {
+async function ensureOldBlue(home: string, run: TurnRunner, desktop?: DesktopRegistrar) {
   return withSessionLock(home, undefined, async () => {
     const saved = await readSession(home);
     if (saved) {
       if (await workspace(saved.path) !== saved.path) throw new NativeError('workspace-mismatch', 'The OldBlue workspace now resolves to a different directory.');
-      return { session: saved, created: false };
+      return { session: saved, created: false, desktop: await desktop?.(saved) };
     }
     const path = join(home, 'native', 'oldblue-workspace');
     await mkdir(path, { recursive: true, mode: 0o700 });
-    return { session: await create(home, await workspace(path), run), created: true };
+    const session = await create(home, await workspace(path), run);
+    return { session, created: true, desktop: await desktop?.(session) };
   });
 }
 
-export async function setupIndependent(input: { home: string; projectId?: string; path?: string }, run: TurnRunner = nativeTurn) {
+export async function setupIndependent(input: { home: string; projectId?: string; path?: string }, run: TurnRunner = nativeTurn,
+  // Preserve custom runner callers: they must supply their own metadata adapter,
+  // never accidentally connect a synthetic thread to a real provider profile.
+  desktop: DesktopRegistrar | undefined = run === nativeTurn ? registerCodexDesktop : undefined) {
   if (input.projectId === undefined) {
     if (input.path !== undefined) throw new NativeError('usage', '--path requires --project.');
-    return { oldblue: await ensureOldBlue(input.home, run), pm: null };
+    return { oldblue: await ensureOldBlue(input.home, run, desktop), pm: null, cowork: COWORK_DESKTOP_SUPPORT };
   }
   validateProjectId(input.projectId);
   if (!input.path) throw new NativeError('usage', '--project requires --path ABSOLUTE_PATH.');
@@ -62,10 +68,10 @@ export async function setupIndependent(input: { home: string; projectId?: string
   return withSessionLock(input.home, projectId, async () => {
     const saved = await readSession(input.home, projectId);
     if (saved && saved.path !== path) throw new NativeError('workspace-mismatch', 'This project already has a PM in a different workspace. Use its saved workspace.');
-    const oldblue = await ensureOldBlue(input.home, run);
+    const oldblue = await ensureOldBlue(input.home, run, desktop);
     const pm = saved ?? await create(input.home, path, run, projectId, oldblue.session.threadId);
     if (pm.threadId === oldblue.session.threadId) throw new NativeError('thread-mismatch', 'OldBlue and the PM must have distinct native threads.');
-    return { oldblue, pm: { session: pm, created: !saved } };
+    return { oldblue, pm: { session: pm, created: !saved, desktop: await desktop?.(pm) }, cowork: COWORK_DESKTOP_SUPPORT };
   });
 }
 
