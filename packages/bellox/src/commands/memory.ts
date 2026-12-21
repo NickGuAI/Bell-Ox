@@ -9,17 +9,21 @@
 import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
-import { agentContextRoot } from '@/agentContext/commanderContext';
-import { findExecutable, MemoryJobError, packageRoot, planMemoryJob, refuseUnsupportedPlatform, runMemoryJob, type MemoryJob } from '@/memory/jobs';
-import { listRoleMemory, MEMORY_LOAD_LIMIT_BYTES, readRoleMemory, type RoleMemorySummary } from '@/memory/roles';
+import { belloxHome } from '../artifacts/record.js';
+import { findExecutable, MemoryJobError, packageRoot, planMemoryJob, refuseUnsupportedPlatform, runMemoryJob, type MemoryJob } from '../memory/jobs.js';
+import { listRoleMemory, MEMORY_LOAD_LIMIT_BYTES, readRoleMemory, type RoleMemorySummary } from '../memory/roles.js';
+import { readNativeRole } from '../native/roleCommands.js';
+import { nativeMemoryRoleId } from '../native/roleMemory.js';
 
 export const MEMORY_USAGE = `bellox memory: what OldBlue and each project manager remember
 
 Usage:
   bellox memory list [--json]
       Each role's memory files and their sizes.
-  bellox memory show <oldblue|project-id> [--json]
+  bellox memory show <oldblue|project-id|memory-role-id> [--json] [--legacy]
       One role's working memory (L2) and long-term memory (L3).
+      Native project IDs resolve to their own saved memory role. --legacy
+      reads the literal legacy role ID when both kinds share a project ID.
   bellox memory observe [DATE | --since DATE --until DATE]
       Add the evidence of the previous day's sessions to each role's
       observations (L1). A daily schedule runs it.
@@ -92,7 +96,7 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
     })();
   // The reflector reads its roster through this same installation's command.
   const ownCommand = findExecutable(join(packageRoot(), 'bin', 'bellox.mjs'), process.env) ?? undefined;
-  const plan = planMemoryJob(job, input, { belloxHome: agentContextRoot(), belloxCommand: ownCommand, platform });
+  const plan = planMemoryJob(job, input, { belloxHome: belloxHome(), belloxCommand: ownCommand, platform });
   return runMemoryJob(plan);
 }
 
@@ -106,16 +110,19 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
   if (action === 'list') {
     const { values, positionals } = parse(rest, { json: { type: 'boolean' } });
     noMorePositionals(positionals, 0);
-    const roles = await listRoleMemory(agentContextRoot());
+    const roles = await listRoleMemory(belloxHome());
     console.log(values.json ? JSON.stringify({ roles }, null, 2) : listText(roles));
     return 0;
   }
   if (action === 'show') {
-    const { values, positionals } = parse(rest, { json: { type: 'boolean' } });
+    const { values, positionals } = parse(rest, { json: { type: 'boolean' }, legacy: { type: 'boolean' } });
     noMorePositionals(positionals, 1);
     const id = positionals[0];
     if (id === undefined) throw new MemoryJobError('bad-arguments', 'Name the role: `bellox memory show oldblue`, or a Project ID.');
-    const memory = await readRoleMemory(agentContextRoot(), id);
+    const home = belloxHome();
+    const native = values.legacy ? undefined : await readNativeRole(home, id === 'oldblue' ? undefined : id);
+    const roleId = native ? nativeMemoryRoleId(native.role === 'pm' ? native.projectId! : undefined) : id;
+    const memory = await readRoleMemory(home, roleId);
     if (values.json) {
       console.log(JSON.stringify(memory, null, 2));
     } else {
