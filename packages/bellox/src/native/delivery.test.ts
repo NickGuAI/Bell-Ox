@@ -219,7 +219,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect((await state()).requests[1]).toMatchObject({ provider, threadId: route.threadId });
   });
 
-  it.each(['RESOURCE_LIMIT_EXCEEDED', 'busy'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
+  it.each(['RESOURCE_LIMIT_EXCEEDED', 'busy', 'session-interrupted'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
     const route = await createProject();
     addThread('task', route.tabId, 'Explain the next step');
     if (code === 'RESOURCE_LIMIT_EXCEEDED') vi.mocked(sampleNativeResources).mockResolvedValueOnce(resourceReading(95));
@@ -515,11 +515,16 @@ describe('native Docs delivery with native session records and injected turns', 
     document.tabs.push({ tabProperties: { tabId: 'foreign', title: 'Sample (sample)' }, documentTab: { body: { content: [] } } });
     addThread('create', 'projects', 'Start Sample');
     const count = calls.length;
-    // Unbound existing pages now fail at Hub recovery, before ensureTab can
-    // create a PM or issue a write. Assert that earlier, stricter boundary.
-    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [{ code: 'hub-recovery-required' }] });
-    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [{ code: 'hub-recovery-required' }] });
-    expect(calls).toHaveLength(count);
+    // OldBlue may classify the new comment, but the existing project identity
+    // stays reserved. A later pass reuses that plan without creating a PM.
+    const expected = { posted: 0, pending: 1, errors: [
+      { requestId: 'tab:foreign', code: 'hub-recovery-required' }, { code: 'hub-recovery-required' },
+    ] };
+    expect(await deliver()).toMatchObject(expected);
+    expect(await deliver()).toMatchObject(expected);
+    expect(calls).toHaveLength(count + 1);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
+    expect((await state()).routes).toEqual([]);
     expect(vi.mocked(google.call).mock.calls.filter(c => ['update_doc', 'add_comment_reply'].includes(c[1]))).toHaveLength(0);
     expect(document.tabs).toHaveLength(2);
     expect(document.tabs[1].documentTab.body.content).toEqual([]);
@@ -593,7 +598,8 @@ describe('failure recovery and trusted local project attachment', () => {
     addThread('task', 'projects', 'Start Sample');
     vi.mocked(runCodexTurn).mockRejectedValueOnce(new Error('private failure'));
     failReply = true; hideReply = hidden;
-    await deliver();
+    const first = await deliver();
+    expect(first.errors.some(error => error.message?.includes('add a new human reply'))).toBe(true);
     const count = calls.length;
     failReply = false; hideReply = false;
     await deliver(); await deliver();
@@ -630,8 +636,11 @@ describe('failure recovery and trusted local project attachment', () => {
     const count = calls.length;
     expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'delivery-uncertain' }] });
     expect(calls).toHaveLength(count);
+    expect(thread.replies[0].content).toContain('bellox setup --independent --project sample --path ABSOLUTE_PATH');
+    expect(thread.replies[0].content).toContain('Only after confirming that no PM was created');
     thread.replies.push(post('retry', 'Try Sample again'));
     expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'delivery-uncertain' }] });
+    expect(thread.replies.at(-1).content).toContain('bellox setup --independent --project sample --path ABSOLUTE_PATH');
     expect((await state()).routes).toHaveLength(0);
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
   });
@@ -760,6 +769,27 @@ describe('watched role memory and normalized reply receipts', () => {
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'reply-unconfirmed' }] });
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'delivery-uncertain' }] });
     expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
+  });
+
+  it('reports recovery for a lost name-only reply without treating its display name as account proof', async () => {
+    addThread('lost-name-only', 'projects', 'Start Sample');
+    const original = google.call;
+    google.call = vi.fn<Gwscli['call']>(async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'add_comment_reply') {
+        const reply = document.comments[0].replies.at(-1);
+        delete reply.author; reply.authorName = 'Owner';
+        throw new Error('Synthetic lost write receipt');
+      }
+      return result;
+    });
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, recovery: { message: expect.stringContaining('add a new human reply') } });
+    const turns = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'delivery-uncertain' }],
+      recovery: { message: expect.stringContaining('will not be sent again') } });
+    expect(calls).toHaveLength(turns);
+    expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
+    expect((await state()).requests[0].posted).toBeUndefined();
   });
 
   it.each(['OldBlue: What is next?', 'X PM: Can you explain?'])('dispatches an ordinary human question: %s', async content => {

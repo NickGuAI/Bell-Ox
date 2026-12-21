@@ -44,21 +44,21 @@ afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 
 describe('Hub recovery trusts only saved local execution identity', () => {
   it('leaves a first-time Hub ready for intake', async () => {
-    expect(await recoverHubRoutes(home, state(), { tabs: [projectsTab()] }, 'projects')).toEqual([]);
+    expect(await recoverHubRoutes(home, state(), { tabs: [projectsTab()] }, 'projects')).toEqual({ routes: [], holds: [] });
   });
   it('recovers the tab only with the original Hub context and matching local PM', async () => {
     const saved = state(), pm = await pmRecord(); origin(saved, pm);
     const tab = project();
     tab.documentTab.provider = 'codex'; tab.documentTab.threadId = 'remote-instruction'; tab.documentTab.path = '/remote';
-    expect(await recoverHubRoutes(home, saved, { tabs: [projectsTab(), tab] }, 'projects')).toEqual([
+    expect(await recoverHubRoutes(home, saved, { tabs: [projectsTab(), tab] }, 'projects')).toEqual({ routes: [
       { projectId: 'sample', title: 'Sample', tabId: 'sample-tab', provider: 'claude', threadId: 'local-pm', path: home },
-    ]);
+    ], holds: [] });
     expect(saved.routes).toEqual([]);
   });
   it('refuses a saved PM alone without matching Hub context', async () => {
     await pmRecord();
-    await expect(recoverHubRoutes(home, state(), { tabs: [projectsTab(), project()] }, 'projects'))
-      .rejects.toMatchObject({ code: 'hub-recovery-required' });
+    expect(await recoverHubRoutes(home, state(), { tabs: [projectsTab(), project()] }, 'projects'))
+      .toMatchObject({ routes: [], holds: [{ tabId: 'sample-tab', projectIds: ['sample'], message: expect.stringContaining('no trusted local Hub context') }] });
   });
   it.each(['missing-pm', 'changed-provider', 'changed-path', 'changed-thread', 'wrong-hub', 'duplicate-page', 'changed-id'])
     ('fails closed on %s and preserves held requests', async reason => {
@@ -72,11 +72,24 @@ describe('Hub recovery trusts only saved local execution identity', () => {
       if (reason === 'wrong-hub') saved.hubId = 'other-hub';
       if (reason === 'changed-id') tab.tabProperties.title = 'Sample (other)';
       const before = structuredClone(saved);
-      await expect(recoverHubRoutes(home, saved, { tabs: [projectsTab(), tab,
-        ...(reason === 'duplicate-page' ? [project()] : [])] }, 'projects'))
-        .rejects.toMatchObject({ code: 'hub-recovery-required' });
+      const result = await recoverHubRoutes(home, saved, { tabs: [projectsTab(), tab,
+        ...(reason === 'duplicate-page' ? [project()] : [])] }, 'projects');
+      expect(result.routes).toEqual([]);
+      expect(result.holds.length).toBeGreaterThan(0);
+      for (const hold of result.holds) {
+        expect(hold.projectIds).toContain('sample');
+        expect(hold.message).toContain('Restore');
+      }
       expect(saved).toEqual(before);
     });
+  it('recovers a trusted route alongside unrelated notes and an untrusted old project', async () => {
+    const saved = state(), pm = await pmRecord(); origin(saved, pm);
+    const result = await recoverHubRoutes(home, saved, { tabs: [projectsTab(), project(),
+      textTab('notes', 'Notes', 'Personal notes'), textTab('old', 'Old (old)', projectPage('old', 'Old'))] }, 'projects');
+    expect(result.routes).toMatchObject([{ projectId: 'sample', threadId: pm.threadId }]);
+    expect(result.holds.map(hold => hold.tabId)).toEqual(['notes', 'old']);
+    expect(result.holds[1]!.projectIds).toEqual(['old']);
+  });
 });
 
 describe('historical replies are no-replay evidence only', () => {

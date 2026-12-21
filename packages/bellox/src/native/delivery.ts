@@ -39,8 +39,12 @@ function parse<T>(schema: z.ZodType<T>, text: string): T {
 const failurePhase = (request: DeliveryRequest) => /^failure-(?:ready|reply|posted):(.+)$/.exec(request.pending ?? '')?.[1];
 const replyAttempted = (request: DeliveryRequest) => request.pending === 'reply' || request.pending?.startsWith('failure-reply:');
 const attemptFinished = (request: DeliveryRequest) => !!request.posted || !!failurePhase(request) || replyAttempted(request);
-function failureReply(code: string): string {
+const uncertainReplyMessage = 'The reply write is unconfirmed and will not be sent again. Check the original thread; if the reply is absent, add a new human reply to request a new attempt. The original provider turn and reply remain reserved.';
+function failureReply(code: string, reservedProjectId?: string): string {
   const next = 'Add a new reply in this thread to retry; this request will not run again automatically.';
+  if (reservedProjectId) {
+    return `Project PM creation could not be confirmed. First reconcile the original PM and restore its saved record if it exists. Only after confirming that no PM was created, run bellox setup --independent --project ${reservedProjectId} --path ABSOLUTE_PATH with your selected workspace. Then add a new Projects comment naming ${reservedProjectId}. The reserved create will not run again automatically.`;
+  }
   if (code === 'not-accepted') return `The PM did not accept this answer or worker result. No completion is claimed. ${next}`;
   if (code === 'invalid-decision' || code === 'private-output' || code === 'reply-too-long') {
     return `The agent could not provide a valid, safe answer. No completion is claimed. ${next}`;
@@ -97,7 +101,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const hubId = hub.id;
     const state = await store.read(hub.id, hub.account);
     const save = () => store.save(state);
-    const report = { processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] as { requestId: string; code: string }[] };
+    const report = { processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] as { requestId: string; code: string; message?: string }[] };
     async function recordOutcome(request: DeliveryRequest) {
       if (!request.projectId || !request.posted || request.outcomeRecorded || failurePhase(request)) return;
       try {
@@ -150,78 +154,78 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const threads = array(document.comments);
     const oldblue = await readSession(home);
     if (!oldblue) return safe('setup-required', 'Initialize native OldBlue with BellOx setup before watching.');
-    if (state.routes.some(route => route.tabId === projectsId)) return safe('ambiguous-route', 'A project route claims the shared Projects tab.');
     const { recoverHubRoutes, historicalReply, missingHubRoute, hasLocalThread } = await import('./hubRecovery.js');
     let recovery: { code: string; message: string } | undefined;
-    try {
-      const recovered = await recoverHubRoutes(home, state, document, projectsId);
-      for (const route of recovered) {
-        const existing = state.routes.find(candidate => candidate.projectId === route.projectId);
-        if (existing) { Object.assign(existing, route); delete existing.tabCreating; }
-        else state.routes.push(route);
-      }
-      if (recovered.length) await save();
-      for (const thread of threads) {
-        if (!openThread(thread)) continue;
-        const tabId = locations.get(string(thread.anchorId));
-        if (!tabId) continue; // Never guess detached or ambiguous anchors.
-        const route = state.routes.find(r => r.tabId === tabId);
-        const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
-        if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
-        // Snapshot before intake: dedup receipts created below must not make
-        // later posts in the same unknown thread eligible for dispatch.
-        const knownThread = hasLocalThread(state, string(thread.commentId));
-        for (const post of posts(thread)) {
-          if (!allowedPost(post, access.value.authors) || agentPost(post) || !string(post.content).trim()) {
-            report.ignored++; continue;
-          }
-          if (!string(thread.commentId) || Buffer.byteLength(string(post.content)) > 32000) continue;
-          if (state.requests.some(r => r.commentId === thread.commentId && r.postId === postId(post))) continue;
-          const previous = state.requests.find(r => r.commentId === thread.commentId && r.targetProjectId);
-          const destination = route ?? (previous && state.routes.find(r => r.projectId === previous.targetProjectId));
-          let answeredBy: string | undefined;
-          let held: NativeError | undefined;
-          if (!knownThread) {
-            try {
-              const history = historicalReply(thread, post, hub.account);
-              answeredBy = history.answeredBy;
-              if (!answeredBy && ((tabId !== projectsId && !route)
-                || (history.history && !destination))) missingHubRoute();
-            } catch (error) {
-              if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
-              held = error;
-            }
-          }
-          // A Projects follow-up inherits the completed request's PM identity,
-          // never a replacement PM that happens to reuse its project ID.
-          const binding = previous && destination?.projectId === previous.targetProjectId ? previous : destination ?? oldblue;
-          const request: DeliveryRequest = { id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
-            tabId, anchorId: string(thread.anchorId), author: authorBinding(post), content: string(post.content),
-            threadId: binding.threadId, provider: providerOf(binding), path: binding.path,
-            ...(answeredBy ? { posted: answeredBy, outcomeRecorded: true } : {}),
-            ...(held ? { pending: 'hub-recovery-required' } : {}),
-            ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) };
-          state.requests.push(request);
-          if (answeredBy || held) report.ignored++;
-          await save();
-          // Report each held post once. Its durable receipt prevents retries,
-          // while unrelated threads still reach the dispatch loop below.
-          if (held) {
-            report.errors.push({ requestId: request.id, code: held.code });
-            recovery ??= { code: held.code, message: held.message };
+    const recovered = await recoverHubRoutes(home, state, document, projectsId);
+    const blockedProjects = new Set(recovered.holds.flatMap(hold => hold.projectIds));
+    for (const hold of recovered.holds) {
+      report.errors.push({ requestId: `tab:${hold.tabId}`, code: 'hub-recovery-required', message: hold.message });
+      recovery ??= { code: 'hub-recovery-required', message: hold.message };
+    }
+    for (const route of recovered.routes) {
+      const existing = state.routes.find(candidate => candidate.projectId === route.projectId);
+      if (existing) { Object.assign(existing, route); delete existing.tabCreating; }
+      else state.routes.push(route);
+    }
+    if (recovered.routes.length) await save();
+    for (const thread of threads) {
+      if (!openThread(thread)) continue;
+      const tabId = locations.get(string(thread.anchorId));
+      if (!tabId) continue; // Never guess detached or ambiguous anchors.
+      const route = state.routes.find(r => r.tabId === tabId);
+      const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
+      if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
+      // Snapshot before intake: dedup receipts created below must not make
+      // later posts in the same unknown thread eligible for dispatch.
+      const knownThread = hasLocalThread(state, string(thread.commentId));
+      for (const post of posts(thread)) {
+        if (!allowedPost(post, access.value.authors) || agentPost(post) || !string(post.content).trim()) {
+          report.ignored++; continue;
+        }
+        if (!string(thread.commentId) || Buffer.byteLength(string(post.content)) > 32000) continue;
+        if (state.requests.some(r => r.commentId === thread.commentId && r.postId === postId(post))) continue;
+        const previous = state.requests.find(r => r.commentId === thread.commentId && r.targetProjectId);
+        const destination = route ?? (previous && state.routes.find(r => r.projectId === previous.targetProjectId));
+        let answeredBy: string | undefined;
+        let held: NativeError | undefined;
+        if (!knownThread) {
+          try {
+            const history = historicalReply(thread, post, hub.account);
+            answeredBy = history.answeredBy;
+            if (!answeredBy && ((tabId !== projectsId && !route)
+              || (history.history && !destination))) missingHubRoute();
+          } catch (error) {
+            if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
+            held = error;
           }
         }
+        const tabHold = recovered.holds.find(hold => hold.tabId === tabId
+          || (destination && hold.projectIds.includes(destination.projectId)));
+        if (!answeredBy && tabHold) held = new NativeError('hub-recovery-required', tabHold.message);
+        // A Projects follow-up inherits the completed request's PM identity,
+        // never a replacement PM that happens to reuse its project ID.
+        const binding = previous && destination?.projectId === previous.targetProjectId ? previous : destination ?? oldblue;
+        const request: DeliveryRequest = { id: randomUUID(), commentId: string(thread.commentId), postId: postId(post),
+          tabId, anchorId: string(thread.anchorId), author: authorBinding(post), content: string(post.content),
+          threadId: binding.threadId, provider: providerOf(binding), path: binding.path,
+          ...(answeredBy ? { posted: answeredBy, outcomeRecorded: true } : {}),
+          ...(held ? { pending: 'hub-recovery-required' } : {}),
+          ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) };
+        state.requests.push(request);
+        if (answeredBy || held) report.ignored++;
+        await save();
+        // Report each held post once. Its durable receipt prevents retries,
+        // while unrelated threads still reach the dispatch loop below.
+        if (held) {
+          report.errors.push({ requestId: request.id, code: held.code, message: held.message });
+          recovery ??= { code: held.code, message: held.message };
+        }
       }
-    } catch (error) {
-      if (!(error instanceof NativeError) || error.code !== 'hub-recovery-required') throw error;
-      report.errors.push({ requestId: 'hub-recovery', code: error.code });
-      // Returning the reason preserves it through the CLI's JSON report. No
-      // queued request reaches dispatch while the existing Hub is ambiguous.
-      return { ...report, pending: state.requests.filter(request => !request.posted).length,
-        recovery: { code: error.code, message: error.message } };
     }
     for (const request of state.requests) {
       if (request.posted || request.pending === 'hub-recovery-required') continue;
+      if (recovered.holds.some(hold => hold.tabId === request.tabId)
+        || [request.projectId, request.targetProjectId].some(id => id && blockedProjects.has(id))) continue;
       // Preserve conversation order, including multiple follow-ups first seen in one pass.
       const earlier = state.requests.slice(0, state.requests.indexOf(request)).filter(r => r.commentId === request.commentId);
       if (earlier.some(r => !attemptFinished(r))) continue;
@@ -336,7 +340,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           catch (error) {
             // These failures happen before a session turn is dispatched. A later
             // scheduled pass can retry after the owning session becomes available.
-            if (error instanceof NativeError && ['busy', 'RESOURCE_LIMIT_EXCEEDED'].includes(error.code)) {
+            if (error instanceof NativeError && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(error.code)) {
               delete request.pending; await save();
             }
             throw error;
@@ -370,6 +374,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           const plan = request.plan!;
           if (!publicText(plan.reply) || (plan.action === 'project' && (!publicText(plan.title) || /[\r\n\0]/.test(plan.title)))) return safe('private-output', 'The proposed public content contains private material.');
           if (plan.action === 'project') {
+            const conflict = recovered.holds.find(hold => hold.projectIds.includes(plan.projectId)
+              || hold.title?.trim().toLowerCase() === plan.title.trim().toLowerCase());
+            if (conflict) return safe('hub-recovery-required', conflict.message);
             let route = state.routes.find(r => r.projectId === plan.projectId);
             const registered = route ? undefined : await readSession(home, plan.projectId);
             const sameTitle = state.routes.filter(r => r.title.trim().toLowerCase() === plan.title.trim().toLowerCase());
@@ -472,18 +479,26 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         report.processed++; report.posted++;
       } catch (error) {
         const code = error instanceof NativeError ? error.code : 'operation-failed';
-        report.errors.push({ requestId: request.id, code });
+        const message = replyAttempted(request)
+          ? uncertainReplyMessage
+          : code === 'hub-recovery-required' && error instanceof NativeError ? error.message : undefined;
+        report.errors.push({ requestId: request.id, code, ...(message ? { message } : {}) });
+        if (message) recovery ??= { code, message };
         // Authorization/binding failures never become permission to publish.
         // Project-page controllers retain their own read-before-write recovery.
         const blocked = ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch',
-          'provider-mismatch', 'thread-mismatch', 'busy', 'RESOURCE_LIMIT_EXCEEDED',
+          'provider-mismatch', 'thread-mismatch', 'busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted', 'hub-recovery-required',
           'unsafe-watch-state', 'unsafe-path', 'invalid-record'];
         if (!revalidate || blocked.includes(code) || replyAttempted(request) || failurePhase(request)
           || request.pending === 'project-tab') continue;
         try {
           await revalidate();
           const phase = request.pending ?? (request.projectId ? 'pm-decision' : 'oldblue-decision');
-          request.reply = failureReply(code);
+          const plan = request.plan;
+          const reserved = (code === 'delivery-uncertain' || phase === 'project-create') && plan?.action === 'project' && state.requests.find(other => other.plan?.action === 'project'
+            && (other.pending === 'project-create' || failurePhase(other) === 'project-create')
+            && (other.plan.projectId === plan.projectId || other.plan.title.trim().toLowerCase() === plan.title.trim().toLowerCase()));
+          request.reply = failureReply(code, reserved && reserved.plan?.action === 'project' ? reserved.plan.projectId : undefined);
           request.accepted = false;
           request.pending = `failure-ready:${phase}`;
           delete request.replyPostId;
@@ -491,7 +506,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           await publishReply();
           report.processed++; report.posted++;
         } catch (noticeError) {
-          report.errors.push({ requestId: request.id, code: noticeError instanceof NativeError ? noticeError.code : 'operation-failed' });
+          const code = noticeError instanceof NativeError ? noticeError.code : 'operation-failed';
+          report.errors.push({ requestId: request.id, code, ...(replyAttempted(request) ? { message: uncertainReplyMessage } : {}) });
+          if (replyAttempted(request)) recovery ??= { code, message: uncertainReplyMessage };
         }
       }
     }

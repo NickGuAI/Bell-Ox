@@ -11,6 +11,11 @@ import { projectPage } from './deliveryTemplate.js';
 import { projectThreadLink } from './deliveryPage.js';
 import type { NativeSession } from './store.js';
 
+vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn(async () => ({
+  status: 'ok', sampledAt: '2026-01-01T00:00:00Z', cpu: { busyPercent: 10, sampleWindowMs: 250 },
+  memory: { usedBytes: 20, totalBytes: 100 },
+})) }));
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Raw = Record<string, any>;
 let home: string, doc: Raw, google: Gwscli;
@@ -139,13 +144,54 @@ describe('default CLI delivery intake recovery', () => {
     await withDeliveryStore(home, async store => {
       const state = await store.read('hub', 'owner@example.test');
       state.requests.push({ id: '22222222-2222-4222-8222-222222222222', commentId: 'held', postId: thread.headPost.postId,
-        tabId: 'projects', content: thread.headPost.content, threadId: 'saved-oldblue', path: home, pending: 'oldblue-plan' });
+        tabId: 'projects', content: thread.headPost.content, projectId: 'sample', threadId: 'saved-pm', path: home, pending: 'pm-brief' });
       await store.save(state);
     });
     const before = await saved();
     expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [{ code: 'hub-recovery-required' }] });
     expect(await saved()).toEqual(before);
     expect(run).not.toHaveBeenCalled(); expect(start).not.toHaveBeenCalled();
+  });
+  it('continues fresh Projects work with notes, child tabs and an old project in a reused Hub', async () => {
+    const notes: Raw = textTab('notes', 'Notes', 'Keep these notes.');
+    notes.childTabs = [textTab('child', 'More notes', 'Keep these too.')];
+    doc.tabs.push(notes, textTab('old', 'Old (old)', projectPage('old', 'Old')));
+    addThread('notes-comment', 'notes');
+    const old = addThread('old-comment', 'old');
+    old.replies.push(post('old-answer', 'old-PM-agent: Done.\n[bellox-native:11111111-1111-4111-8111-111111111111]'));
+    addThread('fresh');
+    const before = structuredClone(doc.tabs);
+    const result = await deliver();
+    expect(result.posted).toBe(1);
+    expect(result.errors.filter(error => error.requestId.startsWith('tab:')).map(error => error.requestId))
+      .toEqual(['tab:notes', 'tab:child', 'tab:old']);
+    expect((await saved()).requests.find((request: Raw) => request.commentId === 'old-comment'))
+      .toMatchObject({ posted: 'old-answer', outcomeRecorded: true });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect((await saved()).routes).toEqual([]);
+    expect(doc.tabs).toEqual(before);
+    expect(start).not.toHaveBeenCalled();
+  });
+  it('holds a duplicated bound project while another bound project and Projects still answer', async () => {
+    for (const id of ['sample', 'other']) {
+      const pm = await session(id);
+      doc.tabs.push(textTab(`${id}-tab`, `${id} (${id})`, projectPage(id, id)));
+      await withDeliveryStore(home, async store => {
+        const state = await store.read('hub', 'owner@example.test');
+        state.routes.push({ projectId: id, title: id, tabId: `${id}-tab`, threadId: pm.threadId, provider: pm.provider, path: home });
+        await store.save(state);
+      });
+    }
+    doc.tabs.push(textTab('duplicate', 'sample (sample)', projectPage('sample', 'sample')));
+    addThread('blocked', 'sample-tab'); addThread('healthy', 'other-tab'); addThread('fresh');
+    const routes = (await saved()).routes;
+    expect(await deliver()).toMatchObject({ posted: 2, pending: 1 });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(doc.comments[0].replies).toEqual([]);
+    expect((await saved()).routes).toEqual(routes);
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1 });
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(start).not.toHaveBeenCalled();
   });
   it('recovers a lost tab binding and sends a new page comment to the original local PM', async () => {
     const pm = await session('sample');
