@@ -63,8 +63,9 @@ PROCESS_TERMINATION_GRACE_SECONDS = 5.0
 # Claude Code's sandbox can leave a helper that has exited but is not yet
 # reaped in the group as Claude Code ends; it is gone within moments.
 CLAUDE_GROUP_SETTLE_SECONDS = 2.0
+# HappyHerd pins this model. BellOx passes no model, and no reasoning effort,
+# unless --model names one: each engine uses its own default for the account.
 DEFAULT_MODEL = "gpt-5.6-sol"
-DEFAULT_CLAUDE_MODEL = "opus"
 AGENT_HARNESSES = ("codex", "claude")
 DEFAULT_MAX_CORRECTION_ROUNDS = 2
 DEFAULT_FLEET_TIMEOUT_SECONDS = 18_000
@@ -177,7 +178,6 @@ CLAUDE_REQUIRED_FLAGS = (
     b"--strict-mcp-config",
     b"--mcp-config",
     b"--disable-slash-commands",
-    b"--effort",
 )
 
 
@@ -1311,8 +1311,10 @@ def codex_exec_command(
     schema_path: Path,
     last_message_path: Path,
     sandbox: str,
-    model: str,
+    model: str | None,
 ) -> list[str]:
+    # No model or reasoning effort unless --model names a model: Codex uses
+    # the default it offers the account.
     command = [
         *codex_command,
         "exec",
@@ -1320,16 +1322,13 @@ def codex_exec_command(
         "--ignore-user-config",
         "--ignore-rules",
         "--json",
-        "--model",
-        model,
+        *(["--model", model] if model else []),
         "-C",
         str(workspace),
         "--sandbox",
         sandbox,
         "-c",
         "approval_policy=never",
-        "-c",
-        "model_reasoning_effort=max",
     ]
     if sandbox == "workspace-write":
         command.extend(
@@ -1356,7 +1355,7 @@ def codex_exec_command(
 def claude_exec_command(
     claude_command: Sequence[str],
     schema_path: Path,
-    model: str,
+    model: str | None,
 ) -> list[str]:
     """One non-interactive Claude Code agent, the counterpart of codex_exec_command.
 
@@ -1376,10 +1375,8 @@ def claude_exec_command(
         "--output-format",
         "json",
         "--no-session-persistence",
-        "--model",
-        model,
-        "--effort",
-        "max",
+        # Claude Code's own default model and effort unless --model names one.
+        *(["--model", model] if model else []),
         "--permission-mode",
         "dontAsk",
         "--tools",
@@ -1407,7 +1404,7 @@ def agent_exec_command(
     schema_path: Path,
     last_message_path: Path,
     sandbox: str,
-    model: str,
+    model: str | None,
 ) -> list[str]:
     if harness == "claude":
         return claude_exec_command(agent_command, schema_path, model)
@@ -4358,7 +4355,7 @@ def build_parser() -> argparse.ArgumentParser:
         subparser.add_argument(
             "--model",
             default=None,
-            help=f"Agent model (default: {DEFAULT_MODEL} with codex, {DEFAULT_CLAUDE_MODEL} with claude).",
+            help="Agent model; without it, the engine's own default for the account and its default effort.",
         )
         subparser.add_argument("--max-memory-bytes", type=int, default=65536)
         subparser.add_argument("--staging-root")
@@ -4391,8 +4388,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     atexit.register(cleanup_active_state)
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.model is None:
-        args.model = DEFAULT_CLAUDE_MODEL if args.harness == "claude" else DEFAULT_MODEL
     if (
         (
             not args.no_timeout
@@ -4405,8 +4400,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         or args.max_memory_bytes <= 0
         or args.max_correction_rounds < 0
         or not 1 <= args.max_concurrency <= MAX_MAX_CONCURRENCY
-        or not isinstance(args.model, str)
-        or not SAFE_MODEL_RE.fullmatch(args.model)
+        or (args.model is not None and not SAFE_MODEL_RE.fullmatch(args.model))
     ):
         parser.error(
             "timeouts and max-memory-bytes must be positive; fleet timeout must "

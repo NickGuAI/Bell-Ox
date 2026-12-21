@@ -67,7 +67,6 @@ CLAUDE_SETTINGS = {
         "network": {"allowedDomains": [], "strictAllowlist": True},
     },
 }
-CLAUDE_MODEL = "opus"
 
 
 @dataclass(frozen=True)
@@ -355,7 +354,8 @@ explicitly. Do not include raw messages or secrets in the report.
 
 def codex_command(codex_binary: str = "codex") -> list[str]:
     # BellOx runs each pass in a private folder holding one role's own
-    # session copies and L1 (HAPPYHERD_WORKSPACE_ROOT). Writes stay there:
+    # session copies and L1 (HAPPYHERD_WORKSPACE_ROOT), on Codex's default
+    # model and effort for the account. Writes stay there:
     # /tmp and $TMPDIR are not writable, and user configuration and rules
     # (tool servers among them) are ignored, as for the reflector's agents.
     return [
@@ -370,8 +370,6 @@ def codex_command(codex_binary: str = "codex") -> list[str]:
         "workspace-write",
         "-c",
         'approval_policy="never"',
-        "-c",
-        'model_reasoning_effort="max"',
         "-c",
         "sandbox_workspace_write.exclude_tmpdir_env_var=true",
         "-c",
@@ -418,10 +416,6 @@ def claude_command(claude_binary: str = "claude") -> list[str]:
         "--output-format",
         "json",
         "--no-session-persistence",
-        "--model",
-        CLAUDE_MODEL,
-        "--effort",
-        "max",
         "--permission-mode",
         "dontAsk",
         "--tools",

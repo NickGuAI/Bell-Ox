@@ -217,8 +217,8 @@ kinds, and IDs—not finding prose, evidence, or coverage rows.
 Each child receives a minimal allowlisted runtime/Codex-auth-location
 environment: unrelated provider, Google Workspace, HappyHerd, thread, goal,
 and session secrets are absent. Ambient Codex user rules and MCP configuration
-are disabled, reasoning is maximum, and the model is explicit
-(`gpt-5.6-sol` by default, configurable with `--model`). Writable agents use
+are disabled. No model or reasoning effort is forced: the engine uses its own
+default for the account unless `--model` names a model. Writable agents use
 only their staged workspace; fixed sandbox flags keep both `/tmp` and
 `$TMPDIR` read-only to model tools. Audit evidence remains outside the dedicated
 writable output workspace. Codex JSONL is drained under a hard byte cap and the
@@ -227,8 +227,8 @@ last message is stat/read capped before parsing; neither is printed.
 With `--harness claude`, each child is `claude --print` started in its staged
 workspace, with the same minimal environment (Claude Code's configuration
 location instead of Codex's), no saved session, no user, project or local
-settings, hooks, slash commands or MCP servers, maximum effort and an explicit
-model (`opus` by default). It works in its run's folder (the staged
+settings, hooks, slash commands or MCP servers, and Claude Code's own default
+model and effort unless `--model` names a model. It works in its run's folder (the staged
 workspace, a copy of this skill text, the control files and, for the audit,
 the evidence) and cannot read or write outside it; its file edits go only to
 the workspace. The shell runs in Claude Code's sandbox with no network and no
