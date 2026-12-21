@@ -1,6 +1,7 @@
 import { constants } from 'node:fs';
 import { lstat, open, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import type { NativeProvider } from './claudeProvider.js';
 import { NativeError } from './store.js';
 
 export const REMOTE_LIMIT = 512 * 1024;
@@ -11,7 +12,8 @@ export interface RemoteAgent {
   hostname: string;
   user: string;
   path: string;
-  provider: 'codex';
+  /** The engine both machines name; the destination runs only this one. */
+  provider: NativeProvider;
   threadId: string;
 }
 export interface RemoteTarget extends RemoteAgent { sshHost: string; }
@@ -20,10 +22,10 @@ export function validateRemoteAgent(value: unknown, target = false): RemoteAgent
   if (!record(value) || Object.keys(value).some(key => ![...fields, ...(target ? ['sshHost'] : [])].includes(key))
     || !remoteId(value.agentId) || !remoteId(value.hostname) || !remoteId(value.user)
     || typeof value.path !== 'string' || value.path.length > 4096 || !isAbsolute(value.path) || /[\0\r\n]/.test(value.path)
-    || value.provider !== 'codex' || typeof value.threadId !== 'string'
+    || (value.provider !== 'codex' && value.provider !== 'claude') || typeof value.threadId !== 'string'
     || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.threadId)
     || (target && (typeof value.sshHost !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(value.sshHost)))) {
-    throw new NativeError('remote-config', 'Remote selection must name an existing Codex agent, its native thread, user, host and absolute workspace.');
+    throw new NativeError('remote-config', 'Remote selection must name an existing Codex or Claude Code agent (provider codex or claude), its native thread, user, host and absolute workspace.');
   }
   return value as unknown as RemoteAgent;
 }

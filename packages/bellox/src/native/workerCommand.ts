@@ -20,20 +20,24 @@ export const WORKER_HELP = `BellOx worker controller
 
 --via ssh is opt-in: private native/remote.json must contain targets[ID] on the
 controller and agents[agentId] on the destination. Both pin hostname, user,
-path, provider (codex), and an existing native threadId; a target also pins
-sshHost. Example shape (replace every placeholder with an authorized selection):
+path, provider (codex or claude), and an existing native threadId: the Codex
+thread ID, or the Claude Code session ID started in that path. A target also
+pins sshHost. Example shape (replace every placeholder with an authorized selection):
 {"schemaVersion":1,"targets":{"chosen":{"sshHost":"host.example","agentId":"worker","hostname":"host","user":"operator","path":"/work/project","provider":"codex","threadId":"00000000-0000-0000-0000-000000000003"}}}
-The destination's agents.worker has the same fields except sshHost. Directories
-must be private (0700), configuration 0600. Configuration is operator-owned;
-comments and briefs cannot define targets, commands, credentials or permissions.
-The destination needs this BellOx CLI and its already-authorized Codex agent.
-The current Codex adapter runs read-only on both routes; no permissions are widened.
+The destination's agents.worker has the same fields except sshHost. The
+destination refuses before running anything when its entry is missing or any
+field differs, the provider included. Directories must be private (0700),
+configuration 0600. Configuration is operator-owned; comments and briefs cannot
+define targets, engines, commands, credentials or permissions.
+The destination needs this BellOx CLI and the named engine on the PATH that an
+SSH command sees there, already signed in.
+Both engines resume that one thread read-only; no permissions are widened.
 OpenSSH uses existing keys/agent and known hosts, strict host checking, no
 forwarding, and no interactive login. Custom SSH config/ProxyCommand is ignored.
 A fixed one-shot command (worker remote-run --json) reads the request on stdin;
 it resumes only the opted-in agent, saves a bounded result and exits. No service.
 Resource admission uses each machine's settings.json and existing CPU/RAM policy.
-No connection failure falls back to another machine or provider.
+No connection or engine failure falls back to another machine or provider.
 
 Explicit controller actions: start -> result -> accept.
 First create the independent PM with bellox setup --independent --project ID

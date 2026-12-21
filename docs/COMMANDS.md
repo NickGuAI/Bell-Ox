@@ -14,7 +14,7 @@ bellox                         bare: runs setup
 │  └─ side-chat   create · list · status · stop · close · reopen        ← HappyHerd runtime sessions
 ├─ oldblue     status · show · ensure                                    status, show: native; ensure was `session ensure-assistant`
 ├─ pm          send · list · show · create · remove                      (new) send, list, show: native
-├─ worker      start · result · accept                                   (new) native: via codex, happyherd or ssh
+├─ worker      start · result · accept                                   (new) native: via codex, claude, happyherd or ssh
 ├─ hub         show · ensure · watch                                     (new) watch: the one-minute crontab check
 ├─ cowork      serve                                                     (new) local connector that Claude Cowork starts
 ├─ access      list · sync · bind-owner                                  (new)
@@ -199,12 +199,16 @@ delivery of a result to the PM, is refused with `RESOURCE_LIMIT_EXCEEDED` while
 CPU or memory is above the limits in the BellOx home's `settings.json`; retry
 later. There is no override. `--via ssh` runs
 the fixed internal command `bellox worker remote-run --json` on the other
-machine. Formats and limits: [the package README](../packages/bellox/README.md#workers)
+machine. There, the agent's engine is the `provider` that both machines'
+`native/remote.json` name, `codex` or `claude`. The other machine refuses
+before anything runs when it did not opt in that agent or names a different
+engine, and no engine stands in for the other.
+Formats and limits: [the package README](../packages/bellox/README.md#workers)
 and `bellox worker --help`.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. |
+| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex or Claude Code agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. Both entries name the same agent and engine (`provider`: `codex` or `claude`); a target named on one machine only, or with a different engine on each, is refused before it runs. |
 | `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. The result goes to the saved PM session in its own engine, Codex or Claude Code; a PM whose saved engine changed is refused. If the PM is busy, retry with the same IDs. |
 | `bellox worker accept` | Record your explicit acceptance after the result was delivered. With `--via happyherd` it also archives the worker's HappyHerd session. | `bellox worker accept --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. |
 

@@ -92,3 +92,53 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     expect(runCodexAppServerTurn).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('remote route runs the engine the target names', () => {
+  const claudeTarget = { sshHost: 'example.invalid', hostname: 'remote-host', user: 'operator', path: '/work/project', provider: 'claude', agentId: 'worker', threadId: thread };
+  const selectTarget = (target: Record<string, unknown>) =>
+    writeFile(join(home, 'native', 'remote.json'), JSON.stringify({ schemaVersion: 1, targets: { chosen: target } }), { mode: 0o600 });
+  it('sends a Claude Code target to the other machine, saves its engine and returns once to the PM', async () => {
+    await selectTarget(claudeTarget);
+    expect(await start()).toMatchObject({ sessionId: thread, status: 'ready', reused: false });
+    expect(runRemoteAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: 'claude', sshHost: 'example.invalid' }),
+      expect.objectContaining({ agent: expect.objectContaining({ provider: 'claude', threadId: thread }) }), join(home, 'workspace'));
+    expect(await state()).toMatchObject({ via: 'ssh', provider: 'claude', remoteTarget: { provider: 'claude' }, state: 'ready' });
+    expect(await start()).toMatchObject({ reused: true });
+    expect(await finish()).toMatchObject({ status: 'delivered', text: 'PM reviewed.' });
+    expect(await finish('accept')).toMatchObject({ status: 'accepted' });
+    expect(runRemoteAgent).toHaveBeenCalledTimes(1);
+    // The PM keeps its own saved engine; the remote engine does not change it.
+    expect(runCodexAppServerTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: pm }));
+  });
+  it('keeps the Codex target on Codex', async () => {
+    await start();
+    expect(runRemoteAgent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ provider: 'codex' }),
+      expect.objectContaining({ agent: expect.objectContaining({ provider: 'codex' }) }), join(home, 'workspace'));
+    expect(await state()).toMatchObject({ provider: 'codex', remoteTarget: { provider: 'codex' } });
+  });
+  it.each([['codex', 'claude'], ['claude', 'codex']])('refuses to move a %s task to %s when the target changes', async (from, to) => {
+    await selectTarget({ ...claudeTarget, provider: from });
+    vi.mocked(runRemoteAgent).mockRejectedValueOnce(new RemotePreflightError('remote-identity', 'refused'));
+    await expect(start()).rejects.toMatchObject({ code: 'remote-identity' });
+    expect((await state())).toMatchObject({ state: 'reserved', provider: from });
+    await selectTarget({ ...claudeTarget, provider: to });
+    await expect(start()).rejects.toMatchObject({ code: 'worker-mismatch' });
+    expect(runRemoteAgent).toHaveBeenCalledTimes(1);
+  });
+  it('refuses a Claude Code target that is the Claude Code PM itself', async () => {
+    const at = new Date().toISOString();
+    await writeSession(home, { schemaVersion: 1, role: 'pm', projectId: 'claude-project', path: join(home, 'workspace'), provider: 'claude', threadId: thread, createdAt: at, updatedAt: at });
+    await selectTarget(claudeTarget);
+    await expect(startRemoteWorker({ ...input, projectId: 'claude-project' })).rejects.toMatchObject({ code: 'owner-mismatch' });
+    expect(runRemoteAgent).not.toHaveBeenCalled();
+  });
+  it('rejects a saved task whose engine no longer matches its saved target', async () => {
+    await selectTarget(claudeTarget);
+    await start();
+    const root = join(home, 'native', 'happyherd-workers');
+    const record = join(root, (await readdir(root))[0], 'worker.json');
+    await writeFile(record, JSON.stringify({ ...await state(), provider: 'codex' }), { mode: 0o600 });
+    await expect(finish()).rejects.toMatchObject({ code: 'invalid-worker' });
+    expect(runCodexAppServerTurn).not.toHaveBeenCalled();
+  });
+});

@@ -121,7 +121,7 @@ bellox worker accept --via codex --project example --task task-001 --json
 | `--via codex` | A new Codex session, read-only, for one run | Takes no `--provider`. The JSON `sessionId` is the Codex thread ID. |
 | `--via claude` | A new Claude Code session, read-only, for one run | Takes no `--provider`. A task cannot switch to another route. |
 | `--via happyherd --provider ENGINE` | A session of your installed HappyHerd | `--provider` on `start` only. `accept` archives that session. The session must be allowed to write its result under the BellOx home. Archiving needs HappyHerd's account control. |
-| `--via ssh --target ID` | One run of an existing Codex agent on another machine that opted in | Both machines name each other in a private `native/remote.json`. OpenSSH uses your existing keys and known hosts. A comment or brief cannot choose a machine. |
+| `--via ssh --target ID` | One run of an existing Codex or Claude Code agent on another machine that opted in | Both machines name each other in a private `native/remote.json`, with the same agent and engine (`provider`: `codex` or `claude`). The other machine refuses before anything runs when its entry is missing or names a different engine; no engine stands in for the other. OpenSSH uses your existing keys and known hosts. A comment or brief cannot choose a machine or an engine. |
 
 `bellox worker --help` shows the `native/remote.json` format.
 
