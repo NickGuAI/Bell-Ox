@@ -30,6 +30,15 @@ describe('native Docs author and output boundaries', () => {
     });
 
     it.each([
+      { displayName: 'Owner', user: identity.user },
+      { displayName: 'Owner', me: true },
+      { displayName: 'Owner', emailAddress: identity.account },
+    ])('requires verified account evidence for an exact owner name: %j', candidate => {
+      expect(allowedPost({ postId: 'owner-post', author: candidate }, ['Owner'], identity, 'Owner')).toBe(true);
+    });
+
+    it.each([
+      { displayName: 'Owner' },
       { displayName: 'Owner | Example Company' },
       { ...docsAuthor, user: 'users/100000000000000000002' },
       { displayName: 'Owner', user: 'users/100000000000000000002' },
