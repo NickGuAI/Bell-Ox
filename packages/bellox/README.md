@@ -46,6 +46,11 @@ independent PM record. `--provider` selects HappyHerd's engine, not a direct
 provider integration. HappyHerd is used only when explicitly selected; setup
 and independent PM commands keep their existing behavior.
 
+The local HappyHerd worker session must have permission to write its private
+result to the specified state path under your BellOx home (`BELLOX_HOME_DIR`,
+default `~/.bellox`); workspace-only access may prevent this. HappyHerd session
+archival also requires existing account-control access.
+
 `result` delivers the task's private result to the same PM and prints its answer.
 If the PM is busy, retry `result` with the same IDs. Inspect that answer before
 running `accept`: acceptance is explicit approval after delivery and archives
