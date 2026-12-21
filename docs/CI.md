@@ -131,14 +131,15 @@ under `packages/*/src/` needs a row, and every path named must exist.
 | k. Default package without a server | `packages/bellox/scripts/` | Written; not yet run on this change. On every OS/Node matrix entry, `npm test` runs `test/runtime-package.test.mjs`: the default package has no bundled server and no engine preparation, and the local installer leaves the daemon alone unless the explicit legacy option asks it to restart one. `npm run pack:check` runs `packed-native-check.mjs`: a clean build removes stale output, the packed tarball installs with lifecycle scripts, contains no server or server dependencies, ships the native modules, answers version and native help, and creates no BellOx or HappyHerd home. | `packages/bellox/test/runtime-package.test.mjs`, `packages/bellox/scripts/packed-native-check.mjs` |
 | k. End-to-end journey | `scripts/` | On Linux with Node 24, one run installs the packed package in a clean prefix and temporary home, runs the real `bellox setup` with its bundled server and account enrollment, ensures the Drive folder and copies the Hub through a stand-in `gwscli`, verifies the Hub ID/account and filled record through `hub show --json`, reads `access list`, checks two one-shot watcher polls refuse an unmarked human without a PM and an unlisted author without sending or posting, then starts the daemon, creates the real Project/PM, proves one same-thread canonical reply and repeat-poll refusal, explicitly runs memory observation and queues the changed memory through the backup CLI, and stops owned processes. Runtime Node processes reject non-loopback TCP/UDP and record every rejected attempt; any attempt fails the run. Every covered step is required; the job has a 15-minute limit and reports its runtime and coverage. | `scripts/e2e-journey.mjs`, `scripts/e2e-network-guard.test.mjs` |
 
-**Not yet adapted to the server-free package.** `scripts/clean-install.mjs` still
-expects a built checkout to hold the bundled server and the install to fail
-when Prisma engine downloads are blocked. `scripts/e2e-journey.mjs` still
-expects the installed server and a bare `bellox setup` that starts it and
-enrolls an account. The default package neither contains nor prepares a server,
-and bare `bellox setup` is now the native setup, so both jobs must be ported
-before they can check the default journey. The rows k. Clean-machine run and
-k. End-to-end journey describe these jobs as they are written.
+**Written for the bundled server.** The rows k. Clean-machine run and k.
+End-to-end journey describe `scripts/clean-install.mjs` and
+`scripts/e2e-journey.mjs` as first written: a built checkout holding the
+bundled server, an install that fails when Prisma engine downloads are blocked,
+and a bare `bellox setup` that starts the server and enrolls an account. The
+default package neither contains nor prepares a server, and bare `bellox setup`
+is now the native setup. Each script's port to the server-free package is a
+separate change that also updates its row; until then, a row describes checks
+that no longer match the default package.
 
 ### l. HappyHerd side
 
