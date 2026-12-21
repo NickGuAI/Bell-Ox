@@ -23,9 +23,10 @@ const request = z.object({
   decision: z.object({ action: z.literal('reply'), taskId: text, accepted: z.boolean(), reply: text }).strict().optional(),
   brief: text.optional(), projectReady: z.boolean().optional(), tabReady: z.boolean().optional(),
   workerStarted: z.boolean().optional(), review: text.optional(), accepted: z.boolean().optional(),
-  reply: text.optional(), posted: text.optional(),
+  reply: text.optional(), posted: text.optional(), outcomeRecorded: z.boolean().optional(),
 }).strict();
 const schema = z.object({ version: z.literal(1), hubId: text, account: text,
+  accessSyncAt: z.number().int().nonnegative().optional(),
   routes: z.array(route), requests: z.array(request),
 }).strict();
 export type DeliveryState = z.infer<typeof schema>;
