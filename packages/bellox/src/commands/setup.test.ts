@@ -508,12 +508,15 @@ describe('bellox setup', () => {
   }, 60_000);
 
   it('rejects unknown names, trackers, misplaced options, and picks it cannot save', async () => {
-    expect(runJson(['setup', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown integration: linear. Choose google-workspace, github or ticktick.' } });
+    expect(runJson(['setup', 'linear'])).toMatchObject({ status: 2, stderr: '', report: { code: 'usage', error: 'Use bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json].' } });
+    expect(runJson(['setup', '--unknown'])).toMatchObject({ status: 2, stderr: '', report: { code: 'usage', error: 'Invalid setup arguments. Run bellox setup --help.' } });
+    // Tracker/place flags and named integrations explicitly select integration setup.
+    expect(runJson(['setup', 'linear', '--tracker', 'github'])).toMatchObject({ status: 1, report: { error: 'Unknown integration: linear. Choose google-workspace, github or ticktick.' } });
     expect(runJson(['setup', '--all', '--tracker', 'linear'])).toMatchObject({ status: 1, report: { error: 'Unknown task tracker: linear. Choose ticktick or github.' } });
     expect(runJson(['setup', 'github', '--credentials', 'client.json'])).toMatchObject({ status: 1, report: { error: '--credentials requires google-workspace or --all.' } });
     // The Google Cloud project options are gone: gwscli takes only the OAuth client.
     expect(runJson(['setup', 'google-workspace', '--gcloud-project', 'fixture-project']).status).toBe(1);
-    expect(runJson(['setup', '--project', 'Alpha'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
+    expect(runJson(['setup', '--all', '--project', 'Alpha'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     expect(runJson(['setup', '--place', 'Work'])).toMatchObject({ status: 1, report: { error: '--project and --place go together.' } });
     // Without the account-control link nothing can be saved with the account, and nothing is saved on the machine.
     expect(runJson(['setup', '--all', '--tracker', 'ticktick'])).toMatchObject({ status: 1, report: { error: notLinked } });
@@ -664,16 +667,26 @@ require('node:module').syncBuiltinESMExports();
   }, 60_000);
 
   it('prints help without running any tool', async () => {
-    for (const args of [['setup', '--help'], ['integration'], ['integration', '--help'], ['tracker'], ['tracker', '--help']]) {
+    const setup = run(['setup', '--help']);
+    expect(setup.status).toBe(0);
+    expect(setup.stderr).toBe('');
+    expect(setup.stdout).toContain('BellOx setup');
+    expect(setup.stdout).toContain('bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]');
+    expect(setup.stdout).toContain('Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread.');
+    expect(setup.stdout).toContain('No BellOx account, bundled server, daemon or second terminal is required.');
+    expect(setup.stdout).toContain('Explicit integration setup connects only the selected tool.');
+    expect(setup.stdout).not.toContain('--link-account');
+    for (const args of [
+      ['setup', 'google-workspace', '--help'], ['setup', 'github', '--help'], ['setup', 'ticktick', '--help'], ['setup', '--all', '--help'],
+      ['integration'], ['integration', '--help'], ['tracker'], ['tracker', '--help'],
+    ]) {
       const result = run(args);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain('Usage:');
       expect(result.stderr).toBe('');
     }
-    const setupHelp = run(['setup', '--help']).stdout;
-    expect(setupHelp).toContain('--link-account');
-    expect(setupHelp).toContain('Bare bellox setup creates or restores the account');
-    expect(setupHelp).toContain('Onboarding checklist: https://raw.githubusercontent.com/NickGuAI/HappyHerd/main/docs/onboarding.md');
+    const setupHelp = run(['setup', '--all', '--help']).stdout;
+    expect(setupHelp).toContain('Bare bellox setup prepares Google, the Hub and native OldBlue.');
     expect(setupHelp).toContain('bellox setup [NAME] --project PROJECT --place PLACE [--tracker ticktick|github] [--json]');
     expect(setupHelp).toContain('Both are kept with the account');
     expect(run(['tracker', '--help']).stdout).toContain('bellox tracker show [--project PROJECT] [--json]');
