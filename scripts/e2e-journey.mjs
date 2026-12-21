@@ -103,6 +103,7 @@ const comment = (id, author, content) => ({
     createTime: '2026-01-02T00:00:01Z' },
 });
 const readme = tab('t.0', 'README', 'Who may trigger agents\n');
+// Names are resolved by Google on reads; setup must send only the email.
 readme.documentTab.body.content.push({ paragraph: { bullet: { listId: 'fixture-list' },
   elements: [{ person: { personProperties: { name: 'Owner', email: owner } } }] } });
 const projects = tab('t.1', 'Projects', 'Projects\n');
@@ -123,7 +124,7 @@ writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
     { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
   ],
   'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
-    document(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
+    document(readme, tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
     hubComments],
   'docs update_doc': { stdout: { replies: [] } },
 }));
@@ -334,7 +335,9 @@ try {
   assert.ok(creates[1].includes('--contentMimeType=text/markdown'));
   const setupUpdates = googleCalls().filter(call => call[0] === 'docs' && call[1] === 'update_doc')
     .flatMap(call => call.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))));
-  assert.ok(setupUpdates.some(request => request.insertPerson?.personProperties.email === owner));
+  assert.deepEqual(setupUpdates.filter(request => request.insertPerson).map(request => request.insertPerson), [
+    { personProperties: { email: owner }, location: { index: 1, tabId: 't.0' } },
+  ], 'Setup must insert the owner by email without sending a name');
   for (const title of ['Projects', 'Global Rules']) {
     assert.ok(setupUpdates.some(request => request.addDocumentTab?.tabProperties.title === title));
   }
