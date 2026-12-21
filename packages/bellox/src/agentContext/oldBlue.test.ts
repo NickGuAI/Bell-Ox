@@ -66,7 +66,9 @@ describe('OldBlue role', () => {
             'bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH --provider codex --json',
             'Repeating create with the same Project, path and provider reuses the active PM',
             'A mismatch or an incomplete create is a blocker',
-            'bellox pm show PROJECT_ID --json',
+            'bellox pm list --legacy --json',
+            'bellox pm show PROJECT_ID --legacy --json',
+            'These reads use `--legacy` for the service-backed PM records created here; plain PM list/show stays native.',
             'Return that exact URL',
             'it sends no task or reply',
             'only the actual unique top-level Projects tab and an existing OldBlue session',
@@ -92,6 +94,8 @@ describe('OldBlue role', () => {
             'never call `gwscli drive add_comment_reply`',
         ]) expect(OLDBLUE_INSTRUCTIONS).toContain(instruction);
         expect(OLDBLUE_INSTRUCTIONS).not.toContain('New, not built yet');
+        expect(OLDBLUE_INSTRUCTIONS).not.toContain('bellox pm list --json');
+        expect(OLDBLUE_INSTRUCTIONS).not.toContain('bellox pm show PROJECT_ID --json');
     });
 
     it('keeps both public guides based on observed setup and watcher results', async () => {
