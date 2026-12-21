@@ -28,7 +28,9 @@ It requires Node.js 20 or later.
 ## Local worker for an independent PM
 
 ```text
-independent PM → explicit worker start → result back to same PM → explicit accept
+                         ┌→ HappyHerd (--provider ENGINE) ─┐
+independent PM → start ───┤                                ├→ result to same PM → explicit accept
+                         └→ direct Codex (read-only, once) ┘
 ```
 
 After `bellox setup --independent --project example --path /absolute/workspace`,
@@ -40,8 +42,9 @@ bellox worker result --via happyherd --project example --task task-001 --json
 bellox worker accept --via happyherd --project example --task task-001 --json
 ```
 
-Keep the task ID stable across retries and these three actions. Start reads a
-non-empty text brief from stdin (up to 64 KiB); the workspace comes from the saved
+Keep the task ID and `--via` route stable across retries and these three actions;
+an existing task cannot switch routes. `--via` is required for every action.
+Start reads a non-empty text brief from stdin (up to 64 KiB); the workspace comes from the saved
 independent PM record. `--provider` selects HappyHerd's engine, not a direct
 provider integration. HappyHerd is used only when explicitly selected; setup
 and independent PM commands keep their existing behavior.
@@ -58,6 +61,35 @@ only the owned worker. Neither command reads stdin or takes `--provider`.
 The read-only PM does not dispatch workers or approve them automatically.
 Run `bellox worker --help` for usage. This path is covered by simulated tests;
 real provider/session verification is separate.
+
+For a direct **Codex worker: read-only, one-shot**, use the same independent PM
+with a new task ID and an installed Codex executable:
+
+```sh
+bellox worker start --via codex --project example --task task-002 --json < brief.txt
+bellox worker result --via codex --project example --task task-002 --json
+bellox worker accept --via codex --project example --task task-002 --json
+```
+
+| Route | Execution | Provider option | Acceptance |
+| --- | --- | --- | --- |
+| `--via happyherd --provider codex` | Codex inside local HappyHerd | Required on start only | Archives the owned HappyHerd worker |
+| `--via codex` | New direct Codex thread, read-only, one-shot | Rejected for all actions | Records explicit acceptance |
+
+The direct worker reads the saved PM workspace. The controller captures its
+final answer and saves the result after it exits; the read-only worker does not
+write the result file. The JSON `sessionId` is the new Codex provider thread ID.
+
+```text
+worker exits + result saved → ready → result to PM → delivered → explicit accept → accepted
+```
+
+Repeated commands return the current state. `result` and `accept` remain separate;
+the PM stays read-only and never starts workers or approves results automatically.
+This increment has no worker resume or rework. Missing route selection or an
+unavailable selected executable fails explicitly; neither route falls back to
+the other. Direct Codex CLI routing is covered by mocked tests; real execution
+remains a separate acceptance step.
 
 Once a release in this repository links its npm package, install with:
 

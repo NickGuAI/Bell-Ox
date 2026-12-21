@@ -66,6 +66,9 @@ describe('native launcher isolation', () => {
         ['worker', 'start', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--provider', 'codex', '--json'],
         ['worker', 'result', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--json'],
         ['worker', 'accept', '--via', 'happyherd', '--project', 'example', '--task', 'task-001', '--json'],
+        ['worker', 'start', '--via', 'codex', '--project', 'example', '--task', 'task-002', '--json'],
+        ['worker', 'result', '--via', 'codex', '--project', 'example', '--task', 'task-002', '--json'],
+        ['worker', 'accept', '--via', 'codex', '--project', 'example', '--task', 'task-002', '--json'],
         ['worker', 'invalid', '--json'],
       ]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
