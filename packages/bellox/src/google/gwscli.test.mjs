@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { pathToFileURL } from 'node:url';
-import { classify, createGwscli, findGwscli, gwscliCommand, signedInProfile, toArgs } from '../../dist/google/gwscli.js';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { BELLOX_COMMANDS, SIGN_IN, classify, createGwscli, findGwscli, gwscliCommand, signedInProfile, toArgs } from '../../dist/google/gwscli.js';
 import { FAKE_GWSCLI, OWNER, PROFILE, cleanup, failure, fakeGwscli, temporaryDirectory } from './testing/fake.mjs';
 
 after(cleanup);
@@ -155,5 +155,45 @@ describe('arguments', () => {
       toArgs('sheets', 'update_values', { range: 'A1', values: ['[1]', '[2]'], on: true, off: false, none: undefined, size: 5, text: '-x' }),
       ['sheets', 'update_values', '--range=A1', '--values=[1]', '--values=[2]', '--on', '--size=5', '--text=-x'],
     );
+  });
+});
+
+// Every `.call('service', 'tool'` in the package's own source, in any quotes; tests and test helpers left out.
+function commandsInSource(directory = fileURLToPath(new URL('..', import.meta.url))) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return entry.name === 'testing' ? [] : commandsInSource(path);
+    if (!entry.name.endsWith('.ts') || /\.(?:test|d)\.ts$/.test(entry.name)) return [];
+    return [...readFileSync(path, 'utf8').matchAll(/\.call\(\s*(['"`])([a-z_]+)\1,\s*(['"`])([a-z_]+)\3/g)]
+      .map(([, , service, , tool]) => `${service} ${tool}`);
+  });
+}
+
+describe('sign-in list', () => {
+  it('pins the commands one sign-in grants, the credentials permission check included', () => {
+    assert.deepEqual(BELLOX_COMMANDS, [
+      'people get_user_profile',
+      'drive search_files',
+      'drive get_file_metadata',
+      'drive get_file_permissions',
+      'drive create_file',
+      'drive download_file_content',
+      'drive copy_file',
+      'drive trash_file',
+      'drive read_file_content',
+      'drive add_comment_reply',
+      'docs read_doc',
+      'docs update_doc',
+      'sheets get_values',
+      'sheets update_values',
+    ]);
+    assert.equal(SIGN_IN, `gwscli auth login ${BELLOX_COMMANDS.map((command) => `"${command}"`).join(' ')}`);
+    assert.match(SIGN_IN, / "drive get_file_permissions" /);
+  });
+
+  it('covers every Google command the source runs', () => {
+    const used = new Set(commandsInSource());
+    assert.ok(used.has('drive get_file_permissions') && used.has('people get_user_profile'), 'the source scan found the known calls');
+    assert.deepEqual([...used].filter((command) => !BELLOX_COMMANDS.includes(command)).sort(), []);
   });
 });

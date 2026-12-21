@@ -33,10 +33,12 @@ You do this once, in your own terminal. `bellox setup google-workspace` does ste
 3. Sign in for exactly the commands BellOx runs:
 
    ```sh
-   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive create_file" "drive download_file_content" "drive copy_file" "drive trash_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "docs update_doc" "sheets get_values" "sheets update_values"
+   gwscli auth login "people get_user_profile" "drive search_files" "drive get_file_metadata" "drive get_file_permissions" "drive create_file" "drive download_file_content" "drive copy_file" "drive trash_file" "drive read_file_content" "drive add_comment_reply" "docs read_doc" "docs update_doc" "sheets get_values" "sheets update_values"
    ```
 
    This asks for these scopes (from `gwscli auth login ... --print-scope-only`): `documents.readonly`, `drive.file`, `drive.metadata.readonly`, `drive.readonly`, `spreadsheets`, `spreadsheets.readonly`, `userinfo.profile`, and `documents` for `docs update_doc` (the scope its `--show-scopes` recommends besides `drive.file`), which setup uses to fill in the Hub. If you signed in before `docs update_doc` joined the list, sign in again with the line above: until you do, copying the Hub stops at a sign-in step, and the next setup run finishes it.
+
+   `drive get_file_permissions` lets [credentials](CREDENTIALS.md) check that their folder and Sheet are yours alone. It adds no scope: the list asks for the same scopes with it as without it (gwscli 1.0.24, `--print-scope-only`). If you signed in before it joined the list, run the line above once more, in your own terminal, before your first `bellox credentials` command. Rerunning `bellox setup` does not do this for you while your earlier sign-in still works.
 
 gwscli keeps one signed-in Google account per OS user and has no `--account` flag. So BellOx checks the account instead of choosing it: before its first call, it asks gwscli who is signed in (`people get_user_profile`). If that is not the account BellOx uses, BellOx runs nothing and says so. If BellOx has no account selected, it runs nothing at all. You select it once, with `bellox drive ensure --account EMAIL`, and BellOx saves it with its folder. `bellox setup` counts Google Workspace as ready when gwscli names the signed-in account.
 
