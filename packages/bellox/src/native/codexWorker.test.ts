@@ -12,6 +12,12 @@ import { NativeError, readSession, sessionPath, withSessionLock, writeSession } 
 
 // Exercise the real Codex adapter, but every process is a mock. No live commands.
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+// Keep this worker lifecycle suite's scripted process fixture. The PM adapter is
+// a test stand-in; workerBinding.test.ts covers the real saved-provider resolver.
+vi.mock('./providerCodex.js', () => ({
+  runCodexAppServerTurn: async (input: { cwd: string; prompt: string; threadId?: string }) =>
+    (await import('./codex.js')).runCodexTurn(input),
+}));
 const PM = '00000000-0000-0000-0000-000000000001';
 const OLDBLUE = '00000000-0000-0000-0000-000000000002';
 const WORKER = '00000000-0000-0000-0000-000000000003';

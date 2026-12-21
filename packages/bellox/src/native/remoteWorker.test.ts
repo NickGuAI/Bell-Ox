@@ -6,10 +6,10 @@ import { startRemoteWorker, finishRemoteWorker, startCodexWorker } from './happy
 import { NativeError, readSession, withSessionLock, writeSession } from './store.js';
 import { runRemoteAgent, RemotePreflightError } from './remoteTransport.js';
 import { guardNativeLaunch } from './resource.js';
-import { runCodexTurn } from './codex.js';
+import { runCodexAppServerTurn } from './providerCodex.js';
 vi.mock('./remoteTransport.js', async importOriginal => ({ ...await importOriginal<typeof import('./remoteTransport.js')>(), runRemoteAgent: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
-vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
+vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 const pm = '00000000-0000-0000-0000-000000000001';
 const thread = '00000000-0000-0000-0000-000000000003';
 let home: string;
@@ -28,7 +28,7 @@ beforeEach(async () => {
   } }), { mode: 0o600 });
   input = { home, projectId: 'project', taskId: 'task', target: 'chosen', brief: 'Task $(literal) `literal` 中文' };
   vi.mocked(runRemoteAgent).mockImplementation(async (_target, request) => ({ ...request, type: 'remote-worker-result', threadId: thread, text: 'Remote result.' }));
-  vi.mocked(runCodexTurn).mockResolvedValue({ threadId: pm, text: 'PM reviewed.' });
+  vi.mocked(runCodexAppServerTurn).mockResolvedValue({ threadId: pm, text: 'PM reviewed.' });
 });
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 describe('remote route reuses native worker ownership and lifecycle', () => {
@@ -40,8 +40,8 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     expect(await finish()).toMatchObject({ status: 'delivered' });
     expect(await finish('accept')).toMatchObject({ status: 'accepted' });
     expect(runRemoteAgent).toHaveBeenCalledTimes(1);
-    expect(runCodexTurn).toHaveBeenCalledTimes(1);
-    expect(runCodexTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: pm, cwd: join(home, 'workspace') }));
+    expect(runCodexAppServerTurn).toHaveBeenCalledTimes(1);
+    expect(runCodexAppServerTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: pm, cwd: join(home, 'workspace') }));
     expect(guardNativeLaunch).toHaveBeenCalledTimes(2);
   });
   it('blocks changed PM, target and route', async () => {
@@ -51,7 +51,7 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     const saved = (await readSession(home, 'project'))!;
     await writeSession(home, { ...saved, threadId: thread });
     await expect(finish()).rejects.toMatchObject({ code: 'owner-mismatch' });
-    expect(runCodexTurn).not.toHaveBeenCalled();
+    expect(runCodexAppServerTurn).not.toHaveBeenCalled();
   });
   it('never retries uncertain SSH execution', async () => {
     vi.mocked(runRemoteAgent).mockRejectedValue(new NativeError('remote-uncertain', 'lost receipt'));
@@ -74,7 +74,7 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     await start();
     vi.mocked(guardNativeLaunch).mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'busy'));
     await expect(finish()).rejects.toMatchObject({ code: 'RESOURCE_LIMIT_EXCEEDED' });
-    expect((await state()).state).toBe('ready'); expect(runCodexTurn).not.toHaveBeenCalled();
+    expect((await state()).state).toBe('ready'); expect(runCodexAppServerTurn).not.toHaveBeenCalled();
     await finish(); expect(runRemoteAgent).toHaveBeenCalledTimes(1);
   });
   it('holds the original PM lock for dispatch and honors it before delivery', async () => {
@@ -83,12 +83,12 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     });
     expect(runRemoteAgent).not.toHaveBeenCalled(); await start();
     await withSessionLock(home, 'project', async () => { await expect(finish()).rejects.toMatchObject({ code: 'busy' }); });
-    expect((await state()).state).toBe('ready'); expect(runCodexTurn).not.toHaveBeenCalled();
+    expect((await state()).state).toBe('ready'); expect(runCodexAppServerTurn).not.toHaveBeenCalled();
   });
   it('does not resend an uncertain PM delivery', async () => {
-    await start(); vi.mocked(runCodexTurn).mockRejectedValue(new Error('lost response'));
+    await start(); vi.mocked(runCodexAppServerTurn).mockRejectedValue(new Error('lost response'));
     await expect(finish()).rejects.toMatchObject({ code: 'delivery-uncertain' });
     await expect(finish()).rejects.toMatchObject({ code: 'delivery-uncertain' });
-    expect(runCodexTurn).toHaveBeenCalledTimes(1);
+    expect(runCodexAppServerTurn).toHaveBeenCalledTimes(1);
   });
 });
