@@ -174,14 +174,14 @@ function deliveryRecovery(task: Task, folder: string, worker: Worker) {
   if (worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh') return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded'}. ${lockRecovery} Verify receipt with the same PM without resending the result. Keep the reservation unchanged for manual reconciliation; no automatic acceptance or redispatch is authorized.`;
   return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded in this older reservation'}. ${lockRecovery} Verify the saved PM record still names the same thread, then ask that same PM whether it received this task's result using bellox pm send --independent --project ${task.projectId} --json with BellOx home ${JSON.stringify(task.home)} and a receipt-check question on stdin, without resending the result. Verify task ownership of session ${worker.sessionId} with happyherd session inspect ${worker.sessionId} --json and this reservation. Only after the same PM confirms receipt, ownership is verified, and explicit acceptance is given, run happyherd session archive ${worker.sessionId} --json and verify its archive receipt. Keep the reservation unchanged; no automatic resend or acceptance is authorized.`;
 }
-async function busy(task: Task, folder: string, lockPath: string): Promise<never> {
+async function busy(task: Task, folder: string, lockPath: string, reason: string): Promise<never> {
   const worker = await load(folder, task).catch(() => undefined);
   const pm = await pmFor(task);
   const time = await lstat(lockPath).then(stat => stat.mtime.toISOString()).catch(() => 'unavailable; the lock may have changed');
   const recovery = worker?.state === 'creating' ? createRecovery(task, folder, worker)
     : worker?.state === 'delivering' ? deliveryRecovery(task, folder, worker)
       : `${recoveryContext(task, folder, worker ?? { pmThreadId: pm.threadId, pmProvider: selectNativeProvider(undefined, pm), path: pm.path })} ${lockRecovery}`;
-  return fail('busy', `Busy lock: ${JSON.stringify(lockPath)}; lock file timestamp: ${time} (not proof of owner exit). ${recovery} After confirming owner exit, keep the reservation and retry; do not restart creation or resend an unknown result.`);
+  return fail('busy', `${reason} Busy lock: ${JSON.stringify(lockPath)}; lock file timestamp: ${time} (not proof of owner exit). ${recovery} After confirming owner exit, keep the reservation and retry; do not restart creation or resend an unknown result.`);
 }
 async function readResult(folder: string): Promise<string> {
   const path = join(folder, 'result.txt');
@@ -233,7 +233,7 @@ async function locked<T>(task: Task, action: (task: Task, folder: string) => Pro
       });
     } catch (error) {
       if (error instanceof NativeError && error.code === 'busy') {
-        return busy(task, folder, entered ? `${sessionPath(task.home, task.projectId)}.lock` : lockPath);
+        return busy(task, folder, entered ? `${sessionPath(task.home, task.projectId)}.lock` : lockPath, error.message);
       }
       throw error;
     }
