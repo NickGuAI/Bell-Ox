@@ -36,7 +36,8 @@ This is implemented and untested: its tests are written and have not run.
 
 - **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. For a new Project, BellOx creates its PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose a folder, and a Project ID that exists reuses its PM. Later posts in the same Projects thread go to that PM.
 - **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only Codex worker. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused one gets no reply and no automatic rework.
-- A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments always use Codex. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
+- A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments always use Codex.
+- **Incomplete:** a PM in Claude Code cannot receive a worker's result, because result delivery still runs through Codex; such a request stops at the review step. Until this is finished, keep OldBlue, and so its new PMs, on Codex if they will use workers. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
 - Agents receive comments as data, with the thread's earlier allowed comments as context. They are told not to use tools, post or change access, and their sessions are read-only.
 - A PM created with `bellox setup --independent` has no Hub tab, so comments do not reach it.
 

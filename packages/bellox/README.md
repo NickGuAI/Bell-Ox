@@ -23,6 +23,11 @@ Codex installed and signed in. Windows is not supported. Claude Code can run
 OldBlue and the PMs instead (`--provider claude`); workers started from Hub
 comments always use Codex.
 
+**Incomplete: a PM in Claude Code cannot receive a worker's result.** Result
+delivery still runs through Codex, for `bellox worker result` and for Hub
+comments. Until this is finished, keep OldBlue, and so its new PMs, on Codex if
+they will use workers.
+
 ## First run
 
 ```sh
@@ -97,7 +102,7 @@ bellox worker accept --via codex --project example --task task-001 --json
 
 - `start` reads a brief of up to 64 KiB from stdin. The worker uses the PM's saved folder.
 - A start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`.
-- `result` gives the worker's saved result to the same PM and prints the PM's answer. If the PM is busy, retry.
+- `result` gives the worker's saved result to the same PM and prints the PM's answer. If the PM is busy, retry. The PM must run in Codex for now.
 - `accept` is your explicit approval, given after `result`.
 - Use the same task ID and route for all three commands and for every retry. No route falls back to another.
 
