@@ -7,85 +7,77 @@
  */
 
 
-import chalk from 'chalk'
-import { runClaude, StartOptions } from '@/claude/runClaude'
-import { parseAgyPermissionMode, type AgyPermissionMode } from '@/agy/cliArgs'
-import { logger } from './ui/logger'
-import { readCredentials, readSettings } from './persistence'
-import { authAndSetupMachineIfNeeded } from './ui/auth'
+import type { StartOptions } from '@/claude/runClaude'
+import type { AgyPermissionMode } from '@/agy/cliArgs'
 import packageJson from '../package.json'
-import { z } from 'zod'
-import { startDaemon } from './daemon/run'
-import { createDaemonReadinessRecorder, emitDaemonReadinessFailure } from './daemon/startupReadiness'
-import { checkIfDaemonRunningAndCleanupStaleState, isDaemonRunningCurrentlyInstalledHappyHerdVersion, stopDaemon } from './daemon/controlClient'
-import { getLatestDaemonLog } from './ui/logger'
-import { killRunawayHappyHerdProcesses } from './daemon/doctor'
-import { install } from './daemon/install'
-import { uninstall } from './daemon/uninstall'
-import { ApiClient } from './api/api'
-import { runDoctorCommand, runDoctorDaemon } from './ui/doctor'
-import { listDaemonSessions, stopDaemonSession } from './daemon/controlClient'
-import { handleAuthCommand } from './commands/auth'
-import { handleConnectCommand } from './commands/connect'
-import { handleAccountsCommand } from './commands/accounts'
-import { handleCredentialsCommand } from './credentials/command'
-import { handleSandboxCommand } from './commands/sandbox'
-import { handleServerCommand } from './commands/server'
-import { spawnHappyHerdCLI } from './utils/spawnHappyHerdCLI'
-import { claudeCliPath } from './claude/claudeLocal'
-import { execFileSync } from 'node:child_process'
-import { extractNoSandboxFlag } from './utils/sandboxFlags'
-import { handleResumeCommand } from '@/resume/handleResumeCommand'
-import { ensureDaemonRunning } from './daemon/ensureDaemonRunning'
-import { handleCodexCommand } from './commands/codexCommand'
-import { sanitizeSessionEnvironment } from './daemon/sessionEnvironment'
-import { handleAutomationCommand } from './commands/automation'
-import { handleCommanderCommand } from './commands/commander'
-import { handleMemoryCommand } from './commands/memory'
-import { handleHubWatchCommand } from './commands/hubWatch'
-import { handleOldBlueCommand } from './commands/oldblue'
-import { handleMachineCommand, handleSessionCommand } from './commands/machine'
-import { handleProjectCommand } from './commands/project'
-import { handleProjectManagerCommand } from './pm/command'
-import { handleDriveCommand } from './commands/drive'
-import { handleHubCommand } from './commands/hub'
-import { handleAccessCommand } from './commands/access'
-import { handleArtifactCommand } from './artifacts/index.js'
-import { handleIntegrationCommand, handleTrackerCommand } from './commands/setup'
-import { handleSetupCommand } from './terminalSetup/dispatch'
-import { configuration } from './configuration'
-import { activateCredentialAccount } from './credentialPool/activate'
-import { handleArchiveCommand } from './archive/command'
-import { handleBackupCommand } from './backup/command.js'
-import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
+import { handleStandaloneCommand } from './native/roleCommandsRouter.js'
 
 
 (async () => {
   const args = process.argv.slice(2)
 
+  // Keep standalone routes ahead of every legacy import, including configuration
+  // and its filesystem initialization. Never log prompts, credentials or argv.
+  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
+    console.log(`bellox version: ${packageJson.version}`)
+    return
+  }
+  const standalone = await handleStandaloneCommand(args)
+  if (standalone !== undefined) {
+    process.exitCode = standalone
+    return
+  }
+
+  const { default: chalk } = await import('chalk')
+  const { runClaude } = await import('@/claude/runClaude')
+  const { parseAgyPermissionMode } = await import('@/agy/cliArgs')
+  const { logger } = await import('./ui/logger')
+  const { readCredentials, readSettings } = await import('./persistence')
+  const { authAndSetupMachineIfNeeded } = await import('./ui/auth')
+  const { z } = await import('zod')
+  const { startDaemon } = await import('./daemon/run')
+  const { createDaemonReadinessRecorder, emitDaemonReadinessFailure } = await import('./daemon/startupReadiness')
+  const { checkIfDaemonRunningAndCleanupStaleState, isDaemonRunningCurrentlyInstalledHappyHerdVersion, stopDaemon } = await import('./daemon/controlClient')
+  const { getLatestDaemonLog } = await import('./ui/logger')
+  const { killRunawayHappyHerdProcesses } = await import('./daemon/doctor')
+  const { install } = await import('./daemon/install')
+  const { uninstall } = await import('./daemon/uninstall')
+  const { ApiClient } = await import('./api/api')
+  const { runDoctorCommand, runDoctorDaemon } = await import('./ui/doctor')
+  const { listDaemonSessions, stopDaemonSession } = await import('./daemon/controlClient')
+  const { handleAuthCommand } = await import('./commands/auth')
+  const { handleConnectCommand } = await import('./commands/connect')
+  const { handleAccountsCommand } = await import('./commands/accounts')
+  const { handleSandboxCommand } = await import('./commands/sandbox')
+  const { handleServerCommand } = await import('./commands/server')
+  const { spawnHappyHerdCLI } = await import('./utils/spawnHappyHerdCLI')
+  const { claudeCliPath } = await import('./claude/claudeLocal')
+  const { execFileSync } = await import('node:child_process')
+  const { extractNoSandboxFlag } = await import('./utils/sandboxFlags')
+  const { handleResumeCommand } = await import('@/resume/handleResumeCommand')
+  const { ensureDaemonRunning } = await import('./daemon/ensureDaemonRunning')
+  const { handleCodexCommand } = await import('./commands/codexCommand')
+  const { sanitizeSessionEnvironment } = await import('./daemon/sessionEnvironment')
+  const { handleAutomationCommand } = await import('./commands/automation')
+  const { handleCommanderCommand } = await import('./commands/commander')
+  const { handleHubWatchCommand } = await import('./commands/hubWatch')
+  const { handleOldBlueCommand } = await import('./commands/oldblue')
+  const { handleMachineCommand, handleSessionCommand } = await import('./commands/machine')
+  const { handleProjectCommand } = await import('./commands/project')
+  const { handleProjectManagerCommand } = await import('./pm/command')
+  const { handleDriveCommand } = await import('./commands/drive')
+  const { handleHubCommand } = await import('./commands/hub')
+  const { handleAccessCommand } = await import('./commands/access')
+  const { handleArtifactCommand } = await import('./artifacts/index.js')
+  const { handleIntegrationCommand, handleTrackerCommand } = await import('./commands/setup')
+  const { handleSetupCommand } = await import('./terminalSetup/dispatch')
+  const { configuration } = await import('./configuration')
+  const { activateCredentialAccount } = await import('./credentialPool/activate')
+  const { ensureSharedKnowledge } = await import('./agentContext/sharedKnowledge')
+
   if (args[0] === 'hub' && args[1] === 'watch') {
     process.exitCode = await handleHubWatchCommand(args.slice(2));
     return;
-  }
-
-  // Credential arguments must never reach the general CLI argument logger.
-  if (args[0] === 'credentials') {
-    process.exitCode = await handleCredentialsCommand(args.slice(1));
-    return;
-  }
-
-  // Top-level version is a BellOx CLI query, not a Claude passthrough. Return
-  // before authentication, daemon startup, or any provider launch.
-  if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
-    console.log(`bellox version: ${configuration.currentCliVersion}`)
-    return
-  }
-
-  // Archive queries and payload paths can be private. Handle them before argv
-  // logging, account authentication, daemon startup or provider dispatch.
-  if (args[0] === 'archive') {
-    process.exitCode = await handleArchiveCommand(args.slice(1))
-    return
   }
 
   // Installation prepares package files only. Seed user-owned guidance on
@@ -97,7 +89,7 @@ import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 
   // If --version is passed - do not log, its likely daemon inquiring about our version
   if (!args.includes('--version')) {
-    logger.debug('Starting BellOx CLI with args: ', process.argv)
+    logger.debug('Starting BellOx CLI')
   }
 
   // Check if first argument is a subcommand
@@ -206,14 +198,6 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'oldblue') {
     process.exitCode = await handleOldBlueCommand(args.slice(1));
     return;
-  } else if (subcommand === 'memory') {
-    try {
-      process.exitCode = await handleMemoryCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
-      process.exit(1)
-    }
-    return;
   } else if (subcommand === 'drive') {
     try {
       await handleDriveCommand(args.slice(1));
@@ -251,11 +235,17 @@ Conversation history is preserved on the server, but in-flight tool calls are in
       process.exitCode = 1;
     }
     return;
-  } else if (subcommand === 'backup') {
-    process.exitCode = await handleBackupCommand(args.slice(1));
-    return;
   } else if (subcommand === 'pm') {
-    process.exitCode = await handleProjectManagerCommand(args.slice(1));
+    // The standalone router owns native list/show. --legacy preserves explicit
+    // access to the existing service-backed PM records and inspection.
+    const separator = args.indexOf('--');
+    const legacyFlags = args.flatMap((arg, i) => arg === '--legacy' && (separator < 0 || i < separator) ? [i] : []);
+    if (legacyFlags.length > 1) {
+      console.error('Use --legacy only once.');
+      process.exitCode = 2;
+      return;
+    }
+    process.exitCode = await handleProjectManagerCommand(args.slice(1).filter((_, i) => !legacyFlags.includes(i + 1)));
     return;
   } else if (subcommand === 'machine' || subcommand === 'session' || subcommand === 'project') {
     try {
@@ -861,7 +851,7 @@ ${chalk.bold('Usage:')}
   bellox grok              Start GrokBuild through ACP
   bellox dsh               Start dsh through ACP
   bellox acp               Start a generic ACP-compatible agent
-  bellox oldblue           Make sure OldBlue, this account's assistant session, runs
+  bellox oldblue           Show saved native OldBlue; ensure the explicit legacy assistant
   bellox memory            Show and keep what OldBlue and project managers remember
   bellox hub watch         Relay allowed Hub comments and schedule the watcher
   bellox automation        Manage machine-local schedules and runs
@@ -954,6 +944,9 @@ ${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
  * Handle notification command
  */
 async function handleNotifyCommand(args: string[]): Promise<void> {
+  const { default: chalk } = await import('chalk')
+  const { readCredentials } = await import('./persistence')
+  const { ApiClient } = await import('./api/api')
   let message = ''
   let title = ''
   let showHelp = false

@@ -1,19 +1,10 @@
-import { ensureDaemonAssistant } from '@/daemon/controlClient';
 import type { DefaultAssistantReceipt } from '@/daemon/defaultAssistant';
+import { handleNativeRoleCommand, isNativeRoleCommand, NATIVE_ROLE_HELP } from '../native/roleCommands.js';
 
-export const OLDBLUE_USAGE = `bellox oldblue - OldBlue, this account's long-lived assistant session
-
-Usage:
-  bellox oldblue ensure [--fresh] [--json]
-
-ensure makes sure OldBlue exists and runs. The local BellOx daemon reuses this
-account's OldBlue session, or creates it once and starts it, with OldBlue's
-role and memory folder (commanders/oldblue in the BellOx home). Running it
-again changes nothing. With --fresh, this machine stops and archives its
-OldBlue, keeping its history, and starts a new conversation; run --fresh on
-the machine that owns OldBlue. It exits 1 while no coding agent is ready.`;
+export const OLDBLUE_USAGE = NATIVE_ROLE_HELP;
 
 export interface OldBlueCommandIO {
+  home?: string;
   /** Tests replace the daemon call. */
   ensure?: (fresh: boolean) => Promise<DefaultAssistantReceipt>;
   print?: (text: string) => void;
@@ -24,6 +15,9 @@ const NO_DAEMON = /no daemon running|daemon is not running/i;
 
 /** `bellox oldblue`. Returns the exit code: 0 done, 1 not ready or failed, 2 wrong usage. */
 export async function handleOldBlueCommand(args: readonly string[], io: OldBlueCommandIO = {}): Promise<number> {
+  if (isNativeRoleCommand(['oldblue', ...args]) && (args[0] === 'status' || args[0] === 'show')) {
+    return handleNativeRoleCommand(['oldblue', ...args], io);
+  }
   const print = io.print ?? ((text: string) => console.log(text));
   const printError = io.error ?? ((text: string) => console.error(text));
   const [action, ...rest] = args;
@@ -42,7 +36,8 @@ export async function handleOldBlueCommand(args: readonly string[], io: OldBlueC
     return 2;
   }
   try {
-    const receipt = await (io.ensure ?? ensureDaemonAssistant)(rest.includes('--fresh'));
+    const ensure = io.ensure ?? (await import('../daemon/controlClient')).ensureDaemonAssistant;
+    const receipt = await ensure(rest.includes('--fresh'));
     if (json) {
       print(JSON.stringify(receipt));
     } else {
