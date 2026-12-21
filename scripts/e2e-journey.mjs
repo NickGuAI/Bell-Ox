@@ -101,7 +101,7 @@ const humanRequest = 'Start Project A and calculate 2 + 3 using one worker. I qu
 const deniedRequest = 'Please answer this request from an unlisted visitor.';
 const comment = (id, author, content) => ({
   commentId: `thread-${id}`, anchorId: `anchor-${id}`, status: 'OPEN', replies: [],
-  headPost: { postId: `post-${id}`, author: author === 'Owner' ? { ...ownerAuthor } : { displayName: author }, content,
+  headPost: { postId: `post-${id}`, author: { ...author }, content,
     createTime: '2026-01-02T00:00:01Z' },
 });
 const readme = tab('t.0', 'README', 'Who may trigger agents\n');
@@ -113,7 +113,8 @@ const projects = tab('t.1', 'Projects', 'Projects\n');
 const unassignedTabId = 't.unassigned';
 const unassigned = tab(unassignedTabId, 'Unassigned', '\n');
 unassigned.documentTab.commentAnchors = { 'anchor-unassigned': {} };
-projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {} };
+projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {},
+  'anchor-name-only': {}, 'anchor-wrong-user': {} };
 const hubComments = { stdout: { content: { documentId: hubId, revisionId: '1',
   tabs: [readme, projects, tab('t.2', 'Global Rules', 'Global Rules\nFollow the owner scope.\n'), unassigned],
   comments: [],
@@ -406,20 +407,25 @@ try {
   const injectComments = comments => {
     const doc = readJson(documentFile); doc.comments = comments; writeFileSync(documentFile, JSON.stringify(doc));
   };
-  const denied = comment('denied', 'Visitor', deniedRequest);
-  const bot = comment('bot', 'Owner', 'Example-agent: bot-only request');
-  const unassignedComment = comment('unassigned', 'Owner', 'This tab has no PM.');
-  injectComments([denied, bot, unassignedComment]);
+  const visitorAuthor = { user: 'users/987654321098765432109', displayName: 'Visitor' };
+  const denied = comment('denied', visitorAuthor, deniedRequest);
+  // An active binding requires identity evidence, even for the exact owner name.
+  const nameOnly = comment('name-only', { displayName: 'Owner' }, 'Start Project Name Only.');
+  const wrongUser = comment('wrong-user', { ...visitorAuthor, displayName: 'Owner' }, 'Start Project Wrong User.');
+  const bot = comment('bot', ownerAuthor, 'Example-agent: bot-only request');
+  const unassignedComment = comment('unassigned', ownerAuthor, 'This tab has no PM.');
+  const ignored = [denied, nameOnly, wrongUser, bot, unassignedComment];
+  injectComments(ignored);
   assert.equal((await scheduledPass('Scheduled refusal pass')).processed, 0);
   const watchFile = join(belloxHome, 'native/docs-watch.json');
   assert.deepEqual(readJson(watchFile).requests, []);
   assert.deepEqual(readJson(watchFile).routes, []);
-  assert.equal(turns().length, 1, 'Denied, bot and unassigned posts cannot launch a task');
+  assert.equal(turns().length, 1, 'Denied, impersonated, bot and unassigned posts cannot launch a task');
   assert.ok(!existsSync(join(belloxHome, 'native/pm-project-a.json')));
   assert.ok(readJson(documentFile).comments.every(thread => thread.replies.length === 0));
 
-  const human = comment('human', 'Owner', humanRequest);
-  injectComments([human, denied, bot, unassignedComment]);
+  const human = comment('human', ownerAuthor, humanRequest);
+  injectComments([human, ...ignored]);
   assert.doesNotMatch(humanRequest, /^[\w.-]+-agent:/);
   const first = await scheduledPass('Scheduled Projects comment creates project and delivers accepted worker answer');
   assert.equal(first.processed, 1); assert.equal(first.posted, 1);
@@ -480,7 +486,7 @@ try {
   const finalPass = await scheduledPass('Repeated follow-up pass ignores both agent answers');
   assert.equal(finalPass.processed, 0); assert.equal(finalPass.posted, 0);
   assert.equal(turns().length, 7); assert.equal(replies().length, 3);
-  for (const id of ['thread-denied', 'thread-bot', 'thread-unassigned']) {
+  for (const id of ignored.map(thread => thread.commentId)) {
     assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === id).replies.length, 0);
   }
   // Native memory is captured by the actual product; the provider does not
