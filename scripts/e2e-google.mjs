@@ -81,6 +81,15 @@ if (!existsSync(file)) {
     reply = { stdout: post };
   } else if (service === 'drive' && existsSync(join(root, 'upload-outage'))) {
     reply = { code: 1, stderr: 'Error: UNAVAILABLE: deliberate fixture upload outage' };
+  } else if (command === 'drive get_file_metadata') {
+    // A repeated bellox setup checks the saved BellOx folder and Hub by ID.
+    const id = value('fileId');
+    const document = JSON.parse(readFileSync(file, 'utf8'));
+    const files = {
+      'fixture-folder': { title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', parentId: 'root', owner: 'owner@example.com' },
+      [document.documentId]: { title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder' },
+    };
+    reply = files[id] ? { stdout: { id, ...files[id], trashed: false } } : { code: 1, stderr: `Error: NOT_FOUND: File not found: ${id}.` };
   } else throw new Error(`Unexpected journey Google command ${command}`);
   writeFileSync(join(root, 'scenario.json'), JSON.stringify({ [command]: reply }));
   await import('./google/testing/fake-gwscli.mjs');

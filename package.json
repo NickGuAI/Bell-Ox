@@ -19,7 +19,7 @@
     "test:clean-install": "node scripts/clean-install.mjs",
     "typecheck": "npm run build --workspace @happyherd/wire && npm run build --workspace happyherd-control-agent && npm run typecheck --workspaces",
     "lint": "eslint scripts eslint.config.mjs && npm run lint --workspaces",
-    "pack:check": "npm run pack:check --workspaces && npm run test:packed --workspace bellox",
+    "pack:check": "node scripts/pack-check-all.mjs",
     "postinstall": "node patches/fix-pglite-prisma-bytes.cjs",
     "test:e2e": "node scripts/e2e-journey.mjs"
   },

@@ -14,6 +14,8 @@ import { readLocalHappyHerdAgentCredentials } from '../resume/localHappyHerdAgen
 const mocks = vi.hoisted(() => ({ resolve: vi.fn(), spawn: vi.fn() }));
 vi.mock('axios', () => ({ default: { post: vi.fn() } }));
 vi.mock('@/utils/spawnHappyHerdCLI', () => ({ spawnHappyHerdCLI: mocks.spawn }));
+// Setup's steps after the account (Drive, Hub, OldBlue) are proven in firstRun.test.ts.
+vi.mock('./firstRun', () => ({ runFirstRun: vi.fn(async () => 0) }));
 vi.mock('@/resume/localResumeStore', () => ({
   LocalResumeSessionError: class extends Error {}, resolveLocalReconnectableSession: mocks.resolve,
 }));
