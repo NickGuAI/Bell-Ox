@@ -29,7 +29,7 @@ Google store. GitHub stores files under .bellox on the repository default branch
 privacy and repository identity before writes; failed transfers remain queued.
 
 now saves a snapshot to the local queue and uploads it right away. A failed
-upload stays queued: the BellOx daemon retries it, and so does the next now.
+upload stays queued: run now again to retry due work, including native memory snapshots.
 status reports pending work and the last success and failure; it works offline.
 list reads candidate snapshot IDs from the selected store; restore verifies every file before
 writing. Stop BellOx before restore. The destination parent must exist.
@@ -153,14 +153,22 @@ export async function handleBackupCommand(args: readonly string[], io: BackupCom
     } else if (action === 'now' || action === 'status') {
       queue = createBackupQueue(location);
       if (action === 'now') {
-        const snapshotId = await queue.enqueue();
-        // One upload pass here, under the queue's lock; the daemon's worker retries what fails.
+        let snapshotId: string;
+        try { snapshotId = await queue.enqueue(); }
+        catch (error) {
+          if ((error as { code?: string }).code !== 'queue-full') throw error;
+          // Native turns capture offline. A full queue must be drainable from
+          // this CLI without requiring a daemon or deleting pending snapshots.
+          await queue.runOnce();
+          snapshotId = await queue.enqueue();
+        }
+        // One upload pass under the queue's lock; later calls retry due failures.
         await queue.runOnce();
         const state = await queue.snapshot(snapshotId);
         data = { snapshotId, queued: true, uploaded: state.uploaded,
           ...(state.failure ? { failure: { kind: state.failure.kind, message: state.failure.message } } : {}) };
         text = state.uploaded ? `Uploaded snapshot ${snapshotId} to ${store.store === 'github' ? 'GitHub' : 'Drive'}.`
-          : state.failure ? `Queued snapshot ${snapshotId}. Its upload failed (${state.failure.kind}): ${state.failure.message} BellOx retries it.`
+          : state.failure ? `Queued snapshot ${snapshotId}. Its upload failed (${state.failure.kind}): ${state.failure.message} Run bellox backup now again to retry due work.`
             : `Queued snapshot ${snapshotId}. It goes up on the next upload pass; bellox backup status shows when.`;
       } else {
         const status = await queue.status();

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { ensureNativeRoleMemory } from './roleMemory.js';
+import { queueNativeMemoryBackup } from './memoryBackup.js';
 
 export class NativeError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -96,6 +98,7 @@ export async function readSession(home: string, projectId?: string): Promise<Nat
 export async function writeSession(home: string, record: NativeSession): Promise<void> {
   const projectId = record.role === 'oldblue' ? undefined : record.projectId ?? '';
   validate(record, projectId);
+  await ensureNativeRoleMemory(home, record);
   const file = sessionPath(home, projectId);
   await ensureFolder(home);
   await refuseLink(file);
@@ -106,6 +109,7 @@ export async function writeSession(home: string, record: NativeSession): Promise
   } finally {
     await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
   }
+  await queueNativeMemoryBackup(home);
 }
 
 /** The same lock protects creation and turns; never reclaim an uncertain live turn. */

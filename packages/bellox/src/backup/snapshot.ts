@@ -53,7 +53,8 @@ const secretPatterns = [
   /(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)["']?\s*[:=]\s*["']?[^\s"',}]+/i,
 ];
 
-function checkText(data: Buffer): void {
+/** Shared with native memory loading: never feed credential-bearing state to a turn. */
+export function checkText(data: Buffer): void {
   const text = data.toString('utf8');
   if (!Buffer.from(text).equals(data) || text.includes('\0')) throw new Error('Backup state must be UTF-8 text.');
   if (secretPatterns.some((pattern) => pattern.test(text))) throw new Error('Backup refused: possible secret in selected state.');
