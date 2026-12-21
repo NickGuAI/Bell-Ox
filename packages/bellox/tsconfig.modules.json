@@ -15,5 +15,5 @@
     "src/pm/records.ts",
     "src/resourceGuard/**/*.ts"
   ],
-  "exclude": ["src/native/**/*.test.ts"]
+  "exclude": ["src/native/**/*.test.ts", "src/native/**/*.testSupport.ts"]
 }
