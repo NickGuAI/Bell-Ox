@@ -12,7 +12,10 @@ Setup creates or reuses OldBlue and, when requested, one PM per project.
 Without a project it prepares OldBlue in its own BellOx workspace.
 Send reads a message from stdin and resumes the project's saved native thread.
 Records live under BELLOX_HOME_DIR (default ~/.bellox). The saved engine is reused.
-New sessions use --provider codex|claude (default codex); sign in to that CLI first.
+New OldBlue sessions use --provider codex|claude (default codex); sign in to
+that CLI first. New PMs inherit OldBlue's engine unless explicitly selected.
+Existing sessions keep their engine. Native roles run read-only; Claude Code
+is separate from Cowork.
 No BellOx sign-in, server, daemon or Hub setup is needed. Concurrent commands
 for the same session return busy; retry once the running command finishes.`;
 
@@ -99,13 +102,18 @@ sign-in here. It reuses your signed-in Google account, creates or reuses the Bel
 Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread.
 A saved Google account is never switched. Google and the chosen engine keep their
 own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
-Setup schedules finite Hub checks and prepares a detected Cowork connector for
-your consent. It never silently installs that connector.
+Setup schedules finite Hub checks once per minute through cron on Linux/macOS.
+It writes cowork/bellox.plugin.zip in the BellOx home for manual import and
+approval in Cowork. Each connector send requires explicit consent and resumes
+an existing session; the connector never creates sessions. Claude Code is not
+Cowork. Native roles run read-only; Hub-started workers use Codex.
+Codex thread names/history are registered; desktop visibility is unverified.
 No BellOx account, bundled server, daemon or second terminal is required.
 --independent prepares native sessions only, without Google or a Hub.
 Optional --credentials supplies a Google OAuth client if Workspace needs one.
 Explicit integration and server/recovery setup options remain available.
-Use bellox setup --legacy or bellox pm send --legacy for the service-backed path.`;
+Use bellox setup --legacy for the service-backed account setup.
+bellox pm send resumes a native PM; it has no legacy equivalent.`;
 
 export interface NativeSetupIO {
   home?: string;

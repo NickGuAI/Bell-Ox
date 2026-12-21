@@ -94,8 +94,8 @@ childProcess.spawn = (command, args, options) => {
 syncBuiltinESMExports();
 `;
 
-describe('public setup launcher', () => {
-    it('runs bare setup through local-server readiness and account enrollment in a fresh home', () => {
+describe('public legacy setup launcher', () => {
+    it('runs explicit legacy setup through local-server readiness and account enrollment in a fresh home', () => {
         const home = mkdtempSync(join(tmpdir(), 'terminal-launcher-'));
         try {
             const fixture = join(home, 'setup-preload.mjs');
@@ -105,7 +105,7 @@ describe('public setup launcher', () => {
                 NODE_OPTIONS: `--import=${pathToFileURL(fixture).href}`,
             };
             for (const name of ['HAPPYHERD_SERVER_URL', 'HAPPY_SERVER_URL', 'http_proxy', 'https_proxy', 'all_proxy']) delete env[name];
-            const result = spawnSync(process.execPath, [join(projectPath(), 'bin', 'bellox.mjs'), 'setup'], {
+            const result = spawnSync(process.execPath, [join(projectPath(), 'bin', 'bellox.mjs'), 'setup', '--legacy'], {
                 env, encoding: 'utf8', timeout: 30_000,
             });
             expect(result.error).toBeUndefined();
