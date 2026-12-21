@@ -104,8 +104,8 @@ describe('default CLI delivery intake recovery', () => {
     expect(await deliver()).toMatchObject({ errors: [{ code: 'hub-recovery-required' }], recovery: { message: expect.stringContaining('Restore') } });
     expect(run).not.toHaveBeenCalled();
   });
-  it.each(['missing-time', 'equal-time', 'unverified-author', 'lost-destination'])
-    ('isolates unknown %s history and never promotes recovery receipts into a local thread', async reason => {
+  it.each(['missing-time', 'equal-time', 'unverified-author', 'lost-destination'])(
+    'isolates unknown %s history and never promotes recovery receipts into a local thread', async reason => {
       const thread = addThread('unknown');
       const reply = post('old-reply', 'OldBlue-agent: Done.\n[bellox-native:11111111-1111-4111-8111-111111111111]',
         reason === 'missing-time' ? undefined : '2026-01-01T00:01:00Z');
