@@ -60,8 +60,8 @@ describe('Hub recovery trusts only saved local execution identity', () => {
     expect(await recoverHubRoutes(home, state(), { tabs: [projectsTab(), project()] }, 'projects'))
       .toMatchObject({ routes: [], holds: [{ tabId: 'sample-tab', projectIds: ['sample'], message: expect.stringContaining('no trusted local Hub context') }] });
   });
-  it.each(['missing-pm', 'changed-provider', 'changed-path', 'changed-thread', 'wrong-hub', 'duplicate-page', 'changed-id'])
-    ('fails closed on %s and preserves held requests', async reason => {
+  it.each(['missing-pm', 'changed-provider', 'changed-path', 'changed-thread', 'wrong-hub', 'duplicate-page', 'changed-id'])(
+    'fails closed on %s and preserves held requests', async reason => {
       const saved = state(), pm = await pmRecord(); origin(saved, pm);
       delete saved.requests[0]!.posted; saved.requests[0]!.pending = 'pm-brief';
       const tab = project();
