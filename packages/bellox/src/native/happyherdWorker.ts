@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
-import { lstat, mkdir, open, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, readdir, realpath, rename, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { selectNativeProvider, type NativeProvider } from './claudeProvider.js';
 import { guardNativeLaunch } from './resource.js';
@@ -40,6 +40,7 @@ interface Worker {
   machineId?: string;
   resultDigest?: string;
   reviewChannel?: 'docs' | 'interactive' | 'archive';
+  archiveFieldsOnly?: true;
   text?: string;
 }
 type Task = { home: string; projectId: string; taskId: string };
@@ -124,6 +125,7 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     || typeof value.pmThreadId !== 'string' || !value.pmThreadId.trim() || /[\r\n\0]/.test(value.pmThreadId)
     || (value.pmProvider !== undefined && value.pmProvider !== 'codex' && value.pmProvider !== 'claude')
     || (value.reviewChannel !== undefined && !['docs', 'interactive', 'archive'].includes(String(value.reviewChannel)))
+    || (value.archiveFieldsOnly !== undefined && value.archiveFieldsOnly !== true)
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
     || [value.reservedAt, value.deliveryStartedAt, value.failedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
@@ -361,25 +363,26 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
 }
 
 /** Native workers reuse the same durable task lifecycle. */
-export async function startCodexWorker(input: Task & { brief: string }) {
+export async function startCodexWorker(input: Task & { brief: string; archiveFieldsOnly?: true }) {
   return startNativeWorker(input, 'codex');
 }
-export async function startClaudeWorker(input: Task & { brief: string }) {
+export async function startClaudeWorker(input: Task & { brief: string; archiveFieldsOnly?: true }) {
   return startNativeWorker(input, 'claude');
 }
 export async function startRemoteWorker(input: Task & { brief: string; target: string }) {
   return startNativeWorker(input, 'ssh');
 }
-async function startNativeWorker(input: Task & { brief: string; target?: string }, via: 'codex' | 'claude' | 'ssh') {
+async function startNativeWorker(input: Task & { brief: string; target?: string; archiveFieldsOnly?: true }, via: 'codex' | 'claude' | 'ssh') {
   if (!textValid(input.brief)) fail('usage', 'Provide a nonempty plain text brief of at most 64 KiB.');
   if (via === 'ssh' && !remoteId(input.target)) fail('usage', 'Explicitly select a configured remote target.');
+  if (input.archiveFieldsOnly && via === 'ssh') fail('usage', 'Archive evidence uses a fresh local Worker.');
   return locked(input, (task, folder) => withSessionLock(task.home, task.projectId, async () => {
     let worker = await load(folder, task);
     checkRoute(worker, via);
     const reused = !!worker;
     const pm = await pmFor(task, worker);
     const target = via === 'ssh' ? await remoteSelection(task.home, 'targets', input.target!) : undefined;
-    if (worker && (worker.briefDigest !== digest(input.brief)
+    if (worker && (worker.briefDigest !== digest(input.brief) || worker.archiveFieldsOnly !== input.archiveFieldsOnly
       || (target && (worker.remoteTargetId !== input.target || !worker.remoteTarget
         || !sameAgent(worker.remoteTarget, target) || worker.remoteTarget.sshHost !== target.sshHost)))) {
       fail('worker-mismatch', 'This task already has a worker with a different brief or remote selection.');
@@ -387,6 +390,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
     if (!worker) {
       worker = { schemaVersion: 1, via, projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId, pmProvider: selectNativeProvider(undefined, pm),
         path: pm.path, provider: via === 'claude' ? 'claude' : 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
+        ...(input.archiveFieldsOnly ? { archiveFieldsOnly: true as const } : {}),
         ...(target ? { remoteTargetId: input.target, remoteTarget: target } : {}) };
       await save(folder, worker);
     }
@@ -402,7 +406,13 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
       worker.state = 'creating';
       await save(folder, worker);
       try {
-        const nativeInput = { cwd: pm.path,
+        const executionPath = input.archiveFieldsOnly ? join(folder, 'archive-fields') : pm.path;
+        if (input.archiveFieldsOnly) {
+          await directory(executionPath, true);
+          if ((await readdir(executionPath)).length) fail('worker-failed', 'Archive Worker input directory must be empty. No project context was loaded.');
+        }
+        const nativeInput = { cwd: executionPath,
+          ...(input.archiveFieldsOnly ? { fieldsOnly: true as const } : {}),
           prompt: `You are a one-shot, read-only worker for project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}. Return your final result as plain text, at most ${TEXT_LIMIT} bytes. The outer controller saves it; do not write a result file.\n\n${input.brief}` };
         const receipt = target
           ? await runRemoteAgent(target, { schemaVersion: 1, requestId: worker.messageId,
@@ -488,7 +498,7 @@ async function finishWorker(input: FinishInput & { target?: string }, via: Route
     await pmFor(task, worker);
     if (worker.state === 'failed') failedWorker();
     const channel = input.reviewChannel ?? 'interactive';
-    if ((worker.reviewChannel && worker.reviewChannel !== channel && (input.action === 'result' || worker.reviewChannel === 'archive' || channel === 'archive'))
+    if ((worker.reviewChannel && worker.reviewChannel !== channel && (worker.reviewChannel === 'archive' || channel === 'archive'))
       || (channel === 'archive' && worker.text !== undefined && worker.reviewChannel !== channel)) {
       fail('review-channel-mismatch', 'Use the original review channel; another verdict cannot authorize archive publication.');
     }

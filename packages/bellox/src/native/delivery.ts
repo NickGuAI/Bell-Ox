@@ -91,6 +91,7 @@ function sameBinding(left: { threadId: string; provider?: unknown }, right: { th
 
 export interface DeliveryDependencies {
   archive?: NativeArchiveFactory;
+  archiveFetch?: typeof globalThis.fetch;
   google?: (account: string) => Gwscli;
   run?: TurnRunner;
   start?: typeof startCodexWorker;
@@ -125,7 +126,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     // threads and a temporarily unavailable Hub must not require another reply.
     for (const request of state.requests) if (request.posted) await recordOutcome(request);
     const google = (dependencies.google ?? (account => createGwscli({ account })))(hub.account);
-    const production = !dependencies.google && !dependencies.run && !dependencies.start && !dependencies.finish && !dependencies.archive;
+    const production = !dependencies.google && !dependencies.run && !dependencies.start && !dependencies.finish && !dependencies.archive && !dependencies.archiveFetch;
     const now = Date.now();
     if (production && (state.accessSyncAt === undefined || now - state.accessSyncAt >= 5 * 60_000 || now < state.accessSyncAt)) {
       // Reuse this pass and the access owner's README-only mention/seen ledger.
@@ -455,7 +456,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           const start = dependencies.start ?? (claude ? startClaudeWorker : startCodexWorker);
           const finish = dependencies.finish ?? (claude ? finishClaudeWorker : finishCodexWorker);
           const archived = await deliverNativeArchive({ home, state, request, run: boundTurn, start, finish,
-            effect, save, archive: dependencies.archive });
+            effect, save, google, archive: dependencies.archive, archiveFetch: dependencies.archiveFetch });
           if (!archived) {
             const task = { home, projectId: request.projectId, taskId: taskId(request) };
             if (!request.brief && !request.decision) await effect('pm-brief', async () => {

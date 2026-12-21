@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { readNativeFile, missingNativeFile } from './nativeMemoryFiles.js';
+import { nativeDirectory, readNativeFile, missingNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
 import { NativeError, validateProjectId } from './store.js';
 
 const text = (max: number) => z.string().trim().min(1).max(max).refine(value => !value.includes('\0'));
@@ -12,9 +12,11 @@ export const archiveEvidence = z.object({
 }).strict();
 export const archiveApproval = z.object({
   id, customerId: id, hubId: text(256), account: z.string().regex(/^[^\s@\p{C}]{1,128}@[^\s@\p{C}]{1,125}$/u), projectId: id,
+  credentialFolderId: text(256), routeTabId: text(256),
+  identity: z.object({ repositoryId: text(256), categoryId: text(256) }).strict(),
   provider: z.enum(['codex', 'claude']), pmThreadId: text(256),
   path: text(4096).refine(isAbsolute),
-  source: z.object({ commentId: text(256), postId: text(256), tabId: text(256),
+  source: z.object({ commentId: text(256), postId: text(256), tabId: text(256), anchorId: text(256), author: text(4096),
     // Preserve the exact request, including whitespace, for the binding check.
     content: z.string().min(1).max(65536),
   }).strict(),
@@ -32,7 +34,7 @@ export const archiveApproval = z.object({
 export type ArchiveApproval = z.infer<typeof archiveApproval>;
 export const archiveReceipt = z.object({
   approval: archiveApproval,
-  authorized: z.object({ approved: z.boolean(), brief: text(12000) }).strict().optional(),
+  authorized: z.object({ approved: z.boolean() }).strict().optional(),
   searched: z.object({ number: z.number().int().positive().optional() }).strict().optional(),
   question: z.object({ number: z.number().int().positive(), url: text(2048) }).strict().optional(),
   workerStarted: z.boolean().optional(), review: text(65536).optional(), evidence: archiveEvidence.optional(),
@@ -44,7 +46,7 @@ export const archiveFailure = (code = 'archive-scope'): never => {
   throw new NativeError(code, 'Native archive approval or evidence is missing, changed or unconfirmed. Keep the private receipt and reconcile with the local owner; no automatic archive retry is permitted.');
 };
 
-/** Trusted local provisioning only. No command, model output or Doc can create this file. */
+/** Written by the explicit owner authorization command, never a watched comment or model. */
 export async function readArchiveApprovals(home: string, projectId: string): Promise<ArchiveApproval[]> {
   validateProjectId(projectId);
   const file = join(home, 'native', 'archive-approvals', `${projectId}.json`);
@@ -77,6 +79,18 @@ export function sameArchive(a: ArchiveApproval, b: ArchiveApproval): boolean {
 }
 export function sameProjectScope(a: ArchiveApproval, b: ArchiveApproval): boolean {
   return a.customerId === b.customerId && a.hubId === b.hubId && a.account === b.account
+    && a.credentialFolderId === b.credentialFolderId && a.routeTabId === b.routeTabId
+    && JSON.stringify(a.identity) === JSON.stringify(b.identity)
     && a.path === b.path && a.provider === b.provider && a.pmThreadId === b.pmThreadId
     && JSON.stringify(a.archive) === JSON.stringify(b.archive);
+}
+
+/** Caller holds the existing Docs watch lock; this is configuration, not a delivery receipt. */
+export async function writeArchiveApprovals(home: string, projectId: string, approvals: ArchiveApproval[]) {
+  validateProjectId(projectId);
+  if (approvals.length > 100 || approvals.some(a => a.projectId !== projectId)) return archiveFailure();
+  const parsed = approvals.map(a => archiveApproval.parse(a));
+  const directory = join(home, 'native', 'archive-approvals');
+  await nativeDirectory(directory, true, true);
+  await writeNativeFile(join(directory, `${projectId}.json`), JSON.stringify({ version: 1, approvals: parsed }));
 }

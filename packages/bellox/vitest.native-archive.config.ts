@@ -6,7 +6,7 @@ export default defineConfig({
   test: {
     environment: 'node', fileParallelism: false, maxWorkers: 1,
     setupFiles: ['./src/testing/unit.setup.ts'],
-    include: ['src/native/archiveDelivery.test.ts', 'src/native/codexWorker.test.ts', 'src/native/delivery.test.ts'],
+    include: ['src/native/archiveDelivery.test.ts', 'src/native/codexWorker.test.ts', 'src/native/claude.test.ts', 'src/native/delivery.test.ts'],
   },
   resolve: { alias: {
     '@': fileURLToPath(new URL('./src', import.meta.url)),

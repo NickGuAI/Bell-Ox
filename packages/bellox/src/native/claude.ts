@@ -8,7 +8,7 @@ const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const MAX_PROMPT_BYTES = 1024 * 1024;
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type ClaudeTurnInput = { cwd: string; prompt: string; threadId?: string };
+export type ClaudeTurnInput = { cwd: string; prompt: string; threadId?: string; fieldsOnly?: true };
 export type ClaudeTurnResult = { threadId: string; text: string };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -35,8 +35,8 @@ async function runTurn(input: ClaudeTurnInput, worker: boolean): Promise<ClaudeT
     // are invocation-local JSON; never rewrite the user's profile or MCP files.
     const args = [
         '--print', '--input-format', 'text', '--output-format', 'json',
-        '--permission-mode', 'dontAsk', '--tools', 'Read,Glob,Grep',
-        '--allowedTools', 'Read,Glob,Grep', '--disallowedTools', 'mcp__*',
+        '--permission-mode', 'dontAsk', '--tools', input.fieldsOnly ? '' : 'Read,Glob,Grep',
+        '--allowedTools', input.fieldsOnly ? '' : 'Read,Glob,Grep', '--disallowedTools', 'mcp__*',
         '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
         '--setting-sources', '', '--settings', '{"disableAllHooks":true,"autoMemoryEnabled":false}',
         '--disable-slash-commands', '--no-chrome',
@@ -154,9 +154,9 @@ async function runTurn(input: ClaudeTurnInput, worker: boolean): Promise<ClaudeT
 }
 
 /** A fresh one-shot worker, never a resume of OldBlue or a project manager. */
-export async function runClaudeWorker(input: { cwd: string; prompt: string }): Promise<ClaudeTurnResult> {
+export async function runClaudeWorker(input: { cwd: string; prompt: string; fieldsOnly?: true }): Promise<ClaudeTurnResult> {
     if (!input || 'threadId' in input) {
         throw new NativeError('usage', 'A native Claude Code worker must start a fresh session.');
     }
-    return runTurn({ cwd: input.cwd, prompt: input.prompt }, true);
+    return runTurn({ cwd: input.cwd, prompt: input.prompt, ...(input.fieldsOnly ? { fieldsOnly: true } : {}) }, true);
 }

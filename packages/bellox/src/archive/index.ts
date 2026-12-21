@@ -16,8 +16,9 @@ export interface ArchiveDiscussion {
   answer: ArchiveComment | null; reusable: boolean;
 }
 export interface ArchiveThread extends ArchiveDiscussion { comments: ArchiveComment[] }
-export interface ArchiveOptions extends GitHubRepositoryOptions { category: string }
-type Scope = { repositoryId: string; categoryId: string };
+export type ArchiveIdentity = { repositoryId: string; categoryId: string };
+export interface ArchiveOptions extends GitHubRepositoryOptions { category: string; identity?: ArchiveIdentity }
+type Scope = ArchiveIdentity;
 
 function object(value: unknown): ObjectValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ArchiveError('response');
@@ -57,6 +58,10 @@ export function createArchive(options: ArchiveOptions) {
   const fullName = `${owner}/${repository}`.toLowerCase();
   const { request, budget, limits, checkRepository: check } = createGitHubClient(options);
   let pinned: Scope | undefined;
+  if (options.identity) {
+    try { pinned = { repositoryId: id(options.identity.repositoryId), categoryId: id(options.identity.categoryId) }; }
+    catch { throw new ArchiveError('invalid-input'); }
+  }
   const checkRepository = (value: unknown, expectedId = pinned?.repositoryId) => check(value, expectedId);
 
   function connection(value: unknown, field: 'nodes' | 'edges' = 'nodes') {
@@ -197,6 +202,8 @@ export function createArchive(options: ArchiveOptions) {
   }
 
   return {
+    /** Read-only identity discovery for trusted local setup; names alone are not a resume binding. */
+    async identity(): Promise<ArchiveIdentity> { return { ...await resolve(budget()) }; },
     async search(terms: string): Promise<{ items: ArchiveDiscussion[]; complete: boolean }> {
       const plain = input(terms, 500).normalize('NFKC').trim();
       // A small literal vocabulary excludes qualifiers, quoting, operators and encoded syntax.

@@ -21,7 +21,7 @@ bellox                         bare: runs setup
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
 ├─ backup      store · now · status · list · restore · archive         (new)
-├─ archive     search · ask · answer · accept · show · public             agents' UWA knowledge
+├─ archive     search · ask · answer · accept · show · public · requests · authorize · revoke
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
@@ -56,7 +56,7 @@ pie showData
 | [Workers: native routes](#workers-native-routes) | | | 3 | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 14 | 1 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
-| [UWA agent archive](#uwa-agent-archive) | | | 6 | |
+| [UWA agent archive](#uwa-agent-archive) | | | 9 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | 1 | 4 | | |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 2 | | 1 |
@@ -260,7 +260,8 @@ ID is not exposed.
 
 ## UWA agent archive
 
-The native Workspace journey uses the existing `bellox hub watch --once --json`
+The native Workspace journey uses `bellox archive requests|authorize|revoke`
+for owner authorization and the existing `bellox hub watch --once --json`
 handler with an explicit local approval for the exact project/customer, original
 PM and source post. `archive.json` alone does not enable watched-comment offload.
 See [native UWA approval and installed usage](UWA.md#native-workspace-delivery-explicit-owner-approval).
@@ -280,9 +281,13 @@ Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
 | `bellox archive accept` | Mark the answer only with explicit verification, then read back accepted state. | `bellox archive accept <discussion> <comment-id> --file PATH [--json]` | New (o), registered. |
 | `bellox archive show` | Read a scoped question, its comments and accepted answer. | `bellox archive show <discussion> [--json]` | New (o), registered. |
 | `bellox archive public` | Explicit public-only read with a separate credential and sensitivity guard; never posts. | `bellox archive public "safe terms" [--json]` | New (o), registered. |
+| `bellox archive requests` | List this project's open unconsumed human request text and Workspace links for owner selection. | `bellox archive requests --project PROJECT [--json]` | Native owner authorization; read-only. |
+| `bellox archive authorize` | Resolve the exact source and original PM, verify existing credentials/private Q&A identities, and save local authorization from owner-approved fields. | `bellox archive authorize --project PROJECT --file OWNER_PROJECTION.json [--json]` | No guessed internal IDs, provider turn, content mutation or receipt editing. |
+| `bellox archive revoke` | Revoke this project's local archive authorizations and retain delivery receipts. | `bellox archive revoke --project PROJECT [--json]` | Local only; no service calls. |
 
 `<discussion>` is a positive discussion number or its GitHub discussion URL.
-`--file -` reads a JSON payload from standard input. Help is local; malformed
+For the standalone write operations, `--file -` reads JSON from standard input;
+`authorize` reads an owner projection file. Help is local; malformed
 arguments exit 2. Missing archive settings or an unprovisioned local credential
 key produce `setup-required` and exit 1 before service access. With `--json`,
 errors are one `{ "error", "code" }` object; successful commands return the

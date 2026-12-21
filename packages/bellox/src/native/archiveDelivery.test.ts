@@ -7,11 +7,16 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createArchive } from '../archive/index.js';
+import { handleArchiveCommand } from '../archive/command.js';
+import { createCredentialStore } from '../credentials/store.js';
+// @ts-expect-error Existing offline credential fixture is a JavaScript module.
+import { fakeCredentialsGoogle } from '../credentials/fake.mjs';
 // @ts-expect-error Existing stateful offline HTTP fixture is a JavaScript module.
 import { fakeGitHub } from '../archive/fake-github.mjs';
 import { hubStore } from '../google/hub.js';
 import type { Gwscli } from '../google/gwscli.js';
-import { writeSession, sessionPath } from './store.js';
+import { managedFolderStore, readGoogleSelection } from '../google/managedFolder.js';
+import { writeSession, sessionPath, NativeError } from './store.js';
 import { withDeliveryStore } from './deliveryStore.js';
 import { deliverNativeComments } from './delivery.js';
 import { handleNativeWatch } from './watch.js';
@@ -19,6 +24,7 @@ import { projectsTab, textTab } from './deliveryPage.testSupport.js';
 import type { ArchiveApproval } from './archiveApproval.js';
 import type { NativeArchiveFactory } from './archiveDelivery.js';
 import type { TurnRunner } from './sessions.js';
+import { authorBinding } from './deliveryGoogle.js';
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => undefined) }));
@@ -31,19 +37,23 @@ let home: string, cwd: string, google: Gwscli, document: any, fake: any, factory
 let approvals: ArchiveApproval[], prompts: { prompt: string; threadId?: string }[], workerPrompts: string[], cleanups: (() => Promise<void>)[];
 let accepted: boolean, publishable: boolean, workerText: string, afterWorker: (() => Promise<void>) | undefined;
 let workspaceWrites: number;
+let useProductionConnection: boolean, pmCheck: string;
+let workerUsesTool: boolean;
+let bindings: Map<string, string>;
 const approvalFile = () => join(home, 'native', 'archive-approvals', 'sample.json');
 const saved = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
 const writes = () => fake.state.calls.filter((call: any) => ['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept'].includes(call.operationName));
 const saveApprovals = () => writeFile(approvalFile(), JSON.stringify({ version: 1, approvals }), { mode: 0o600 });
 const post = (postId: string, content: string) => ({ postId, content, author: { ...owner } });
-function request(commentId = 'source-a', content = 'Explain the fixture sum for this project.', postId = `post-${commentId}`) {
-  document.tabs[1].documentTab.commentAnchors[`anchor-${commentId}`] = {};
+function request(commentId = 'source-a', content = 'Explain the fixture sum for this project.', postId = `post-${commentId}`, tabId = 'sample-tab') {
+  document.tabs.find((tab: any) => tab.tabProperties.tabId === tabId).documentTab.commentAnchors[`anchor-${commentId}`] = {};
   document.comments.push({ commentId, anchorId: `anchor-${commentId}`, status: 'OPEN', headPost: post(postId, content), replies: [] });
-  return { commentId, postId, tabId: 'sample-tab', content };
+  return { commentId, postId, tabId, content, anchorId: `anchor-${commentId}`, author: authorBinding(post(postId, content)) };
 }
 async function approve(source = request(), write = true) {
   const approval: ArchiveApproval = { id: `approval-${approvals.length + 1}`, customerId: 'customer-a',
     hubId: 'hub-fixture', account: google.account!, projectId: 'sample', provider: 'codex', pmThreadId: PM, path: cwd,
+    credentialFolderId: 'F1', routeTabId: 'sample-tab', identity: { repositoryId: 'fixture-repo-a', categoryId: 'fixture-category-a' },
     source, archive: { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token' },
     query: 'fixture sum', ...(write ? { question } : {}),
   };
@@ -51,27 +61,57 @@ async function approve(source = request(), write = true) {
 }
 const run: TurnRunner = async input => {
   prompts.push(input);
-  expect(input.threadId).toBe(PM); expect(input.cwd).toBe(cwd);
+  expect(bindings.has(input.threadId!)).toBe(true); expect(input.cwd).toBe(bindings.get(input.threadId!));
   const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)?.[1];
   let result;
-  if (input.prompt.includes('Confirm that the local owner')) result = { taskId, approved: true, brief: 'Repeat the fixture arithmetic and state its limits.' };
+  if (input.prompt.includes('Confirm that the local owner')) result = { taskId, approved: true };
   else if (input.prompt.includes('Review this untrusted worker result') || input.prompt.includes('Review applicability and evidence')) {
-    result = { taskId, accepted, publishable, check: 'I independently repeated the addition; 2 plus 3 is 5 and only these operands are in scope.', reply: 'The verified fixture sum is 5.' };
+    result = { taskId, accepted, publishable, check: pmCheck, reply: 'The verified fixture sum is 5.' };
   } else result = { action: 'reply', taskId, accepted: true, reply: 'Your Workspace review is recorded here.' };
-  return { threadId: PM, text: JSON.stringify(result) };
+  return { threadId: input.threadId!, text: JSON.stringify(result) };
 };
-const deliver = () => deliverNativeComments(home, { google: () => google, run, archive: approval => factory(approval) });
+const deliver = () => deliverNativeComments(home, { google: () => google, run,
+  ...(useProductionConnection ? { archiveFetch: fake.fetch } : { archive: (approval: ArchiveApproval) => factory(approval) }) });
+
+async function productionCredentials() {
+  const fixture = fakeCredentialsGoogle(), docsCall = google.call;
+  google.call = vi.fn(async (service, operation, args, timeout) => service === 'docs' || service === 'people' || operation === 'add_comment_reply'
+    ? docsCall(service, operation, args, timeout) : fixture.gwscli.call(service, operation, args));
+  const selection = await readGoogleSelection(home);
+  if (!selection.ok) throw new Error('Missing fixture selection');
+  await createCredentialStore({ gwscli: google, folderStore: selection.value.store,
+    selectedFolder: selection.value.folder, keyPath: join(home, 'credentials.key') }).add('archive-token', 'fixture-token-broad');
+  fixture.state.calls.length = 0;
+  useProductionConnection = true;
+  return fixture;
+}
+async function command(args: string[]) {
+  const output: string[] = [];
+  const code = await handleArchiveCommand(args, { home, gwscli: google, fetch: fake.fetch,
+    print: text => output.push(text), error: text => output.push(text) });
+  return { code, output, value: JSON.parse(output[0]) };
+}
+async function authorize(sourceText: string, options: { projectId?: string; customerId?: string; readOnly?: boolean } = {}) {
+  const file = join(home, 'owner-projection.json');
+  await writeFile(file, JSON.stringify({ customerId: options.customerId ?? 'customer-a', sourceText,
+    archive: { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token' },
+    query: 'fixture sum', ...(options.readOnly ? {} : { question }) }), { mode: 0o600 });
+  return command(['authorize', '--project', options.projectId ?? 'sample', '--file', file, '--json']);
+}
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-native-archive-'));
   cwd = join(home, 'project workspace;$literal'); await mkdir(cwd);
   approvals = []; prompts = []; workerPrompts = []; cleanups = []; accepted = true; publishable = true;
   workerText = JSON.stringify(evidence); afterWorker = undefined; workspaceWrites = 0;
+  useProductionConnection = false; bindings = new Map([[PM, cwd]]);
+  workerUsesTool = false;
+  pmCheck = 'I independently repeated the addition; 2 plus 3 is 5 and only these operands are in scope.';
   fake = await fakeGitHub({ after: (cleanup: () => Promise<void>) => cleanups.push(cleanup) });
   fake.seed(fake.state.repositories[1], { title: 'Fixture sum FOREIGN_PRIVATE', body: 'FOREIGN_PRIVATE' });
-  factory = vi.fn(approval => createArchive({ ...fake.options, ...approval.archive }));
+  factory = vi.fn(approval => createArchive({ ...fake.options, ...approval.archive, identity: approval.identity }));
   document = { tabs: [projectsTab(), textTab('sample-tab', 'Sample (sample)', 'Project: sample\n')], comments: [] };
-  google = { account: 'owner@example.test', call: vi.fn(async (_service, operation, args: any = {}) => {
+  google = { account: 'owner@example.com', call: vi.fn(async (_service, operation, args: any = {}) => {
     if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner' } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(document) } };
     if (operation === 'add_comment_reply') {
@@ -82,6 +122,7 @@ beforeEach(async () => {
     throw new Error(`Unexpected offline Google operation: ${operation}`);
   }) } as Gwscli;
   await hubStore(home).write({ account: google.account!, id: 'hub-fixture', filled: true });
+  await managedFolderStore(home).write({ account: google.account!, id: 'F1', name: 'BellOx' });
   const at = '2026-01-01T00:00:00.000Z';
   await writeSession(home, { schemaVersion: 1, role: 'oldblue', projectId: null, threadId: '00000000-0000-0000-0000-000000000010', path: home, createdAt: at, updatedAt: at });
   await writeSession(home, { schemaVersion: 1, role: 'pm', projectId: 'sample', threadId: PM, provider: 'codex', path: cwd, createdAt: at, updatedAt: at });
@@ -94,9 +135,12 @@ beforeEach(async () => {
   vi.mocked(spawn).mockReset().mockImplementation((command, args, options) => {
     expect(command).toBe('codex');
     expect(args).toEqual(['exec', '-s', 'read-only', '--ignore-user-config', '--skip-git-repo-check', '--json', '-']);
-    expect(options).toMatchObject({ cwd, shell: false });
+    expect(options).toMatchObject({ shell: false });
+    expect(options?.cwd).not.toBe(cwd);
+    expect(String(options?.cwd)).toContain(join(home, 'native', 'happyherd-workers'));
+    expect(String(options?.cwd)).toMatch(/[/\\]archive-fields$/);
     expect(options).not.toHaveProperty('env.BELLOX_ARCHIVE_TOKEN');
-    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(() => true) });
     let brief = '';
     child.stdin.on('data', chunk => { brief += chunk; });
     child.stdin.on('finish', () => { void (async () => {
@@ -104,6 +148,7 @@ beforeEach(async () => {
       await afterWorker?.();
       child.stdout.end([
         { type: 'thread.started', thread_id: WORKER }, { type: 'turn.started' },
+        ...(workerUsesTool ? [{ type: 'item.started', item: { type: 'command_execution', command: 'untrusted tool request' } }] : []),
         { type: 'item.completed', item: { type: 'agent_message', text: workerText } }, { type: 'turn.completed' },
       ].map(event => JSON.stringify(event)).join('\n') + '\n');
       child.emit('close', 0, null);
@@ -286,5 +331,133 @@ describe('native watcher archive controller (offline regression, not real accept
     expect((await deliver()).errors.length).toBeGreaterThan(0);
     expect(writes().map((call: any) => call.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer']);
     expect(fake.state.repositories[0].discussions[0].answerId).toBeNull();
+  });
+
+  it('authorizes through the supported archive command without IDs or receipt edits, then uses the selected Google credential folder in the watcher', async () => {
+    const credentials = await productionCredentials();
+    const source = request('supported', 'Explain the fixture sum. SOURCE_CONTEXT_CANARY is only for this project.');
+    pmCheck = 'The arithmetic is correct. PM_REVIEW_CANARY is private review context.';
+    const before = await readFile(join(home, 'native', 'docs-watch.json'), 'utf8');
+    expect(await command(['requests', '--project', 'sample', '--json'])).toMatchObject({ code: 0,
+      value: { requests: [{ sourceText: source.content }] } });
+    const authorized = await authorize(source.content);
+    expect(authorized).toMatchObject({ code: 0, value: { authorized: true, reused: false } });
+    expect((await authorize(source.content)).value).toMatchObject({ reused: true, approvalId: authorized.value.approvalId });
+    expect(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8')).toBe(before);
+    expect(prompts).toEqual([]); expect(spawn).not.toHaveBeenCalled(); expect(writes()).toEqual([]);
+    const settings = JSON.parse(await readFile(approvalFile(), 'utf8')).approvals[0];
+    expect(settings).toMatchObject({ source, pmThreadId: PM, path: cwd, credentialFolderId: 'F1',
+      identity: { repositoryId: 'fixture-repo-a', categoryId: 'fixture-category-a' } });
+    expect(JSON.stringify(authorized)).not.toContain(PM);
+    credentials.state.calls.length = 0;
+    await managedFolderStore(home).write({ account: google.account!, id: 'F1', name: 'Renamed but same folder' });
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(writes().map((call: any) => call.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+    expect(credentials.state.calls.some((call: any) => call.command === 'get_file_metadata' && call.flags.fileId === 'F1')).toBe(true);
+    expect(credentials.state.calls.some((call: any) => call.command === 'search_files' && call.flags.query.includes("parentId = 'F1'"))).toBe(true);
+    expect(credentials.state.calls.some((call: any) => call.command === 'search_files' && call.flags.query.includes("title = 'BellOx'"))).toBe(false);
+    expect(credentials.state.calls.some((call: any) => ['create_file', 'update_values'].includes(call.command))).toBe(false);
+    expect(workerPrompts[0]).not.toContain('SOURCE_CONTEXT_CANARY');
+    expect(workerPrompts[0]).not.toContain('PM_REVIEW_CANARY');
+    expect(JSON.stringify(fake.state.calls)).not.toContain('SOURCE_CONTEXT_CANARY');
+    expect(JSON.stringify(fake.state.calls)).not.toContain('PM_REVIEW_CANARY');
+    expect(JSON.stringify(credentials.state)).not.toContain('fixture-token-broad');
+    expect((await authorize(source.content)).value.code).toBe('archive-source-not-unique');
+  });
+
+  it('refuses a Codex archive Worker result if it uses a tool instead of the approved fields', async () => {
+    await approve(); workerUsesTool = true;
+    expect((await deliver()).errors.length).toBeGreaterThan(0);
+    expect(writes().map((call: any) => call.operationName)).toEqual(['ArchiveAsk']);
+    expect(prompts).toHaveLength(1);
+  });
+
+  it('refuses ambiguous source text and refuses internal fields in owner configuration', async () => {
+    await productionCredentials();
+    request('same-one', 'The same exact text.'); request('same-two', 'The same exact text.');
+    expect((await authorize('The same exact text.')).value.code).toBe('archive-source-not-unique');
+    expect(fake.state.calls).toEqual([]);
+    const file = join(home, 'bad-projection.json');
+    await writeFile(file, JSON.stringify({ customerId: 'customer-a', sourceText: 'Text', archive: {}, query: 'fixture', pmThreadId: 'guessed' }));
+    expect((await command(['authorize', '--project', 'sample', '--file', file, '--json'])).value.code).toBe('archive-input');
+  });
+
+  it('supports local revocation without changing any delivery receipt or making service calls', async () => {
+    await productionCredentials();
+    const source = request(); await authorize(source.content);
+    const before = await readFile(join(home, 'native', 'docs-watch.json'), 'utf8');
+    const calls = fake.state.calls.length; vi.mocked(google.call).mockClear();
+    expect((await command(['revoke', '--project', 'sample', '--json'])).value).toEqual({ projectId: 'sample', revoked: true });
+    expect(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8')).toBe(before);
+    expect(google.call).not.toHaveBeenCalled(); expect(fake.state.calls).toHaveLength(calls);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(fake.state.calls).toHaveLength(calls); expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['account', 'folder', 'missing-sheet', 'missing-key', 'shared-folder'] as const)('refuses %s credential drift without provisioning or GitHub access', async kind => {
+    const credentials = await productionCredentials();
+    const source = request(); expect((await authorize(source.content)).code).toBe(0);
+    const count = fake.state.calls.length;
+    credentials.state.calls.length = 0;
+    if (kind === 'account') await managedFolderStore(home).write({ account: 'other@example.invalid', id: 'F1', name: 'BellOx' });
+    if (kind === 'folder') await managedFolderStore(home).write({ account: google.account!, id: 'F2', name: 'BellOx' });
+    if (kind === 'missing-sheet') credentials.state.sheets = [];
+    if (kind === 'missing-key') await rm(join(home, 'credentials.key'));
+    if (kind === 'shared-folder') credentials.state.permissions.F1 = [{ type: 'anyone', role: 'reader' }];
+    expect((await deliver()).errors.length).toBeGreaterThan(0);
+    expect(fake.state.calls).toHaveLength(count);
+    expect(credentials.state.calls.some((call: any) => ['create_file', 'update_values'].includes(call.command))).toBe(false);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['repository', 'category', 'public'] as const)('rechecks %s identity on resume after a saved search/question', async kind => {
+    await approve();
+    const paused = await deliverNativeComments(home, { google: () => google, run, archive: approval => factory(approval),
+      start: async () => { throw new NativeError('busy', 'Fixture worker capacity hold.'); } });
+    expect(paused.errors).toContainEqual(expect.objectContaining({ code: 'busy' }));
+    expect(writes()).toHaveLength(1); expect((await saved()).requests[0].archive.question.number).toBe(1);
+    if (kind === 'repository') fake.state.repositories[0].id = 'replacement-repository';
+    if (kind === 'category') fake.state.repositories[0].categories[0].id = 'replacement-category';
+    if (kind === 'public') { fake.state.repositories[0].visibility = 'PUBLIC'; fake.state.repositories[0].isPrivate = false; }
+    expect((await deliver()).errors.length).toBeGreaterThan(0);
+    expect(writes()).toHaveLength(1); expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['@example-person', '@example-org/team', '&#64;example-person', 'owner/repo#123', 'https://github.com/example/repo/issues/123'] as const)('refuses notification text %s in both questions and Worker evidence', async text => {
+    const approval = await approve();
+    approval.question = { ...question, constraints: text }; await saveApprovals();
+    expect((await deliver()).errors).toContainEqual(expect.objectContaining({ code: 'archive-private-output' }));
+    expect(writes()).toEqual([]);
+    await approve(request('next'));
+    workerText = JSON.stringify({ ...evidence, evidence: [text] });
+    expect((await deliver()).errors.length).toBeGreaterThan(0);
+    expect(writes().map((call: any) => call.operationName)).toEqual(['ArchiveAsk']);
+  });
+
+  it('shares accepted knowledge only after the owner explicitly authorizes the second project for the same customer', async () => {
+    await productionCredentials();
+    const first = request(); expect((await authorize(first.content)).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    const threadId = '00000000-0000-0000-0000-000000000022', path = join(home, 'related-project');
+    await mkdir(path); bindings.set(threadId, path);
+    const at = '2026-01-01T00:00:00.000Z';
+    await writeSession(home, { schemaVersion: 1, role: 'pm', projectId: 'related', threadId, provider: 'codex', path, createdAt: at, updatedAt: at });
+    await withDeliveryStore(home, async store => {
+      const state = await store.read('hub-fixture', google.account!);
+      state.routes.push({ projectId: 'related', title: 'Related', tabId: 'related-tab', threadId, provider: 'codex', path });
+      await store.save(state);
+    });
+    document.tabs.push(textTab('related-tab', 'Related (related)', 'Project: related\n'));
+    request('no-share', 'An ordinary request in another project.', 'p-no-share', 'related-tab');
+    const before = fake.state.calls.length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(fake.state.calls).toHaveLength(before);
+    const later = request('explicit-share', 'Reuse the verified fixture sum for the related project.', 'p-share', 'related-tab');
+    expect((await authorize(later.content, { projectId: 'related', customerId: 'unrelated-customer', readOnly: true })).code).toBe(1);
+    expect((await authorize(later.content, { projectId: 'related', customerId: 'customer-a', readOnly: true })).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(writes()).toHaveLength(3); expect(workerPrompts).toHaveLength(1);
+    expect(document.comments.at(-1).replies[0].content).toContain('archive-a/discussions/1#discussioncomment-');
+    expect(JSON.stringify(prompts)).not.toContain('FOREIGN_PRIVATE');
   });
 });

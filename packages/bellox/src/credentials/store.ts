@@ -97,6 +97,8 @@ export interface CredentialStoreOptions {
   keyPath: string;
   /** The CLI's shared selection; never discover or replace this folder. */
   selectedFolder?: GoogleSelection['folder'];
+  /** Integration reads must never discover/create a folder, Sheet or key. */
+  readOnly?: boolean;
 }
 
 async function releaseLock(lock: FileHandle, path: string, alreadyFailed: boolean) {
@@ -105,7 +107,7 @@ async function releaseLock(lock: FileHandle, path: string, alreadyFailed: boolea
 }
 
 /** Only withValues exposes decrypted values to callers; this is not an OS security boundary. */
-export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFolder }: CredentialStoreOptions) {
+export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFolder, readOnly = false }: CredentialStoreOptions) {
   const google = createWorkspace(gwscli);
   const account = gwscli.account?.toLowerCase();
 
@@ -127,6 +129,7 @@ export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFo
     let failed = false;
     try {
       if (!account) throw new CredentialError('google-failed');
+      if (readOnly && !selectedFolder) throw new CredentialError('google-failed');
       await mkdir(dirname(keyPath), { recursive: true, mode: 0o700 });
       const parent = await lstat(dirname(keyPath));
       if (!parent.isDirectory() || parent.isSymbolicLink() ||
@@ -141,7 +144,8 @@ export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFo
       await privateFile(folder.id);
       const files = result(await google.drive.find(`parentId = ${quote(folder.id)} and title = 'credentials' and mimeType = ${quote(SHEET_TYPE)} and trashed = false`));
       if (files.length > 1) throw new CredentialError('duplicate-sheet');
-      key = await localKey(keyPath, files.length === 0);
+      if (readOnly && files.length === 0) throw new CredentialError('not-found');
+      key = await localKey(keyPath, !readOnly && files.length === 0);
       let id = files[0]?.id;
       if (!id) {
         const file = object(result(await gwscli.call('drive', 'create_file', {
@@ -179,6 +183,7 @@ export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFo
 
   return {
     async add(name: string, value: string): Promise<void> {
+      if (readOnly) throw new CredentialError('failed');
       validateCredentialName(name);
       if (!value || value.includes('\0') || Buffer.byteLength(value) > 8192) throw new CredentialError('invalid-value');
       await operation(async (id, rows, key) => {
@@ -190,6 +195,7 @@ export function createCredentialStore({ gwscli, folderStore, keyPath, selectedFo
       });
     },
     async remove(name: string): Promise<void> {
+      if (readOnly) throw new CredentialError('failed');
       validateCredentialName(name);
       await operation(async (id, rows) => {
         const index = rows.findIndex((row) => row[0] === name);

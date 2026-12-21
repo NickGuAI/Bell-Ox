@@ -77,6 +77,7 @@ describe('direct read-only Codex worker', () => {
     const review = await finishCodexWorker({ ...input, action: 'result', reviewChannel: 'docs' });
     expect(review.status).toBe('delivered');
     expect(review.workerResult).toBeUndefined();
+    expect((await finish('result')).text).toBe(review.text);
     expect((await finish('accept')).status).toBe('accepted');
   });
 
