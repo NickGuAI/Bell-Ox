@@ -74,6 +74,38 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
 `;
 
 
+// Alias-based commands belong to pkgroll's bundled entry, never to the native
+// module graph emitted by tsconfig.modules.json. Dispatch still precedes all
+// legacy initialization, so data-only work cannot load provider/config state.
+async function handleDataCommand(args: string[]): Promise<number | undefined> {
+  if (['drive', 'hub', 'access', 'integration', 'tracker'].includes(args[0] ?? '')) {
+    try {
+      const options = args.slice(1);
+      if (args[0] === 'access') {
+        const { handleAccessCommand } = await import('./commands/access.js');
+        return await handleAccessCommand(options);
+      }
+      if (args[0] === 'hub') {
+        const { handleHubCommand } = await import('./commands/hub.js');
+        return await handleHubCommand(options);
+      }
+      if (args[0] === 'drive') {
+        const { handleDriveCommand } = await import('./commands/drive.js');
+        await handleDriveCommand(options);
+      } else {
+        const { handleIntegrationCommand, handleTrackerCommand } = await import('./commands/setup.js');
+        await (args[0] === 'integration' ? handleIntegrationCommand : handleTrackerCommand)(options);
+      }
+      return Number(process.exitCode ?? 0);
+    } catch (error) {
+      const { default: chalk } = await import('chalk');
+      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
+      return 1;
+    }
+  }
+  return undefined;
+}
+
 (async () => {
   const args = process.argv.length > 2 ? process.argv.slice(2) : ['setup']
 
@@ -121,6 +153,12 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   const standalone = await handleStandaloneCommand(args)
   if (standalone !== undefined) {
     process.exitCode = standalone
+    return
+  }
+
+  const data = await handleDataCommand(args)
+  if (data !== undefined) {
+    process.exitCode = data
     return
   }
 

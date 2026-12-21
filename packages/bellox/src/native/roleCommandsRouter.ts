@@ -26,31 +26,6 @@ export async function handleStandaloneCommand(args: readonly string[]): Promise<
     const { handleArtifactCommand } = await import('../artifacts/index.js');
     return handleArtifactCommand(args.slice(1));
   }
-  if (['drive', 'hub', 'access', 'integration', 'tracker'].includes(args[0] ?? '')) {
-    try {
-      const options = args.slice(1);
-      if (args[0] === 'access') {
-        const { handleAccessCommand } = await import('../commands/access.js');
-        return await handleAccessCommand(options);
-      }
-      if (args[0] === 'hub') {
-        const { handleHubCommand } = await import('../commands/hub.js');
-        return await handleHubCommand(options);
-      }
-      if (args[0] === 'drive') {
-        const { handleDriveCommand } = await import('../commands/drive.js');
-        await handleDriveCommand(options);
-      } else {
-        const { handleIntegrationCommand, handleTrackerCommand } = await import('../commands/setup.js');
-        await (args[0] === 'integration' ? handleIntegrationCommand : handleTrackerCommand)(options);
-      }
-      return Number(process.exitCode ?? 0);
-    } catch (error) {
-      const { default: chalk } = await import('chalk');
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      return 1;
-    }
-  }
   if (args[0] === 'credentials') {
     const { handleCredentialsCommand } = await import('../credentials/command.js');
     return handleCredentialsCommand(args.slice(1));
