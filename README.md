@@ -31,7 +31,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
                   minute. No BellOx account, server or daemon.
 ```
 
-HappyHerd's daemon, sync server and session commands remain available as an older, service-backed path; [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) describes what it reuses.
+BellOx neither ships nor starts HappyHerd's sync server. The imported session, daemon and machine commands stay callable for use with a HappyHerd server you run; [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) describes what BellOx reuses.
 
 ## Status
 
@@ -53,7 +53,7 @@ What that means today:
 
 - **Nothing to install.** There is no release and no `bellox` package on npm. The intended first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
 - **The default path: implemented, untested.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
-- **Also in this repository:** CI and the release pipeline; the Hub template, the role guides and their skills; the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups; and HappyHerd's runtime under the BellOx name, as the older service-backed path. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd.
+- **Also in this repository:** CI and the release pipeline; the Hub template, the role guides and their skills; the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups; and HappyHerd's runtime commands under the BellOx name, which need a HappyHerd server you run. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd.
 - **Open before a release:** run the tests, including the clean-install and end-to-end jobs ported to the server-free package ([CI.md](docs/CI.md#k-clean-machine-run)); then the clean-machine run (k).
 
 ## Documents
@@ -64,7 +64,7 @@ What that means today:
 | [docs/HUB-WATCH.md](docs/HUB-WATCH.md) | How Hub comments reach OldBlue and the managers, the state it keeps, and how to stop or recover it |
 | [ROADMAP.md](ROADMAP.md) | The plan of record: requirements, task points and their state |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | Every command: what it does, its usage, its state in BellOx |
-| [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What the older service-backed path reuses from HappyHerd |
+| [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx reuses from HappyHerd's runtime |
 | [docs/PROVENANCE.md](docs/PROVENANCE.md) | Where the imported runtime slices come from, and how to verify them |
 | [docs/GOOGLE.md](docs/GOOGLE.md) | Google through Google's Workspace CLI: sign-in, the BellOx folder, calls, limits |
 | [docs/MEMORY.md](docs/MEMORY.md) | The memory of OldBlue and the managers: its layers, files and jobs |

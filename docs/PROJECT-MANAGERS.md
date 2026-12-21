@@ -1,6 +1,6 @@
 # Project managers
 
-This page covers the service-backed managers (`pm create`, `pm remove`, and `pm list` or `pm show` with `--legacy`). Native managers come from Hub comments or `setup --independent`: see [Hub comment replies](HUB-WATCH.md) and [Onboarding](ONBOARDING.md).
+This page covers `bellox pm create` and `pm remove`, which run in the HappyHerd runtime and need its daemon. Native managers come from Hub comments or `setup --independent`: see [Hub comment replies](HUB-WATCH.md) and [Onboarding](ONBOARDING.md).
 
 ```text
 Project → pm create → persistent local session + Project memory + Hub tab

@@ -1,12 +1,13 @@
 # BellOx
 
 ```text
+bellox               → the same as bellox setup
 bellox setup         → Google sign-in, BellOx Drive folder, your Hub, OldBlue, a one-minute Hub check
 bellox hub watch     → install that check if it is missing, or run one pass now with --once
 bellox pm send       → send a message on stdin to a project manager's saved session
 bellox worker        → start a worker for a PM, give its result to that PM, accept it
 bellox cowork serve  → the local connector that Claude Cowork starts once you approve it
-bellox --help        → every command, including the older service-backed ones
+bellox --help        → every command
 ```
 
 BellOx runs OldBlue, one project manager (PM) per Project and short-lived
@@ -118,14 +119,11 @@ bellox worker accept --via codex --project example --task task-001 --json
 - **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. Setup writes the plugin file, `cowork/bellox.plugin.zip` in the BellOx home, and prints its location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
 - **Claude Code** is the separate engine that `--provider claude` selects; it is not Cowork.
 
-## Older service-backed commands
+## HappyHerd runtime commands
 
-`bellox session`, `daemon`, `server`, `machine`, `oldblue ensure`, `automation`,
-`pm create|remove` and the setup options `--server`,
-`--recovery-file` and `--link-account` come from HappyHerd's runtime. They need
-its sync server and daemon. The default package does not contain that server:
-point them at one with `--server URL`, or build it in a source checkout with
-`npm run build:server --workspace bellox`. `bellox setup --legacy` selects the
-old account setup.
+`bellox session`, `daemon`, `machine`, `auth`, `project`, `automation`,
+`oldblue ensure` and `pm create|remove` come from HappyHerd's runtime. They stay
+callable but are not part of setup, and need a HappyHerd sync server that you
+run yourself; BellOx neither ships nor starts one.
 [PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
 says what was imported from HappyHerd and how to verify it.

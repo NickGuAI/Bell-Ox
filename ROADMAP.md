@@ -158,6 +158,6 @@ Task point o also has no earlier step; its launch was approved on 19 December 20
 
 ## Commands
 
-[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. It has 130 command rows: 55 carried over as is, 23 adapted, 40 new in BellOx and 12 that stay in HappyHerd only ([count](docs/COMMANDS.md#count)). They come from the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the commands that its help does not show, and the commands that BellOx adds.
+[docs/COMMANDS.md](docs/COMMANDS.md) lists every command, with what it does, its usage and its state in BellOx. It has 130 command rows: 55 carried over as is, 22 adapted, 40 new in BellOx and 13 that stay in HappyHerd only ([count](docs/COMMANDS.md#count)). They come from the help of HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206), the commands that its help does not show, and the commands that BellOx adds.
 
 [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) shows how BellOx is built from the HappyHerd runtime: what is reused, what BellOx adds, and what working without the HappyHerd interface still needs.
