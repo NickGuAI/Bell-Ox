@@ -7,6 +7,7 @@ import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
 import { setupIndependent, type TurnRunner } from './sessions.js';
 import { NativeError, readSession } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
+import { selectNativeProvider } from './claudeProvider.js';
 
 export interface NativeSetupResult {
   account: string;
@@ -110,7 +111,8 @@ export async function setupNative(input: { home: string; account?: string; crede
     if (folder && (![folder.account, folder.id, folder.name].every(goodText))) throw new NativeError('invalid-record', 'The saved Google folder record is empty. It has been kept unchanged.');
     let pending = await pendingCreate(input.home);
     // Check native state before any Google mutation; its owner keeps validation.
-    await readSession(input.home);
+    const savedOldBlue = await readSession(input.home);
+    selectNativeProvider(input.provider, savedOldBlue);
     const accounts = [input.account, folder?.account, hub?.account, pending?.account].filter((value): value is string => value !== undefined);
     const selected = accounts[0];
     if (selected && accounts.some(account => !sameAccount(account, selected))) throw new NativeError('wrong-account', 'The requested account conflicts with saved setup state. Use the saved Google account or a separate BELLOX_HOME_DIR.');
@@ -132,12 +134,18 @@ export async function setupNative(input: { home: string; account?: string; crede
         let result = await source.call(service, tool, flags, timeout);
         if (!result.ok && result.error.kind === 'not-signed-in' && authorize && !renewed) {
           renewed = true;
-          unwrap(await authorize({ account, credentials: input.credentials, force: true }));
+          const renewedProfile = unwrap(await authorize({ account, credentials: input.credentials, force: true }));
+          if (!sameAccount(account, renewedProfile.emailAddress)) throw new NativeError('wrong-account', 'Google renewed a different account. Saved resources were kept and the operation was not retried.');
           result = await source.call(service, tool, flags, timeout);
         }
-        if (!result.ok && result.error.kind === 'not-found' && service === 'drive' && tool === 'get_file_metadata'
-          && [folder?.id, hub?.id].includes(String(flags?.fileId))) {
-          throw new NativeError('saved-resource-unavailable', 'A saved Google resource cannot be read. Restore access before retrying; setup will not replace it.');
+        if (service === 'drive' && tool === 'get_file_metadata') {
+          const id = String(flags?.fileId);
+          const expectedType = id === folder?.id ? FOLDER_MIME_TYPE : id === hub?.id ? DOCUMENT : undefined;
+          const metadata = result.ok ? result.value as { trashed?: boolean; mimeType?: string } | null : undefined;
+          if (expectedType && ((!result.ok && result.error.kind === 'not-found')
+            || (result.ok && (!metadata || metadata.trashed || metadata.mimeType !== expectedType)))) {
+            throw new NativeError('saved-resource-unavailable', 'A saved Google resource cannot be read or is no longer usable. Restore it before retrying; setup will not replace it.');
+          }
         }
         if (result.ok && service === 'drive' && tool === 'create_file') {
           const file = result.value as { id?: unknown; mimeType?: unknown } | null;
@@ -211,10 +219,13 @@ async function requireFilledHub(google: Gwscli, id: string): Promise<void> {
     }
     return Object.values(object).some(hasText);
   };
-  const ready = ['README', 'Projects', 'Global Rules'].every(title => Array.isArray(tabs) && tabs.some(tab => {
-    if (!tab || typeof tab !== 'object') return false;
-    const entry = tab as { tabProperties?: { title?: string }; documentTab?: unknown };
-    return entry.tabProperties?.title?.trim() === title && hasText(entry.documentTab);
-  }));
-  if (!ready) throw new NativeError('unfinished-hub', 'The existing Hub is missing filled README, Projects or Global Rules tabs. It was kept unchanged; finish or recover it before retrying setup.');
+  const ready = ['README', 'Projects', 'Global Rules'].every(title => {
+    const matches = Array.isArray(tabs) ? tabs.filter(tab => {
+      if (!tab || typeof tab !== 'object') return false;
+      const entry = tab as { tabProperties?: { title?: string }; documentTab?: unknown };
+      return entry.tabProperties?.title?.trim() === title;
+    }) : [];
+    return matches.length === 1 && hasText((matches[0] as { documentTab?: unknown }).documentTab);
+  });
+  if (!ready) throw new NativeError('unfinished-hub', 'The existing Hub needs exactly one filled README, Projects and Global Rules tab. It was kept unchanged; finish or recover it before retrying setup.');
 }

@@ -36,7 +36,9 @@ export async function authorizeGoogle(input: GoogleAuthorizationInput = {}, depe
   const run = dependencies.run ?? terminal;
   const notice = dependencies.notice ?? console.error;
   let current = await profile();
-  const matches = (value: Profile) => !input.account || value.emailAddress.toLowerCase() === input.account.toLowerCase();
+  // Renewal must retain the observed account even if the caller omitted it.
+  const selectedAccount = input.account ?? (current.ok ? current.value.emailAddress : undefined);
+  const matches = (value: Profile) => !selectedAccount || value.emailAddress.toLowerCase() === selectedAccount.toLowerCase();
   if (current.ok && !matches(current.value)) return fail('wrong-account', 'The signed-in Google account differs from the saved or requested account. No account was changed.');
   if (current.ok && !input.force) return current;
   if (!current.ok && !['not-installed', 'not-signed-in'].includes(current.error.kind)) return current;

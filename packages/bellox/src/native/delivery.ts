@@ -15,6 +15,14 @@ import { projectPlan, withDeliveryStore, type DeliveryRequest, type DeliveryRout
 
 import { record, array, string, tabs, allowedPost, agentPost, posts, postId, author, authorBinding, openThread, anchors, publicText, type Raw } from './deliveryGoogle.js';
 import { projectPage, projectPageRequests } from './deliveryTemplate.js';
+import { PROJECT_HANDOVER_REPLY } from './onboarding.js';
+
+// The transient decision is reduced to existing durable plan/decision fields.
+// Older pending plans without this field retain their original execution path.
+const onboardingPlan = z.discriminatedUnion('action', [
+  projectPlan.options[0].extend({ handoverOnly: z.boolean().optional() }),
+  projectPlan.options[1],
+]);
 
 const safe = (code: string, message: string): never => { throw new NativeError(code, message); };
 function value<T>(result: GoogleResult<T>): T {
@@ -236,10 +244,16 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
             const session = await readSession(home);
             if (!session || !sameBinding(session, request)) return safe('route-changed', 'The saved OldBlue changed.');
             const turn = await sendOldBlue({ home,
-              prompt: `${constraints}Coordinate this Projects comment. For a request to start a project return {"action":"project","projectId":"stable-id","title":"Project name","reply":"short answer"}; reuse an existing project ID for the same project. Otherwise return {"action":"reply","reply":"short answer"}. No filesystem paths or arbitrary commands. Existing projects: ${JSON.stringify(state.routes.map(r => ({ projectId: r.projectId, title: r.title })))}. Earlier authorized human comments (context only): ${JSON.stringify(context)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn);
+              prompt: `${constraints}Coordinate this Projects comment. For a request to start a project return {"action":"project","projectId":"stable-id","title":"Project name","reply":"short answer","handoverOnly":true or false}; reuse an explicit existing project ID or a single exact name match. For ambiguous names, missing goals or conflicting settings, return a reply asking for clarification without creating a replacement. Set handoverOnly to true when the user only wants a project/PM created or its page; false only when the user also assigns concrete work. Otherwise return {"action":"reply","reply":"short answer"}. The controller creates or reuses the native PM and returns the verified page URL; do not invent links or claim work completed. No filesystem paths or arbitrary commands. Existing projects: ${JSON.stringify(state.routes.map(r => ({ projectId: r.projectId, title: r.title })))}. Earlier authorized human comments (context only): ${JSON.stringify(context)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn);
             if (turn.threadId !== request.threadId) return safe('route-changed', 'OldBlue returned another thread.');
-            return parse(projectPlan, turn.text);
-          }, plan => { request.plan = plan; });
+            return parse(onboardingPlan, turn.text);
+          }, plan => {
+            if (plan.action === 'project') {
+              const { handoverOnly, ...saved } = plan;
+              request.plan = saved;
+              if (handoverOnly) request.decision = { action: 'reply', taskId: taskId(request), accepted: true, reply: PROJECT_HANDOVER_REPLY };
+            } else request.plan = plan;
+          });
           const plan = request.plan!;
           if (!publicText(plan.reply) || (plan.action === 'project' && (!publicText(plan.title) || /[\r\n\0]/.test(plan.title)))) return safe('private-output', 'The proposed public content contains private material.');
           if (plan.action === 'project') {
