@@ -21,7 +21,7 @@ bellox                         bare: runs setup
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
 ├─ backup      store · now · status · list · restore · archive         (new)
-├─ archive     search · ask · answer · accept · show · public · enable · requests · authorize · revoke
+├─ archive     search · ask · answer · accept · show · public · enable · preauthorize · requests · authorize · revoke
 ├─ artifact    publish · list · comments · reply · resolve               (new) HTML previews on Vercel, with comments
 ├─ claude · codex · agy · grok · dsh · acp · resume                      start or resume an agent session
 ├─ connect · accounts                                                    coding-agent accounts
@@ -38,10 +38,10 @@ bellox                         bare: runs setup
 
 ```mermaid
 pie showData
-    title 132 command rows in this file
+    title 133 command rows in this file
     "As is" : 55
     "Adapted" : 22
-    "New in BellOx" : 42
+    "New in BellOx" : 43
     "Not in BellOx" : 13
 ```
 
@@ -56,13 +56,13 @@ pie showData
 | [Workers: native routes](#workers-native-routes) | | | 3 | |
 | [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 14 | 1 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
-| [UWA agent archive](#uwa-agent-archive) | | | 10 | |
+| [UWA agent archive](#uwa-agent-archive) | | | 11 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
 | [Setup and integrations](#setup-and-integrations) | 1 | 4 | | |
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 2 | | 1 |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 132** | **55** | **22** | **42** | **13** |
+| **Total: 133** | **55** | **22** | **43** | **13** |
 
 ## How to read this
 
@@ -76,7 +76,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **73 `happyherd` rows, before the last table.** These retain their source names for comparison with the source help: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **47 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
+- **48 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -260,12 +260,14 @@ ID is not exposed.
 
 ## UWA agent archive
 
-The native Workspace journey uses `bellox archive enable|requests|authorize|revoke`
+The native Workspace journey uses `bellox archive enable|preauthorize|requests|authorize|revoke`
 for owner authorization and the existing `bellox hub watch --once --json`
 handler with an explicit local approval for the exact project/customer, original
 PM and source post. After owner `enable`, explicit `[UWA]` requests wait across
 watcher cycles for a local owner grant selected by ticket. Plain tasks remain
-ordinary; approval has no timing race with the schedule. `archive.json` alone does not enable watched-comment offload.
+ordinary; approval has no timing race with the schedule. A fixed named topic can
+also be preauthorized once for new authenticated owner `[UWA:topic]` posts, with
+no per-task terminal grant. `archive.json` alone does not enable watched-comment offload.
 See [native UWA approval and installed usage](UWA.md#native-workspace-delivery-explicit-owner-approval).
 The standalone commands below remain explicit operator operations.
 
@@ -284,9 +286,10 @@ Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
 | `bellox archive show` | Read a scoped question, its comments and accepted answer. | `bellox archive show <discussion> [--json]` | New (o), registered. |
 | `bellox archive public` | Explicit public-only read with a separate credential and sensitivity guard; never posts. | `bellox archive public "safe terms" [--json]` | New (o), registered. |
 | `bellox archive enable` | Enable holding explicit `[UWA]` requests on an existing project, bound to its original PM. No archive/provider permission. | `bellox archive enable --project PROJECT [--json]` | Local hold configuration; no credential lookup or content mutation. |
-| `bellox archive requests` | List this project's held local tickets, safe previews, Workspace links and write status. | `bellox archive requests --project PROJECT [--json]` | Native owner authorization; read-only. |
+| `bellox archive preauthorize` | Grant one fixed query and optional fixed curated question for future authenticated owner posts on this project. | `bellox archive preauthorize --project PROJECT --topic NAME --file OWNER_PROJECTION.json [--json]` | Trusted local configuration only; comments select a name, never grant or supply outbound fields. |
+| `bellox archive requests` | List the active topic and this project's held/blocked tickets, source links, blocked reasons and write status. | `bellox archive requests --project PROJECT [--json]` | Native owner authorization; read-only. |
 | `bellox archive authorize` | Resolve the exact source and original PM, verify existing credentials/private Q&A identities, and save local authorization from owner-approved fields. | `bellox archive authorize --project PROJECT --request TICKET --file OWNER_PROJECTION.json [--json]` | No guessed internal IDs, provider turn, content mutation or receipt editing. |
-| `bellox archive revoke` | Revoke grants, retaining held tasks and delivery receipts with no ordinary fallback. | `bellox archive revoke --project PROJECT [--json]` | Local only; no service calls. |
+| `bellox archive revoke` | Revoke both grant kinds, or only the named topic; retain holds and receipts without fallback or rebind. | `bellox archive revoke --project PROJECT [--topic NAME] [--json]` | Local only; no service calls. |
 
 `<discussion>` is a positive discussion number or its GitHub discussion URL.
 For the standalone write operations, `--file -` reads JSON from standard input;

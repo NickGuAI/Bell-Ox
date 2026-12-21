@@ -37,6 +37,43 @@ export const archiveIntake = archiveApproval.pick({ hubId: true, account: true, 
   provider: true, pmThreadId: true, path: true, routeTabId: true }).strict();
 export type ArchiveIntake = z.infer<typeof archiveIntake>;
 export const archiveRequested = (content: string) => /^\[UWA\](?:[ \t]|\r?\n)/.test(content);
+export const archiveTopicName = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).max(40);
+export const topicRequested = (content: string) => /^\[UWA:([^\]\r\n]{1,128})\](?:[ \t]|\r?\n)/.exec(content)?.[1];
+export const archiveTopic = archiveApproval.omit({ source: true }).extend({
+  name: archiveTopicName,
+  ownerIdentity: z.object({ account: archiveApproval.shape.account, user: z.string().regex(/^users\/[0-9]+$/) }).strict(),
+  notBefore: z.number().int().nonnegative(),
+  excludedSources: z.array(z.object({ commentId: text(256), postId: text(256) }).strict()).max(10000),
+}).strict();
+export type ArchiveTopic = z.infer<typeof archiveTopic>;
+// Receipts pin executable authority, without copying the entire old-post list
+// into every future job. That exclusion list is consulted only at first intake.
+export const archiveTopicGrant = archiveTopic.omit({ excludedSources: true }).strict();
+export const topicGrant = (topic: ArchiveTopic) => archiveTopicGrant.parse(Object.fromEntries(
+  Object.entries(topic).filter(([key]) => key !== 'excludedSources')));
+
+/** A single bounded topic is granted locally; comments never create or update it. */
+export async function readArchiveTopic(home: string, projectId: string): Promise<ArchiveTopic | undefined> {
+  validateProjectId(projectId);
+  const file = join(home, 'native', 'archive-topics', `${projectId}.json`);
+  try {
+    if (((await lstat(file)).mode & 0o077) !== 0) return archiveFailure();
+    const parsed = z.object({ version: z.literal(1), topic: archiveTopic.optional() }).strict()
+      .parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readNativeFile(file, 1024 * 1024))));
+    if (parsed.topic && parsed.topic.projectId !== projectId) return archiveFailure();
+    return parsed.topic;
+  } catch (error) {
+    if (missingNativeFile(error)) return undefined;
+    return archiveFailure();
+  }
+}
+export async function writeArchiveTopic(home: string, projectId: string, topic?: ArchiveTopic) {
+  validateProjectId(projectId);
+  if (topic && topic.projectId !== projectId) return archiveFailure();
+  const directory = join(home, 'native', 'archive-topics');
+  await nativeDirectory(directory, true, true);
+  await writeNativeFile(join(directory, `${projectId}.json`), JSON.stringify({ version: 1, ...(topic ? { topic: archiveTopic.parse(topic) } : {}) }));
+}
 
 export async function readArchiveIntake(home: string, projectId: string): Promise<ArchiveIntake | undefined> {
   validateProjectId(projectId);
@@ -100,10 +137,10 @@ export async function readArchiveApprovals(home: string, projectId: string): Pro
   }
 }
 
-export function sameArchive(a: ArchiveApproval, b: ArchiveApproval): boolean {
+export function sameArchive(a: Pick<ArchiveApproval, 'archive'>, b: Pick<ArchiveApproval, 'archive'>): boolean {
   return `${a.archive.owner}/${a.archive.repository}`.toLowerCase() === `${b.archive.owner}/${b.archive.repository}`.toLowerCase();
 }
-export function sameProjectScope(a: ArchiveApproval, b: ArchiveApproval): boolean {
+export function sameProjectScope(a: Omit<ArchiveApproval, 'source'>, b: Omit<ArchiveApproval, 'source'>): boolean {
   return a.customerId === b.customerId && a.hubId === b.hubId && a.account === b.account
     && a.credentialFolderId === b.credentialFolderId && a.routeTabId === b.routeTabId
     && JSON.stringify(a.identity) === JSON.stringify(b.identity)

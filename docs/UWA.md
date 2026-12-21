@@ -407,6 +407,90 @@ converted: enable first, then use a fresh marked request. This is initial opt-in
 not a per-request timing requirement. Global `archive.json`, role memory, comments
 and model output never grant archive authority. All commands have local `--help`.
 
+### One bounded topic for everyday Workspace use
+
+For a recurring, deliberately shareable subject, the trusted local connection
+owner can preauthorize **one named topic per existing project** during initial
+configuration. This is separate from the retained `[UWA]` ticket/approval route.
+A topic contains the same owner-approved `customerId`, repository/credential,
+fixed `query` and optional fixed `question` as the JSON example above. It is not a
+template: no comment text, substituted variable, PM memory or project context can
+become the query, question or Worker evidence. Prefer omitting `question` when
+only verified reuse is needed.
+
+The existing Hub owner identity proof must already exist, with the owner still
+allowed on the README. Current setup supplies it; older Hubs have the existing
+`bellox access bind-owner` procedure described in [GOOGLE.md](GOOGLE.md#who-wrote-a-comment).
+Preauthorization never creates or repairs that proof, changes access, provisions
+credentials or changes the customer's repository. Only the trusted local owner
+runs these configuration commands; neither comments nor models can grant topics.
+
+```sh
+bellox archive enable --project sample --json
+bellox archive preauthorize --project sample --topic fixture-sum --file owner-projection.json --json
+```
+
+`fixture-sum` is the human-facing topic name: lowercase letters/digits with single
+hyphens, beginning with a letter, at most 40 characters. No internal IDs are input.
+The grant pins the existing Google account and bound owner user, credential-folder
+ID, customer/project, original PM/provider/workspace, route, private repository
+and Q&A identity. A repeat of the identical configuration is idempotent; it does
+not move the freshness boundary or release waiting posts. Replacing its content
+requires explicit revocation followed by a new grant in the same stored scope.
+
+After configuration, the owner works in Workspace:
+
+```text
+[UWA:fixture-sum] Explain the fixture sum for this task.
+[UWA:fixture-sum] Reuse that verified result for my next task.
+```
+
+Each must be a **new** post from the authenticated bound Google owner. No terminal
+step is needed per task. The marker selects only the granted fixed projection;
+the original PM confirms applicability and scope before archive operations, and
+verifies the exact fields-only Worker answer before answer/accept. Results return
+to the original Workspace thread with both canonical citations. Changes and human
+acceptance stay in Workspace. Plain follow-ups keep ordinary behavior.
+
+The watcher captures the active grant only on first intake. Granting records the
+existing post IDs and a time boundary. A topic post needs Google's `createTime`
+(or adapter `createdTime`) strictly after that boundary and not in the saved
+exclusion list. Missing, invalid or future timestamps fail closed; clock skew can
+therefore hold a request. Existing tickets, previously seen posts, old posts that
+arrive late, other authors, display-name lookalikes and misspelled topics never
+inherit a grant. The exact source and grant are rechecked on resume. A safety
+failure remains blocked; restoring or regranting a topic does not silently release
+that task. Boundaries and uncertain write reservations are never reset.
+
+```sh
+bellox archive requests --project sample --json
+bellox archive revoke --project sample --topic fixture-sum --json
+```
+
+`requests` lists the active topic and held/blocked source links, including marked
+comments whose stored PM/route no longer matches. It does not require a working PM
+binding to show its blocked reason. No automatic rebind is offered. Revoking a
+named topic leaves one-shot grants intact; omitting `--topic` revokes both kinds.
+Regranting creates a new grant for future posts; old held/revoked posts stay blocked.
+The command-managed topic file is `native/archive-topics/<projectId>.json` in the
+same BellOx home. Do not edit it or delivery receipts.
+
+| Blocked reason | Meaning |
+| --- | --- |
+| `archive-binding-changed`, `route-changed` | Original project/PM/route or intake binding changed; no replacement was selected. |
+| `archive-topic-owner` | Source or current owner proof is not the granted authenticated owner. |
+| `archive-topic-old-source` | Source predates the grant, was already present, or lacks a usable creation time. |
+| `archive-topic-name`, `archive-topic-unavailable` | No exact granted human-facing name matched at first intake. |
+| `archive-topic-revoked` | The captured grant was removed or replaced; the old task is not restarted. |
+| `source-changed`, `archive-scope`, `archive-credential-scope` | Source, configuration or credential binding failed its existing checks. |
+
+The same customer's verified knowledge may be shared only after the owner
+explicitly configures each additional project's own bounded topic and original
+PM binding. Unrelated/unconfigured projects keep their ordinary journey. A lost
+ask response or an unanswered existing question never authorizes a second ask,
+even if search indexing misses the first. Existing inspection-only recovery and
+no-replay limits below still apply.
+
 ### Scope, evidence and resume
 
 The controller pins and rechecks the approved customer/project, original PM,

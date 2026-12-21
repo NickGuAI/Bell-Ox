@@ -17,7 +17,7 @@ import { projectPage, projectPageRequests } from './deliveryTemplate.js';
 import { nativeDirectory } from './nativeMemoryFiles.js';
 import { listNativeProjectManagers } from './roleCommands.js';
 import { PROJECT_HANDOVER_REPLY } from './onboarding.js';
-import { archiveFailureReply, deliverNativeArchive, holdNativeArchive, isNativeArchiveReply, type NativeArchiveFactory } from './archiveDelivery.js';
+import { archiveFailureReply, captureNativeArchive, deliverNativeArchive, holdNativeArchive, isNativeArchiveReply, validateNativeArchiveTopic, type NativeArchiveFactory } from './archiveDelivery.js';
 
 // The transient decision is reduced to existing durable plan/decision fields.
 // Older pending plans without this field retain their original execution path.
@@ -219,6 +219,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           ...(answeredBy ? { posted: answeredBy, outcomeRecorded: true } : {}),
           ...(held ? { pending: 'hub-recovery-required' } : {}),
           ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) };
+        await captureNativeArchive(home, request, post, access.value.ownerIdentity);
         state.requests.push(request);
         if (answeredBy || held) report.ignored++;
         await save();
@@ -287,6 +288,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!thread || !openThread(thread) || !post || at !== request.tabId || post.content !== request.content
             || !allowedPost(post, allowed.value.authors, allowed.value.ownerIdentity, allowed.value.owner) || agentPost(post)
             || (request.anchorId && thread.anchorId !== request.anchorId) || (request.author && authorBinding(post, ownerIdentity) !== request.author)) return safe('source-changed', 'The original comment is no longer open, unchanged, anchored and authorized.');
+          await validateNativeArchiveTopic(home, request, post, ownerIdentity);
           if (!request.projectId || request.projectsSource) {
             const shared = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).title === 'Projects');
             if (shared.length !== 1 || record(shared[0]!.tabProperties).tabId !== request.tabId) return safe('route-changed', 'The Projects tab changed.');
@@ -519,7 +521,14 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         // A validated hold with no grant is normal pending work, not a failed
         // watcher pass. Keep every binding/configuration/started-action error.
         if (code === 'archive-awaiting-approval' && request.archiveHold && !request.archive
-          && !request.pending && !request.reply) continue;
+          && !request.pending && !request.reply) {
+          if (request.archiveBlocked) { delete request.archiveBlocked; await save(); }
+          continue;
+        }
+        if ((request.archiveHold || request.archiveTopic || request.archiveBlocked) && request.archiveBlocked !== code
+          && !['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(code)) {
+          request.archiveBlocked = code; await save();
+        }
         const message = replyAttempted(request)
           ? uncertainReplyMessage
           : code === 'hub-recovery-required' && error instanceof NativeError ? error.message : undefined;
@@ -529,8 +538,8 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         // Project-page controllers retain their own read-before-write recovery.
         const blocked = ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch',
           'provider-mismatch', 'thread-mismatch', 'busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted', 'hub-recovery-required',
-          'unsafe-watch-state', 'unsafe-path', 'invalid-record', 'archive-scope', 'archive-awaiting-approval', 'archive-credential-scope'];
-        if (!revalidate || blocked.includes(code) || replyAttempted(request) || failurePhase(request)
+          'unsafe-watch-state', 'unsafe-path', 'invalid-record', 'archive-scope', 'archive-binding-changed', 'archive-awaiting-approval', 'archive-credential-scope'];
+        if (!revalidate || blocked.includes(code) || code.startsWith('archive-topic-') || replyAttempted(request) || failurePhase(request)
           || request.pending === 'project-tab') continue;
         try {
           await revalidate();

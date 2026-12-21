@@ -1,13 +1,15 @@
 import { z } from 'zod';
 import { createArchive, type ArchiveThread } from '../archive/index.js';
 import type { Gwscli } from '../google/gwscli.js';
+import { readOwnerIdentity, type OwnerIdentity } from '../google/ownerIdentity.js';
 import { sendIndependent, type TurnRunner } from './sessions.js';
 import type { startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import type { DeliveryRequest, DeliveryState } from './deliveryStore.js';
 import { NativeError } from './store.js';
-import { archiveEvidence, archiveFailure, archiveRequested, readArchiveIntake, readArchiveApprovals, sameArchive, sameProjectScope, type ArchiveApproval } from './archiveApproval.js';
+import { archiveApproval, archiveEvidence, archiveFailure, archiveRequested, archiveTopicName, readArchiveIntake, readArchiveApprovals, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
 import { assertArchiveProjection, assertArchiveReply } from './archiveProjection.js';
+import { accountAuthor, author, string, type Raw } from './deliveryGoogle.js';
 
 export type NativeArchiveFactory = (approval: ArchiveApproval) => ReturnType<typeof createArchive>;
 type Effect = <T>(name: string, action: () => Promise<T>, commit: (value: T) => void) => Promise<T>;
@@ -24,6 +26,49 @@ const archiveVerdict = (taskId: string) => z.object({ taskId: z.literal(taskId),
   publishable: z.boolean(), check: z.string().trim().min(1).max(8000), reply: z.string().trim().min(1).max(6000),
 }).strict();
 
+/** Called exactly once at intake, never when resuming an existing receipt. */
+export async function captureNativeArchive(home: string, request: DeliveryRequest, post: Raw, ownerIdentity?: OwnerIdentity) {
+  const name = topicRequested(request.content);
+  if (!request.projectId || (!name && !archiveRequested(request.content)) || request.posted) return;
+  try {
+    const intake = await readArchiveIntake(home, request.projectId);
+    if (!intake) return; // Unconfigured projects retain their ordinary behavior.
+    request.archiveHold = intake; // Persist selection even when its old binding no longer matches.
+    if (!name) return;
+    request.archiveTopic = { name, createdTime: string(post.createTime) || string(post.createdTime) };
+    if (!archiveTopicName.safeParse(name).success) return archiveFailure('archive-topic-name');
+    const grant = await readArchiveTopic(home, request.projectId);
+    if (!grant || grant.name !== name) return archiveFailure('archive-topic-unavailable');
+    if (!ownerIdentity || JSON.stringify(ownerIdentity) !== JSON.stringify(grant.ownerIdentity)
+      || author(post).user !== ownerIdentity.user || !accountAuthor(post, grant.account, ownerIdentity)) return archiveFailure('archive-topic-owner');
+    const created = Date.parse(request.archiveTopic.createdTime);
+    if (!Number.isFinite(created) || created <= grant.notBefore || created > Date.now()
+      || grant.excludedSources.some(source => source.commentId === request.commentId && source.postId === request.postId)) return archiveFailure('archive-topic-old-source');
+    request.archiveTopic.grant = topicGrant(grant);
+  } catch (error) {
+    if (name) request.archiveTopic ??= { name, createdTime: string(post.createTime) || string(post.createdTime) };
+    request.archiveBlocked = error instanceof NativeError ? error.code : 'archive-scope';
+  }
+}
+
+export async function validateNativeArchiveTopic(home: string, request: DeliveryRequest, post?: Raw, ownerIdentity?: OwnerIdentity) {
+  const selected = request.archiveTopic;
+  if (!selected) return;
+  const blocked = request.archiveBlocked;
+  if (blocked && (blocked.startsWith('archive-topic-') || blocked.startsWith('owner-identity-')
+    || ['source-changed', 'route-changed', 'access-changed', 'owner-mismatch', 'provider-mismatch', 'thread-mismatch',
+      'archive-scope', 'archive-binding-changed', 'archive-credential-scope', 'hub-recovery-required',
+      'unsafe-watch-state', 'unsafe-path', 'invalid-record'].includes(blocked))) return archiveFailure(blocked);
+  const grant = selected.grant;
+  if (!grant) return archiveFailure(request.archiveBlocked ?? 'archive-topic-unavailable');
+  const current = await readArchiveTopic(home, grant.projectId);
+  if (!current || JSON.stringify(topicGrant(current)) !== JSON.stringify(grant)) return archiveFailure('archive-topic-revoked');
+  const owner = ownerIdentity ?? await readOwnerIdentity(home, { id: grant.hubId, account: grant.account, filled: true });
+  if (!owner || JSON.stringify(owner) !== JSON.stringify(grant.ownerIdentity)) return archiveFailure('archive-topic-owner');
+  if (post && (author(post).user !== owner.user || !accountAuthor(post, grant.account, owner)
+    || (string(post.createTime) || string(post.createdTime)) !== selected.createdTime)) return archiveFailure('archive-topic-owner');
+}
+
 /** Before ordinary consumption: a marker can only select a local owner's hold. */
 export async function holdNativeArchive(home: string, state: DeliveryState, request: DeliveryRequest, save: () => Promise<void>) {
   if (!request.projectId || request.archive) return;
@@ -31,14 +76,14 @@ export async function holdNativeArchive(home: string, state: DeliveryState, requ
     || request.decision || request.workerStarted || request.reply || request.pending)) return;
   const intake = await readArchiveIntake(home, request.projectId);
   if (!intake) {
-    if (request.archiveHold) return archiveFailure();
+    if (request.archiveHold || request.archiveBlocked || request.archiveTopic) return archiveFailure();
     return; // Unconfigured projects retain the ordinary journey.
   }
   if (intake.hubId !== state.hubId || intake.account !== state.account || intake.projectId !== request.projectId
     || intake.pmThreadId !== request.threadId || intake.path !== request.path || intake.provider !== (request.provider ?? 'codex')
     || !state.routes.some(r => r.projectId === intake.projectId && r.tabId === intake.routeTabId
       && r.threadId === intake.pmThreadId && r.path === intake.path && (r.provider ?? 'codex') === intake.provider)
-    || (request.archiveHold && JSON.stringify(request.archiveHold) !== JSON.stringify(intake))) return archiveFailure();
+    || (request.archiveHold && JSON.stringify(request.archiveHold) !== JSON.stringify(intake))) return archiveFailure('archive-binding-changed');
   if (!request.archiveHold) { request.archiveHold = intake; await save(); }
 }
 
@@ -74,14 +119,19 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
   const { home, state, request } = input;
   if (!request.projectId) return false;
   // Plain tasks never open an approval file, including a damaged one.
-  if (!request.archive && !request.archiveHold) return false;
-  const approvals = await readArchiveApprovals(home, request.projectId);
-  const approval = approvals.find(a => a.hubId === state.hubId && a.source.commentId === request.commentId && a.source.postId === request.postId);
+  if (!request.archive && !request.archiveHold && !request.archiveTopic) return false;
+  await validateNativeArchiveTopic(home, request);
+  const grant = request.archiveTopic?.grant;
+  const approval = grant ? archiveApproval.parse({ ...Object.fromEntries(Object.entries(grant)
+    .filter(([key]) => !['name', 'ownerIdentity', 'notBefore', 'excludedSources'].includes(key))), id: request.id,
+    source: { commentId: request.commentId, postId: request.postId, tabId: request.tabId, anchorId: request.anchorId,
+      author: request.author, content: request.content } })
+    : (await readArchiveApprovals(home, request.projectId)).find(a => a.hubId === state.hubId && a.source.commentId === request.commentId && a.source.postId === request.postId);
   if (!approval) {
     if (request.archive) return archiveFailure();
     return archiveFailure('archive-awaiting-approval');
   }
-  const matches = (a: ArchiveApproval) => a.account === state.account && a.projectId === request.projectId
+  const matches = (a: ArchiveApproval) => a.hubId === state.hubId && a.account === state.account && a.projectId === request.projectId
     && a.provider === (request.provider ?? 'codex') && a.pmThreadId === request.threadId && a.path === request.path
     && a.source.tabId === request.tabId && a.source.content === request.content
     && a.source.anchorId === request.anchorId && a.source.author === request.author
@@ -105,7 +155,8 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
   const task = { home, projectId: approval.projectId, taskId: `docs-${request.id}` };
   const validate = async () => {
     if (request.archiveHold && JSON.stringify(await readArchiveIntake(home, approval.projectId)) !== JSON.stringify(request.archiveHold)) return archiveFailure();
-    const current = (await readArchiveApprovals(home, approval.projectId)).find(a => a.id === approval.id);
+    await validateNativeArchiveTopic(home, request);
+    const current = grant ? approval : (await readArchiveApprovals(home, approval.projectId)).find(a => a.id === approval.id);
     if (!current || JSON.stringify(current) !== serialized || !matches(current)) return archiveFailure();
     await archiveGoogleSelection(home, approval.account, approval.credentialFolderId);
   };
