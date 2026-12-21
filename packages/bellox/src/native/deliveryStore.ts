@@ -1,0 +1,83 @@
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { NativeError } from './store.js';
+
+const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
+const text = z.string().min(1).max(65536);
+const plan = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('project'), projectId: id, title: z.string().trim().min(1).max(100), reply: text }).strict(),
+  z.object({ action: z.literal('reply'), reply: text }).strict(),
+]);
+export const projectPlan = plan;
+const route = z.object({ projectId: id, title: text, tabId: id, threadId: text, path: text }).strict();
+const request = z.object({
+  id: z.string().uuid(), commentId: text, postId: text, tabId: text, content: text,
+  projectId: id.optional(), threadId: text, pending: text.optional(), plan: plan.optional(),
+  brief: text.optional(), projectReady: z.boolean().optional(), tabReady: z.boolean().optional(),
+  workerStarted: z.boolean().optional(), review: text.optional(), accepted: z.boolean().optional(),
+  reply: text.optional(), posted: text.optional(),
+}).strict();
+const schema = z.object({ version: z.literal(1), hubId: text, account: text,
+  routes: z.array(route), requests: z.array(request),
+}).strict();
+export type DeliveryState = z.infer<typeof schema>;
+export type DeliveryRequest = z.infer<typeof request>;
+export type DeliveryRoute = z.infer<typeof route>;
+
+const failure = () => new NativeError('unsafe-watch-state', 'Docs watch state must be private, owned, valid regular files. Keep the state for inspection.');
+async function directory(path: string) {
+  await mkdir(path, { recursive: true, mode: 0o700 });
+  const stat = await lstat(path);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077)
+    || (process.getuid && stat.uid !== process.getuid())) throw failure();
+}
+async function read(path: string): Promise<string | undefined> {
+  let file;
+  try { file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined; throw failure(); }
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 8 * 1024 * 1024 || (stat.mode & 0o077)
+      || (process.getuid && stat.uid !== process.getuid())) throw failure();
+    return await file.readFile('utf8');
+  } finally { await file.close(); }
+}
+export async function withDeliveryStore<T>(home: string, action: (store: {
+  read: (hubId: string, account: string) => Promise<DeliveryState>;
+  save: (state: DeliveryState) => Promise<void>;
+}) => Promise<T>): Promise<T> {
+  const folder = join(home, 'native');
+  await directory(folder);
+  const lock = join(folder, 'docs-watch.lock');
+  const file = join(folder, 'docs-watch.json');
+  const handle = await open(lock, 'wx', 0o600).catch(() => {
+    throw new NativeError('watch-busy', 'Docs watch is locked. After an interruption, verify that the watcher and its child provider have stopped before removing the exact native/docs-watch.lock file. Locks are never reclaimed by age.');
+  });
+  try {
+    await handle.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    return await action({
+      async read(hubId, account) {
+        const raw = await read(file);
+        if (raw === undefined) return { version: 1, hubId, account, routes: [], requests: [] };
+        let state: DeliveryState;
+        try { state = schema.parse(JSON.parse(raw)); } catch { throw failure(); }
+        if (state.hubId !== hubId || state.account !== account
+          || new Set(state.routes.map(r => r.projectId)).size !== state.routes.length
+          || new Set(state.routes.map(r => r.tabId)).size !== state.routes.length
+          || new Set(state.requests.map(r => JSON.stringify([r.commentId, r.postId]))).size !== state.requests.length
+          || new Set(state.requests.map(r => r.id)).size !== state.requests.length) throw failure();
+        return state;
+      },
+      async save(state) {
+        schema.parse(state);
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        const out = await open(temporary, 'wx', 0o600);
+        try { await out.writeFile(JSON.stringify(state)); await out.sync(); } finally { await out.close(); }
+        await rename(temporary, file);
+      },
+    });
+  } finally { await handle.close(); await unlink(lock); }
+}
