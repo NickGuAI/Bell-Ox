@@ -61,7 +61,7 @@ export async function runRemoteAgent(target: RemoteTarget, request: RemoteReques
         if (record(value) && value.type === 'remote-worker-refused' && value.schemaVersion === 1
           && value.requestId === request.requestId && value.retrySafe === true && code === 1 && !signal
           && ['remote-busy', 'remote-config', 'remote-identity', 'resource-config', 'RESOURCE_LIMIT_EXCEEDED'].includes(String(value.code))) {
-          return stop(new RemotePreflightError(String(value.code), 'The selected remote agent refused before execution. Retry the same task after resolving its configuration or capacity.'));
+          return stop(new RemotePreflightError(String(value.code), 'The selected remote agent refused before execution. Retry the same task once the other machine\'s configuration or capacity allows it. A task keeps its target and engine; use a new task ID to change them.'));
         }
         if (code !== 0 || signal) throw new Error();
         const receipt = validateRemoteReceipt(value, request);

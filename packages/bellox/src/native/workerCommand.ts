@@ -30,7 +30,8 @@ field differs, the provider included. Directories must be private (0700),
 configuration 0600. Configuration is operator-owned; comments and briefs cannot
 define targets, engines, commands, credentials or permissions.
 The destination needs this BellOx CLI and the named engine on the PATH that an
-SSH command sees there, already signed in.
+SSH command sees there, already signed in. Use a BellOx with Claude Code support
+on both machines: an older one rejects a claude request and leaves it uncertain.
 Both engines resume that one thread read-only; no permissions are widened.
 OpenSSH uses existing keys/agent and known hosts, strict host checking, no
 forwarding, and no interactive login. Custom SSH config/ProxyCommand is ignored.

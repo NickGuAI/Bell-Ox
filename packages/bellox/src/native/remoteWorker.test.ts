@@ -132,6 +132,18 @@ describe('remote route runs the engine the target names', () => {
     await expect(startRemoteWorker({ ...input, projectId: 'claude-project' })).rejects.toMatchObject({ code: 'owner-mismatch' });
     expect(runRemoteAgent).not.toHaveBeenCalled();
   });
+  it.each([
+    ['no targets at all', {}],
+    ['only another Codex target', { other: { ...claudeTarget, provider: 'codex' } }],
+    ['only another Claude Code target', { other: claudeTarget }],
+  ])('refuses a target missing from the controller\'s own file (%s) before connecting', async (_entry, targets) => {
+    // The other machine may opt its agent in; the controller's own file must name the target too.
+    await writeFile(join(home, 'native', 'remote.json'), JSON.stringify({ schemaVersion: 1, targets }), { mode: 0o600 });
+    await expect(start()).rejects.toMatchObject({ code: 'remote-config' });
+    expect(runRemoteAgent).not.toHaveBeenCalled();
+    const root = join(home, 'native', 'happyherd-workers');
+    for (const folder of await readdir(root)) expect(await readdir(join(root, folder))).not.toContain('worker.json');
+  });
   it('rejects a saved task whose engine no longer matches its saved target', async () => {
     await selectTarget(claudeTarget);
     await start();
