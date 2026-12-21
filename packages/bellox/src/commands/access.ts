@@ -21,6 +21,7 @@ export const ACCESS_HELP = `bellox access - Who may give your agents work by com
 Usage:
   bellox access list [--json]
   bellox access sync [--json]
+  bellox access bind-owner [--json]
 
 list shows who may trigger agents, as the README tab of your ${HUB_TITLE} lists
 them under "${AUTHORS_HEADING}": only you by default. bellox hub watch checks
@@ -32,6 +33,10 @@ write those pages. It never removes or changes a line, and adds nobody to an
 empty list. It also makes sure one schedule runs it every 5 minutes;
 sync --once runs it without touching the schedule.
 A display name is not a verified identity.
+bind-owner connects the saved Hub owner's stable Google identity by posting one
+BellOx setup comment on README. Use it explicitly for a Hub created before this
+binding was available. It keeps the current access list and reuses an existing
+binding; an uncertain write is retained and never repeated automatically.
 Exit status: 0 done, 2 no finished Hub or no list yet (see the hint), 1 error.`;
 
 type AutomationDependencies = {
@@ -87,11 +92,26 @@ export async function handleAccessCommand(args: string[], home = belloxHome(), d
     console.log(ACCESS_HELP);
     return 0;
   }
-  if (!['list', 'sync'].includes(action) || extra.length > 0 || (once && action !== 'sync')) {
+  if (!['list', 'sync', 'bind-owner'].includes(action) || extra.length > 0 || (once && action !== 'sync')) {
     const error = action === 'list' ? 'Usage: bellox access list [--json]'
       : action === 'sync' ? 'Usage: bellox access sync [--json]' : `Unknown access command: ${action}. Run bellox access --help.`;
     print({ error }, error);
     return 1;
+  }
+
+  if (action === 'bind-owner') {
+    const { bindOwnerIdentity } = await import('../google/ownerIdentity.js');
+    const { NativeError } = await import('../native/store.js');
+    try {
+      const result = await bindOwnerIdentity(home);
+      print(result, result.reused ? 'Owner identity binding kept.' : 'Owner identity bound. Comment on Projects to give OldBlue work.');
+      return 0;
+    } catch (error) {
+      const code = error instanceof NativeError ? error.code : 'owner-identity-failed';
+      const message = error instanceof NativeError ? error.message : 'Owner identity could not be bound. Keep the private receipt and inspect the README before recovery.';
+      print({ code, error: message }, message);
+      return 1;
+    }
   }
 
   const failed = ({ kind, message, hint }: { kind: string; message: string; hint: string }) => {

@@ -60,6 +60,7 @@ Data and integrations (each command has its own setup and access requirements):
   bellox drive            Show or create the BellOx Google Drive folder
   bellox hub              Show or ensure the Hub; use hub watch for native comments
   bellox access           Show allowed Hub authors; sync --once refreshes access
+  bellox access bind-owner Bind Google owner identity for an existing Hub
   bellox artifact         Publish Vercel previews and read their comments
   bellox memory           Read and maintain OldBlue/PM role memory
   bellox backup           Back up, archive, list and restore; now drains the queue

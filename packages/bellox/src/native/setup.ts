@@ -9,6 +9,7 @@ import { NativeError, readSession, workspace } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
 import { selectNativeProvider } from './claudeProvider.js';
 import { withNativeLock } from './lock.js';
+import { bindOwnerIdentity } from '../google/ownerIdentity.js';
 
 export interface NativeSetupResult {
   account: string;
@@ -184,6 +185,9 @@ export async function setupNative(input: { home: string; account?: string; crede
     } };
     const ensuredHub = unwrap(await ensureHub(google, ensuredFolder.folder.id, checkedHubs));
     if (ensuredHub.state === 'kept') await requireFilledHub(google, ensuredHub.id);
+    if (ensuredHub.state === 'created' || ensuredHub.state === 'completed') {
+      await bindOwnerIdentity(input.home, google);
+    }
     // Omission preserves the engine in the saved native session. The sessions
     // owner selects the default only when it creates a new session.
     const sessionInput = { home: input.home, provider: input.provider };
