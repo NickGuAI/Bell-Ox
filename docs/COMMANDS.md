@@ -6,15 +6,17 @@ Every command of the HappyHerd command line tool that BellOx is built from, and 
 
 ```text
 bellox
-├─ setup                       server/account onboarding; explicit integration and tracker setup
+├─ setup                       Google sign-in, Drive folder, Hub, OldBlue, Hub check · --independent · --legacy · integrations
 ├─ auth        login · logout · status
 ├─ machine     list · pair · pair cancel|check|confirm · auth login|approve|status|logout
 ├─ project     list · create · rename
 ├─ session     create · send · inspect · set-settings · set-project · archive
-│  └─ side-chat   create · list · status · stop · close · reopen        ← how a project manager starts a worker
+│  └─ side-chat   create · list · status · stop · close · reopen        ← a service-backed manager starts a worker
 ├─ oldblue     ensure                                                    ← was `session ensure-assistant`
-├─ pm          list · create · show · remove                             (new)
-├─ hub         show · ensure · watch                                     (new)
+├─ pm          send · list · create · show · remove                      (new) send is native
+├─ worker      start · result · accept                                   (new) native: via codex, happyherd or ssh
+├─ hub         show · ensure · watch                                     (new) watch: the one-minute crontab check
+├─ cowork      serve                                                     (new) local connector that Claude Cowork starts
 ├─ access      list · sync                                               (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
@@ -28,14 +30,18 @@ bellox
 ├─ server · daemon · doctor · sandbox · integration · tracker
 ```
 
+**The default path** is native: `setup`, `hub`, `pm send`, `worker`, `cowork serve`, `access`, `drive`, `memory` and `backup` run Codex or Claude Code sessions directly, with Google's Workspace CLI, and need no BellOx account, server or daemon ([onboarding](ONBOARDING.md)). It is implemented and untested: its tests are written and have not run.
+
+**The older service-backed path** needs HappyHerd's sync server and daemon: `auth`, `machine`, `project`, `session`, `oldblue`, `pm list|create|show|remove`, `automation`, `daemon`, `server`, and the tracked agent sessions (`claude`, `codex`, `agy`, `grok`, `dsh`, `acp`, `resume`). The default package contains no server; see [Setup and integrations](#setup-and-integrations).
+
 ## Count
 
 ```mermaid
 pie showData
-    title 123 command rows in this file
+    title 128 command rows in this file
     "As is" : 55
     "Adapted" : 23
-    "New in BellOx" : 33
+    "New in BellOx" : 38
     "Not in BellOx" : 12
 ```
 
@@ -47,7 +53,8 @@ pie showData
 | [Machines and pairing](#machines-and-pairing) | 4 | 2 | 1 | |
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
-| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 9 | 1 |
+| [Workers: native routes](#workers-native-routes) | | | 3 | |
+| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 11 | 1 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
 | [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
@@ -55,7 +62,7 @@ pie showData
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 3 | | |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 123** | **55** | **23** | **33** | **12** |
+| **Total: 128** | **55** | **23** | **38** | **12** |
 
 ## How to read this
 
@@ -69,7 +76,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **73 `happyherd` rows, before the last table.** These retain their source names for comparison with the source help: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **38 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
+- **43 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -155,7 +162,7 @@ workflow](terminal-first-run.md#existing-or-second-machine).
 | `happyherd session set-commander` | Attach a Commander to a session, or detach it. | `happyherd session set-commander <session-id> <commander-id\|none> [--json]` | Not in BellOx: Commanders stay in HappyHerd. |
 | `happyherd session set-project` | Put a session in a Project, or take it out. | `happyherd session set-project <session-id> <project-id\|none> [--json]` | As is. |
 | `happyherd session archive` | Close its side chats, stop it and archive it; the history stays. | `happyherd session archive <session-id> [--json]` | As is. |
-| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): runs as `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role in `commanders/oldblue` and no Commander; `bellox session ensure-assistant` does the same. |
+| `happyherd session ensure-assistant` | Reuse or start the account's long-lived Assistant session. | `happyherd session ensure-assistant [--fresh] [--json]` | Adapted (f): runs as `bellox oldblue ensure`. The Assistant is OldBlue, with the generic role in `commanders/oldblue` and no Commander; `bellox session ensure-assistant` does the same. This is the service-backed OldBlue; native `bellox setup` makes its own. |
 
 Resource refusal exits 1 and prints the reason and measured CPU/RAM against
 their limits. `--json` returns `type: "session-refused"`, `success: false`,
@@ -182,6 +189,24 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd session side-chat reopen` | Resume the same side chat; it keeps its parent. | `happyherd session side-chat reopen <child-session-id> [--json]` | As is. |
 | `happyherd session side-chat resume` | Same as `reopen`. | `happyherd session side-chat resume <child-session-id> [--json]` | As is. |
 
+## Workers: native routes
+
+A native PM's worker runs once from a brief: start, then result to the same
+PM, then explicit acceptance. Use the same task ID and route for the three
+actions and every retry; no route falls back to another. A start, or a
+delivery of a result to the PM, is refused with `RESOURCE_LIMIT_EXCEEDED` while
+CPU or memory is above the limits in the BellOx home's `settings.json`; retry
+later. There is no override. `--via ssh` runs
+the fixed internal command `bellox worker remote-run --json` on the other
+machine. Formats and limits: [the package README](../packages/bellox/README.md#workers)
+and `bellox worker --help`.
+
+| Command | What it does | Usage | BellOx |
+| --- | --- | --- | --- |
+| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` runs a new read-only Codex session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex agent on another machine that opted in. | `bellox worker start --via codex\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. |
+| `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. If the PM is busy, retry with the same IDs. |
+| `bellox worker accept` | Record your explicit acceptance after the result was delivered. With `--via happyherd` it also archives the worker's HappyHerd session. | `bellox worker accept --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. |
+
 ## OldBlue, project managers and the Hub
 
 | Command | What it does | Usage | BellOx |
@@ -189,20 +214,25 @@ A side chat is a child session started from a parent with a six-part brief: outc
 | `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Adapted (h): hidden from the help. The memory reflector reads the roster of role folders through `bellox commander list --json` ([MEMORY.md](MEMORY.md)). |
 | `happyherd commander create` | Install a new Commander from a manifest. | `happyherd commander create --manifest <file>` | Not in BellOx: Commander personas stay in HappyHerd. |
 | `happyherd commander guide` | Write missing shared guides; keep existing files. | `happyherd commander guide [--json]` | Adapted (f): `bellox setup` writes the OldBlue and project-manager guides. |
+| `bellox pm send` | Send a message from stdin (up to 1 MiB) to a Project's PM: resume its saved native session and print the answer. | `bellox pm send --project PROJECT_ID [--json] < message.txt` | New (f): native, implemented, untested. The PM keeps its saved engine; `--provider` is refused. A busy session returns `busy`. `--independent` is still accepted. |
 | `bellox pm list` | List active project managers, with their Project, session and Hub tab. | `bellox pm list [--json]` | New (f), registered. |
 | `bellox pm create` | Create or reuse a Project's persistent local session and verified Hub tab; providers: codex or claude. | `bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]` | New (f), registered. |
 | `bellox pm show` | Show the saved PM, memory, session and latest task in its 100 recent messages. | `bellox pm show <pm-id> [--json]` | New (f), registered. |
 | `bellox pm remove` | Stop and archive the session and workers; disable tab routing, keeping memory and discussion. | `bellox pm remove <pm-id> [--json]` | New (f), registered. |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
-| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder; `bellox setup google-workspace` runs it too. |
-| `bellox hub watch` | Read Docs comments, deliver allowed posts to their project managers, and reply in the same threads; without `--once`, ensure the minute automation. | `bellox hub watch [--once] [--json]` | New (f, g). Uses shared Hub/PM readers and allowed authors; [watch behavior and pending replies](HUB-WATCH.md). |
+| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself, and `bellox setup google-workspace` runs this command too. |
+| `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Without it, install the one-minute crontab block if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
-| `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one; it keeps one schedule every 5 minutes, which runs `sync --once`. |
+| `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--once] [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one. Without `--once` it keeps one schedule every 5 minutes, which runs `sync --once`; that schedule needs the daemon, so on the default path run `bellox access sync --once`. |
+| `bellox cowork serve` | The local connector that the BellOx Cowork plugin starts: it lists the PMs and, when you confirm, sends a message to OldBlue or a PM on this machine. It never creates a session. | `bellox cowork serve` | New (f): native, implemented, untested. Claude Cowork starts it after you add and approve the plugin file that setup prepares; you do not run it yourself. |
 
-The PM ID is its Project ID. The Project, Hub, running daemon and account-control
-sign-in must exist before creation. [Project managers](PROJECT-MANAGERS.md)
+`bellox pm list`, `create`, `show` and `remove` belong to the service-backed
+path. The PM ID is its Project ID. The Project, Hub, running daemon and
+account-control sign-in must exist before creation. [Project managers](PROJECT-MANAGERS.md)
 covers the shared watcher record, preserved memory, last-task window and
-recovery after a partial operation.
+recovery after a partial operation. They do not list or change native PMs: a
+native PM is created by OldBlue from a Hub comment, or by
+`bellox setup --independent --project PROJECT_ID --path ABSOLUTE_PATH`.
 
 ## Memory, Drive and backup
 
@@ -218,7 +248,7 @@ ID is not exposed.
 | `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
 | `bellox drive ensure` | Find or create the managed BellOx folder. | `bellox drive ensure [--account EMAIL] [--json]` | Adapted (e): through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): implemented with transfers, checked restore, retry and retention. GitHub must be private and uses a named credential in the existing Google credential store; selection pins its repository ID and default branch. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |
-| `bellox backup now` | Queue memory and allowed local records for the selected store. | `bellox backup now [--json]` | New (i): uploads to Drive or the selected private GitHub repository right away; the daemon retries failed uploads. [Backup guide](BACKUP.md). |
+| `bellox backup now` | Queue memory and allowed local records for the selected store. | `bellox backup now [--json]` | New (i): uploads to Drive or the selected private GitHub repository right away. Failed uploads stay queued: the daemon retries them; on the default path, run `bellox backup now` again. Native sessions queue their role memory for Drive and upload nothing themselves. [Backup guide](BACKUP.md). |
 | `bellox backup status` | Show local pending work, last success and last failure with its reason. | `bellox backup status [--json]` | New (i): runs in `bellox`, offline. |
 | `bellox backup list` | List candidate snapshot IDs in the selected store without downloading them. | `bellox backup list [--json]` | New (i, step 8): uses the selected store; Drive uses setup’s saved Google account. |
 | `bellox backup restore` | Verify every file before restoring; nonempty destinations need explicit overwrite. | `bellox backup restore <snapshot-id> --to FOLDER [--overwrite] [--json]` | New (i, step 8): uses the selected store; Drive uses setup’s saved Google account. [Restore limits](BACKUP.md#restore-on-a-new-machine). |
@@ -267,7 +297,9 @@ Task point [(m)](../ROADMAP.md#m-html-artifacts-with-comments-vercel). An HTML a
 The public command shapes are:
 
 ```text
-bellox setup
+bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
+bellox setup --independent [--provider codex|claude] [--project PROJECT_ID --path ABSOLUTE_PATH] [--json]
+bellox setup --legacy
 bellox setup --server URL
 bellox setup [--server URL] --recovery-file FILE
 bellox setup --server URL --link-account
@@ -277,29 +309,47 @@ bellox setup ticktick
 bellox setup --all [--json]
 bellox setup --tracker github|ticktick [--json]
 bellox setup --project PROJECT_ID --place PLACE [--json]
-bellox setup --json
 bellox setup --help
 ```
 
-Bare `bellox setup` selects or starts the bundled local server and creates or
-restores the account in this BellOx home. `--server` selects an existing server,
-`--recovery-file` restores its account identity, and `--link-account` waits for
-approval from another terminal holding that account; recovery and linking are
-alternative modes. Leave a setup-owned server terminal open and use a second
-terminal for other commands. The [first-run guide](terminal-first-run.md) covers
-the full Project/session workflow, second-machine linking, pairing and recovery.
+```text
+bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab block
+               installed if missing;      found or created      filled   Codex or   to add and     bellox hub watch
+               sign-in here or reused                            tabs     Claude     approve        --once, each minute
+```
+
+Bare `bellox setup` is the default, native setup. It needs no BellOx account,
+server, daemon or second terminal, and running it again reuses everything it
+made. A saved Google account is never switched: `--account` must match it, and
+another signed-in account stops setup. `--credentials FILE` goes only to Google's
+CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue; an
+existing OldBlue keeps its engine, and setup refuses a different one. The Cowork
+plugin file (`cowork/bellox.plugin.zip`) is only written: you add it in Cowork
+and approve it yourself.
+`--json` prints one result object. Implemented, untested; see
+[onboarding](ONBOARDING.md) for each step's limits.
+
+`--independent` creates or reuses native sessions only: OldBlue and, with
+`--project` and `--path`, one PM in that folder. It uses no Google account and
+makes no Hub, Hub tab or schedule. A new PM uses OldBlue's engine unless
+`--provider` is given.
+
+`--legacy` selects the older account setup: it selects or starts HappyHerd's
+sync server and creates or restores the account in this BellOx home. `--server`,
+`--recovery-file` and `--link-account` also select it. The default package
+contains no server, so give `--server URL` or build the server in a source
+checkout (`npm run build:server --workspace bellox`). The
+[first-run guide](terminal-first-run.md) covers that path: Project/session
+workflow, second-machine linking, pairing and recovery.
 
 Explicit integration names and `--all` keep their existing setup flows.
 `--tracker` and `--project`/`--place` keep the account's tracker settings without
-selecting an integration. `bellox setup --json` alone lists integration choices
-and exits 2 without starting account onboarding or probing a tool. `setup --help`
-shows both account and integration options; `setup google-workspace --help`
-shows integration help. Account setup does not install or sign in a coding
-agent, select Google, or choose a tracker automatically.
+selecting an integration. `setup --help` shows the native options;
+`setup google-workspace --help` shows integration help.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c): bare `bellox setup` runs server/account onboarding. Explicit integration names, `--all`, tracker and Project-place flags retain integration setup as described above. |
+| `happyherd setup` | Check and connect Google Workspace, GitHub and TickTick; choose the task tracker. | `happyherd setup [NAME] [--tracker ticktick\|github] [--json]` | Adapted (c, e, f): bare `bellox setup` runs the native setup above; `--legacy`, `--server`, `--recovery-file` and `--link-account` run server/account onboarding. Explicit integration names, `--all`, tracker and Project-place flags retain integration setup as described above. |
 | `happyherd setup google-workspace` | Google sign-in, with options for Google's own setup. | `happyherd setup google-workspace [--credentials FILE] [--gcloud-project ID] [--create-project] [--enable-apis]` | Adapted (e): through gwscli; the user runs its sign-in ([GOOGLE.md](GOOGLE.md)). One sign-in serves the Hub, comments and Drive. |
 | `happyherd integration list` | Show each tool as ready, not signed in or not installed. | `happyherd integration list [--json]` | Adapted (e): checks gwscli instead of gog, gh and TickTick, with no task tracker or account link. Checking the coding agents is still to come. |
 | `happyherd integration check` | The same, exiting 0 only when ready. | `happyherd integration check [NAME] [--json]` | Adapted (e): as above. By name it also checks `github` and `ticktick`, which `bellox setup` still connects. |
@@ -323,7 +373,7 @@ agent, select Google, or choose a tracker automatically.
 | `happyherd automation history` | Show its past runs. | `happyherd automation history ID [--json]` | As is. |
 | `happyherd automation stop-run` | Stop a running run. | `happyherd automation stop-run AUTOMATION_ID RUN_ID [--json]` | As is. |
 | `happyherd automation abandon-run` | Give up a run that cannot be stopped, with explicit confirmation. | `happyherd automation abandon-run AUTOMATION_ID RUN_ID --session SESSION_ID\|none --confirm ABANDON [--json]` | As is. |
-| `happyherd server` | Run the sync server, and the web app when bundled, on this machine. | `happyherd server [--port 3005] [--host 127.0.0.1] [--reset] [--no-persist]` | Adapted (b, c, d): ships with `bellox`, API only, data in the BellOx home, the default endpoint; `bellox setup` starts it. |
+| `happyherd server` | Run the sync server, and the web app when bundled, on this machine. | `happyherd server [--port 3005] [--host 127.0.0.1] [--reset] [--no-persist]` | Adapted (b, c, d): API only, data in the BellOx home, the default endpoint of the service-backed path; `bellox setup --legacy` starts it. The default package does not contain it: it runs from a separately installed server package or a source checkout's `npm run build:server --workspace bellox`. |
 
 ## Safety and diagnostics
 

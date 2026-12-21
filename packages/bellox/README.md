@@ -1,110 +1,128 @@
 # BellOx
 
 ```text
-bellox             → start a Claude session; bellox codex, agy, grok, dsh or acp for other agents
-bellox session     → create, send to, inspect and resume sessions and side chats
-bellox daemon      → background service that starts and tracks sessions
-bellox server      → local sync server, API only, data in ~/.bellox/server-data
-bellox doctor      → configuration, sign-in and process diagnostics
-bellox --help      → every command
+bellox setup         → Google sign-in, BellOx Drive folder, your Hub, OldBlue, a one-minute Hub check
+bellox hub watch     → install that check if it is missing, or run one pass now with --once
+bellox pm send       → send a message on stdin to a project manager's saved session
+bellox worker        → start a worker for a PM, give its result to that PM, accept it
+bellox cowork serve  → the local connector that Claude Cowork starts once you approve it
+bellox --help        → every command, including the older service-backed ones
 ```
 
-The BellOx command line tool is HappyHerd's runtime, imported unchanged from
-one pinned commit and then given its own name, executable and home folder.
-[docs/PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
-says what was imported and how to verify it.
+BellOx runs OldBlue, one project manager (PM) per Project and short-lived
+workers as sessions of the Codex or Claude Code command line tool on your
+machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
+no BellOx account, server or daemon.
 
-- **Home folder.** `~/.bellox`, or the folder in `BELLOX_HOME_DIR`. BellOx never
-  reads, adopts or migrates `~/.happyherd` or older homes.
-- **Service defaults.** Sign-in and sync default to `http://127.0.0.1:3005`.
-  `bellox server` runs the sync server on this machine. An explicitly selected
-  server or web authentication URL takes precedence; see
-  [endpoint settings](../../docs/DATA.md#endpoint-defaults).
-- **Pre-release.** Only install a published package when a release in the
-  [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links to it.
+**Pre-release, untested.** No package is published. Install only a package that
+a release in the [BellOx repository](https://github.com/NickGuAI/Bell-Ox) links.
+The commands below are implemented; their tests are written and have not run yet.
 
-It requires Node.js 20 or later.
+You need Node.js 20 or later, Linux or macOS with cron for the Hub check, and
+Codex installed and signed in. Windows is not supported. Claude Code can run
+OldBlue and the PMs instead (`--provider claude`); workers started from Hub
+comments always use Codex.
 
-## Local worker for an independent PM
-
-```text
-                         ┌→ HappyHerd (--provider ENGINE) ─┐
-independent PM → start ───┤                                ├→ result to same PM → explicit accept
-                         └→ direct Codex (read-only, once) ┘
-```
-
-After `bellox setup --independent --project example --path /absolute/workspace`,
-use the local CLI controller to run one task through an installed HappyHerd:
-
-```sh
-bellox worker start --via happyherd --project example --task task-001 --provider codex --json < brief.txt
-bellox worker result --via happyherd --project example --task task-001 --json
-bellox worker accept --via happyherd --project example --task task-001 --json
-```
-
-Keep the task ID and `--via` route stable across retries and these three actions;
-an existing task cannot switch routes. `--via` is required for every action.
-Start reads a non-empty text brief from stdin (up to 64 KiB); the workspace comes from the saved
-independent PM record. `--provider` selects HappyHerd's engine, not a direct
-provider integration. HappyHerd is used only when explicitly selected; setup
-and independent PM commands keep their existing behavior.
-
-The local HappyHerd worker session must have permission to write its private
-result to the specified state path under your BellOx home (`BELLOX_HOME_DIR`,
-default `~/.bellox`); workspace-only access may prevent this. HappyHerd session
-archival also requires existing account-control access.
-
-`result` delivers the task's private result to the same PM and prints its answer.
-If the PM is busy, retry `result` with the same IDs. Inspect that answer before
-running `accept`: acceptance is explicit approval after delivery and archives
-only the owned worker. Neither command reads stdin or takes `--provider`.
-The read-only PM does not dispatch workers or approve them automatically.
-Run `bellox worker --help` for usage. This path is covered by simulated tests;
-real provider/session verification is separate.
-
-For a direct **Codex worker: read-only, one-shot**, use the same independent PM
-with a new task ID and an installed Codex executable:
-
-```sh
-bellox worker start --via codex --project example --task task-002 --json < brief.txt
-bellox worker result --via codex --project example --task task-002 --json
-bellox worker accept --via codex --project example --task task-002 --json
-```
-
-| Route | Execution | Provider option | Acceptance |
-| --- | --- | --- | --- |
-| `--via happyherd --provider codex` | Codex inside local HappyHerd | Required on start only | Archives the owned HappyHerd worker |
-| `--via codex` | New direct Codex thread, read-only, one-shot | Rejected for all actions | Records explicit acceptance |
-
-The direct worker reads the saved PM workspace. The controller captures its
-final answer and saves the result after it exits; the read-only worker does not
-write the result file. The JSON `sessionId` is the new Codex provider thread ID.
-
-```text
-worker exits + result saved → ready → result to PM → delivered → explicit accept → accepted
-```
-
-Repeated commands return the current state. `result` and `accept` remain separate;
-the PM stays read-only and never starts workers or approves results automatically.
-This increment has no worker resume or rework. Missing route selection or an
-unavailable selected executable fails explicitly; neither route falls back to
-the other. Direct Codex CLI routing is covered by mocked tests; real execution
-remains a separate acceptance step.
-
-Once a release in this repository links its npm package, install with:
+## First run
 
 ```sh
 npm install --global bellox --foreground-scripts
+bellox setup
 ```
 
-Use `--foreground-scripts` from the first install. It makes npm share install
-scripts' output with your terminal, including engine-download errors and the
-recovery command. Without it, Windows npm can show only a debug-log path when
-installation fails. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+```text
+bellox setup
+ ├─ Google's Workspace CLI   installed if missing; its browser sign-in runs here, or yours is reused
+ ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
+ ├─ OldBlue                  one persistent session: Codex, or Claude Code with --provider claude
+ ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
+ └─ crontab                  one block that runs bellox hub watch --once every minute
+```
 
-The local server needs a native Prisma engine. Preparation retries three times;
-if the engine remains unavailable, installation fails. Restore network/proxy
-access to `binaries.prisma.sh` or your configured `PRISMA_ENGINES_MIRROR`, then
-repeat your original install command with `--foreground-scripts`, keeping the
-same version or tarball and any `--prefix` option. Do not rely on running
-`bellox` to diagnose a failed install: npm may have removed its command.
+Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
+
+- Running setup again reuses everything it made. It never switches the saved Google account.
+- `--account EMAIL` pins the Google account.
+- `--credentials FILE` gives Google's CLI an OAuth client file, if it asks for one.
+- `--provider codex|claude` sets the engine of a new OldBlue. An existing OldBlue keeps its engine, and setup refuses another one.
+- `--json` prints one JSON result.
+
+The package contains no server and the install prepares none. Its install
+script only unpacks the bundled tools; `--foreground-scripts` shows that output
+in your terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+
+## Hub comments
+
+```text
+comment on Projects      → OldBlue → an answer, or a new Project with its PM and its own tab
+comment on a Project tab → its PM  → an answer, or one read-only Codex worker → PM review → accept
+                                     → one reply in the same thread
+```
+
+- Only names in the README's **Who may trigger agents** list trigger work. By default that is only you. Agents' replies never trigger work.
+- Each pass checks the list, the thread and the route again before every step.
+- An action with an unknown outcome is kept for you to inspect and is never repeated automatically.
+- `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
+- To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
+
+[HUB-WATCH.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/HUB-WATCH.md)
+covers routing, the state files and recovery.
+
+## Project managers from the terminal
+
+```sh
+bellox setup --independent --project example --path /absolute/workspace
+bellox pm send --project example --json < message.txt
+```
+
+- `--independent` creates or reuses OldBlue and, with `--project`, that Project's PM in the given folder. It uses no Google account and makes no Hub or schedule, so this PM has no Hub tab.
+- A new PM uses OldBlue's engine unless you pass `--provider`.
+- `pm send` reads up to 1 MiB from stdin and resumes the PM's saved session.
+- A command on a session that is busy returns `busy`. Retry after the running command finishes.
+- Records stay under `BELLOX_HOME_DIR`, by default `~/.bellox`. BellOx never reads or changes `~/.happyherd`.
+
+## Workers
+
+```text
+         ┌→ --via codex                    a new Codex session: read-only, one run ──────┐
+PM start ┼→ --via happyherd --provider X   a session in your installed HappyHerd        ├→ result → same PM → accept
+         └→ --via ssh --target ID          an opted-in agent on another machine ────────┘
+```
+
+```sh
+bellox worker start  --via codex --project example --task task-001 --json < brief.txt
+bellox worker result --via codex --project example --task task-001 --json
+bellox worker accept --via codex --project example --task task-001 --json
+```
+
+- `start` reads a brief of up to 64 KiB from stdin. The worker uses the PM's saved folder.
+- A start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`.
+- `result` gives the worker's saved result to the same PM and prints the PM's answer. If the PM is busy, retry.
+- `accept` is your explicit approval, given after `result`.
+- Use the same task ID and route for all three commands and for every retry. No route falls back to another.
+
+| Route | What runs | Notes |
+| --- | --- | --- |
+| `--via codex` | A new Codex session, read-only, for one run | Takes no `--provider`. The JSON `sessionId` is the Codex thread ID. |
+| `--via happyherd --provider ENGINE` | A session of your installed HappyHerd | `--provider` on `start` only. `accept` archives that session. The session must be allowed to write its result under the BellOx home. Archiving needs HappyHerd's account control. |
+| `--via ssh --target ID` | One run of an existing Codex agent on another machine that opted in | Both machines name each other in a private `native/remote.json`. OpenSSH uses your existing keys and known hosts. A comment or brief cannot choose a machine. |
+
+`bellox worker --help` shows the `native/remote.json` format.
+
+## Desktop apps
+
+- **Codex.** BellOx names the Codex threads `OldBlue` and `PM: <project>` through Codex's app server. Setup's JSON result shows whether Codex's default history listed OldBlue's thread. Whether the Codex desktop app shows these threads is not verified.
+- **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. Setup writes the plugin file, `cowork/bellox.plugin.zip` in the BellOx home, and prints its location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
+- **Claude Code** is the separate engine that `--provider claude` selects; it is not Cowork.
+
+## Older service-backed commands
+
+`bellox session`, `daemon`, `server`, `machine`, `oldblue`, `automation`,
+`pm list|create|show|remove` and the setup options `--server`,
+`--recovery-file` and `--link-account` come from HappyHerd's runtime. They need
+its sync server and daemon. The default package does not contain that server:
+point them at one with `--server URL`, or build it in a source checkout with
+`npm run build:server --workspace bellox`. `bellox setup --legacy` selects the
+old account setup.
+[PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
+says what was imported from HappyHerd and how to verify it.
