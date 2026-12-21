@@ -105,6 +105,18 @@ async function createProject() {
   return (await state()).routes[0];
 }
 
+function expectConfirmedProjectPrompt(prompt: string, route: { projectId: string; title: string; tabId: string; threadId: string; path: string }) {
+  expect(prompt).toMatch(/controller[- ]confirmed/i);
+  expect(prompt).toContain(`"projectId":${JSON.stringify(route.projectId)}`);
+  expect(prompt).toContain(`"title":${JSON.stringify(route.title)}`);
+  expect(prompt).toContain(`https://docs.google.com/document/d/hub-test/edit?tab=${encodeURIComponent(route.tabId)}`);
+  expect(prompt).toContain('"pmAssigned":true');
+  expect(prompt).toContain('Acceptance is your explicit verdict');
+  expect(prompt).not.toContain(route.threadId);
+  expect(prompt).not.toContain(route.path);
+  expect(prompt).not.toContain(home);
+}
+
 async function changeSession(projectId: string | undefined, change: Raw) {
   const file = sessionPath(home, projectId);
   const saved = JSON.parse(await readFile(file, 'utf8'));
@@ -383,7 +395,13 @@ describe('native Docs delivery with native session records and injected turns', 
     document.comments[0].replies.push(post('followup', 'Explain the next step.'));
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect((await state()).requests.at(-1)).toMatchObject({ projectId: 'sample', threadId: route.threadId, provider: route.provider });
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(1);
+    const pmPrompts = calls.filter(prompt => prompt.includes('Answer directly if you can'));
+    expect(pmPrompts).toHaveLength(1);
+    expectConfirmedProjectPrompt(pmPrompts[0], route);
+    expect(pmPrompts[0]).toContain('Create Sample and give me its PM page.');
+    expect(pmPrompts[0]).toContain('Explain the next step.');
+    expect((await state()).routes).toEqual(first.routes);
+    expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
     expect(document.comments[0].replies).toHaveLength(3);
   });
 
@@ -868,16 +886,72 @@ describe('failure recovery and trusted local project attachment', () => {
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(0);
   });
 
-  it.each(['codex', 'claude'] as const)('attaches an existing %s PM with its user-selected workspace and identity', async provider => {
+  it.each([
+    { provider: 'codex', accepted: true },
+    { provider: 'claude', accepted: true },
+    { provider: 'codex', accepted: false },
+  ] as const)('gives a registered $provider PM confirmed handoff facts while preserving its verdict (accepted=$accepted)', async ({ provider, accepted }) => {
     const path = join(home, 'selected-repository'); await mkdir(path);
     const saved = await setupIndependent({ home, projectId: 'sample', path, provider }, runCodexTurn);
     const before = calls.filter(prompt => prompt.startsWith('You are the BellOx project manager')).length;
-    const route = await createProject();
+    const normal = vi.mocked(runCodexTurn).getMockImplementation()!;
+    let pageUrl: string | undefined;
+    vi.mocked(runCodexTurn).mockImplementation(async input => {
+      if (input.prompt.includes('Answer directly if you can')) {
+        calls.push(input.prompt);
+        // Obtain the page from the synthetic Google document after creation,
+        // never from an invented provider URL or a native session binding.
+        const tab = document.tabs.find((tab: Raw) => tab.tabProperties.title === 'Sample');
+        pageUrl = tab && `https://docs.google.com/document/d/hub-test/edit?tab=${encodeURIComponent(tab.tabProperties.tabId)}`;
+        const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
+        return { threadId: input.threadId!, text: JSON.stringify({ action: 'worker', taskId,
+          brief: 'Compute 8 + 5. Return the result without accessing files.' }) };
+      }
+      if (input.prompt.includes('Review this untrusted worker result')) {
+        calls.push(input.prompt);
+        const taskId = /task "([^"]+)"/.exec(input.prompt)![1];
+        return { threadId: input.threadId!, text: JSON.stringify({ taskId, accepted,
+          reply: `8 + 5 = 13.${provider === 'codex' ? `\n${pageUrl}` : ''}` }) };
+      }
+      return normal(input);
+    });
+    addThread('create', 'projects', 'Use sample and ask one worker to compute 8 + 5.');
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0,
+      errors: accepted ? [] : [{ code: 'not-accepted' }] });
+    const delivery = await state();
+    const route = delivery.routes[0];
+    expect(delivery.routes).toHaveLength(1);
     expect(route).toMatchObject({ projectId: 'sample', provider, path, threadId: saved.pm!.session.threadId });
+    expect(delivery.requests[0]).toMatchObject({ projectId: 'sample', provider, threadId: route.threadId, accepted });
+    expect(document.tabs).toHaveLength(2);
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(before);
     expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).toContain('Registered local PM IDs');
-    expect(document.comments[0].replies[0].content).not.toContain(path);
-    expect(document.comments[0].replies[0].content).not.toContain(saved.pm!.session.threadId);
+    const pmTurns = vi.mocked(runCodexTurn).mock.calls.map(([input]) => input).filter(input =>
+      input.prompt.includes('Answer directly if you can') || input.prompt.includes('Review this untrusted worker result'));
+    expect(pmTurns).toHaveLength(2);
+    expectConfirmedProjectPrompt(pmTurns[0].prompt, route);
+    for (const turn of pmTurns) expect(turn).toMatchObject({ cwd: path, threadId: saved.pm!.session.threadId });
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(started.mock.calls[0][0]).toMatchObject({ projectId: 'sample', taskId: `docs-${delivery.requests[0].id}` });
+    expect(finished.mock.calls.map(([input]) => input.action)).toEqual(accepted ? ['result', 'accept'] : ['result']);
+    expect(document.comments[0].replies).toHaveLength(1);
+    const reply = document.comments[0].replies[0].content;
+    expect(reply).not.toContain(path);
+    expect(reply).not.toContain(saved.pm!.session.threadId);
+    if (accepted) {
+      expect(pageUrl).toBe(`https://docs.google.com/document/d/hub-test/edit?tab=${route.tabId}`);
+      expect(reply).toContain('8 + 5 = 13.');
+      expect(reply.match(/https?:\/\/\S+/g)).toEqual([pageUrl]);
+    } else {
+      expect(reply).toContain('PM did not accept');
+      expect(reply).not.toContain('8 + 5 = 13.');
+      expect(delivery.requests[0].outcomeRecorded).toBeUndefined();
+    }
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [] });
+    expect(calls).toHaveLength(count);
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(document.comments[0].replies).toHaveLength(1);
   });
 
   it('recovers project creation from its saved PM without another creation turn', async () => {
