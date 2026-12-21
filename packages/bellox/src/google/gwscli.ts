@@ -20,6 +20,7 @@ export const BELLOX_COMMANDS = [
   'people get_user_profile',
   'drive search_files',
   'drive get_file_metadata',
+  'drive get_file_permissions',
   'drive create_file',
   'drive download_file_content',
   'drive copy_file',

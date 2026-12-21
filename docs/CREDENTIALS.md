@@ -47,9 +47,14 @@ operations return `setup-required` before any Google call or value input. A
 damaged selection returns `failed` with a recovery instruction and leaves the
 record in place. Help works without setup.
 
-Follow [Google setup](GOOGLE.md); include `"drive get_file_permissions"` in its
-`gwscli auth login` command's argument list along with the normal Google
-commands. The credentials handler never starts a sign-in flow itself.
+Follow [Google setup](GOOGLE.md#how-you-sign-in). Its one sign-in, which
+`bellox setup` runs for you, includes `drive get_file_permissions`, the command
+that checks the folder's and the Sheet's sharing. If you signed in before that
+command joined the list, run the `gwscli auth login` line from
+[Google setup](GOOGLE.md#how-you-sign-in) once more, in your own terminal,
+before your first `bellox credentials` command; rerunning `bellox setup` does
+not repeat a sign-in that still works. The credentials handler never starts a
+sign-in flow itself.
 
 ```sh
 bellox setup google-workspace
