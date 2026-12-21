@@ -3,36 +3,18 @@
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import { join, dirname } from 'path';
-import { parseArgs } from 'node:util';
 
 // Check if we're already running with the flags
 const hasNoWarnings = process.execArgv.includes('--no-warnings');
 const hasNoDeprecation = process.execArgv.includes('--no-deprecation');
-let args = process.argv.slice(2);
-const separator = args.indexOf('--');
-// Read option tokens so a literal argument/value cannot select the service path.
-let legacySetup = false;
-let explicitLegacy = false;
-let independent = false;
-if (args[0] === 'setup' || args[0] === 'pm') {
-  try {
-    const parsed = parseArgs({ args: args.slice(1), allowPositionals: true, strict: false, tokens: true,
-      options: { ...Object.fromEntries(['account', 'server', 'recovery-file', 'tracker', 'project', 'place', 'credentials', 'path', 'provider'].map(name => [name, { type: 'string' }])),
-        legacy: { type: 'boolean' }, independent: { type: 'boolean' } } });
-    const legacyToken = parsed.tokens.find(token => token.kind === 'option' && token.name === 'legacy');
-    explicitLegacy = !!legacyToken;
-    independent = parsed.tokens.some(token => token.kind === 'option' && token.name === 'independent');
-    legacySetup = args[0] === 'setup' && (parsed.tokens.some(token => token.kind === 'positional' && token.index < (separator === -1 ? args.length : separator - 1)
-      && ['google-workspace', 'github', 'ticktick'].includes(token.value))
-      || parsed.tokens.some(token => token.kind === 'option' && ['server', 'recovery-file', 'link-account', 'tracker', 'place', 'all'].includes(token.name)));
-    if (legacyToken) args = args.filter((_, index) => index !== legacyToken.index + 1);
-  } catch { /* The native handler reports malformed setup arguments. */ }
+const args = process.argv.length > 2 ? process.argv.slice(2) : ['setup'];
+let setupRoute;
+if (args[0] === 'setup') {
+  const { getSetupRoute } = await import('../dist/native/command.js');
+  setupRoute = getSetupRoute(args);
 }
 
-if (explicitLegacy && independent) {
-  console.error('Choose either --legacy or --independent.');
-  process.exitCode = 2;
-} else if (args[0] === 'cowork' && args[1] === 'serve') {
+if (args[0] === 'cowork' && args[1] === 'serve') {
   if (args.length !== 2) {
     console.error('Use bellox cowork serve.');
     process.exitCode = 2;
@@ -46,11 +28,11 @@ if (explicitLegacy && independent) {
 } else if (args[0] === 'hub' && args[1] === 'watch') {
   const { handleNativeWatch } = await import('../dist/native/watch.js');
   process.exitCode = await handleNativeWatch(args);
-} else if (!explicitLegacy && (independent || (args[0] === 'pm' && args[1] === 'send'))) {
+} else if (setupRoute === 'independent' || (args[0] === 'pm' && args[1] === 'send')) {
   // The legacy entry has import-time side effects. Never load it for native commands.
   const { handleIndependentCommand } = await import('../dist/native/command.js');
   process.exitCode = await handleIndependentCommand(args);
-} else if (args[0] === 'setup' && !legacySetup && !explicitLegacy) {
+} else if (setupRoute === 'native' || setupRoute === 'retired') {
   const { handleNativeSetup } = await import('../dist/native/command.js');
   process.exitCode = await handleNativeSetup(args);
 } else if (!hasNoWarnings || !hasNoDeprecation) {

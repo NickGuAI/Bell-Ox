@@ -3,6 +3,29 @@ import { belloxHome } from '../artifacts/record.js';
 import { NativeError } from './store.js';
 import { sendIndependent, setupIndependent, type TurnRunner } from './sessions.js';
 
+export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup or bellox setup google-workspace|github|ticktick for an integration.';
+
+/** Classify option tokens, never their values or arguments after --. */
+export function getSetupRoute(args: readonly string[]): 'native' | 'independent' | 'integration' | 'retired' {
+  try {
+    const { tokens } = parseArgs({ args: [...args.slice(1)], allowPositionals: true, strict: false, tokens: true,
+      options: {
+        ...Object.fromEntries(['account', 'credentials', 'provider', 'project', 'path', 'tracker', 'place']
+          .map(name => [name, { type: 'string' as const }])),
+        independent: { type: 'boolean' }, all: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      },
+    });
+    const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
+    if (options.some(name => ['legacy', 'server', 'recovery-file', 'link-account'].includes(name))) return 'retired';
+    if (options.includes('independent')) return 'independent';
+    const separator = tokens.find(token => token.kind === 'option-terminator')?.index ?? Infinity;
+    if (tokens.some(token => token.kind === 'positional' && token.index < separator
+      && ['google-workspace', 'github', 'ticktick'].includes(token.value))
+      || options.some(name => ['all', 'tracker', 'place'].includes(name))) return 'integration';
+  } catch { /* The native parser reports malformed arguments without loading the service entry. */ }
+  return 'native';
+}
+
 export const INDEPENDENT_HELP = `BellOx native sessions (Codex or Claude Code)
 
   bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
@@ -48,6 +71,7 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
   const error = io.error ?? console.error;
   const json = args.includes('--json');
   try {
+    if (args[0] === 'setup' && getSetupRoute(args) === 'retired') throw new NativeError('usage', RETIRED_SETUP_ERROR);
     let parsed;
     try {
       parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
@@ -95,7 +119,7 @@ export const NATIVE_SETUP_HELP = `BellOx setup
 
   bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
   bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
-  bellox setup google-workspace
+  bellox setup google-workspace|github|ticktick
 
 Plain setup installs Google's Workspace CLI if needed and completes its browser
 sign-in here. It reuses your signed-in Google account, creates or reuses the BellOx
@@ -111,9 +135,8 @@ Codex thread names/history are registered; desktop visibility is unverified.
 No BellOx account, bundled server, daemon or second terminal is required.
 --independent prepares native sessions only, without Google or a Hub.
 Optional --credentials supplies a Google OAuth client if Workspace needs one.
-Explicit integration and server/recovery setup options remain available.
-Use bellox setup --legacy for the service-backed account setup.
-bellox pm send resumes a native PM; it has no legacy equivalent.`;
+Explicit integration setup connects only the selected tool.
+bellox pm send resumes a native PM.`;
 
 export interface NativeSetupIO {
   home?: string;
@@ -127,6 +150,7 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
   const error = io.error ?? console.error;
   const json = args.includes('--json');
   try {
+    if (args[0] === 'setup' && getSetupRoute(args) === 'retired') throw new NativeError('usage', RETIRED_SETUP_ERROR);
     let parsed;
     try {
       parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {

@@ -45,8 +45,11 @@ describe('public top-level help', () => {
         'bellox pm list', 'bellox pm show', 'bellox pm send', 'bellox hub watch',
         'bellox worker', '--via codex|claude', '--via happyherd', '--via ssh', 'bellox cowork serve',
         'read-only', 'explicit consent', 'manual import', 'desktop visibility is unverified',
-        'Earlier service-backed commands', 'bellox setup --legacy', 'bellox claude --help']) {
+        'bellox setup google-workspace|github|ticktick']) {
         expect(result.stdout).toContain(text);
+      }
+      for (const retired of ['Earlier service-backed commands', 'bellox setup --legacy', '--server URL', '--recovery-file', '--link-account', 'bellox server', 'bellox daemon', '3005']) {
+        expect(result.stdout).not.toContain(retired);
       }
       expect(result.stdout).not.toContain('pm send --legacy');
       expect(result.stdout).not.toContain('detected Cowork');

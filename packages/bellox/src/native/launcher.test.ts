@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { getSetupRoute } from './command.js';
 
 let root: string;
 let launcher: string;
@@ -14,7 +15,10 @@ beforeEach(async () => {
   await writeFile(join(root, 'package.json'), JSON.stringify({ type: 'module' }));
   await copyFile(new URL('../../bin/bellox.mjs', import.meta.url), launcher);
   await writeFile(join(root, 'dist', 'native', 'command.js'), `
+    import { parseArgs } from 'node:util';
+    export const getSetupRoute = ${getSetupRoute.toString()};
     export async function handleNativeSetup(args) {
+      if (getSetupRoute(args) === 'retired') { console.error('Service setup options have been retired.'); return 2; }
       console.log(JSON.stringify({ setup: true, args }));
       return 0;
     }
@@ -63,12 +67,9 @@ describe('native launcher isolation', () => {
         ['codex', '--', '--independent'],
         ['setup', 'google-workspace'],
         ['setup', '--json', 'google-workspace'],
-        ['setup', '--link-account'],
         ['setup', '--all'],
         ['setup', 'github'],
         ['setup', '--tracker', 'github'],
-        ['setup', '--server', 'http://example.invalid'],
-        ['setup', '--recovery-file', 'recovery.json'],
         ['codex', '--', 'worker', 'start'],
       ]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
@@ -77,13 +78,23 @@ describe('native launcher isolation', () => {
       }
     });
 
-    it(`keeps the explicit legacy route and strips only its option token ${mode}`, async () => {
-      await writeFile(join(root, 'dist', 'index.mjs'), 'console.log(JSON.stringify({ legacy: true, args: process.argv.slice(2) }));');
-      for (const args of [['setup', '--legacy'], ['pm', 'send', '--legacy', '--project', 'example']]) {
+    it(`rejects retired setup without loading runtime code ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("SERVICE ENTRY MUST NOT LOAD");');
+      for (const args of [['setup', '--legacy'], ['setup', '--legacy', '--independent'],
+        ['setup', '--server', 'http://example.invalid'], ['setup', '--link-account'],
+        ['setup', '--recovery-file=recovery.json']]) {
         const result = spawnSync(process.execPath, [...flags, launcher, ...args], { encoding: 'utf8', timeout: 5000 });
-        expect(result.status, result.stderr).toBe(0);
-        expect(JSON.parse(result.stdout)).toEqual({ legacy: true, args: args.filter(arg => arg !== '--legacy') });
+        expect(result.status, result.stderr).toBe(2);
+        expect(result.stderr).toContain('retired');
+        expect(result.stderr).not.toContain('SERVICE ENTRY');
       }
+    });
+
+    it(`routes bare invocation to native setup ${mode}`, async () => {
+      await writeFile(join(root, 'dist', 'index.mjs'), 'throw new Error("SERVICE ENTRY MUST NOT LOAD");');
+      const result = spawnSync(process.execPath, [...flags, launcher], { encoding: 'utf8', timeout: 5000 });
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toEqual({ setup: true, args: ['setup'] });
     });
 
     it(`serves the Cowork connector directly without legacy imports ${mode}`, async () => {

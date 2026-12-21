@@ -460,8 +460,8 @@ Usage:
 
 ${INTEGRATION_NAMES}
 
-Bare bellox setup creates or restores the account. Use bellox setup --json to
-list integration choices without probing any integration.
+Bare bellox setup prepares Google, the Hub and native OldBlue.
+Use bellox integration list --json to inspect integration readiness.
 NAME selects one integration; --all explicitly selects all three. Their checks
 may contact Google, GitHub or TickTick. Tracker/place flags alone only change
 account settings and do not select integrations.
@@ -500,7 +500,6 @@ Agents: always pass --json.
 Exit status: 0 ready, 2 the User must act (see the next steps), 1 error.
 HappyHerd stores no token: each tool keeps its own sign-in.
 
-Onboarding checklist: https://raw.githubusercontent.com/NickGuAI/HappyHerd/main/docs/onboarding.md
 See also: bellox integration --help, bellox tracker --help`;
 
 const INTEGRATION_HELP = `bellox integration - Show the integrations on this machine
