@@ -112,7 +112,7 @@ describe('Codex desktop metadata', () => {
     const result = registerCodexDesktop(session);
     initialized();
     child.stdout.write(JSON.stringify({ id: sent.at(-1)!.id, error: { code: -32601, message: 'synthetic private account detail' } }) + '\n');
-    await expect(result).rejects.toMatchObject({ code: 'desktop-unavailable', message: expect.not.stringContaining('private account') });
+    await expect(result).rejects.toMatchObject({ code: 'desktop-unsupported', message: expect.not.stringContaining('private account') });
     expect(sent.some(item => item.method === 'thread/start')).toBe(false);
   });
 
