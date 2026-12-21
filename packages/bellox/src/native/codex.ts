@@ -3,6 +3,9 @@ import { spawn } from 'node:child_process';
 const TURN_TIMEOUT_MS = 120_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const NATIVE_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Native 0.179.0 reports these optional-host diagnostics before turn.started.
+// Match the whole diagnostic; the missing executable's location is not fixed.
+const CODE_MODE_UNAVAILABLE = /^Code Mode is unavailable because (?:code-mode host is disabled|failed to spawn code-mode host [^\r\n]+ host executable was not found)\. Code mode will fail closed; enable `features\.code_mode_host` and install `codex-code-mode-host`\.$/;
 
 function record(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -108,8 +111,16 @@ export async function runCodexTurn(input: {
                 case 'item.started':
                 case 'item.updated':
                 case 'item.completed':
-                    if (!started || !record(event.item) || typeof event.item.type !== 'string') {
+                    if (!record(event.item) || typeof event.item.type !== 'string') {
                         fail('Native Codex emitted malformed output.');
+                    } else if (threadId && !started && event.type === 'item.completed'
+                        && event.item.type === 'error' && typeof event.item.message === 'string'
+                        && CODE_MODE_UNAVAILABLE.exec(event.item.message)?.[0] === event.item.message) {
+                        break;
+                    } else if (!started) {
+                        fail('Native Codex emitted malformed output.');
+                    } else if (event.item.type === 'error') {
+                        fail('Native Codex turn failed.');
                     } else if (event.type === 'item.completed' && event.item.type === 'agent_message') {
                         if (typeof event.item.text !== 'string') fail('Native Codex emitted malformed output.');
                         else messages.push(event.item.text);
@@ -118,6 +129,9 @@ export async function runCodexTurn(input: {
                 case 'turn.completed':
                     if (!started) fail('Native Codex emitted an invalid turn sequence.');
                     else completed = true;
+                    break;
+                default:
+                    if (!started) fail('Native Codex emitted malformed output.');
                     break;
             }
         }
