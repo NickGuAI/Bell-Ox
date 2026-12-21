@@ -18,7 +18,8 @@ Default journey:
   Projects comment -> OldBlue -> project tab + PM -> replies in the same thread
 
 Plain setup installs Google's Workspace CLI if needed, runs or reuses its sign-in,
-creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check.
+creates or reuses your Hub and OldBlue, and installs a once-per-minute cron check
+and the daily and weekly memory jobs.
 It needs Linux/macOS with cron and a signed-in Codex or Claude Code CLI. No BellOx
 account, bundled server, daemon or second terminal is required. Existing Google
 accounts and session engines are never switched by setup.

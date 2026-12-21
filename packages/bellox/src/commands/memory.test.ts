@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryScripts } from '@/memory/jobs';
 import { ensureRoleFolder } from '@/memory/roles';
+import { writeSession } from '@/native/store';
 import { handleMemoryCommand, MEMORY_USAGE } from './memory';
 
-const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN'] as const;
+const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN'] as const;
 const saved = Object.fromEntries(SETTINGS.map((key) => [key, process.env[key]]));
 const packageFolder = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -31,8 +32,8 @@ async function seedRoles(): Promise<void> {
   await writeFile(project.longTerm, 'x'.repeat(64 * 1024 + 1));
 }
 
-/** A PATH with only a fake `python3`, which records each run and exits with `exitCode`, and a fake `codex`. */
-async function fakeTools(exitCode: number): Promise<() => { args: string[]; env: Record<string, string | null> }[]> {
+/** A PATH with only a fake `python3`, which records each run and exits with `exitCode`, and the fake engines named. */
+async function fakeTools(exitCode: number, engines: readonly ('codex' | 'claude')[] = ['codex']): Promise<() => { args: string[]; env: Record<string, string | null> }[]> {
   const bin = await folder();
   const record = path.join(bin, 'runs.jsonl');
   writeFileSync(path.join(bin, 'python3'), `#!${process.execPath}
@@ -44,8 +45,11 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.
 process.exit(${exitCode});
 `);
   chmodSync(path.join(bin, 'python3'), 0o755);
-  writeFileSync(path.join(bin, 'codex'), '#!/bin/sh\nexit 0\n');
-  chmodSync(path.join(bin, 'codex'), 0o755);
+  // Claude Code's sandbox tools on Linux are stand-ins too.
+  for (const tool of [...engines, 'bwrap', 'socat']) {
+    writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 0\n');
+    chmodSync(path.join(bin, tool), 0o755);
+  }
   process.env.PATH = bin;
   return () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 }
@@ -53,7 +57,7 @@ process.exit(${exitCode});
 beforeEach(async () => {
   home = await folder();
   process.env.BELLOX_HOME_DIR = home;
-  for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN'] as const) delete process.env[key];
+  for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN'] as const) delete process.env[key];
   output = [];
   vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
 });
@@ -117,6 +121,11 @@ describe('bellox memory', () => {
     // The jobs' argument checks, on a system where the jobs run: on Windows the platform refusal comes first (tested below).
     await expect(handleMemoryCommand(['observe', '2026-12-17', '2026-12-18'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
     await expect(handleMemoryCommand(['reflect', '--model'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
+    for (const days of ['0', '15', '2.5', '1e1', 'three']) {
+      await expect(handleMemoryCommand(['observe', '--days', days], 'linux')).rejects.toMatchObject({ code: 'bad-arguments', message: '--days takes a whole number from 1 to 14.' });
+    }
+    await expect(handleMemoryCommand(['observe', '--days', '-3'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['observe', '2026-12-18', '--days', '3'], 'linux')).rejects.toMatchObject({ code: 'bad-arguments' });
   });
 
   describe.skipIf(process.platform === 'win32')('observe and reflect', () => {
@@ -127,6 +136,40 @@ describe('bellox memory', () => {
         args: ['-B', memoryScripts(packageFolder).observer, '--since', '2026-12-01', '--until', '2026-12-07'],
         env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: null },
       }]);
+    });
+
+    it('observe --days runs the observer over the last complete days, as the daily schedule does', async () => {
+      const runs = await fakeTools(0);
+      await expect(handleMemoryCommand(['observe', '--days', '3'])).resolves.toBe(0);
+      const [run] = runs();
+      expect(run!.args.slice(0, 3)).toEqual(['-B', memoryScripts(packageFolder).observer, '--since']);
+      const [since, until] = [run!.args[3]!, run!.args[5]!];
+      expect(run!.args[4]).toBe('--until');
+      expect((Date.parse(until) - Date.parse(since)) / 86_400_000).toBe(2);
+    });
+
+    it.each(['claude', 'codex'] as const)('both jobs run on the engine OldBlue was set up with: %s', async (provider) => {
+      const at = '2026-12-01T00:00:00.000Z';
+      await writeSession(home, { schemaVersion: 1, provider, role: 'oldblue', projectId: null, path: home, threadId: '00000000-0000-0000-0000-000000000001', createdAt: at, updatedAt: at });
+      const runs = await fakeTools(0, [provider]);
+      await expect(handleMemoryCommand(['observe', '2026-12-18'])).resolves.toBe(0);
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
+      const harness = provider === 'claude' ? ['--harness', 'claude'] : [];
+      expect(runs().map((run) => run.args)).toEqual([
+        ['-B', memoryScripts(packageFolder).observer, '2026-12-18', ...harness],
+        ['-B', memoryScripts(packageFolder).reflector, 'weekly', ...harness],
+      ]);
+    });
+
+    it('stops with a clear message when the engine OldBlue was set up with is missing', async () => {
+      const at = '2026-12-01T00:00:00.000Z';
+      await writeSession(home, { schemaVersion: 1, provider: 'claude', role: 'oldblue', projectId: null, path: home, threadId: '00000000-0000-0000-0000-000000000001', createdAt: at, updatedAt: at });
+      const runs = await fakeTools(0, ['codex']);
+      await expect(handleMemoryCommand(['observe'])).rejects.toMatchObject({
+        code: 'harness-missing',
+        message: expect.stringContaining('Claude Code, the engine OldBlue was set up with: install `claude` and sign in'),
+      });
+      expect(runs()).toEqual([]);
     });
 
     it("reflect runs the shipped reflector for every role, with this installation's bellox for its roster", async () => {

@@ -24,11 +24,13 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
                                              worker: one task, starts blank
 
  Memory           OldBlue and each manager: local Markdown files, carried into
-                  each turn; the Hub check backs them up to your Google Drive
+                  each turn and kept up by a daily and a weekly job; the Hub
+                  check backs them up to your Google Drive
 
  Underneath       Codex or Claude Code sessions on your machine, Google's
-                  Workspace CLI, and one cron entry that checks the Hub every
-                  minute. No BellOx account, server or daemon.
+                  Workspace CLI, and cron: the Hub check every minute, the
+                  memory jobs daily and weekly. No BellOx account, server or
+                  daemon.
 ```
 
 BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or account commands. One worker route can use a HappyHerd you install separately. [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) describes what BellOx took from HappyHerd and what was removed.
