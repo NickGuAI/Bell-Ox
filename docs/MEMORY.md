@@ -2,9 +2,9 @@
 
 OldBlue and the managers of the default path keep their own role memory. It is loaded into each of their turns, `bellox setup` schedules the two memory jobs that build it, and the Hub check backs it up: see [Onboarding](ONBOARDING.md), steps 8 and 14.
 
-OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
+OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system: the same two Python jobs, the same files and the same loader. Two things change: the owner is a role (OldBlue, or the manager of one Project) instead of a Commander, and the jobs run their agents on the engine OldBlue was set up with, Codex or Claude Code. Back to the [roadmap](../ROADMAP.md) (task point h).
 
-**Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine (task point f).
+**Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine, with either engine (task point f).
 
 ## The three layers
 
@@ -80,8 +80,8 @@ In HappyHerd a side chat keeps its parent's Commander and so loads that Commande
 | When | What runs | Reads | Writes | Limits |
 | --- | --- | --- | --- | --- |
 | A session of OldBlue or a project manager starts or resumes | The session loader | Its role file, L2 and L3 | Nothing. The context reaches the agent in a temporary file, with each file's path and bytes. | 64 KiB per memory file, cut at a whole character. L1 is not loaded. |
-| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py`: one Codex agent | The Claude and Codex transcripts of the last three complete days on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. |
-| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect` runs `memory-reflector.py weekly`: one Codex agent per role, then one audit agent | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
+| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py`: one agent on [OldBlue's engine](#the-engine) | The Claude and Codex transcripts of the last three complete days on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. |
+| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect` runs `memory-reflector.py weekly`: one agent per role, then one audit agent, on [OldBlue's engine](#the-engine) | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
 | When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
 
 ## The schedule
@@ -112,10 +112,32 @@ HOME="<your home folder>"
 | Need | Why |
 | --- | --- |
 | Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the reflector are HappyHerd's Python scripts, shipped unchanged. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
-| A harness for the memory agents, installed and signed in. First supported: Codex (`codex`, or `CODEX_BIN`) | Each job's semantic work is done by an agent. The harness is one setting, `BELLOX_MEMORY_HARNESS`, read in one place; today it can only be `codex`, because the scripts start their agents with `codex exec`. |
+| The engine OldBlue was set up with, installed and signed in: Codex (`codex`, or `CODEX_BIN`) or Claude Code (`claude`, or `CLAUDE_BIN`) | Each job's semantic work is done by agents on that engine; see [the engine](#the-engine). If it is not found, the job stops before running anything and names the engine to install. |
+| For Claude Code on Linux: `bubblewrap` and `socat` | Claude Code runs the agents' shell in its sandbox and refuses to start without it. macOS needs nothing more. |
 | Linux or macOS | The reflector stops its agents through POSIX process groups. On Windows, sessions still load memory, but `bellox memory observe` and `reflect` refuse with this reason before running anything, and exit with an error. |
 
 Loading memory at session start needs none of these.
+
+### The engine
+
+```text
+native/oldblue.json  provider: claude ──► the memory agents run on Claude Code
+                     provider: codex, none saved, or no OldBlue ──► on Codex
+BELLOX_MEMORY_HARNESS=codex|claude overrides both
+```
+
+| | Codex | Claude Code |
+| --- | --- | --- |
+| Agent command | `codex exec --ephemeral`, as HappyHerd ships it | `claude --print --no-session-persistence --output-format json` |
+| Where it works | the observer: your home folder; a reflector agent: its staged copy | the same folders, as its working folder |
+| What it may write | Codex's `workspace-write` sandbox: the working folder | edits only under the working folder; the shell in Claude Code's sandbox, which also allows its own temporary folder |
+| Network for the shell | off | off: the sandbox allows no host, and no command may leave it |
+| Settings, hooks, tool servers | user configuration and rules ignored (reflector) | user, project and local settings, hooks, slash commands and MCP servers off |
+| Environment (reflector) | a short allowlist with Codex's sign-in location | the same allowlist with Claude Code's configuration location; the observer's agent gets it too |
+| Model, effort | `gpt-5.6-sol` (reflector), maximum reasoning | `opus`, maximum effort; `--model` changes the reflector's |
+| The answer | the reflector's report, read from a capped file | the reflector's report, read from Claude Code's capped JSON result |
+
+Everything around the agents is the same for both: the staging copy, the checks, publishing whole or not at all, at most three agents at a time, and command output with no memory text. No session is saved, so the next observer pass does not observe the memory agents. Both engines were tested with stand-in programs; a real run of either is still to come.
 
 Known behaviour kept as it is: the observer counts days in New York time (`America/New_York`).
 
@@ -129,9 +151,9 @@ Known behaviour kept as it is: the observer counts days in New York time (`Ameri
 ### The reflector
 
 ```text
-live files ──copy──► staging ──Codex agent edits the copy──► checks ──all pass──► replace live files together
-                                                                │                       │ any failure
-                                                                └── any check fails ────┴──► live files unchanged
+live files ──copy──► staging ──agent edits the copy──► checks ──all pass──► replace live files together
+                                                          │                       │ any failure
+                                                          └── any check fails ────┴──► live files unchanged
 ```
 
 - It gets the roster of roles from `bellox commander list --json`, a hidden command that lists the role folders.
@@ -139,7 +161,7 @@ live files ──copy──► staging ──Codex agent edits the copy──►
 - Allowed L1 changes: merge medium lines on the same topic, remove a line already kept in a rule file of the role or a shared rule file, remove an expired low line. Every other line stays byte for byte.
 - Publishing replaces the files one after another. If it fails or the run is stopped part-way, every file goes back to its earlier content, and a failed rollback is reported.
 - Ideas that belong to every role or to a project guide go into the report only. The reflector never writes rules, guides or another role's memory.
-- Agents run with a minimal environment, without Codex's user rules and tool servers. The command prints only counts, states and IDs, never memory text.
+- Agents run with a minimal environment, without the engine's user rules, settings and tool servers ([the engine](#the-engine)). The command prints only counts, states and IDs, never memory text.
 
 ## Commands
 
@@ -156,8 +178,8 @@ All from HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/t
 
 | In BellOx | From HappyHerd | Change |
 | --- | --- | --- |
-| `packages/bellox/memory/memory-observer.py` and its tests | `server/scripts/` | None |
-| `packages/bellox/memory/commander-memory-cleanup/` (skill text, reflector, tests) | `.dev/skills/commander-memory-cleanup/` | One line of the skill text, so that its own contract test passes |
+| `packages/bellox/memory/memory-observer.py` and its tests | `server/scripts/` | A Claude Code harness, `--harness claude`; the Codex command is unchanged |
+| `packages/bellox/memory/commander-memory-cleanup/` (skill text, reflector, tests) | `.dev/skills/commander-memory-cleanup/` | One line of the skill text, so that its own contract test passes. A Claude Code harness, `--harness claude`, sharing one process runner with Codex; the Codex command and every check are unchanged |
 | `packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py` | none; the reflector loads its patterns from this path | New, written from public token formats |
 | The session loader | `server/packages/happyherd-cli/src/agentContext/commanderContext.ts`, imported with the runtime | None |
 | The side-chat line in `packages/bellox/src/daemon/run.ts` | `server/packages/happyherd-cli/src/daemon/run.ts`, imported with the runtime | One line: a side chat made with `--context fresh` gets no role |

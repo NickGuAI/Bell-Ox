@@ -160,7 +160,8 @@ launcher re-discovers the supported roster and compares every live
 An added, removed, renamed, redirected, or concurrently changed Commander is a
 hard failure; a failed correction never advances the expected digest.
 
-The launcher is a loop that invokes `codex exec`; it must not summarize source
+The launcher is a loop that invokes `codex exec` (or, with `--harness claude`,
+Claude Code's `claude --print`); it must not summarize source
 text, prefill coverage dispositions, assign facts to Commanders, generate
 memory prose, decide L1 retention, or decide candidate routing. Those are
 semantic tasks for the per-Commander agents. Cross-report gap, conflict,
@@ -222,6 +223,17 @@ only their staged workspace; fixed sandbox flags keep both `/tmp` and
 `$TMPDIR` read-only to model tools. Audit evidence remains outside the dedicated
 writable output workspace. Codex JSONL is drained under a hard byte cap and the
 last message is stat/read capped before parsing; neither is printed.
+
+With `--harness claude`, each child is `claude --print` started in its staged
+workspace, with the same minimal environment (Claude Code's configuration
+location instead of Codex's), no saved session, no user, project or local
+settings, hooks, slash commands or MCP servers, maximum effort and an explicit
+model (`opus` by default). File edits are allowed only under the workspace;
+the shell runs in Claude Code's sandbox with no network and no unsandboxed
+retry, writing only to the workspace and Claude Code's own temporary folder,
+and Claude Code refuses to start when that sandbox is unavailable. Its single
+JSON result is drained under the same byte cap; only the structured report
+is kept, and nothing is printed.
 
 Without `--no-timeout`, one fleet deadline bounds agents, corrections, and
 audits. The installed default is 18,000 seconds (300 minutes); the weekly

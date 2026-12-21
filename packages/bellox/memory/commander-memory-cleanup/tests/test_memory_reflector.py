@@ -2903,6 +2903,7 @@ class ConcurrencyAndNoTimeoutTests(unittest.TestCase):
                 no_timeout=False,
                 max_concurrency=3,
                 max_correction_rounds=0,
+                harness="codex",
                 model=memory_reflector.DEFAULT_MODEL,
                 max_memory_bytes=65536,
             )
@@ -2984,6 +2985,7 @@ class FleetBudgetAndCorrectionTests(unittest.TestCase):
             no_timeout=False,
             max_concurrency=1,
             max_correction_rounds=max_correction_rounds,
+            harness="codex",
             model=memory_reflector.DEFAULT_MODEL,
             max_memory_bytes=65536,
         )
@@ -3286,6 +3288,398 @@ class FleetBudgetAndCorrectionTests(unittest.TestCase):
             self.assertEqual(summary["correction_rounds"], [["a-id"]])
             self.assertEqual(run_agent.call_count, 2)
             self.assertEqual(run_audit.call_count, 2)
+
+
+
+def stand_in_claude(
+    root: Path,
+    *,
+    staged_l2: bytes,
+    report: dict[str, object] | None,
+    live_l2: Path | None = None,
+    is_error: bool = False,
+    exit_code: int = 0,
+) -> tuple[Path, Path]:
+    """A stand-in `claude`: it edits its working folder like an agent and prints
+    one JSON result, as `claude --print --output-format json` does."""
+    script = root / "claude"
+    record = root / "claude-run.json"
+    script.with_suffix(".json").write_text(
+        json.dumps(
+            {
+                "record": str(record),
+                "staged_l2": staged_l2.decode("utf-8"),
+                "report": report,
+                "live_l2": str(live_l2) if live_l2 else None,
+                "is_error": is_error,
+                "exit_code": exit_code,
+            }
+        ),
+        encoding="utf-8",
+    )
+    script.write_text(
+        f"#!{sys.executable}\n"
+        + """import json, os, sys
+from pathlib import Path
+config = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+prompt = sys.stdin.read()
+Path(config["record"]).write_text(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(),
+    "env": sorted(os.environ), "prompt_bytes": len(prompt.encode("utf-8"))}), encoding="utf-8")
+if config["live_l2"]:
+    Path(config["live_l2"]).write_text("An agent wrote live memory.\\n", encoding="utf-8")
+Path("1-working-memory.md").write_text(config["staged_l2"], encoding="utf-8")
+print(json.dumps({"type": "result", "subtype": "success", "is_error": config["is_error"],
+    "result": "private final text", "structured_output": config["report"]}))
+sys.exit(config["exit_code"])
+""",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script, record
+
+
+class ClaudeHarnessTests(unittest.TestCase):
+    def test_claude_agent_command_is_sandboxed_isolated_and_model_pinned(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            schema_path = Path(temporary) / "schema.json"
+            schema_path.write_text('{"type":"object"}\n', encoding="utf-8")
+            command = memory_reflector.agent_exec_command(
+                "claude",
+                ["claude"],
+                Path("/stage/workspace"),
+                schema_path,
+                Path("/stage/control/last.json"),
+                "workspace-write",
+                "opus",
+            )
+
+        self.assertEqual(command[0], "claude")
+        for flag in ("--print", "--no-session-persistence", "--strict-mcp-config",
+                     "--disable-slash-commands", "--no-chrome"):
+            self.assertEqual(command.count(flag), 1)
+        value = lambda flag: command[command.index(flag) + 1]
+        self.assertEqual(value("--output-format"), "json")
+        self.assertEqual(value("--model"), "opus")
+        self.assertEqual(value("--effort"), "max")
+        self.assertEqual(value("--permission-mode"), "dontAsk")
+        self.assertEqual(value("--setting-sources"), "")
+        self.assertEqual(value("--mcp-config"), '{"mcpServers":{}}')
+        self.assertEqual(value("--json-schema"), '{"type":"object"}\n')
+        # File edits only under the staged workspace; nothing else may write.
+        self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
+        self.assertNotIn("WebFetch", value("--tools"))
+        settings = json.loads(value("--settings"))
+        self.assertEqual(
+            settings["sandbox"],
+            {
+                "allowUnsandboxedCommands": False,
+                "autoAllowBashIfSandboxed": True,
+                "enabled": True,
+                "failIfUnavailable": True,
+                "network": {"allowedDomains": [], "strictAllowlist": True},
+            },
+        )
+        self.assertTrue(settings["disableAllHooks"])
+        self.assertFalse(settings["autoMemoryEnabled"])
+        for codex_flag in ("exec", "--ephemeral", "-C", "-o", "-"):
+            self.assertNotIn(codex_flag, command)
+
+    def test_claude_environment_keeps_only_the_allowlist(self) -> None:
+        source = {
+            "PATH": "/safe/bin",
+            "HOME": "/safe/home",
+            "CLAUDE_CONFIG_DIR": "/safe/claude-config",
+            "CLAUDECODE": "1",
+            "CLAUDE_CODE_SESSION_ID": "remove",
+            "ANTHROPIC_MODEL": "remove",
+            "ANTHROPIC_API_KEY": "remove",
+            "CODEX_HOME": "remove",
+            "HAPPYHERD_HOME_DIR": "/private/home",
+            "HAPPYHERD_SESSION": "remove",
+            "GOG_KEYRING_PASSWORD": "remove",
+        }
+
+        self.assertEqual(
+            memory_reflector.isolated_claude_env(source),
+            {"PATH": "/safe/bin", "HOME": "/safe/home", "CLAUDE_CONFIG_DIR": "/safe/claude-config"},
+        )
+
+    def test_claude_cli_canary_requires_every_agent_flag(self) -> None:
+        help_text = b" ".join(memory_reflector.CLAUDE_REQUIRED_FLAGS)
+        completed = subprocess.CompletedProcess(["claude", "--help"], 0, stdout=help_text)
+        with mock.patch.object(
+            memory_reflector.subprocess, "run", return_value=completed
+        ) as run, mock.patch.object(
+            memory_reflector, "isolated_claude_env", return_value={"HOME": "/safe/home"}
+        ):
+            memory_reflector.validate_claude_cli(["claude"])
+        self.assertEqual(run.call_args.args[0], ["claude", "--help"])
+        self.assertEqual(run.call_args.kwargs["env"], {"HOME": "/safe/home"})
+
+        older = subprocess.CompletedProcess(
+            ["claude", "--help"], 0, stdout=help_text.replace(b"--json-schema", b"")
+        )
+        with mock.patch.object(memory_reflector.subprocess, "run", return_value=older):
+            with self.assertRaises(memory_reflector.LauncherError) as raised:
+                memory_reflector.validate_claude_cli(["claude"])
+        self.assertEqual(raised.exception.code, "claude_cli_canary_failed")
+
+        with mock.patch.object(memory_reflector.shutil, "which", return_value=None), \
+                mock.patch.dict(memory_reflector.os.environ, {}, clear=True):
+            with self.assertRaises(memory_reflector.LauncherError) as missing:
+                memory_reflector.default_claude_command()
+        self.assertEqual(missing.exception.code, "claude_not_found")
+
+    def test_invoke_claude_reads_only_the_structured_report_and_prints_nothing(self) -> None:
+        class FakeProcess:
+            pid = 12345
+            returncode = 0
+
+            def __init__(self) -> None:
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO(
+                    json.dumps(
+                        {
+                            "type": "result",
+                            "subtype": "success",
+                            "is_error": False,
+                            "result": "memory text that must not be printed",
+                            "structured_output": {"status": "success"},
+                        }
+                    ).encode()
+                    + b"\n"
+                )
+
+            def poll(self):
+                return self.returncode
+
+        captured_out = io.StringIO()
+        captured_err = io.StringIO()
+        with mock.patch.object(
+            memory_reflector.subprocess, "Popen", return_value=FakeProcess()
+        ) as popen, mock.patch.object(
+            memory_reflector, "isolated_claude_env", return_value={"PATH": "/safe/bin"}
+        ), contextlib.redirect_stdout(captured_out), contextlib.redirect_stderr(captured_err):
+            result = memory_reflector.invoke_agent(
+                "claude", ["claude"], "prompt", Path("/stage/workspace"),
+                Path("/stage/control/last.json"), 30,
+            )
+
+        self.assertTrue(result.success)
+        self.assertEqual(result.message, {"status": "success"})
+        self.assertEqual(captured_out.getvalue() + captured_err.getvalue(), "")
+        kwargs = popen.call_args.kwargs
+        self.assertEqual(kwargs["cwd"], Path("/stage/workspace"))
+        self.assertEqual(kwargs["env"], {"PATH": "/safe/bin"})
+        self.assertTrue(kwargs["start_new_session"])
+        self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
+
+    def test_invoke_claude_rejects_failed_or_unreported_runs(self) -> None:
+        def payload(**fields: object) -> bytes:
+            result = {"type": "result", "subtype": "success", "is_error": False,
+                      "structured_output": {"status": "success"}}
+            result.update(fields)
+            return json.dumps(result).encode()
+
+        for returncode, stdout, code in (
+            (1, payload(), "claude_failed"),
+            # Claude Code reports a failed sign-in with subtype success.
+            (0, payload(is_error=True, structured_output=None), "claude_result_invalid"),
+            (0, payload(subtype="error_max_turns"), "claude_result_invalid"),
+            (0, payload(structured_output=None), "claude_result_invalid"),
+            (0, payload(structured_output=["not", "an", "object"]), "claude_result_invalid"),
+            (0, payload(type="assistant"), "claude_result_invalid"),
+            (0, b"not json", "claude_result_invalid"),
+        ):
+            class FakeProcess:
+                pid = 12345
+
+                def __init__(self) -> None:
+                    self.returncode = returncode
+                    self.stdin = io.BytesIO()
+                    self.stdout = io.BytesIO(stdout)
+
+                def poll(self):
+                    return self.returncode
+
+            with self.subTest(code=code, stdout=stdout[:60]), mock.patch.object(
+                memory_reflector.subprocess, "Popen", return_value=FakeProcess()
+            ):
+                result = memory_reflector.invoke_claude(["claude"], "prompt", Path("/stage"), 30)
+                self.assertFalse(result.success)
+                self.assertEqual(result.error_code, code)
+                self.assertIsNone(result.message)
+
+    def test_claude_timeout_terminates_the_process_group(self) -> None:
+        class TimeoutProcess:
+            pid = 12345
+            returncode = None
+
+            def __init__(self) -> None:
+                self.stdin = io.BytesIO()
+                self.stdout = io.BytesIO()
+
+            def poll(self):
+                return None
+
+        process = TimeoutProcess()
+        with mock.patch.object(
+            memory_reflector.subprocess, "Popen", return_value=process
+        ), mock.patch.object(memory_reflector, "_terminate_process_group") as terminate:
+            result = memory_reflector.invoke_claude(["claude"], "prompt", Path("/stage"), 0)
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.error_code, "claude_timeout")
+        terminate.assert_called_once_with(process)
+
+    def _staged_report(self, root: Path, commander, staged_l2: bytes) -> dict[str, object]:
+        before = memory_reflector._hash_snapshot(commander)
+        preview = root / "preview"
+        preview.mkdir()
+        (preview / memory_reflector.L1_NAME).write_bytes(commander.l1_file.read_bytes())
+        (preview / memory_reflector.L2_NAME).write_bytes(staged_l2)
+        (preview / memory_reflector.L3_NAME).write_bytes(commander.l3_file.read_bytes())
+        staged, _ = memory_reflector._validate_stage(
+            preview, "reflector", 65536, commander.l1_file.read_bytes()
+        )
+        return valid_model_report(commander, before, staged)
+
+    def test_stand_in_claude_engine_publishes_only_a_checked_staged_copy(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commander = create_commander(root / ".happyherd", "alpha-id", "Alpha")
+            staged_l2 = b"# Working\n\nA decision kept from this week.\n"
+            report = self._staged_report(root, commander, staged_l2)
+            claude, record = stand_in_claude(root, staged_l2=staged_l2, report=report)
+            staging = root / "staging"
+            staging.mkdir()
+            with mock.patch.dict(
+                memory_reflector.os.environ,
+                {"CLAUDECODE": "1", "ANTHROPIC_MODEL": "leak", "HAPPYHERD_SESSION": "leak"},
+            ):
+                result = memory_reflector.run_commander(
+                    commander, "reflector", None, [str(claude)], 60, 65536, staging,
+                    "opus", harness="claude",
+                )
+            run = json.loads(record.read_text(encoding="utf-8"))
+
+            self.assertTrue(result.success, result.error_code)
+            self.assertEqual(result.phase, "published")
+            self.assertEqual(commander.l2_file.read_bytes(), staged_l2)
+            # The agent worked in the staged copy, not in the live memory folder.
+            self.assertEqual(Path(run["cwd"]).name, "workspace")
+            self.assertEqual(Path(run["cwd"]).parent.parent, staging.resolve())
+            self.assertIn("--json-schema", run["argv"])
+            self.assertGreater(run["prompt_bytes"], 0)
+            self.assertEqual(
+                set(run["env"]) - memory_reflector.CLAUDE_ENV_ALLOWLIST - {"__CF_USER_TEXT_ENCODING"},
+                set(),
+            )
+            self.assertEqual(list(staging.iterdir()), [])
+
+    def test_stand_in_claude_engine_cannot_publish_after_touching_live_memory(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commander = create_commander(root / ".happyherd", "alpha-id", "Alpha")
+            staged_l2 = b"# Working\n\nA staged change.\n"
+            report = self._staged_report(root, commander, staged_l2)
+            claude, _ = stand_in_claude(
+                root, staged_l2=staged_l2, report=report, live_l2=commander.l2_file
+            )
+            result = memory_reflector.run_commander(
+                commander, "reflector", None, [str(claude)], 60, 65536, None,
+                "opus", harness="claude",
+            )
+
+            self.assertFalse(result.success)
+            self.assertEqual(result.error_code, "live_memory_changed_during_agent")
+            # Nothing was published over the live file.
+            self.assertEqual(commander.l2_file.read_bytes(), b"An agent wrote live memory.\n")
+
+    def test_stand_in_claude_engine_error_result_publishes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            commander = create_commander(root / ".happyherd", "alpha-id", "Alpha")
+            before = commander.l2_file.read_bytes()
+            staged_l2 = b"# Working\n\nNot published.\n"
+            report = self._staged_report(root, commander, staged_l2)
+            claude, _ = stand_in_claude(
+                root, staged_l2=staged_l2, report=report, is_error=True, exit_code=1
+            )
+            result = memory_reflector.run_commander(
+                commander, "reflector", None, [str(claude)], 60, 65536, None,
+                "opus", harness="claude",
+            )
+
+            self.assertFalse(result.success)
+            self.assertEqual(result.error_code, "claude_failed")
+            self.assertEqual(commander.l2_file.read_bytes(), before)
+
+    def test_execute_runs_every_agent_on_the_chosen_harness(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            home = Path(temporary) / ".happyherd"
+            commanders = [create_commander(home, "alpha-id", "Alpha")]
+            args = argparse.Namespace(
+                mode="weekly", staging_root=None, timeout_seconds=60,
+                audit_timeout_seconds=30, fleet_timeout_seconds=600, no_timeout=False,
+                max_concurrency=1, max_correction_rounds=0, harness="claude",
+                model="opus", max_memory_bytes=65536,
+            )
+            harnesses: list[object] = []
+
+            def fake_run(commander, _mode, _inventory, command, *_args, **kwargs):
+                harnesses.append((command, kwargs["harness"]))
+                return success_result(commander)
+
+            def fake_audit(_mode, _commanders, _results, _inventory, command, *rest):
+                harnesses.append((command, rest[-1]))
+                return memory_reflector.CodexResult(
+                    True, None,
+                    audit_report(commanders, status="pass", correction_ids=[], findings=[]),
+                )
+
+            with mock.patch.dict(
+                memory_reflector.os.environ, {"HAPPYHERD_HOME_DIR": str(home)}
+            ), mock.patch.object(
+                memory_reflector, "discover_commanders", return_value=commanders
+            ), mock.patch.object(
+                memory_reflector, "default_claude_command", return_value=["claude"]
+            ), mock.patch.object(
+                memory_reflector, "validate_claude_cli"
+            ) as canary, mock.patch.object(
+                memory_reflector, "default_codex_command"
+            ) as codex, mock.patch.object(
+                memory_reflector, "run_commander", side_effect=fake_run
+            ), mock.patch.object(
+                memory_reflector, "run_aggregate_audit", side_effect=fake_audit
+            ):
+                exit_code, summary = memory_reflector.execute(args)
+
+        self.assertEqual(exit_code, 0)
+        canary.assert_called_once_with(["claude"])
+        codex.assert_not_called()
+        self.assertEqual(harnesses, [(["claude"], "claude"), (["claude"], "claude")])
+        self.assertEqual(summary["harness"], "claude")
+        self.assertEqual(summary["model"], "opus")
+
+    def test_parser_picks_each_harness_default_model(self) -> None:
+        for argv, harness, model in (
+            (["weekly"], "codex", memory_reflector.DEFAULT_MODEL),
+            (["weekly", "--harness", "claude"], "claude", memory_reflector.DEFAULT_CLAUDE_MODEL),
+            (["weekly", "--harness", "claude", "--model", "sonnet"], "claude", "sonnet"),
+        ):
+            stdout = mock.Mock()
+            stdout.buffer = io.BytesIO()
+            with self.subTest(argv=argv), mock.patch.object(
+                memory_reflector, "install_signal_handlers"
+            ), mock.patch.object(memory_reflector.atexit, "register"), mock.patch.object(
+                memory_reflector, "execute", return_value=(0, {"success": True})
+            ) as execute, mock.patch.object(memory_reflector.sys, "stdout", stdout):
+                self.assertEqual(memory_reflector.main(argv), 0)
+                parsed = execute.call_args.args[0]
+                self.assertEqual((parsed.harness, parsed.model), (harness, model))
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            memory_reflector.build_parser().parse_args(["weekly", "--harness", "gemini"])
 
 
 if __name__ == "__main__":

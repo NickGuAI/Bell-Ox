@@ -2,8 +2,9 @@
 """Launch one semantic memory agent per HappyHerd Commander, then audit the fleet.
 
 The launcher deliberately performs no semantic cleanup. It discovers, stages,
-invokes, hashes, validates, and publishes mode-authorized agent output. Raw
-Codex JSONL and last messages remain ephemeral and are never printed.
+invokes, hashes, validates, and publishes mode-authorized agent output. Agents
+run on Codex (default) or Claude Code (``--harness claude``). Raw Codex JSONL,
+last messages and Claude Code results remain ephemeral and are never printed.
 """
 
 from __future__ import annotations
@@ -60,6 +61,8 @@ STDOUT_READ_CHUNK_BYTES = 64 * 1024
 PROCESS_POLL_SECONDS = 0.05
 PROCESS_TERMINATION_GRACE_SECONDS = 5.0
 DEFAULT_MODEL = "gpt-5.6-sol"
+DEFAULT_CLAUDE_MODEL = "opus"
+AGENT_HARNESSES = ("codex", "claude")
 DEFAULT_MAX_CORRECTION_ROUNDS = 2
 DEFAULT_FLEET_TIMEOUT_SECONDS = 18_000
 DEFAULT_MAX_CONCURRENCY = 1
@@ -115,6 +118,58 @@ CODEX_ENV_ALLOWLIST = frozenset(
         "REQUESTS_CA_BUNDLE",
         "CURL_CA_BUNDLE",
     }
+)
+# Claude Code agents get the same minimal environment, with Claude Code's own
+# configuration location in place of Codex's.
+CLAUDE_ENV_ALLOWLIST = frozenset(
+    {
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "LC_ALL",
+        "LC_CTYPE",
+        "TERM",
+        "TMPDIR",
+        "TZ",
+        "CLAUDE_CONFIG_DIR",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "NODE_EXTRA_CA_CERTS",
+        "REQUESTS_CA_BUNDLE",
+        "CURL_CA_BUNDLE",
+    }
+)
+# Invocation-only Claude Code settings: no hooks or auto memory, and Bash only
+# inside Claude Code's sandbox, with no network and no unsandboxed retry. If
+# the sandbox cannot start, Claude Code refuses to run at all.
+CLAUDE_AGENT_SETTINGS = {
+    "autoMemoryEnabled": False,
+    "disableAllHooks": True,
+    "sandbox": {
+        "allowUnsandboxedCommands": False,
+        "autoAllowBashIfSandboxed": True,
+        "enabled": True,
+        "failIfUnavailable": True,
+        "network": {"allowedDomains": [], "strictAllowlist": True},
+    },
+}
+CLAUDE_REQUIRED_FLAGS = (
+    b"--print",
+    b"--output-format",
+    b"--json-schema",
+    b"--no-session-persistence",
+    b"--permission-mode",
+    b"--tools",
+    b"--allowedTools",
+    b"--setting-sources",
+    b"--settings",
+    b"--strict-mcp-config",
+    b"--mcp-config",
+    b"--disable-slash-commands",
+    b"--effort",
 )
 
 
@@ -179,6 +234,8 @@ class CommanderResult:
 
 @dataclass
 class CodexResult:
+    """The outcome of one agent run, on Codex or on Claude Code."""
+
     success: bool
     error_code: str | None
     message: dict[str, Any] | None
@@ -262,6 +319,40 @@ def validate_codex_cli(codex_command: Sequence[str]) -> None:
     )
     if completed.returncode != 0 or any(flag not in completed.stdout for flag in required):
         raise LauncherError("codex_cli_canary_failed")
+
+
+def default_claude_command() -> list[str]:
+    configured = os.environ.get("CLAUDE_BIN")
+    if configured:
+        return [configured]
+    installed = shutil.which("claude")
+    if not installed:
+        raise LauncherError("claude_not_found")
+    return [installed]
+
+
+def isolated_claude_env(source: dict[str, str] | None = None) -> dict[str, str]:
+    env = os.environ if source is None else source
+    return {key: value for key, value in env.items() if key in CLAUDE_ENV_ALLOWLIST}
+
+
+def validate_claude_cli(claude_command: Sequence[str]) -> None:
+    """Refuse a Claude Code that lacks a flag the agents depend on."""
+    try:
+        completed = subprocess.run(
+            [*claude_command, "--help"],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=isolated_claude_env(),
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise LauncherError("claude_cli_canary_failed") from exc
+    if completed.returncode != 0 or any(
+        flag not in completed.stdout for flag in CLAUDE_REQUIRED_FLAGS
+    ):
+        raise LauncherError("claude_cli_canary_failed")
 
 
 def _safe_child_env(happyherd_home: Path) -> dict[str, str]:
@@ -1254,6 +1345,67 @@ def codex_exec_command(
     return command
 
 
+def claude_exec_command(
+    claude_command: Sequence[str],
+    schema_path: Path,
+    model: str,
+) -> list[str]:
+    """One non-interactive Claude Code agent, the counterpart of codex_exec_command.
+
+    It runs in the staged workspace (the process's working directory). No
+    session is saved; user, project and local settings, MCP servers and slash
+    commands are off; file edits are allowed only under the workspace, and
+    Bash runs in Claude Code's sandbox (CLAUDE_AGENT_SETTINGS). The final
+    answer must match the same report schema.
+    """
+    return [
+        *claude_command,
+        "--print",
+        "--input-format",
+        "text",
+        "--output-format",
+        "json",
+        "--no-session-persistence",
+        "--model",
+        model,
+        "--effort",
+        "max",
+        "--permission-mode",
+        "dontAsk",
+        "--tools",
+        "Read,Glob,Grep,Edit,Write,Bash",
+        "--allowedTools",
+        "Read,Glob,Grep,Edit(./**),Bash",
+        "--strict-mcp-config",
+        "--mcp-config",
+        '{"mcpServers":{}}',
+        "--setting-sources",
+        "",
+        "--settings",
+        json.dumps(CLAUDE_AGENT_SETTINGS, separators=(",", ":"), sort_keys=True),
+        "--disable-slash-commands",
+        "--no-chrome",
+        "--json-schema",
+        schema_path.read_text(encoding="utf-8"),
+    ]
+
+
+def agent_exec_command(
+    harness: str,
+    agent_command: Sequence[str],
+    workspace: Path,
+    schema_path: Path,
+    last_message_path: Path,
+    sandbox: str,
+    model: str,
+) -> list[str]:
+    if harness == "claude":
+        return claude_exec_command(agent_command, schema_path, model)
+    return codex_exec_command(
+        agent_command, workspace, schema_path, last_message_path, sandbox, model
+    )
+
+
 def _process_group_exists(process_group_id: int) -> bool:
     try:
         os.killpg(process_group_id, 0)
@@ -1457,12 +1609,28 @@ def _remove_last_message(path: Path) -> None:
         pass
 
 
-def invoke_codex(
+@dataclass
+class _AgentRun:
+    returncode: int
+    stdout: bytes
+
+
+def _run_agent_process(
     command: Sequence[str],
     prompt: str,
-    last_message_path: Path,
     timeout_seconds: int | None,
-) -> CodexResult:
+    *,
+    env: dict[str, str],
+    cwd: Path | None,
+    prefix: str,
+    discard: Callable[[], None],
+) -> CodexResult | _AgentRun:
+    """Run one agent in its own process group, with a byte cap and a deadline.
+
+    Shared by both harnesses. A failure comes back as a CodexResult whose code
+    starts with the harness prefix, after ``discard`` removed its leftovers;
+    otherwise the exit code and the raw stdout, which the caller checks.
+    """
     if not _begin_child_spawn():
         return CodexResult(False, "launcher_shutdown", None)
     process: subprocess.Popen[bytes] | None = None
@@ -1474,17 +1642,18 @@ def invoke_codex(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
-                env=isolated_codex_env(),
+                env=env,
+                cwd=cwd,
             )
         except OSError:
-            return CodexResult(False, "codex_start_failed", None)
+            return CodexResult(False, f"{prefix}_start_failed", None)
         if (
             not _register_active_child(process)
             or SHUTDOWN_REQUESTED.is_set()
         ):
             _terminate_process_group(process)
             _release_terminated_child(process)
-            _remove_last_message(last_message_path)
+            discard()
             return CodexResult(False, "launcher_shutdown", None)
     finally:
         _finish_child_spawn()
@@ -1505,8 +1674,8 @@ def invoke_codex(
     except RuntimeError:
         _terminate_process_group(process)
         _release_terminated_child(process)
-        _remove_last_message(last_message_path)
-        return CodexResult(False, "codex_stdout_read_failed", None)
+        discard()
+        return CodexResult(False, f"{prefix}_stdout_read_failed", None)
     try:
         try:
             if process.stdin is None:
@@ -1516,8 +1685,8 @@ def invoke_codex(
         except (BrokenPipeError, OSError, ValueError):
             _terminate_process_group(process)
             reader.join(timeout=1)
-            _remove_last_message(last_message_path)
-            return CodexResult(False, "codex_prompt_write_failed", None)
+            discard()
+            return CodexResult(False, f"{prefix}_prompt_write_failed", None)
 
         deadline = (
             None
@@ -1528,13 +1697,13 @@ def invoke_codex(
             if overflow.is_set():
                 _terminate_process_group(process)
                 reader.join(timeout=1)
-                _remove_last_message(last_message_path)
-                return CodexResult(False, "codex_stdout_too_large", None)
+                discard()
+                return CodexResult(False, f"{prefix}_stdout_too_large", None)
             if stdout_failed.is_set():
                 _terminate_process_group(process)
                 reader.join(timeout=1)
-                _remove_last_message(last_message_path)
-                return CodexResult(False, "codex_stdout_read_failed", None)
+                discard()
+                return CodexResult(False, f"{prefix}_stdout_read_failed", None)
             if deadline is None:
                 overflow.wait(PROCESS_POLL_SECONDS)
                 continue
@@ -1542,8 +1711,8 @@ def invoke_codex(
             if remaining <= 0:
                 _terminate_process_group(process)
                 reader.join(timeout=1)
-                _remove_last_message(last_message_path)
-                return CodexResult(False, "codex_timeout", None)
+                discard()
+                return CodexResult(False, f"{prefix}_timeout", None)
             overflow.wait(min(PROCESS_POLL_SECONDS, remaining))
 
         stdout_wait = (
@@ -1555,29 +1724,49 @@ def invoke_codex(
         if not stdout_finished.is_set():
             _terminate_process_group(process)
             reader.join(timeout=1)
-            _remove_last_message(last_message_path)
-            return CodexResult(False, "codex_stdout_incomplete", None)
+            discard()
+            return CodexResult(False, f"{prefix}_stdout_incomplete", None)
         reader.join(timeout=1)
         if overflow.is_set():
             _terminate_process_group(process)
-            _remove_last_message(last_message_path)
-            return CodexResult(False, "codex_stdout_too_large", None)
+            discard()
+            return CodexResult(False, f"{prefix}_stdout_too_large", None)
         if stdout_failed.is_set():
-            _remove_last_message(last_message_path)
-            return CodexResult(False, "codex_stdout_read_failed", None)
+            discard()
+            return CodexResult(False, f"{prefix}_stdout_read_failed", None)
         if _process_group_exists(process.pid):
             _terminate_process_group(process)
             reader.join(timeout=1)
-            _remove_last_message(last_message_path)
+            discard()
             if _process_group_exists(process.pid):
                 return CodexResult(
-                    False, "codex_process_group_cleanup_failed", None
+                    False, f"{prefix}_process_group_cleanup_failed", None
                 )
-            return CodexResult(False, "codex_process_group_leaked", None)
+            return CodexResult(False, f"{prefix}_process_group_leaked", None)
     finally:
         _release_terminated_child(process)
-    raw_stdout = b"".join(chunks)
-    if process.returncode != 0:
+    return _AgentRun(process.returncode, b"".join(chunks))
+
+
+def invoke_codex(
+    command: Sequence[str],
+    prompt: str,
+    last_message_path: Path,
+    timeout_seconds: int | None,
+) -> CodexResult:
+    run = _run_agent_process(
+        command,
+        prompt,
+        timeout_seconds,
+        env=isolated_codex_env(),
+        cwd=None,
+        prefix="codex",
+        discard=lambda: _remove_last_message(last_message_path),
+    )
+    if isinstance(run, CodexResult):
+        return run
+    raw_stdout = run.stdout
+    if run.returncode != 0:
         del raw_stdout
         _remove_last_message(last_message_path)
         return CodexResult(False, "codex_failed", None)
@@ -1602,6 +1791,60 @@ def invoke_codex(
         return CodexResult(False, "codex_last_message_invalid", None)
     return CodexResult(True, None, message)
 
+
+def _claude_structured_output(raw: bytes) -> dict[str, Any] | None:
+    """The report from Claude Code's single JSON result, if the run succeeded."""
+    try:
+        result = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if (
+        not isinstance(result, dict)
+        or result.get("type") != "result"
+        or result.get("subtype") != "success"
+        or result.get("is_error") is not False
+    ):
+        return None
+    message = result.get("structured_output")
+    return message if isinstance(message, dict) else None
+
+
+def invoke_claude(
+    command: Sequence[str],
+    prompt: str,
+    workspace: Path,
+    timeout_seconds: int | None,
+) -> CodexResult:
+    run = _run_agent_process(
+        command,
+        prompt,
+        timeout_seconds,
+        env=isolated_claude_env(),
+        cwd=workspace,
+        prefix="claude",
+        discard=lambda: None,
+    )
+    if isinstance(run, CodexResult):
+        return run
+    if run.returncode != 0:
+        return CodexResult(False, "claude_failed", None)
+    message = _claude_structured_output(run.stdout)
+    if message is None:
+        return CodexResult(False, "claude_result_invalid", None)
+    return CodexResult(True, None, message)
+
+
+def invoke_agent(
+    harness: str,
+    command: Sequence[str],
+    prompt: str,
+    workspace: Path,
+    last_message_path: Path,
+    timeout_seconds: int | None,
+) -> CodexResult:
+    if harness == "claude":
+        return invoke_claude(command, prompt, workspace, timeout_seconds)
+    return invoke_codex(command, prompt, last_message_path, timeout_seconds)
 
 def _expect_exact_keys(value: Any, keys: set[str], code: str) -> dict[str, Any]:
     if not isinstance(value, dict) or set(value) != keys:
@@ -2483,7 +2726,7 @@ def run_commander(
     commander: Commander,
     mode: str,
     inventory: dict[str, Any] | None,
-    codex_command: Sequence[str],
+    agent_command: Sequence[str],
     timeout_seconds: int | None,
     max_memory_bytes: int,
     staging_root: Path | None,
@@ -2491,6 +2734,7 @@ def run_commander(
     correction_audit: dict[str, Any] | None = None,
     correction_initial_memory: dict[str, bytes] | None = None,
     expected_before: dict[str, str] | None = None,
+    harness: str = "codex",
 ) -> CommanderResult:
     started = time.monotonic()
     try:
@@ -2515,7 +2759,7 @@ def run_commander(
                     commander,
                     mode,
                     inventory,
-                    codex_command,
+                    agent_command,
                     timeout_seconds,
                     max_memory_bytes,
                     model,
@@ -2525,6 +2769,7 @@ def run_commander(
                     before_l1,
                     skill_path,
                     run_root,
+                    harness=harness,
                 )
             finally:
                 _discard_active_temp_root(run_root)
@@ -2552,7 +2797,7 @@ def _run_commander_staged(
     commander: Commander,
     mode: str,
     inventory: dict[str, Any] | None,
-    codex_command: Sequence[str],
+    agent_command: Sequence[str],
     timeout_seconds: int | None,
     max_memory_bytes: int,
     model: str,
@@ -2562,6 +2807,7 @@ def _run_commander_staged(
     before_l1: bytes,
     skill_path: Path,
     run_root: Path,
+    harness: str = "codex",
 ) -> CommanderResult:
     if inventory is not None and mode != "claude-import":
         raise LauncherError("source_inventory_mode_invalid")
@@ -2631,16 +2877,19 @@ def _run_commander_staged(
         correction_context_path,
         run_nonce,
     )
-    command = codex_exec_command(
-        codex_command,
+    command = agent_exec_command(
+        harness,
+        agent_command,
         workspace,
         schema_path,
         last_message_path,
         "workspace-write",
         model,
     )
-    codex_result = invoke_codex(command, prompt, last_message_path, timeout_seconds)
-    if not codex_result.success or codex_result.message is None:
+    agent_result = invoke_agent(
+        harness, command, prompt, workspace, last_message_path, timeout_seconds
+    )
+    if not agent_result.success or agent_result.message is None:
         phase = "semantic_agent_incomplete"
         coverage_item_count = 0
         if inventory is not None:
@@ -2654,7 +2903,7 @@ def _run_commander_staged(
             commander.commander_id,
             commander.name,
             False,
-            codex_result.error_code,
+            agent_result.error_code,
             phase=phase,
             coverage_item_count=coverage_item_count,
         )
@@ -2680,7 +2929,7 @@ def _run_commander_staged(
             staged,
         )
     try:
-        report = _seal_agent_report(codex_result.message)
+        report = _seal_agent_report(agent_result.message)
         validate_agent_report(
             report,
             commander,
@@ -3268,11 +3517,12 @@ def run_aggregate_audit(
     commanders: list[Commander],
     results: list[CommanderResult],
     inventory: dict[str, Any] | None,
-    codex_command: Sequence[str],
+    agent_command: Sequence[str],
     timeout_seconds: int | None,
     staging_root: Path | None,
     initial_memory: dict[str, dict[str, bytes]],
     model: str,
+    harness: str = "codex",
 ) -> CodexResult:
     with tempfile.TemporaryDirectory(prefix="memory-reflector-audit-", dir=staging_root) as temporary:
         run_root = Path(temporary)
@@ -3284,11 +3534,12 @@ def run_aggregate_audit(
                 commanders,
                 results,
                 inventory,
-                codex_command,
+                agent_command,
                 timeout_seconds,
                 initial_memory,
                 model,
                 run_root,
+                harness,
             )
         finally:
             _discard_active_temp_root(run_root)
@@ -3299,11 +3550,12 @@ def _run_aggregate_audit_staged(
     commanders: list[Commander],
     results: list[CommanderResult],
     inventory: dict[str, Any] | None,
-    codex_command: Sequence[str],
+    agent_command: Sequence[str],
     timeout_seconds: int | None,
     initial_memory: dict[str, dict[str, bytes]],
     model: str,
     run_root: Path,
+    harness: str = "codex",
 ) -> CodexResult:
     run_nonce = sha256_bytes(os.urandom(32))
     workspace = run_root / "workspace"
@@ -3476,15 +3728,18 @@ The audit evidence is outside the writable output directory and immutable. The
 precreated coverage sidecar is the only workspace path you may edit. Return only
 the JSON object required by the schema.
 """
-    command = codex_exec_command(
-        codex_command,
+    command = agent_exec_command(
+        harness,
+        agent_command,
         workspace,
         schema_path,
         last_message_path,
         "workspace-write",
         model,
     )
-    result = invoke_codex(command, prompt, last_message_path, timeout_seconds)
+    result = invoke_agent(
+        harness, command, prompt, workspace, last_message_path, timeout_seconds
+    )
     if _workspace_digest(evidence) != evidence_before:
         return CodexResult(False, "audit_evidence_changed", None)
     if not _audit_workspace_has_only_sidecar_output(workspace):
@@ -3645,7 +3900,7 @@ def _run_commander_batch(
     commanders: Sequence[Commander],
     mode: str,
     inventory: dict[str, Any] | None,
-    codex_command: Sequence[str],
+    agent_command: Sequence[str],
     timeout_seconds: int | None,
     fleet_deadline: float | None,
     reserve_seconds: int,
@@ -3656,6 +3911,7 @@ def _run_commander_batch(
     expected_memory: dict[str, dict[str, str]],
     correction_audit: dict[str, Any] | None = None,
     correction_initial_memory: dict[str, dict[str, bytes]] | None = None,
+    harness: str = "codex",
 ) -> list[CommanderResult]:
     if not 1 <= max_concurrency <= MAX_MAX_CONCURRENCY:
         raise LauncherError("max_concurrency_invalid")
@@ -3700,12 +3956,13 @@ def _run_commander_batch(
             commander,
             mode,
             inventory,
-            codex_command,
+            agent_command,
             effective_timeout,
             max_memory_bytes,
             staging_root,
             model,
             expected_before=batch_expected[commander.commander_id],
+            harness=harness,
             **correction_kwargs,
         )
 
@@ -3830,8 +4087,12 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         else:
             inventory = build_inventory(Path(path) for path in args.source_root)
         verify_inventory_files(inventory)
-    codex_command = default_codex_command()
-    validate_codex_cli(codex_command)
+    if args.harness == "claude":
+        agent_command = default_claude_command()
+        validate_claude_cli(agent_command)
+    else:
+        agent_command = default_codex_command()
+        validate_codex_cli(agent_command)
     agent_mode = "claude-import" if args.mode == "migration" else "reflector"
     initial_memory = _initial_memory_snapshot(commanders)
     expected_memory = _initial_expected_hashes(initial_memory)
@@ -3842,7 +4103,7 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         commanders,
         agent_mode,
         inventory,
-        codex_command,
+        agent_command,
         None if args.no_timeout else args.timeout_seconds,
         deadline,
         reserve_for_audit,
@@ -3851,6 +4112,7 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         args.model,
         args.max_concurrency,
         expected_memory,
+        harness=args.harness,
     )
     results_by_id = {result.commander_id: result for result in initial_results}
 
@@ -3883,11 +4145,12 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                 commanders,
                 results,
                 inventory,
-                codex_command,
+                agent_command,
                 audit_timeout,
                 staging_root,
                 initial_memory,
                 args.model,
+                args.harness,
             )
         except (LauncherError, OSError, ValueError, TypeError, KeyError):
             audit = CodexResult(False, "aggregate_audit_failed", None)
@@ -3926,7 +4189,7 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             correction_commanders,
             agent_mode,
             inventory,
-            codex_command,
+            agent_command,
             None if args.no_timeout else args.timeout_seconds,
             deadline,
             reserve_for_audit,
@@ -3937,6 +4200,7 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             expected_memory,
             correction_audit=audit.message,
             correction_initial_memory=initial_memory,
+            harness=args.harness,
         )
         for corrected in corrected_results:
             results_by_id[corrected.commander_id] = corrected
@@ -3976,6 +4240,7 @@ def execute(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
                 "unindexed_item_count": inventory["unindexed_item_count"],
             }
         ),
+        "harness": args.harness,
         "model": args.model,
         "max_concurrency": args.max_concurrency,
         "no_timeout": args.no_timeout,
@@ -4036,14 +4301,24 @@ def build_parser() -> argparse.ArgumentParser:
             choices=range(1, MAX_MAX_CONCURRENCY + 1),
             default=DEFAULT_MAX_CONCURRENCY,
             metavar="{1,2,3}",
-            help="Maximum simultaneous Commander codex exec processes (default: 1).",
+            help="Maximum simultaneous Commander agent processes (default: 1).",
         )
         subparser.add_argument(
             "--max-correction-rounds",
             type=int,
             default=DEFAULT_MAX_CORRECTION_ROUNDS,
         )
-        subparser.add_argument("--model", default=DEFAULT_MODEL)
+        subparser.add_argument(
+            "--harness",
+            choices=AGENT_HARNESSES,
+            default="codex",
+            help="Agent command for every Commander and audit agent: codex (default) or claude (Claude Code).",
+        )
+        subparser.add_argument(
+            "--model",
+            default=None,
+            help=f"Agent model (default: {DEFAULT_MODEL} with codex, {DEFAULT_CLAUDE_MODEL} with claude).",
+        )
         subparser.add_argument("--max-memory-bytes", type=int, default=65536)
         subparser.add_argument("--staging-root")
 
@@ -4075,6 +4350,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     atexit.register(cleanup_active_state)
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.model is None:
+        args.model = DEFAULT_CLAUDE_MODEL if args.harness == "claude" else DEFAULT_MODEL
     if (
         (
             not args.no_timeout

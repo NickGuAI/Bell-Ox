@@ -9,7 +9,8 @@
  * The scripts are given the folders and settings they already read: the
  * BellOx home as HAPPYHERD_HOME_DIR, and for the reflector's roster the
  * `bellox` command as HAPPYHERD_CLI_BIN. Their agents run on one harness,
- * chosen in one place below; first supported: Codex. See docs/MEMORY.md.
+ * chosen in one place below: the engine OldBlue was set up with, Codex or
+ * Claude Code (`--harness claude`). See docs/MEMORY.md.
  */
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
@@ -43,18 +44,23 @@ export class MemoryJobError extends Error {
 export const MIN_PYTHON = [3, 9] as const;
 
 /**
- * The harnesses the memory agents can run on. The shipped scripts start their
- * agents with `codex exec`, so Codex is the first and, for now, only one.
+ * The harnesses the memory agents can run on: the two engines BellOx sets up.
+ * The scripts start Codex with `codex exec`, and Claude Code with
+ * `claude --print` when given `--harness claude`.
  */
 export const MEMORY_HARNESSES = {
   codex: { label: 'Codex', command: 'codex', commandSetting: 'CODEX_BIN' },
+  claude: { label: 'Claude Code', command: 'claude', commandSetting: 'CLAUDE_BIN' },
 } as const;
 export type MemoryHarness = keyof typeof MEMORY_HARNESSES;
 export const DEFAULT_MEMORY_HARNESS: MemoryHarness = 'codex';
 
-/** The one place the harness is chosen: BELLOX_MEMORY_HARNESS, or Codex. */
-export function memoryHarness(env: NodeJS.ProcessEnv): MemoryHarness {
-  const chosen = env.BELLOX_MEMORY_HARNESS || DEFAULT_MEMORY_HARNESS;
+/**
+ * The one place the harness is chosen: BELLOX_MEMORY_HARNESS when set, else
+ * the engine OldBlue was set up with, else Codex.
+ */
+export function memoryHarness(env: NodeJS.ProcessEnv, engine?: MemoryHarness): MemoryHarness {
+  const chosen = env.BELLOX_MEMORY_HARNESS || engine || DEFAULT_MEMORY_HARNESS;
   if (!Object.prototype.hasOwnProperty.call(MEMORY_HARNESSES, chosen)) {
     throw new MemoryJobError(
       'harness-unsupported',
@@ -198,6 +204,8 @@ export interface MemoryJobContext {
   belloxCommand?: string;
   /** The installed package folder that holds `memory/`. */
   root?: string;
+  /** The engine OldBlue was set up with; the jobs' agents run on it. */
+  engine?: MemoryHarness;
 }
 
 export interface MemoryJobPlan {
@@ -226,13 +234,16 @@ export function refuseUnsupportedPlatform(platform: NodeJS.Platform = process.pl
 export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
   const env = context.env ?? process.env;
   refuseUnsupportedPlatform(context.platform ?? process.platform);
-  const args = job === 'observe' ? observeArguments(input) : reflectArguments(input);
-  const harness = MEMORY_HARNESSES[memoryHarness(env)];
+  const harnessName = memoryHarness(env, context.engine);
+  const harness = MEMORY_HARNESSES[harnessName];
+  // Codex keeps the scripts' default command line; Claude Code is named.
+  const args = [...(job === 'observe' ? observeArguments(input) : reflectArguments(input)), ...(harnessName === 'claude' ? ['--harness', 'claude'] : [])];
   const python = findPython(env);
   if (!findExecutable(env[harness.commandSetting] || harness.command, env)) {
+    const why = env.BELLOX_MEMORY_HARNESS ? ', as BELLOX_MEMORY_HARNESS asks' : context.engine ? ', the engine OldBlue was set up with' : '';
     throw new MemoryJobError(
       'harness-missing',
-      `The memory jobs run their agents on ${harness.label}: install \`${harness.command}\` and sign in. It was not found on PATH.`,
+      `The memory jobs run their agents on ${harness.label}${why}: install \`${harness.command}\` and sign in. It was not found on PATH. No job was started.`,
     );
   }
   const operatorHome = context.operatorHome ?? homedir();

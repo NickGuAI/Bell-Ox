@@ -14,6 +14,7 @@ import { findExecutable, MemoryJobError, packageRoot, planMemoryJob, refuseUnsup
 import { listRoleMemory, MEMORY_LOAD_LIMIT_BYTES, readRoleMemory, type RoleMemorySummary } from '../memory/roles.js';
 import { readNativeRole } from '../native/roleCommands.js';
 import { nativeMemoryRoleId } from '../native/roleMemory.js';
+import { readSession } from '../native/store.js';
 
 export const MEMORY_USAGE = `bellox memory: what OldBlue and each project manager remember
 
@@ -34,7 +35,8 @@ Usage:
 
 A session of OldBlue or of a project manager loads its own role's L2 and L3,
 at most 64 KiB of each. Workers and reviewers load no memory.
-observe and reflect need Python 3.9 or later and Codex, on Linux or macOS.
+observe and reflect need Python 3.9 or later and the engine OldBlue was set
+up with, Codex or Claude Code, on Linux or macOS.
 `;
 
 function parse(args: string[], options: ParseArgsConfig['options']): ReturnType<typeof parseArgs> {
@@ -100,7 +102,11 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
     })();
   // The reflector reads its roster through this same installation's command.
   const ownCommand = findExecutable(join(packageRoot(), 'bin', 'bellox.mjs'), process.env) ?? undefined;
-  const plan = planMemoryJob(job, input, { belloxHome: belloxHome(), belloxCommand: ownCommand, platform });
+  const home = belloxHome();
+  // The agents run on OldBlue's engine; a record from before engines were
+  // saved is Codex. Without an OldBlue, Codex.
+  const oldblue = await readSession(home);
+  const plan = planMemoryJob(job, input, { belloxHome: home, belloxCommand: ownCommand, platform, engine: oldblue ? oldblue.provider ?? 'codex' : undefined });
   return runMemoryJob(plan);
 }
 

@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
+import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from datetime import date, datetime
 from pathlib import Path
@@ -145,6 +150,116 @@ class MemoryObserverTest(unittest.TestCase):
 
         with self.assertRaises(subprocess.CalledProcessError):
             memory_observer.run_codex(window)
+
+
+    def test_claude_command_is_sandboxed_and_saves_no_session(self) -> None:
+        command = memory_observer.claude_command("/opt/claude")
+        value = lambda flag: command[command.index(flag) + 1]
+
+        self.assertEqual(command[0], "/opt/claude")
+        self.assertIn("--print", command)
+        self.assertIn("--no-session-persistence", command)
+        self.assertEqual(value("--output-format"), "json")
+        self.assertEqual(value("--effort"), "max")
+        self.assertEqual(value("--permission-mode"), "dontAsk")
+        self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
+        self.assertEqual(value("--setting-sources"), "")
+        sandbox = json.loads(value("--settings"))["sandbox"]
+        self.assertTrue(sandbox["enabled"])
+        self.assertTrue(sandbox["failIfUnavailable"])
+        self.assertFalse(sandbox["allowUnsandboxedCommands"])
+        self.assertEqual(sandbox["network"], {"allowedDomains": [], "strictAllowlist": True})
+
+    @mock.patch.object(memory_observer.shutil, "which", return_value="/usr/bin/claude")
+    @mock.patch.object(memory_observer.subprocess, "run")
+    def test_invokes_one_claude_code_agent_with_a_minimal_environment(
+        self, run: mock.Mock, _which: mock.Mock
+    ) -> None:
+        run.return_value = subprocess.CompletedProcess(
+            ["claude"], 0,
+            stdout=json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                               "result": "| provider | sessions |\n| claude | 2 |"}),
+        )
+        window = memory_observer.EvidenceWindow(date(2026, 6, 1), date(2026, 6, 7))
+        output = io.StringIO()
+        with mock.patch.dict(
+            memory_observer.os.environ,
+            {"CLAUDECODE": "1", "ANTHROPIC_MODEL": "leak", "HAPPYHERD_SESSION": "leak", "CODEX_HOME": "leak"},
+        ), contextlib.redirect_stdout(output):
+            memory_observer.run_claude(window)
+
+        run.assert_called_once()
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], memory_observer.claude_command("claude"))
+        self.assertEqual(kwargs["cwd"], memory_observer.WORKSPACE)
+        self.assertIn("2026-06-01 through 2026-06-07", kwargs["input"])
+        self.assertEqual(kwargs["env"]["HAPPYHERD_HOME_DIR"], memory_observer.HAPPYHERD_HOME)
+        self.assertEqual(
+            set(kwargs["env"]) - memory_observer.CLAUDE_ENV_ALLOWLIST, {"HAPPYHERD_HOME_DIR"}
+        )
+        self.assertIn("| claude | 2 |", output.getvalue())
+
+    @mock.patch.object(memory_observer.shutil, "which", return_value="/usr/bin/claude")
+    @mock.patch.object(memory_observer.subprocess, "run")
+    def test_claude_failure_is_not_swallowed(self, run: mock.Mock, _which: mock.Mock) -> None:
+        window = memory_observer.EvidenceWindow(date(2026, 6, 1), date(2026, 6, 1))
+        # A failed sign-in comes back with subtype success and is_error true.
+        for returncode, stdout in (
+            (1, json.dumps({"type": "result", "subtype": "success", "is_error": True,
+                            "result": "Failed to authenticate"})),
+            (0, json.dumps({"type": "result", "subtype": "error_max_turns", "is_error": True})),
+            (0, "not json"),
+        ):
+            run.return_value = subprocess.CompletedProcess(["claude"], returncode, stdout=stdout)
+            with self.subTest(stdout=stdout), contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    memory_observer.run_claude(window)
+                self.assertEqual(raised.exception.returncode, returncode or 1)
+
+    def test_main_runs_the_chosen_harness_with_a_stand_in_engine(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            record = root / "run.json"
+            claude = root / "claude"
+            claude.write_text(
+                f"#!{sys.executable}\n"
+                "import json, os, sys\n"
+                "prompt = sys.stdin.read()\n"
+                f"open({str(record)!r}, 'w').write(json.dumps({{'argv': sys.argv[1:], 'cwd': os.getcwd(), 'prompt': len(prompt)}}))\n"
+                "fail = os.path.exists(sys.argv[0] + '.fail')\n"
+                "print(json.dumps({'type': 'result', 'subtype': 'success', 'is_error': fail,"
+                " 'result': 'Not signed in' if fail else 'zero-write: no material sessions'}))\n"
+                "sys.exit(1 if fail else 0)\n",
+                encoding="utf-8",
+            )
+            claude.chmod(0o755)
+            output, errors = io.StringIO(), io.StringIO()
+            with mock.patch.dict(memory_observer.os.environ, {"CLAUDE_BIN": str(claude)}), \
+                    mock.patch.object(memory_observer, "run_codex") as codex, \
+                    contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                self.assertEqual(memory_observer.main(["2026-06-01", "--harness", "claude"]), 0)
+                codex.assert_not_called()
+                run = json.loads(record.read_text(encoding="utf-8"))
+                self.assertIn("--print", run["argv"])
+                self.assertGreater(run["prompt"], 0)
+                self.assertEqual(os.path.realpath(run["cwd"]), os.path.realpath(memory_observer.WORKSPACE))
+                self.assertIn("zero-write: no material sessions", output.getvalue())
+
+                Path(f"{claude}.fail").write_text("", encoding="utf-8")
+                self.assertEqual(memory_observer.main(["2026-06-01", "--harness", "claude"]), 1)
+                self.assertIn("Claude Code Observer failed for 2026-06-01 with exit code 1", errors.getvalue())
+                self.assertIn("Claude Code reported: Not signed in", errors.getvalue())
+
+                # Codex stays the default harness.
+                self.assertEqual(memory_observer.main(["2026-06-01"]), 0)
+                codex.assert_called_once()
+
+    def test_a_missing_claude_code_is_named(self) -> None:
+        errors = io.StringIO()
+        with mock.patch.dict(memory_observer.os.environ, {"CLAUDE_BIN": "/nonexistent/claude"}), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
+            self.assertEqual(memory_observer.main(["2026-06-01", "--harness", "claude"]), 127)
+        self.assertIn("Claude Code executable not found: /nonexistent/claude", errors.getvalue())
 
 
 if __name__ == "__main__":

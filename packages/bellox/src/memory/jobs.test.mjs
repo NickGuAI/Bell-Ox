@@ -28,8 +28,8 @@ function folder() {
   return path;
 }
 
-/** A PATH holding only fake `python3` and `codex`. The fake python records each run. */
-function fakeTools({ pythonVersion = '3.12', codex = true, pythonExit = 0 } = {}) {
+/** A PATH holding only fake `python3`, `codex` and `claude`. The fake python records each run. */
+function fakeTools({ pythonVersion = '3.12', codex = true, claude = false, pythonExit = 0 } = {}) {
   const bin = folder();
   const record = join(bin, 'runs.jsonl');
   writeFileSync(join(bin, 'python3'), `#!${process.execPath}
@@ -41,9 +41,10 @@ fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args, env: Object.
 process.exit(${pythonExit});
 `);
   chmodSync(join(bin, 'python3'), 0o755);
-  if (codex) {
-    writeFileSync(join(bin, 'codex'), '#!/bin/sh\nexit 0\n');
-    chmodSync(join(bin, 'codex'), 0o755);
+  for (const [engine, installed] of [['codex', codex], ['claude', claude]]) {
+    if (!installed) continue;
+    writeFileSync(join(bin, engine), '#!/bin/sh\nexit 0\n');
+    chmodSync(join(bin, engine), 0o755);
   }
   const runs = () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
   return { env: { PATH: bin }, bin, runs };
@@ -125,12 +126,57 @@ test('on Windows, bellox memory observe and reflect print the reason and exit 1'
   }
 });
 
-test('the harness is one setting; Codex is the first supported', () => {
+test('the harness is one setting; an unknown one is refused', () => {
   assert.equal(DEFAULT_MEMORY_HARNESS, 'codex');
   assert.equal(memoryHarness({}), 'codex');
   assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'codex' }), 'codex');
   rejectsCode(() => memoryHarness({ BELLOX_MEMORY_HARNESS: 'other-agent' }), 'harness-unsupported');
   rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: '', BELLOX_MEMORY_HARNESS: 'other-agent' })), 'harness-unsupported');
+});
+
+test('the harness follows the engine OldBlue was set up with; BELLOX_MEMORY_HARNESS overrides it', () => {
+  assert.equal(memoryHarness({}, 'claude'), 'claude');
+  assert.equal(memoryHarness({}, 'codex'), 'codex');
+  assert.equal(memoryHarness({}, undefined), 'codex');
+  assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'codex' }, 'claude'), 'codex');
+  assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'claude' }), 'claude');
+});
+
+test('with Claude Code as the engine, both jobs run their agents on Claude Code', { skip: posixOnly }, async () => {
+  const tools = fakeTools({ codex: false, claude: true });
+  const observe = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'claude' }));
+  const reflect = planMemoryJob('reflect', { maxConcurrency: 2 }, context(tools.env, { engine: 'claude', belloxCommand: '/usr/local/bin/bellox' }));
+
+  assert.equal(await runMemoryJob(observe), 0);
+  assert.equal(await runMemoryJob(reflect), 0);
+
+  assert.deepEqual(tools.runs().map((run) => run.args), [
+    ['-B', memoryScripts().observer, '2026-12-18', '--harness', 'claude'],
+    ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2', '--harness', 'claude'],
+  ]);
+});
+
+test('with Codex as the engine, the scripts get their unchanged Codex command line', { skip: posixOnly }, () => {
+  const tools = fakeTools({ codex: true, claude: true });
+  assert.deepEqual(planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'codex' })).args, ['2026-12-18']);
+  assert.deepEqual(planMemoryJob('reflect', {}, context(tools.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })).args, ['weekly']);
+});
+
+test('a missing engine stops before Python runs, with a message that names it', { skip: posixOnly }, () => {
+  const named = (pattern) => (error) => {
+    assert.equal(error.code, 'harness-missing');
+    assert.match(error.message, pattern);
+    return true;
+  };
+  const onlyCodex = fakeTools({ codex: true, claude: false });
+  assert.throws(() => planMemoryJob('observe', {}, context(onlyCodex.env, { engine: 'claude' })),
+    named(/^The memory jobs run their agents on Claude Code, the engine OldBlue was set up with: install `claude` and sign in\. It was not found on PATH\. No job was started\.$/));
+  const onlyClaude = fakeTools({ codex: false, claude: true });
+  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })),
+    named(/on Codex, the engine OldBlue was set up with: install `codex`/));
+  assert.throws(() => planMemoryJob('observe', {}, context({ ...onlyClaude.env, BELLOX_MEMORY_HARNESS: 'codex' }, { engine: 'claude' })),
+    named(/on Codex, as BELLOX_MEMORY_HARNESS asks/));
+  assert.deepEqual([...onlyCodex.runs(), ...onlyClaude.runs()], []);
 });
 
 test('a missing or old Python, or a missing harness, is named', { skip: posixOnly }, () => {
