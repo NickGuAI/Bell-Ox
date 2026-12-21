@@ -3,14 +3,19 @@ import { handleWorkerCommand, MAX_BRIEF_BYTES, readWorkerBrief } from './workerC
 import { NativeError } from './store.js';
 
 const worker = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
+const codex = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
   startHappyHerdWorker: worker.start,
   finishHappyHerdWorker: worker.finish,
+  startCodexWorker: codex.start,
+  finishCodexWorker: codex.finish,
 }));
 
 const identity = { projectId: 'project-a', taskId: 'task-001', sessionId: 'worker-session' };
 const scope = ['--via', 'happyherd', '--project', identity.projectId, '--task', identity.taskId];
 const startArgs = ['worker', 'start', ...scope, '--provider', 'codex'];
+const codexIdentity = { ...identity, sessionId: 'new-codex-thread' };
+const codexScope = ['--via', 'codex', '--project', identity.projectId, '--task', identity.taskId];
 
 function invoke(args: string[], brief = 'Complete this task.\nKeep the brief intact.\n') {
   const stdout: string[] = [];
@@ -27,6 +32,11 @@ beforeEach(() => {
   worker.finish.mockImplementation(async input => ({ ...identity,
     status: input.action === 'result' ? 'delivered' : 'archived',
     text: 'PM reviewed the result.\nReady for explicit acceptance.',
+  }));
+  codex.start.mockResolvedValue({ ...codexIdentity, status: 'ready', reused: false });
+  codex.finish.mockImplementation(async input => ({ ...codexIdentity,
+    status: input.action === 'result' ? 'delivered' : 'accepted',
+    ...(input.action === 'result' ? { text: 'PM reviewed the Codex result.' } : {}),
   }));
 });
 
@@ -49,6 +59,8 @@ describe('worker controller CLI contract (mocked worker)', () => {
     expect(worker.start.mock.calls[1]).toEqual(worker.start.mock.calls[0]);
     expect(JSON.parse(retry.stdout[0])).toMatchObject({ ...identity, reused: true });
     expect(worker.finish).not.toHaveBeenCalled();
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(codex.finish).not.toHaveBeenCalled();
   });
 
   it.each(['result', 'accept'])('routes explicit %s without stdin, provider or automatic follow-up', async action => {
@@ -56,6 +68,8 @@ describe('worker controller CLI contract (mocked worker)', () => {
     expect(await call.done).toBe(0);
     expect(call.readStdin).not.toHaveBeenCalled();
     expect(worker.start).not.toHaveBeenCalled();
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(codex.finish).not.toHaveBeenCalled();
     expect(worker.finish).toHaveBeenCalledExactlyOnceWith({ home: '/test-only/bellox', projectId: identity.projectId,
       taskId: identity.taskId, action });
     expect(call.stderr).toEqual([]);
@@ -112,6 +126,8 @@ describe('worker controller CLI contract (mocked worker)', () => {
     expect(call.readStdin).not.toHaveBeenCalled();
     expect(worker.start).not.toHaveBeenCalled();
     expect(worker.finish).not.toHaveBeenCalled();
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(codex.finish).not.toHaveBeenCalled();
     expect(call.stderr).toEqual([]);
     expect(call.stdout).toHaveLength(1);
     expect(JSON.parse(call.stdout[0])).toMatchObject({ code: 'usage' });
@@ -126,6 +142,10 @@ describe('worker controller CLI contract (mocked worker)', () => {
       expect(call.readStdin).not.toHaveBeenCalled();
       expect(worker.start).not.toHaveBeenCalled();
       expect(worker.finish).not.toHaveBeenCalled();
+      expect(codex.start).not.toHaveBeenCalled();
+      expect(codex.finish).not.toHaveBeenCalled();
+      expect(JSON.parse(call.stdout[0]).help).toContain('--via codex');
+      expect(JSON.parse(call.stdout[0]).help).toContain('one-shot, read-only');
     },
   );
 
@@ -204,5 +224,141 @@ describe('worker controller CLI contract (mocked worker)', () => {
     expect(failure.stdout).toEqual([]);
     expect(failure.stderr).toEqual(['Worker command failed. Check the saved task before retrying.']);
     expect(worker.finish.mock.calls.every(([input]) => input.action === action)).toBe(true);
+  });
+});
+
+describe('direct Codex CLI contract (mocked worker)', () => {
+  it('starts only Codex with the exact brief and emits its new thread ID and ready status', async () => {
+    const brief = '  Read this task\nwith "quotes" and Unicode: 中文\n';
+    const call = invoke(['worker', 'start', ...codexScope, '--json'], brief);
+    expect(await call.done).toBe(0);
+    expect(call.readStdin).toHaveBeenCalledOnce();
+    expect(codex.start).toHaveBeenCalledExactlyOnceWith({ home: '/test-only/bellox',
+      projectId: identity.projectId, taskId: identity.taskId, brief });
+    expect(call.stderr).toEqual([]);
+    expect(call.stdout).toHaveLength(1);
+    expect(JSON.parse(call.stdout[0])).toEqual({ schemaVersion: 1, type: 'worker-start', via: 'codex',
+      ...codexIdentity, status: 'ready', reused: false });
+    expect(call.stdout[0]).not.toContain(brief);
+    expect(codex.finish).not.toHaveBeenCalled();
+    expect(worker.start).not.toHaveBeenCalled();
+    expect(worker.finish).not.toHaveBeenCalled();
+  });
+
+  it.each(['ready', 'delivered', 'accepted'])('preserves current %s state on repeated start', async status => {
+    codex.start.mockResolvedValue({ ...codexIdentity, status, reused: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const call = invoke(['worker', 'start', ...codexScope, '--json']);
+      expect(await call.done).toBe(0);
+      expect(JSON.parse(call.stdout[0])).toEqual({ schemaVersion: 1, type: 'worker-start', via: 'codex',
+        ...codexIdentity, status, reused: true });
+    }
+    expect(codex.start.mock.calls[1]).toEqual(codex.start.mock.calls[0]);
+    expect(codex.finish).not.toHaveBeenCalled();
+    expect(worker.start).not.toHaveBeenCalled();
+    expect(worker.finish).not.toHaveBeenCalled();
+  });
+
+  it.each(['result', 'accept'])('routes only explicit %s and preserves repeated responses', async action => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const call = invoke(['worker', action, ...codexScope, '--json']);
+      expect(await call.done).toBe(0);
+      expect(call.readStdin).not.toHaveBeenCalled();
+      expect(call.stderr).toEqual([]);
+      expect(call.stdout).toHaveLength(1);
+      expect(JSON.parse(call.stdout[0])).toEqual({ schemaVersion: 1, type: `worker-${action}`, via: 'codex',
+        ...codexIdentity, status: action === 'result' ? 'delivered' : 'accepted',
+        ...(action === 'result' ? { text: 'PM reviewed the Codex result.' } : {}),
+      });
+    }
+    expect(codex.finish).toHaveBeenCalledTimes(2);
+    expect(codex.finish.mock.calls).toEqual(Array(2).fill([{ home: '/test-only/bellox',
+      projectId: identity.projectId, taskId: identity.taskId, action }]));
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(worker.start).not.toHaveBeenCalled();
+    expect(worker.finish).not.toHaveBeenCalled();
+  });
+
+  it('prints direct worker state and PM text, including summary when text is absent', async () => {
+    const start = invoke(['worker', 'start', '--via=codex', '--project=project-a', '--task=task-001']);
+    expect(await start.done).toBe(0);
+    expect(start.stdout).toEqual(['Worker task-001 for project project-a: new-codex-thread (ready)']);
+    const result = invoke(['worker', 'result', ...codexScope]);
+    expect(await result.done).toBe(0);
+    expect(result.stdout).toEqual(['PM reviewed the Codex result.']);
+    codex.finish.mockResolvedValueOnce({ ...codexIdentity, status: 'accepted' });
+    const repeatedResult = invoke(['worker', 'result', ...codexScope]);
+    expect(await repeatedResult.done).toBe(0);
+    expect(repeatedResult.stdout).toEqual(['Worker task-001 for project project-a: new-codex-thread (accepted)']);
+    const accept = invoke(['worker', 'accept', ...codexScope]);
+    expect(await accept.done).toBe(0);
+    expect(accept.stdout).toEqual(repeatedResult.stdout);
+  });
+
+  it.each(['start', 'result', 'accept'])('rejects invalid options for Codex %s before any dispatch', async action => {
+    const invalidScopes = [
+      ['--project', 'a', '--task', 'b'],
+      ['--via', 'other-private-value', '--project', 'a', '--task', 'b'],
+      ['--via', 'codex', '--task', 'b'],
+      ['--via', 'codex', '--project', 'a'],
+      ['--via', 'codex', '--project', '../escape', '--task', 'b'],
+      ['--via', 'codex', '--project', 'a', '--task', '../escape'],
+      [...codexScope, '--provider', 'codex'],
+      [...codexScope, '--provider='],
+      [...codexScope, '--via', 'happyherd'],
+      [...codexScope, '--task', 'other-task'],
+      [...codexScope, '--path', '/private-value'],
+      [...codexScope, '--permission', 'private-value'],
+      [...codexScope, '--unknown-private-value'],
+      [...codexScope, 'private-value'],
+    ];
+    for (const invalid of invalidScopes) {
+      const call = invoke(['worker', action, ...invalid, '--json']);
+      expect(await call.done).toBe(2);
+      expect(call.readStdin).not.toHaveBeenCalled();
+      expect(call.stderr).toEqual([]);
+      expect(call.stdout).toHaveLength(1);
+      expect(JSON.parse(call.stdout[0])).toMatchObject({ code: 'usage' });
+      expect(call.stdout[0]).not.toContain('private-value');
+    }
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(codex.finish).not.toHaveBeenCalled();
+    expect(worker.start).not.toHaveBeenCalled();
+    expect(worker.finish).not.toHaveBeenCalled();
+  });
+
+  it.each(['', ' \n\t', 'private\0brief', 'é'.repeat(MAX_BRIEF_BYTES)])('validates direct Codex briefs before dispatch', async brief => {
+    const call = invoke(['worker', 'start', ...codexScope, '--json'], brief);
+    expect(await call.done).toBe(2);
+    expect(JSON.parse(call.stdout[0])).toMatchObject({ code: 'usage' });
+    expect(codex.start).not.toHaveBeenCalled();
+    expect(worker.start).not.toHaveBeenCalled();
+  });
+
+  it.each(['start', 'result', 'accept'])('returns safe errors from %s without a HappyHerd fallback', async action => {
+    const target = action === 'start' ? codex.start : codex.finish;
+    for (const [code, message] of [
+      ['codex-unavailable', 'Codex is unavailable. No fallback was attempted.'],
+      ['route-mismatch', 'This task belongs to another route.'],
+    ]) {
+      target.mockRejectedValueOnce(new NativeError(code, message));
+      const call = invoke(['worker', action, ...codexScope, '--json']);
+      expect(await call.done).toBe(1);
+      expect(call.stderr).toEqual([]);
+      expect(call.stdout).toHaveLength(1);
+      expect(JSON.parse(call.stdout[0])).toEqual({ code, error: message });
+    }
+    target.mockRejectedValueOnce(new Error('private provider diagnostics'));
+    const failure = invoke(['worker', action, ...codexScope]);
+    expect(await failure.done).toBe(1);
+    expect(failure.stdout).toEqual([]);
+    expect(failure.stderr).toEqual(['Worker command failed. Check the saved task before retrying.']);
+    expect(worker.start).not.toHaveBeenCalled();
+    expect(worker.finish).not.toHaveBeenCalled();
+    if (action === 'start') expect(codex.finish).not.toHaveBeenCalled();
+    else {
+      expect(codex.start).not.toHaveBeenCalled();
+      expect(codex.finish.mock.calls.every(([input]) => input.action === action)).toBe(true);
+    }
   });
 });
