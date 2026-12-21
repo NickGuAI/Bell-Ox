@@ -46,6 +46,12 @@ bellox setup
 
 Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
 
+For a new Hub, setup posts one `BellOx-agent:` comment on README and binds your
+Google user ID from the signed-in write response in a private receipt. For an
+older Hub, run `bellox access bind-owner [--json]` explicitly; rerunning setup
+does not retrofit it. A saved binding is reused. An uncertain write stops
+without retry: keep the receipt and inspect the README before recovery.
+
 - Running setup again reuses everything it made. It never switches the saved Google account.
 - `--account EMAIL` pins the Google account.
 - `--credentials FILE` gives Google's CLI an OAuth client file, if it asks for one.
@@ -64,7 +70,7 @@ comment on a Project tab → its PM  → an answer, or one read-only worker → 
                                      → one reply in the same thread
 ```
 
-- Only names in the README's **Who may trigger agents** list trigger work. By default that is only you. Agents' replies never trigger work.
+- The README's **Who may trigger agents** list controls access; by default that is only you. Your bound Google user ID matches while you remain listed, even if the comment's display name differs. Other collaborators match exact display names, including case, after trimming surrounding spaces; those names are not verified identities. A different Google user ID cannot impersonate the bound owner's name. Agents' replies, including the setup comment, never trigger work.
 - Each pass checks the list, the thread and the route again before every step.
 - Each pass also adds people mentioned with @ on the README tab to the list, and uploads memory backups that are waiting in the queue.
 - An action with an unknown outcome is kept for you to inspect and is never repeated automatically. For an unconfirmed reply, inspect the original thread before requesting a new attempt.
