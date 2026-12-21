@@ -105,10 +105,10 @@ describe('standalone data commands through the bundled entry', () => {
 });
 
 describe('bellox access', () => {
-  it('names list and sync in its help, and needs a finished Hub', async () => {
+  it('names list, sync and bind-owner in its help, and needs a finished Hub', async () => {
     const help = bellox('--help');
     expect(help.status, help.stderr).toBe(0);
-    for (const usage of ['bellox access list [--json]', 'bellox access sync [--json]']) expect(help.stdout).toContain(usage);
+    for (const usage of ['bellox access list [--json]', 'bellox access sync [--json]', 'bellox access bind-owner [--json]']) expect(help.stdout).toContain(usage);
     const noHub = bellox('list', '--json');
     expect(noHub.status).toBe(2);
     expect(noHub.json()).toMatchObject({ kind: 'no-hub', hint: 'Run bellox hub ensure: it copies the Hub template into the BellOx Drive folder.' });
@@ -118,6 +118,57 @@ describe('bellox access', () => {
     expect(await googleCalls()).toEqual([]);
     expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
     expect(existsSync(path.join(home, 'logs'))).toBe(false);
+  }, 60_000);
+
+  it('explicitly binds an existing Hub once and reuses the direct receipt without changing access', async () => {
+    await recordHub();
+    const document = { ...hubDocument, revisionId: 'fixture-revision-1', tabs: [
+      tab('t.0', 'README', [paragraph([{ startIndex: 1, ...text('Who may trigger agents\n') }],
+        { paragraphStyle: { namedStyleType: 'HEADING_2' } }),
+      paragraph([chip({ name: 'Owner', email: owner }), text('\n')], { bullet: { listId: 'fixture-list' } })]),
+    ] };
+    await writeFile(path.join(state, 'scenario.json'), JSON.stringify({
+      'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
+      'docs read_doc': { stdout: { content: document } },
+      'docs update_doc': { insertComment: true },
+    }));
+    const first = bellox('bind-owner', '--json');
+    expect(first.status, first.stderr).toBe(0);
+    expect(first.json()).toEqual({ bound: true, reused: false });
+    const proofFile = path.join(home, 'google', 'owner-identity.json');
+    const proof = await readFile(proofFile, 'utf8');
+    expect(JSON.parse(proof)).toMatchObject({ account: owner, hubId: 'hub-fixture', status: 'bound',
+      user: 'users/123456789012345678901', commentId: 'fixture-owner-binding', postId: 'fixture-owner-post' });
+    const second = bellox('bind-owner', '--json');
+    expect(second.status, second.stderr).toBe(0);
+    expect(second.json()).toEqual({ bound: true, reused: true });
+    expect(await readFile(proofFile, 'utf8')).toBe(proof);
+    expect(bellox('list', '--json').json()).toEqual({ authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
+    const updates = (await googleCalls()).filter(([, tool]) => tool === 'update_doc');
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toContain('--writeControl={"requiredRevisionId":"fixture-revision-1"}');
+    expect(updates[0]!.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))))
+      .toEqual([{ insertComment: { content: expect.stringMatching(/^BellOx-agent: /), range: { tabId: 't.0', startIndex: 1, endIndex: 2 } } }]);
+    expect(existsSync(path.join(home, 'native'))).toBe(false);
+  }, 60_000);
+
+  it.each([
+    ['pending', JSON.stringify({ version: 1, account: owner, hubId: 'hub-fixture', status: 'pending' }), 'owner-identity-uncertain'],
+    ['damaged', '{', 'owner-identity-invalid'],
+    ['another Hub', JSON.stringify({ version: 1, account: owner, hubId: 'other-hub', status: 'pending' }), 'owner-identity-mismatch'],
+  ])('bind-owner fails closed with %s proof and preserves it', async (_name, bytes, code) => {
+    await recordHub();
+    const proofFile = path.join(home, 'google', 'owner-identity.json');
+    await writeFile(proofFile, bytes, { mode: 0o600 });
+    const result = bellox('bind-owner', '--json');
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.json()).toMatchObject({ code });
+    expect(await readFile(proofFile, 'utf8')).toBe(bytes);
+    expect(await googleCalls()).toEqual([]);
+    const list = bellox('list', '--json');
+    expect(list.status).toBe(1);
+    expect(list.json()).toMatchObject({ kind: 'damaged-record' });
+    expect(existsSync(path.join(home, 'native'))).toBe(false);
   }, 60_000);
 
   it('lists who may trigger agents from the Hub README, the list hub watch reads, and sync adds who is mentioned on that tab', async () => {

@@ -1,4 +1,5 @@
 /** Preserve Google's comment bindings; normalize only documented adapter variants. */
+import type { OwnerIdentity } from '../google/ownerIdentity.js';
 export type Raw = Record<string, unknown>;
 export const record = (value: unknown): Raw => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Raw : {};
 export const array = (value: unknown): Raw[] => Array.isArray(value) ? value.map(record) : [];
@@ -15,18 +16,33 @@ export function author(post: Raw) {
     id: string(raw.permissionId) || string(raw.id) || string(identity.id) || string(identity.userId) || string(post.authorIdentity) || string(post.identity),
     me: raw.me ?? identity.me ?? post.authorIsMe,
     anonymous: raw.anonymous === true || identity.anonymous === true,
+    ...(typeof raw.user === 'string' ? { user: raw.user } : {}),
   };
 }
-export function authorBinding(post: Raw): string {
-  const { name, email, id } = author(post);
-  return JSON.stringify({ name, email, id });
+export function authorBinding(post: Raw, identity?: OwnerIdentity): string {
+  const { name, email, id, user } = author(post);
+  return JSON.stringify({ name, email, id, ...(user !== undefined ? { user } : {}),
+    ...(identity && user === identity.user ? { ownerAccount: identity.account.toLowerCase() } : {}) });
 }
 export const postId = (post: Raw) => string(post.postId) || string(post.id);
-export function allowedPost(post: Raw, allowed: readonly string[]): boolean {
+/** Contradictory Google metadata cannot be overruled by another identity field. */
+export function accountAuthor(post: Raw, account: string, identity?: OwnerIdentity): boolean {
   const who = author(post);
+  if (who.anonymous || who.me === false || (who.email && who.email !== account.toLowerCase())) return false;
+  if (identity && who.user !== undefined) return identity.account.toLowerCase() === account.toLowerCase() && who.user === identity.user;
+  return who.me === true || who.email === account.toLowerCase();
+}
+export function allowedPost(post: Raw, allowed: readonly string[], identity?: OwnerIdentity, owner?: string): boolean {
+  const who = author(post);
+  if (!postId(post) || post.deleted || who.anonymous || !who.name) return false;
+  // A bound owner's name alone is insufficient, including adapters that omit
+  // user. Those must independently prove the account through me or email.
+  if (identity && (who.user === identity.user || who.name === owner)) {
+    return !!owner && allowed.includes(owner) && accountAuthor(post, identity.account, identity);
+  }
   // Same display-name contract as access.ts and the Hub template. Sharing is
   // the identity boundary; do not silently restrict an allowed collaborator to me.
-  return !!postId(post) && !post.deleted && !who.anonymous && !!who.name && allowed.includes(who.name);
+  return allowed.includes(who.name);
 }
 export function agentPost(post: Raw): boolean {
   // Only explicit agent labels and native receipt markers suppress dispatch.

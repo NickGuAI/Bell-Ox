@@ -1604,12 +1604,24 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/google/ownerIdentity.test.mjs",
+        "reason": "Offline tests of authenticated owner binding, private receipts, account and Hub checks, and uncertain writes without replay."
+      },
+      {
+        "path": "packages/bellox/src/google/ownerIdentity.ts",
+        "reason": "Binds the Hub owner to Google's stable user identity from an authenticated setup comment response, with private receipts and explicit retrofit."
+      },
+      {
         "path": "packages/bellox/src/google/testing/fake-gwscli.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
         "path": "packages/bellox/src/google/testing/fake.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
+      },
+      {
+        "path": "packages/bellox/src/google/testing/ownerIdentity.mjs",
+        "reason": "Synthetic Google owner identity and direct setup comment response fixtures for offline binding tests."
       },
       {
         "path": "packages/bellox/src/google/workspace.test.mjs",

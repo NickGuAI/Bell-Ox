@@ -88,23 +88,41 @@ The adapter preserves permission, rate-limit and approval failures. It never ans
 
 ## Who wrote a comment
 
-The Drive comment command reports `authorName`. The watcher's structured Docs read uses `headPost.author.displayName` and `replies[].author.displayName`, as defined by the [Docs Post schema](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents#Post). BellOx compares display names with the list under **Who may trigger agents** in the Hub's README tab. Names match exactly, including case, after trimming surrounding spaces.
+```text
+New Hub: bellox setup → one BellOx-agent: comment on README
+                     → signed-in Google write response → private owner identity receipt
+Each pass: current README access list + comment author → allow or skip
+Older Hub: bellox access bind-owner [--json] → the same binding step, explicitly
+```
 
-Pending suggestions do not add names; accept the edit first. An explicitly empty list permits nobody, while a missing README or section defaults to the owner.
+Setup binds the owner's stable Google user ID from that write response, never
+from an existing comment or its display name. The private receipt,
+`google/owner-identity.json` in the BellOx home, ties the account and Hub to that
+user ID and the setup comment's IDs. A saved binding is reused. If the write is
+uncertain, BellOx retains the pending receipt and stops without repeating it;
+keep the receipt and inspect the README before recovery. The watcher never
+creates or repairs this binding. Rerunning setup does not retrofit older Hubs.
 
-The default is the signed-in profile's name. Adding or removing a name in the README takes effect on the next run; a missing author name cannot trigger. Denied posts are left out of forwarded thread history as well.
+The README's **Who may trigger agents** list stays authoritative. Binding
+requires the owner to remain listed. A comment with the bound user ID can
+match the listed owner even when its display name differs from the profile's
+name; contradictory account metadata is refused. A different Google user ID
+cannot use the owner's name to gain that access.
 
-A display name is not a verified identity: someone else can choose the same name. The Doc's sharing controls who can comment at all, and its edit access controls who can change the list. Removing a name cannot retract a message already queued to a session.
+Other collaborators still match display names exactly, including case, after
+trimming surrounding spaces. Without a bound user match, name-based access
+retains this limit: **a display name is not a verified identity.** The Doc's
+sharing controls who can comment, and edit access controls who can change the
+list. Pending suggestions add nobody; an empty list permits nobody. A missing
+README or section defaults to the profile's owner name, but cannot establish
+a binding. Missing or anonymous authors and denied posts are excluded from
+delivery and forwarded history. List changes take effect on the next pass;
+removal cannot retract a message already queued.
 
-## Not checked against live Google
+## Live verification scope
 
-No sign-in and no call to Google was made to build this. The command lines and output shapes come from gwscli 1.0.24's `--help` and `--schema`, Google's reference pages, and gwscli's own error messages. A live check, which needs your consent, is still to do. It should confirm:
-
-- that `create_file` makes a folder from `--contentMimeType`, and that the folder search (`parentId = 'root'`, `owner = 'me'`) finds it;
-- that `create_file` with `--contentMimeType=text/markdown` makes a Google Doc that keeps the Hub README's headings, lists, table and code block;
-- that `update_doc` renames and adds tabs (`updateDocumentTabProperties`, `addDocumentTab`) and inserts the owner's mention (`insertPerson`) as the Hub's copy step sends them, and that `read_doc` returns every tab with its text and indexes;
-- that `update_values` takes one JSON row per `--values`;
-- that `read_file_content --includeComments` prints JSON with `commentThreads`;
-- the error text Google returns for no access, not found and rate limits;
-- that `people get_user_profile` returns `emailAddress` with the scopes above;
-- that the one sign-in `bellox setup google-workspace` starts leaves no BellOx command asking to sign in again.
+Existing real Google setup evidence covers the signed-in profile, folders,
+Hub Doc filling including a person mention with email, tab reading and a real
+comment. It does not establish live owner-binding acceptance or the complete
+comment-to-reply journey. Sheets writes, the full Drive comment output, live
+error cases and sign-in reuse across every command are outside that evidence.

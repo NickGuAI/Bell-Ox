@@ -17,7 +17,7 @@ bellox                         bare: runs setup
 ├─ worker      start · result · accept                                   (new) native: via codex, happyherd or ssh
 ├─ hub         show · ensure · watch                                     (new) watch: the one-minute crontab check
 ├─ cowork      serve                                                     (new) local connector that Claude Cowork starts
-├─ access      list · sync                                               (new)
+├─ access      list · sync · bind-owner                                  (new)
 ├─ memory      list · show · observe · reflect                           (new)
 ├─ drive       show · ensure
 ├─ backup      store · now · status · list · restore · archive         (new)
@@ -38,10 +38,10 @@ bellox                         bare: runs setup
 
 ```mermaid
 pie showData
-    title 130 command rows in this file
+    title 131 command rows in this file
     "As is" : 55
     "Adapted" : 22
-    "New in BellOx" : 40
+    "New in BellOx" : 41
     "Not in BellOx" : 13
 ```
 
@@ -54,7 +54,7 @@ pie showData
 | [Projects and sessions](#projects-and-sessions) | 8 | 2 | | 1 |
 | [Workers: side chats](#workers-side-chats) | 8 | 1 | | |
 | [Workers: native routes](#workers-native-routes) | | | 3 | |
-| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 13 | 1 |
+| [OldBlue, project managers and the Hub](#oldblue-project-managers-and-the-hub) | | 2 | 14 | 1 |
 | [Memory, Drive and backup](#memory-drive-and-backup) | | 2 | 10 | |
 | [UWA agent archive](#uwa-agent-archive) | | | 6 | |
 | [HTML artifacts (Vercel)](#html-artifacts-vercel) | | | 5 | |
@@ -62,7 +62,7 @@ pie showData
 | [Service, schedules and server](#service-schedules-and-server) | 12 | 2 | | 1 |
 | [Safety and diagnostics](#safety-and-diagnostics) | 4 | 1 | | 1 |
 | [Not shown in the help](#not-shown-in-the-help) | 6 | | | 6 |
-| **Total: 130** | **55** | **22** | **40** | **13** |
+| **Total: 131** | **55** | **22** | **41** | **13** |
 
 ## How to read this
 
@@ -76,7 +76,7 @@ Source: HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tr
 
 - **73 `happyherd` rows, before the last table.** These retain their source names for comparison with the source help: `happyherd --help`, then each command's own help. The help text is in [`src/index.ts`](https://github.com/NickGuAI/HappyHerd/blob/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/index.ts) and [`src/commands/`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206/server/packages/happyherd-cli/src/commands) of the command line package.
 - **12 `happyherd` rows in [Not shown in the help](#not-shown-in-the-help).** These come from the same source.
-- **45 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
+- **46 `bellox` rows.** These include new commands and the settled BellOx spellings of adapted commands. Additional argument forms are described in their sections.
 
 Builds of HappyHerd made before this commit can lack some of these commands.
 
@@ -226,6 +226,7 @@ and `bellox worker --help`.
 | `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself, and `bellox setup google-workspace` runs this command too. |
 | `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Each pass also syncs README mentions and uploads queued backups. Without it, install the one-minute crontab block if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
+| `bellox access bind-owner` | Bind the saved Hub owner's Google identity through one agent-marked README setup comment. | `bellox access bind-owner [--json]` | New (g): explicit for older Hubs; reuses a saved binding and keeps the active README list authoritative. An uncertain write is retained, never repeated automatically. [Identity and limits](GOOGLE.md#who-wrote-a-comment). |
 | `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. A schedule also runs it. | `bellox access sync [--once] [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one. Without `--once` it keeps one schedule every 5 minutes, which runs `sync --once`; that schedule needs the daemon. On the default path, each Hub check pass does the same sync. |
 | `bellox cowork serve` | The local connector that the BellOx Cowork plugin starts: it lists the PMs and, when you confirm, sends a message to OldBlue or a PM on this machine. It never creates a session. | `bellox cowork serve` | New (f): native, implemented, untested. Claude Cowork starts it after you add and approve the plugin file that setup prepares; you do not run it yourself. |
 
@@ -326,6 +327,13 @@ CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue; an
 existing OldBlue keeps its engine, and setup refuses a different one. The Cowork
 plugin file (`cowork/bellox.plugin.zip`) is only written: you add it in Cowork
 and approve it yourself.
+
+For a new Hub, setup posts one agent-marked README comment and saves the owner's
+Google user ID from the signed-in write response in a private receipt. Older
+Hubs need explicit `bellox access bind-owner [--json]`; setup does not retrofit
+them. The binding never restores access removed from the README list. An
+uncertain write stops without retry; keep its receipt and inspect the README.
+
 `--json` prints one result object. Implemented, untested; see
 [onboarding](ONBOARDING.md) for each step's limits.
 

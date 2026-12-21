@@ -17,10 +17,19 @@ vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn(async () =
 })) }));
 
 const ACCOUNT = 'owner@example.com';
+const OWNER_USER = 'users/100000000000000000001';
+const REVISION = 'setup-fixture-revision';
 const FOLDER = { id: 'folder-1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', trashed: false };
 const HUB = { id: 'hub-1', title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', trashed: false };
-const paragraph = (text: string) => ({ startIndex: 1, paragraph: { elements: [{ textRun: { content: text } }] } });
-const tab = (title: string, content = '\n') => ({ tabProperties: { tabId: title, title }, documentTab: { body: { content: [paragraph(content)] } } });
+const paragraph = (text: string, startIndex = 1) => ({ startIndex, endIndex: startIndex + text.length,
+  paragraph: { elements: [{ startIndex, endIndex: startIndex + text.length, textRun: { content: text } }] } });
+const tab = (title: string, content = '\n') => {
+  let index = 1;
+  const paragraphs = content.split(/(?<=\n)/).filter(Boolean).map(line => {
+    const block = paragraph(line, index); index += line.length; return block;
+  });
+  return { tabProperties: { tabId: title, title }, documentTab: { body: { content: paragraphs } } };
+};
 
 let home: string;
 let folderExists: boolean;
@@ -35,21 +44,29 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-setup-test-'));
   folderExists = false; hubExists = false; tabs = []; failUpdate = false; loseCreateResponse = false;
   call = vi.fn<Gwscli['call']>(async (service, tool, flags) => {
-    if (service === 'people') return { ok: true, value: { emailAddress: ACCOUNT } };
+    if (service === 'people') return { ok: true, value: { emailAddress: ACCOUNT, name: 'Owner' } };
     if (tool === 'search_files') return { ok: true, value: { files: String(flags?.query).includes("parentId = 'root'") ? (folderExists ? [FOLDER] : []) : (hubExists ? [HUB] : []) } };
     if (tool === 'get_file_metadata') return (flags?.fileId === FOLDER.id ? folderExists : hubExists)
       ? { ok: true, value: flags?.fileId === FOLDER.id ? FOLDER : HUB } : fail('not-found', 'missing');
     if (tool === 'create_file') {
       if (flags?.contentMimeType === FOLDER.mimeType) { folderExists = true; return { ok: true, value: FOLDER }; }
-      hubExists = true; tabs = [tab('Tab 1', 'BellOx Hub\n{{OWNER}}\n')];
+      hubExists = true; tabs = [tab('Tab 1', 'BellOx Hub\nWho may trigger agents\n- {{OWNER}}\n')];
       if (loseCreateResponse) return fail('failed', 'private diagnostics');
       return { ok: true, value: HUB };
     }
-    if (tool === 'read_doc') return { ok: true, value: { content: { tabs } } };
+    if (tool === 'read_doc') return { ok: true, value: { content: { tabs, revisionId: REVISION } } };
     if (tool === 'update_doc') {
       if (failUpdate) return fail('no-access', 'private diagnostics');
       for (const raw of flags?.requests as string[]) {
         const request = JSON.parse(raw);
+        if (request.insertComment) {
+          expect(JSON.parse(String(flags?.writeControl))).toEqual({ requiredRevisionId: REVISION });
+          return { ok: true, value: { replies: [{ errors: [], warnings: [], api_replies: [{ insertComment: {
+            commentThread: { commentId: 'onboarding-comment', anchorId: 'onboarding-anchor', status: 'OPEN',
+              headPost: { postId: 'onboarding-post', content: request.insertComment.content,
+                author: { user: OWNER_USER, displayName: 'Owner | Example Company' } } },
+          } }] }], writeControl: { requiredRevisionId: REVISION } } };
+        }
         if (request.updateDocumentTabProperties) tabs[0].tabProperties.title = request.updateDocumentTabProperties.tabProperties.title;
         if (request.addDocumentTab) tabs.push(tab(request.addDocumentTab.tabProperties.title));
         if (request.insertText) tabs.find(t => t.tabProperties.tabId === request.insertText.location.tabId)!.documentTab.body.content.push(paragraph(request.insertText.text));
@@ -63,6 +80,8 @@ beforeEach(async () => {
 });
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 const creates = () => call.mock.calls.filter(([, tool]) => tool === 'create_file');
+const onboardingWrites = () => call.mock.calls.filter(([, tool, flags]) => tool === 'update_doc'
+  && (flags?.requests as string[]).some(raw => JSON.parse(raw).insertComment));
 
 describe('plain native setup', () => {
   it('rejects a saved OldBlue provider change before Google authorization or mutations', async () => {
@@ -96,6 +115,28 @@ describe('plain native setup', () => {
     expect((await setupNative({ home }, dependencies)).oldblue.created).toBe(false);
     expect(creates()).toHaveLength(0);
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it.each(['kept', 'found'] as const)('refuses a %s Hub with pending owner proof before starting or scheduling OldBlue', async state => {
+    folderExists = true; hubExists = true;
+    tabs = ['README', 'Projects', 'Global Rules'].map(title => tab(title, `Existing ${title} content`));
+    await mkdir(join(home, 'google'), { mode: 0o700 });
+    await managedFolderStore(home).write({ account: ACCOUNT, id: FOLDER.id, name: FOLDER.title });
+    if (state === 'kept') await hubStore(home).write({ account: ACCOUNT, id: HUB.id, filled: true });
+    const receipt = JSON.stringify({ version: 1, account: ACCOUNT, hubId: HUB.id, status: 'pending' });
+    const receiptPath = join(home, 'google', 'owner-identity.json');
+    await writeFile(receiptPath, receipt, { mode: 0o600 });
+    const ensureWatch = vi.fn(async () => {});
+    const prepareCoworkPlugin = vi.fn(async () => undefined);
+    await expect(setupNative({ home }, { ...dependencies, ensureWatch, prepareCoworkPlugin }))
+      .rejects.toMatchObject({ code: 'owner-identity-uncertain' });
+    expect(await readFile(receiptPath, 'utf8')).toBe(receipt);
+    expect(await readSession(home)).toBeUndefined();
+    expect(creates()).toHaveLength(0);
+    expect(call.mock.calls.some(([, tool]) => tool === 'update_doc')).toBe(false);
+    expect(run).not.toHaveBeenCalled();
+    expect(ensureWatch).not.toHaveBeenCalled();
+    expect(prepareCoworkPlugin).not.toHaveBeenCalled();
   });
 
   it('refuses ambiguous discovered Hub tabs before recording readiness or starting OldBlue', async () => {
@@ -248,10 +289,22 @@ describe('plain native setup', () => {
     expect(first).toMatchObject({ account: ACCOUNT, hub: { link: 'https://docs.google.com/document/d/hub-1/edit' }, oldblue: { created: true }, pm: null });
     expect(tabs.map(t => t.tabProperties.title)).toEqual(['README', 'Projects', 'Global Rules']);
     expect(tabs.slice(1).every(t => t.documentTab.body.content.some(p => p.paragraph.elements[0].textRun.content.trim()))).toBe(true);
+    expect(onboardingWrites()).toHaveLength(1);
+    const requests = onboardingWrites()[0][2]!.requests as string[];
+    expect(requests).toHaveLength(1);
+    expect(JSON.parse(requests[0]).insertComment).toMatchObject({
+      content: expect.stringMatching(/^BellOx-agent:/),
+      range: { tabId: tabs[0].tabProperties.tabId, startIndex: 1, endIndex: 2 },
+    });
+    expect(JSON.parse(await readFile(join(home, 'google', 'owner-identity.json'), 'utf8'))).toMatchObject({
+      version: 1, status: 'bound', account: ACCOUNT, hubId: HUB.id, user: OWNER_USER,
+      commentId: 'onboarding-comment', postId: 'onboarding-post',
+    });
     const second = await setupNative({ home }, dependencies);
     expect(second.oldblue).toMatchObject({ created: false, session: { threadId: 'oldblue-thread' } });
     expect(creates()).toHaveLength(2);
     expect(run).toHaveBeenCalledOnce();
+    expect(onboardingWrites()).toHaveLength(1);
     expect(afterSetup).toHaveBeenCalledWith(first);
     expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
   });

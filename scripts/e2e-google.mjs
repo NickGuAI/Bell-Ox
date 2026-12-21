@@ -162,6 +162,22 @@ if (!existsSync(file)) {
           { startIndex: 1, endIndex: 2, paragraph: { elements: [{ startIndex: 1, endIndex: 2, textRun: { content: '\n' } }] } },
         ] } } });
         replies.push({ addDocumentTab: { tabProperties: { ...properties, tabId } } });
+      } else if (request.insertComment) {
+        const { ownerCommentReceipt } = await import('./google/testing/ownerIdentity.mjs');
+        assert.ok(value('writeControl'), 'Owner binding requires the current document revision');
+        const { content, range } = request.insertComment;
+        const tab = document.tabs.find(tab => tab.tabProperties.tabId === range.tabId);
+        assert.equal(tab?.tabProperties.title, 'README');
+        assert.ok(Number.isSafeInteger(range.startIndex) && range.startIndex >= 1 && range.endIndex > range.startIndex);
+        assert.match(content, /^BellOx-agent: /);
+        const receipt = ownerCommentReceipt(content, String(Number(document.revisionId) + 1));
+        const thread = receipt.replies[0].api_replies[0].insertComment.commentThread;
+        document.comments ??= [];
+        assert.ok(!document.comments.some(comment => comment.commentId === thread.commentId), 'Binding must not post twice');
+        document.comments.push({ ...thread, replies: [] });
+        tab.documentTab.commentAnchors ??= {};
+        tab.documentTab.commentAnchors[thread.anchorId] = { range };
+        replies.push(...receipt.replies);
       } else {
         const edit = request.insertText ?? request.deleteContentRange ?? request.updateTextStyle
           ?? request.updateParagraphStyle ?? request.createParagraphBullets;
@@ -172,7 +188,8 @@ if (!existsSync(file)) {
     }
     document.revisionId = String(Number(document.revisionId) + 1);
     writeFileSync(file, JSON.stringify(document));
-    reply = { stdout: { documentId: document.documentId, replies } };
+    reply = { stdout: { documentId: document.documentId, replies,
+      writeControl: { requiredRevisionId: document.revisionId } } };
   } else if (command === 'drive get_file_metadata' && process.env.BELLOX_E2E_NATIVE === '1') {
     const id = value('fileId');
     assert.ok(['fixture-folder', 'fixture-hub'].includes(id));
@@ -190,8 +207,11 @@ if (!existsSync(file)) {
       assert.ok(!document.comments.some(item => item.replies.some(post => post.content?.includes(marker))),
         'The product must not post the same request twice, even in another thread');
     } else assert.equal(thread.replies.length, 0, 'The product must not post twice');
+    const author = process.env.BELLOX_E2E_NATIVE === '1'
+      ? { ...(await import('./google/testing/ownerIdentity.mjs')).OWNER_AUTHOR }
+      : { displayName: 'Owner', me: true };
     const post = { postId: process.env.BELLOX_E2E_NATIVE === '1' ? `fixture-posted-${thread.replies.length}` : 'fixture-posted-answer', content: value('replyContent'),
-      author: { displayName: 'Owner', me: true }, createTime: new Date().toISOString() };
+      author, createTime: new Date().toISOString() };
     thread.replies.push(post);
     writeFileSync(file, JSON.stringify(document));
     reply = { stdout: post };

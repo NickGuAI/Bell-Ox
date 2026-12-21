@@ -124,6 +124,8 @@ export const NATIVE_SETUP_HELP = `BellOx setup
 Plain setup installs Google's Workspace CLI if needed and completes its browser
 sign-in here. It reuses your signed-in Google account, creates or reuses the BellOx
 Drive folder and filled Hub, and creates or reuses the persistent OldBlue thread.
+New Hubs get one BellOx setup comment on README to bind your Google identity.
+For an older Hub, run bellox access bind-owner explicitly once.
 A saved Google account is never switched. Google and the chosen engine keep their
 own sign-in. Omit --provider to reuse the saved engine; new sessions use Codex.
 Setup schedules finite Hub checks once per minute through cron on Linux/macOS.

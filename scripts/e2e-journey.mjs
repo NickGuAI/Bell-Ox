@@ -70,6 +70,7 @@ if (process.platform === 'darwin') {
 symlinkSync(process.execPath, join(paths.bin, 'node'));
 for (const [source, destination] of [
   ['packages/bellox/src/google/testing/fake-gwscli.mjs', 'google/testing/fake-gwscli.mjs'],
+  ['packages/bellox/src/google/testing/ownerIdentity.mjs', 'google/testing/ownerIdentity.mjs'],
   ['packages/bellox/src/pm/testing/gwscli.mjs', 'pm/testing/gwscli.mjs'],
   ['scripts/e2e-google.mjs', 'e2e-google.mjs'],
   ['scripts/e2e-codex.mjs', 'e2e-codex.mjs'],
@@ -82,6 +83,7 @@ for (const [command, script] of [['gwscli', 'e2e-google'], ['codex', 'e2e-codex'
   writeFileSync(join(paths.bin, command), `#!/bin/sh\nexec node "$(dirname "$0")/${script}.mjs" "$@"\n`, { mode: 0o755 });
 }
 const owner = 'owner@example.com';
+const ownerAuthor = { user: 'users/123456789012345678901', displayName: 'Owner | Example' };
 const folderType = 'application/vnd.google-apps.folder';
 const hubId = 'fixture-hub';
 const hubLink = `https://docs.google.com/document/d/${hubId}/edit`;
@@ -92,14 +94,14 @@ const tab = (tabId, title, content) => ({
   documentTab: { body: { content: [{ sectionBreak: {} },
     { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
 });
-const document = (...tabs) => ({ stdout: { content: { documentId: hubId, tabs } } });
+const document = (...tabs) => ({ stdout: { content: { documentId: hubId, revisionId: '1', tabs } } });
 // Human comments intentionally have no agent label. Only external Google data
 // is supplied here: the harness never seeds a PM, session or watcher record.
 const humanRequest = 'Start Project A and calculate 2 + 3 using one worker. I quote "Example-agent: note" here as a person.';
 const deniedRequest = 'Please answer this request from an unlisted visitor.';
 const comment = (id, author, content) => ({
   commentId: `thread-${id}`, anchorId: `anchor-${id}`, status: 'OPEN', replies: [],
-  headPost: { postId: `post-${id}`, author: { displayName: author }, content,
+  headPost: { postId: `post-${id}`, author: { ...author }, content,
     createTime: '2026-01-02T00:00:01Z' },
 });
 const readme = tab('t.0', 'README', 'Who may trigger agents\n');
@@ -111,8 +113,9 @@ const projects = tab('t.1', 'Projects', 'Projects\n');
 const unassignedTabId = 't.unassigned';
 const unassigned = tab(unassignedTabId, 'Unassigned', '\n');
 unassigned.documentTab.commentAnchors = { 'anchor-unassigned': {} };
-projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {} };
-const hubComments = { stdout: { content: { documentId: hubId,
+projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {},
+  'anchor-name-only': {}, 'anchor-wrong-user': {} };
+const hubComments = { stdout: { content: { documentId: hubId, revisionId: '1',
   tabs: [readme, projects, tab('t.2', 'Global Rules', 'Global Rules\nFollow the owner scope.\n'), unassigned],
   comments: [],
 } } };
@@ -126,7 +129,7 @@ writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
     document(readme, tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
     hubComments],
-  'docs update_doc': { stdout: { replies: [] } },
+  'docs update_doc': [{ stdout: { replies: [] } }, { stdout: { replies: [] } }, { insertComment: true }],
 }));
 const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
 const networkGuard = join(repository, 'scripts/e2e-network-guard.cjs');
@@ -326,7 +329,11 @@ try {
   assert.equal(setup.pm, null, 'Setup must not fabricate a project before a request');
   assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
   assert.deepEqual(readJson(join(belloxHome, 'google/hub.json')), { account: owner, id: hubId, filled: true });
-  for (const name of ['google/drive-folder.json', 'google/hub.json', 'native/oldblue.json']) privateFile(join(belloxHome, name));
+  assert.deepEqual(readJson(join(belloxHome, 'google/owner-identity.json')), {
+    version: 1, account: owner, hubId, status: 'bound', user: ownerAuthor.user,
+    commentId: 'fixture-owner-binding', postId: 'fixture-owner-post',
+  });
+  for (const name of ['google/drive-folder.json', 'google/hub.json', 'google/owner-identity.json', 'native/oldblue.json']) privateFile(join(belloxHome, name));
   noLegacyState();
   const creates = googleCalls().filter(call => call[0] === 'drive' && call[1] === 'create_file');
   assert.equal(creates.length, 2, 'Setup must create exactly one Drive folder and one Hub');
@@ -338,6 +345,7 @@ try {
   assert.deepEqual(setupUpdates.filter(request => request.insertPerson).map(request => request.insertPerson), [
     { personProperties: { email: owner }, location: { index: 1, tabId: 't.0' } },
   ], 'Setup must insert the owner by email without sending a name');
+  assert.equal(setupUpdates.filter(request => request.insertComment).length, 1, 'New setup binds the owner with one useful comment');
   for (const title of ['Projects', 'Global Rules']) {
     assert.ok(setupUpdates.some(request => request.addDocumentTab?.tabProperties.title === title));
   }
@@ -367,6 +375,11 @@ try {
   const setupAgain = JSON.parse(await cli(['setup', '--json']));
   assert.equal(setupAgain.oldblue.created, false);
   assert.equal(setupAgain.oldblue.session.threadId, setup.oldblue.session.threadId);
+  assert.deepEqual(JSON.parse(await cli(['access', 'bind-owner', '--json'])), { bound: true, reused: true });
+  const ownerWrites = googleCalls().filter(call => call[0] === 'docs' && call[1] === 'update_doc')
+    .flatMap(call => call.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))))
+    .filter(request => request.insertComment);
+  assert.equal(ownerWrites.length, 1, 'Repeated setup and explicit binding must reuse the direct receipt');
   assert.equal(googleCalls().filter(call => call[0] === 'drive' && call[1] === 'create_file').length, 2);
   assert.equal(readFileSync(cronFile, 'utf8'), cron);
 
@@ -394,20 +407,25 @@ try {
   const injectComments = comments => {
     const doc = readJson(documentFile); doc.comments = comments; writeFileSync(documentFile, JSON.stringify(doc));
   };
-  const denied = comment('denied', 'Visitor', deniedRequest);
-  const bot = comment('bot', 'Owner', 'Example-agent: bot-only request');
-  const unassignedComment = comment('unassigned', 'Owner', 'This tab has no PM.');
-  injectComments([denied, bot, unassignedComment]);
+  const visitorAuthor = { user: 'users/987654321098765432109', displayName: 'Visitor' };
+  const denied = comment('denied', visitorAuthor, deniedRequest);
+  // An active binding requires identity evidence, even for the exact owner name.
+  const nameOnly = comment('name-only', { displayName: 'Owner' }, 'Start Project Name Only.');
+  const wrongUser = comment('wrong-user', { ...visitorAuthor, displayName: 'Owner' }, 'Start Project Wrong User.');
+  const bot = comment('bot', ownerAuthor, 'Example-agent: bot-only request');
+  const unassignedComment = comment('unassigned', ownerAuthor, 'This tab has no PM.');
+  const ignored = [denied, nameOnly, wrongUser, bot, unassignedComment];
+  injectComments(ignored);
   assert.equal((await scheduledPass('Scheduled refusal pass')).processed, 0);
   const watchFile = join(belloxHome, 'native/docs-watch.json');
   assert.deepEqual(readJson(watchFile).requests, []);
   assert.deepEqual(readJson(watchFile).routes, []);
-  assert.equal(turns().length, 1, 'Denied, bot and unassigned posts cannot launch a task');
+  assert.equal(turns().length, 1, 'Denied, impersonated, bot and unassigned posts cannot launch a task');
   assert.ok(!existsSync(join(belloxHome, 'native/pm-project-a.json')));
   assert.ok(readJson(documentFile).comments.every(thread => thread.replies.length === 0));
 
-  const human = comment('human', 'Owner', humanRequest);
-  injectComments([human, denied, bot, unassignedComment]);
+  const human = comment('human', ownerAuthor, humanRequest);
+  injectComments([human, ...ignored]);
   assert.doesNotMatch(humanRequest, /^[\w.-]+-agent:/);
   const first = await scheduledPass('Scheduled Projects comment creates project and delivers accepted worker answer');
   assert.equal(first.processed, 1); assert.equal(first.posted, 1);
@@ -443,7 +461,7 @@ try {
   assert.equal(turns().find(turn => turn.kind === 'review').threadId, pm.threadId);
   const replies = () => readJson(documentFile).comments.find(thread => thread.commentId === 'thread-human').replies;
   assert.equal(replies().length, 1);
-  assert.equal(replies()[0].author.me, true);
+  assert.deepEqual(replies()[0].author, ownerAuthor, 'Reply reconciliation must accept the proven user resource without me/email');
   assert.ok(replies()[0].content.startsWith('project-a-PM-agent: 2 + 3 = 5.\n'));
   assert.ok(replies()[0].content.includes(`${hubLink}?tab=${encodeURIComponent(route.tabId)}`));
   assert.ok(replies()[0].content.endsWith(`[bellox-native:${request.id}]`));
@@ -454,7 +472,7 @@ try {
   // must route a Projects-thread follow-up to that SAME PM, not back to OldBlue.
   const doc = readJson(documentFile);
   doc.comments.find(thread => thread.commentId === 'thread-human').replies.push({ postId: 'post-follow-up',
-    content: 'What was the accepted result?', author: { displayName: 'Owner' }, createTime: new Date(Date.now() + 1000).toISOString() });
+    content: 'What was the accepted result?', author: { ...ownerAuthor }, createTime: new Date(Date.now() + 1000).toISOString() });
   writeFileSync(documentFile, JSON.stringify(doc));
   const follow = await scheduledPass('Scheduled original-thread follow-up resumes the accepting PM');
   assert.equal(follow.posted, 1); assert.equal(follow.processed, 1);
@@ -468,7 +486,7 @@ try {
   const finalPass = await scheduledPass('Repeated follow-up pass ignores both agent answers');
   assert.equal(finalPass.processed, 0); assert.equal(finalPass.posted, 0);
   assert.equal(turns().length, 7); assert.equal(replies().length, 3);
-  for (const id of ['thread-denied', 'thread-bot', 'thread-unassigned']) {
+  for (const id of ignored.map(thread => thread.commentId)) {
     assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === id).replies.length, 0);
   }
   // Native memory is captured by the actual product; the provider does not
