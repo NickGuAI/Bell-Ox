@@ -416,6 +416,27 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
   });
 
+  it.each(['same-name-prefix', 'anonymous', 'removed-owner'] as const)(
+    'does not dispatch or reply to a %s source', async scenario => {
+      document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
+        { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
+        { paragraph: { elements: [{ textRun: { content: scenario === 'removed-owner' ? '- Collaborator' : '- Owner' } }] } },
+      ] } } });
+      addThread('blocked-owner', 'projects', 'Start Sample');
+      document.comments[0].headPost.author = scenario === 'same-name-prefix'
+        ? { displayName: 'Owner Extra' }
+        : { ...owner, ...(scenario === 'anonymous' ? { anonymous: true } : {}) };
+      const count = calls.length;
+      expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+      expect((await state()).requests).toHaveLength(0);
+      expect((await state()).routes).toHaveLength(0);
+      expect(calls).toHaveLength(count);
+      expect(started).not.toHaveBeenCalled();
+      expect(document.comments[0].replies).toHaveLength(0);
+      expect(vi.mocked(google.call).mock.calls.filter(call => call[1] === 'add_comment_reply')).toHaveLength(0);
+    },
+  );
+
   it('binds a pending source to its original anchor and author identity', async () => {
     addThread('create', 'projects', 'Start Sample'); hideReply = true;
     await deliver();
