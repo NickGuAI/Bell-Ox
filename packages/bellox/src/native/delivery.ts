@@ -3,14 +3,14 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { readHub } from '../google/hub.js';
-import { readAllowedAuthors } from '../google/access.js';
+import { readAllowedAuthors, syncAllowedAuthors } from '../google/access.js';
 import { createGwscli, type GoogleResult, type Gwscli } from '../google/gwscli.js';
 import { createWorkspace } from '../google/workspace.js';
 import { setupIndependent, sendIndependent, sendOldBlue, type TurnRunner } from './sessions.js';
 import { finishClaudeWorker, startClaudeWorker, finishCodexWorker, startCodexWorker } from './happyherdWorker.js';
 import { nativeRunnerForProvider, selectNativeProvider } from './claudeProvider.js';
 import { guardNativeLaunch } from './resource.js';
-import { NativeError, readSession } from './store.js';
+import { NativeError, readSession, recordNativeOutcome } from './store.js';
 import { projectPlan, withDeliveryStore, type DeliveryRequest, type DeliveryRoute } from './deliveryStore.js';
 
 import { record, array, string, tabs, allowedPost, agentPost, posts, postId, author, authorBinding, openThread, anchors, publicText, type Raw } from './deliveryGoogle.js';
@@ -56,7 +56,43 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const hub = await readHub(home);
     if (!hub?.filled) return safe('setup-required', 'Complete BellOx Google Hub setup before watching.');
     const hubId = hub.id;
+    const state = await store.read(hub.id, hub.account);
+    const save = () => store.save(state);
+    const report = { processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] as { requestId: string; code: string }[] };
+    async function recordOutcome(request: DeliveryRequest) {
+      if (!request.projectId || !request.posted || request.outcomeRecorded) return;
+      try {
+        // The original reply's receipt is already durable. eventId makes repair
+        // idempotent if memory was saved before this watch marker was persisted.
+        await recordNativeOutcome({ home, projectId: request.projectId, eventId: request.id,
+          worker: !!request.workerStarted, projectCreated: !!request.projectReady });
+        request.outcomeRecorded = true;
+        await save();
+      } catch {
+        // Never undo a delivery receipt or replay a turn for a memory failure.
+        report.errors.push({ requestId: request.id, code: 'outcome-record-failed' });
+      }
+    }
+    // Repair acknowledged outcomes before any Google read: closed/deleted
+    // threads and a temporarily unavailable Hub must not require another reply.
+    for (const request of state.requests) if (request.posted) await recordOutcome(request);
     const google = (dependencies.google ?? (account => createGwscli({ account })))(hub.account);
+    const production = !dependencies.google && !dependencies.run && !dependencies.start && !dependencies.finish;
+    const now = Date.now();
+    if (production && (state.accessSyncAt === undefined || now - state.accessSyncAt >= 5 * 60_000 || now < state.accessSyncAt)) {
+      // Reuse this pass and the access owner's README-only mention/seen ledger.
+      // No comment text or other tab can add authors; removed names stay seen.
+      state.accessSyncAt = now;
+      await save();
+      try {
+        const synced = await syncAllowedAuthors(home, google);
+        if (!synced.ok) report.errors.push({ requestId: 'access-sync', code: 'access-sync-failed' });
+        else if (synced.value.hub.id !== hub.id || synced.value.hub.account !== hub.account) return safe('hub-changed', 'The Hub changed during access sync.');
+      } catch (error) {
+        if (error instanceof NativeError && error.code === 'hub-changed') throw error;
+        report.errors.push({ requestId: 'access-sync', code: 'access-sync-failed' });
+      }
+    }
     const access = await readAllowedAuthors(home, google);
     if (!access.ok) return safe('access-failed', 'Could not read the current Hub author list. No comments were dispatched.');
     if (access.value.hub.id !== hub.id || access.value.hub.account !== hub.account) return safe('hub-changed', 'The Hub changed during access lookup.');
@@ -69,8 +105,6 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       return { ...doc, comments };
     };
     const document = await readDocument();
-    const state = await store.read(hub.id, hub.account);
-    const save = () => store.save(state);
     const locations = anchors(document);
     const projects = [...tabs(document.tabs)].filter(tab => record(tab.tabProperties).title === 'Projects');
     const projectsId = projects.length === 1 ? string(record(projects[0]!.tabProperties).tabId) : '';
@@ -78,7 +112,6 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     const oldblue = await readSession(home);
     if (!oldblue) return safe('setup-required', 'Initialize native OldBlue with BellOx setup before watching.');
     if (state.routes.some(route => route.tabId === projectsId)) return safe('ambiguous-route', 'A project route claims the shared Projects tab.');
-    const report = { processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] as { requestId: string; code: string }[] };
     for (const thread of threads) {
       if (!openThread(thread)) continue;
       const tabId = locations.get(string(thread.anchorId));
@@ -157,7 +190,10 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         let thread = await live();
         if (request.reply) {
           const receipt = acknowledged(thread, request, hub.account);
-          if (receipt) { request.posted = receipt; delete request.pending; await save(); report.posted++; continue; }
+          if (receipt) {
+            request.posted = receipt; delete request.pending; await save();
+            await recordOutcome(request); report.posted++; continue;
+          }
         }
         if (request.pending === 'project-create') {
           const plan = request.plan;
@@ -283,7 +319,10 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         if (!request.reply || request.reply.length > 8000) return safe('reply-too-long', 'The answer exceeds the bounded comment size.');
         if (!publicText(request.reply)) return safe('private-output', 'The answer contains private material and was not published.');
         thread = await live();
-        if (acknowledged(thread, request, hub.account)) { request.posted = acknowledged(thread, request, hub.account); await save(); continue; }
+        if (acknowledged(thread, request, hub.account)) {
+          request.posted = acknowledged(thread, request, hub.account); await save();
+          await recordOutcome(request); continue;
+        }
         await effect('reply', async () => {
           const receipt = value(await api.docs.reply(hub.id, request.commentId, replyContent(request)));
           request.replyPostId = receipt.postId; await save();
@@ -293,6 +332,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!posted) return safe('reply-unconfirmed', 'Google has not confirmed the reply in its original thread. The write will not be repeated.');
           return posted;
         }, receipt => { request.posted = receipt; });
+        await recordOutcome(request);
         report.processed++; report.posted++;
       } catch (error) {
         report.errors.push({ requestId: request.id, code: error instanceof NativeError ? error.code : 'operation-failed' });
