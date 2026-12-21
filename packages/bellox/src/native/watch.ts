@@ -13,12 +13,27 @@ Without --once, install one system cron job that checks the saved Google Hub
 once per minute on Linux/macOS. Cron must be enabled; no BellOx server or
 persistent agent process is required. --once processes comments now.
 
-Only the signed-in owner's allowed, non-agent comments trigger work.
+Only authors allowed by the Hub's README can trigger work; agent posts are ignored.
 Projects comments reach native OldBlue, which creates a project tab and PM.
-Project comments reuse that PM, run one read-only Codex worker, require the
-PM's explicit acceptance, and post one reply in the original thread.
+Project comments and follow-ups reuse that PM, which answers directly or assigns
+a bounded worker, accepts the answer, and replies once in the original thread.
 Interrupted or uncertain actions remain recorded for reconciliation; they are
 never blindly retried. Scheduling preserves existing cron entries.`;
+
+/** Production setup installs recurrence and returns; it never dispatches a turn. */
+export async function ensureNativeWatch(home: string): Promise<void> {
+  await installWatch(home, scheduleNativeWatch);
+}
+
+async function installWatch(home: string, schedule: typeof scheduleNativeWatch) {
+  return withDeliveryStore(home, async () => {
+    const hub = await readHub(home);
+    if (!hub?.filled || !await readSession(home)) throw new NativeError('setup-required', 'Complete native OldBlue and Google Hub setup before scheduling.');
+    const access = await readAllowedAuthors(home);
+    if (!access.ok || access.value.hub.id !== hub.id || access.value.hub.account !== hub.account) throw new NativeError('access-failed', 'Could not verify the Hub author list before scheduling.');
+    return schedule(home);
+  });
+}
 
 export async function handleNativeWatch(args: readonly string[], io: {
   home?: string; once?: typeof deliverNativeComments; schedule?: typeof scheduleNativeWatch;
@@ -37,18 +52,12 @@ export async function handleNativeWatch(args: readonly string[], io: {
     const home = io.home ?? belloxHome();
     let result;
     if (parsed.values.once) result = await (io.once ?? deliverNativeComments)(home);
-    else result = await withDeliveryStore(home, async () => {
-      const hub = await readHub(home);
-      if (!hub?.filled || !await readSession(home)) throw new NativeError('setup-required', 'Complete native OldBlue and Google Hub setup before scheduling.');
-      const access = await readAllowedAuthors(home);
-      if (!access.ok || access.value.hub.id !== hub.id || access.value.hub.account !== hub.account) throw new NativeError('access-failed', 'Could not verify the Hub author list before scheduling.');
-      return (io.schedule ?? scheduleNativeWatch)(home);
-    });
+    else result = await installWatch(home, io.schedule ?? scheduleNativeWatch);
     print(JSON.stringify(result));
     return 'errors' in result && result.errors.length ? 1 : 0;
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'watch-failed';
-    const message = cause instanceof NativeError ? cause.message : 'Docs watch failed. Inspect its saved state before retrying uncertain actions.';
+    const message = code === 'usage' ? 'Use bellox hub watch [--once] [--json].' : `Docs watch failed (${code}). Inspect the private watch state before retrying uncertain actions.`;
     (json ? print : io.error ?? console.error)(json ? JSON.stringify({ code, error: message }) : message);
     return code === 'usage' ? 2 : 1;
   }
