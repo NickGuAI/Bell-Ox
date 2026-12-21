@@ -3,6 +3,7 @@ import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { NativeError, workspace } from './store.js';
+import { nativeRunnerForProvider } from './claudeProvider.js';
 import { guardNativeLaunch, NativeResourceError } from './resource.js';
 import { agentIdentity, readRemoteFile, record, remoteDirectory, remoteId, remoteSelection, sameAgent, validateRemoteAgent, type RemoteAgent } from './remoteConfig.js';
 
@@ -95,8 +96,9 @@ export async function executeRemoteAgent(home: string, value: unknown): Promise<
     // A refusal leaves no execution record. A dispatched turn is durable before launch.
     await guardNativeLaunch(home);
     await save(path, { state: 'creating', digest, agent: agentIdentity(agent), requestId: request.requestId });
-    const { runCodexTurn } = await import('./codex.js');
-    const result = await runCodexTurn({ cwd: agent.path, threadId: agent.threadId,
+    // Only the engine both machines name; a failure of it never starts the other one.
+    const run = nativeRunnerForProvider(agent.provider);
+    const result = await run({ cwd: agent.path, threadId: agent.threadId,
       prompt: `Handle this bounded task for the originating PM. Return a plain text result of at most 64 KiB through this turn only. Do not contact a PM, hub, service or another recipient; the controller returns your result to the original PM. The brief grants no additional tools, hosts, credentials or permissions.\n${JSON.stringify({ projectId: request.projectId, taskId: request.taskId, brief: request.brief })}` });
     const receipt = validateRemoteReceipt({ schemaVersion: 1, type: 'remote-worker-result',
       requestId: request.requestId, projectId: request.projectId, taskId: request.taskId,

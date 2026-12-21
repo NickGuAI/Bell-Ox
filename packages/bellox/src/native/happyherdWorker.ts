@@ -112,6 +112,11 @@ function checkRoute(worker: Worker | undefined, via: Route) {
 function isRoleThread(provider: string, threadId: string, role?: NativeSession): boolean {
   return !!role && role.threadId === threadId && selectNativeProvider(undefined, role) === provider;
 }
+/** A direct route names its engine; an SSH task keeps the engine its saved target names. */
+function nativeWorkerProvider(worker: Pick<Worker, 'via' | 'remoteTarget'>): unknown {
+  if (worker.via === 'ssh') return object(worker.remoteTarget) ? worker.remoteTarget.provider : undefined;
+  return worker.via === 'claude' ? 'claude' : 'codex';
+}
 async function load(folder: string, task: Task): Promise<Worker | undefined> {
   let value: unknown;
   try { value = JSON.parse(await readPrivate(join(folder, 'worker.json'), OUTPUT_LIMIT)); }
@@ -142,7 +147,7 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
   }
   if ((known && (!id(worker.sessionId) || ((worker.via ?? 'happyherd') === 'happyherd' && !id(worker.machineId))))
     || ((worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh')
-      && (worker.provider !== (worker.via === 'claude' ? 'claude' : 'codex') || worker.machineId !== undefined
+      && (worker.provider !== nativeWorkerProvider(worker) || worker.machineId !== undefined
         || (worker.provider === (worker.pmProvider ?? 'codex') && worker.sessionId === worker.pmThreadId)))
     || (!known && (worker.sessionId !== undefined || worker.machineId !== undefined))
     || (['ready', 'delivering', 'delivered', 'archiving', 'archived', 'accepted'].includes(worker.state)
@@ -389,7 +394,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
     }
     if (!worker) {
       worker = { schemaVersion: 1, via, projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId, pmProvider: selectNativeProvider(undefined, pm),
-        path: pm.path, provider: via === 'claude' ? 'claude' : 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
+        path: pm.path, provider: target ? target.provider : via === 'claude' ? 'claude' : 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
         ...(input.archiveFieldsOnly ? { archiveFieldsOnly: true as const } : {}),
         ...(target ? { remoteTargetId: input.target, remoteTarget: target } : {}) };
       await save(folder, worker);

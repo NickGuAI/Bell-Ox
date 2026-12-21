@@ -41,7 +41,7 @@ Native commands:
   bellox worker           Start, deliver a result to its PM, then explicitly accept
                            --via codex|claude: direct, read-only workers
                            --via happyherd: your installed HappyHerd; --provider on start
-                           --via ssh: opted-in remote Codex agent; --target required
+                           --via ssh: opted-in remote Codex/Claude Code agent; --target ID
   bellox cowork serve     Local connector started by Cowork after approval
 
 Provider and consent limits:
