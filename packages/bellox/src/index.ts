@@ -69,40 +69,12 @@ Data and integrations (each command has its own setup and access requirements):
   bellox setup google-workspace|github|ticktick
                            Explicit integration setup
 
-Earlier service-backed commands (require the corresponding runtime):
-  bellox setup --legacy   Create or restore the service account
-  bellox oldblue ensure   Ensure the legacy assistant
-  bellox pm list --legacy / bellox pm show ID --legacy
-                           Query legacy project managers
-  bellox pm create / bellox pm remove
-                           Create or remove legacy project managers
-  bellox auth             Manage service authentication
-  bellox machine          Discover and control account machines
-  bellox project          List account Projects
-  bellox session          Create, inspect, send to and manage service sessions
-  bellox resume           Resume by BellOx service session ID
-  bellox automation       Manage daemon schedules and runs
-  bellox server           Manage a sync server (not bundled in the default package)
-  bellox connect          Connect provider tokens or named local accounts
-  bellox accounts         List, select or remove named provider accounts
-  bellox sandbox          Configure OS sandboxing for service sessions
-  bellox notify           Send a push notification
-  bellox daemon           Manage the background service
-  bellox doctor           Diagnose the service runtime
-  bellox [options]        Start Claude Code with service/mobile control
-  bellox claude --help    Show Claude passthrough options
-  bellox codex / bellox agy / bellox grok / bellox dsh / bellox acp
-                           Launch providers through the service runtime
-  bellox gemini           Deprecated; use agy
-
-Service setup also accepts --server URL, --recovery-file FILE or --link-account.
-Access sync scheduling uses the daemon; native Hub checks use cron.
 Local records use BELLOX_HOME_DIR (default ~/.bellox).
 `;
 
 
 (async () => {
-  const args = process.argv.slice(2)
+  const args = process.argv.length > 2 ? process.argv.slice(2) : ['setup']
 
   // Keep standalone routes ahead of every legacy import, including configuration
   // and its filesystem initialization. Never log prompts, credentials or argv.
@@ -112,6 +84,27 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   }
   if (args.length === 1 && ['--help', '-h', 'help'].includes(args[0])) {
     console.log(ROOT_HELP)
+    return
+  }
+  if (args[0] === 'setup') {
+    const { getSetupRoute, handleNativeSetup, handleIndependentCommand } = await import('./native/command.js')
+    const route = getSetupRoute(args)
+    if (route === 'integration') {
+      try {
+        const { handleSetupCommand } = await import('./commands/setup')
+        await handleSetupCommand(args.slice(1))
+      } catch {
+        console.error('Integration setup failed. Run bellox setup google-workspace|github|ticktick --help.')
+        process.exitCode = 1
+      }
+    } else {
+      process.exitCode = await (route === 'independent' ? handleIndependentCommand : handleNativeSetup)(args)
+    }
+    return
+  }
+  if (args[0] === 'pm' && args[1] === 'send') {
+    const { handleIndependentCommand } = await import('./native/command.js')
+    process.exitCode = await handleIndependentCommand(args)
     return
   }
   const { handleStandaloneCommand } = await import('./native/roleCommandsRouter.js')
@@ -163,7 +156,6 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   const { handleAccessCommand } = await import('./commands/access')
   const { handleArtifactCommand } = await import('./artifacts/index.js')
   const { handleIntegrationCommand, handleTrackerCommand } = await import('./commands/setup')
-  const { handleSetupCommand } = await import('./terminalSetup/dispatch')
   const { configuration } = await import('./configuration')
   const { activateCredentialAccount } = await import('./credentialPool/activate')
   const { ensureSharedKnowledge } = await import('./agentContext/sharedKnowledge')
@@ -318,10 +310,9 @@ Conversation history is preserved on the server, but in-flight tool calls are in
   } else if (subcommand === 'artifact') {
     process.exitCode = await handleArtifactCommand(args.slice(1));
     return;
-  } else if (subcommand === 'setup' || subcommand === 'integration' || subcommand === 'tracker') {
+  } else if (subcommand === 'integration' || subcommand === 'tracker') {
     try {
-      if (subcommand === 'setup') await handleSetupCommand(args.slice(1));
-      else if (subcommand === 'integration') await handleIntegrationCommand(args.slice(1));
+      if (subcommand === 'integration') await handleIntegrationCommand(args.slice(1));
       else await handleTrackerCommand(args.slice(1));
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
