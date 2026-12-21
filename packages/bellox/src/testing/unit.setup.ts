@@ -1,8 +1,12 @@
 import { SESSION_SCOPED_ENV_KEYS } from '@/daemon/sessionEnvironment';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, expect, vi } from 'vitest';
+
+// macOS exposes tmpdir through /var, a symlink to /private/var. Resolve the
+// worker's temporary root before creating fixtures; runtime guards stay strict.
+process.env.TMPDIR = realpathSync(tmpdir());
 
 const configuredHome = process.env.BELLOX_HOME_DIR;
 const protectedHomes = ['.bellox', '.happyherd', '.happy', '.handy'].map(directory => join(homedir(), directory));
