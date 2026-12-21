@@ -182,12 +182,37 @@ describe('plain native setup', () => {
       expect(await hubStore(home).read()).toMatchObject({ filled: true });
       events.push('schedule');
     });
-    const result = await setupNative({ home, account: ACCOUNT }, { ...dependencies, authorize, prepareCoworkPlugin, ensureWatch });
+    const ensureMemory = vi.fn(async (selectedHome: string) => {
+      expect(selectedHome).toBe(home);
+      expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-thread' });
+      events.push('memory');
+    });
+    const result = await setupNative({ home, account: ACCOUNT }, { ...dependencies, authorize, prepareCoworkPlugin, ensureWatch, ensureMemory });
     expect(result.cowork).toEqual({ path: '/connectors/bellox', consentRequired: true });
     expect(authorize).toHaveBeenCalledWith({ account: ACCOUNT, credentials: undefined });
-    expect(events).toEqual(['google', 'cowork', 'schedule']);
+    expect(events).toEqual(['google', 'cowork', 'schedule', 'memory']);
     expect(ensureWatch).toHaveBeenCalledOnce();
+    expect(ensureMemory).toHaveBeenCalledOnce();
     expect(result.watch).toEqual({ scheduled: true });
+    expect(result.memory).toEqual({ scheduled: true });
+  });
+
+  it('reports a failed memory schedule beside a working Hub check, and repairs it on rerun', async () => {
+    const ensureWatch = vi.fn(async () => {});
+    const ensureMemory = vi.fn(async () => {});
+    ensureMemory.mockRejectedValueOnce(new NativeError('scheduler-mismatch', 'The BellOx memory cron block is incomplete.'));
+    const partial = await setupNative({ home }, { ...dependencies, ensureWatch, ensureMemory });
+    expect(partial).toMatchObject({ watch: { scheduled: true }, memory: { scheduled: false, code: 'scheduler-mismatch',
+      error: expect.stringContaining('rerun bellox setup') } });
+    const repaired = await setupNative({ home }, { ...dependencies, ensureWatch, ensureMemory });
+    expect(repaired).toMatchObject({ watch: { scheduled: true }, memory: { scheduled: true } });
+    expect(repaired.oldblue.created).toBe(false);
+    expect(run).toHaveBeenCalledOnce();
+    expect(creates()).toHaveLength(2);
+    // An unexpected scheduler error is reported by code only, never echoed.
+    const hidden = await setupNative({ home }, { ...dependencies, ensureWatch, ensureMemory: async () => { throw new Error('private diagnostics'); } });
+    expect(hidden.memory).toMatchObject({ scheduled: false, code: 'scheduler-failed' });
+    expect(JSON.stringify(hidden)).not.toContain('private diagnostics');
   });
 
   it('does not announce absent Cowork and preserves resources when scheduling fails', async () => {
@@ -242,6 +267,29 @@ describe('plain native setup', () => {
     expect(await handleNativeSetup(args, io)).toBe(0);
     expect(run).toHaveBeenCalledOnce();
     expect(creates()).toHaveLength(2);
+  });
+
+  it.each([false, true])('prints the memory schedule, or its failure with exit 1, in JSON=%s', async json => {
+    const print = vi.fn();
+    const error = vi.fn();
+    const ensureMemory = vi.fn(async () => {});
+    ensureMemory.mockRejectedValueOnce(new NativeError('scheduler-platform', 'The memory jobs need Linux or macOS system cron; they do not run on Windows.'));
+    const args = json ? ['setup', '--json'] : ['setup'];
+    const io = { home, dependencies: { ...dependencies, ensureWatch: async () => {}, ensureMemory }, print, error };
+    expect(await handleNativeSetup(args, io)).toBe(1);
+    expect(print.mock.calls[0][0]).toContain('https://docs.google.com/document/d/hub-1/edit');
+    if (json) {
+      expect(JSON.parse(print.mock.calls[0][0])).toMatchObject({ watch: { scheduled: true }, memory: { scheduled: false, code: 'scheduler-platform' } });
+      expect(error).not.toHaveBeenCalled();
+    } else {
+      expect(print.mock.calls[0][0]).toContain('Comment on the Projects tab');
+      expect(print.mock.calls[0][0]).not.toContain('Memory jobs scheduled');
+      expect(error).toHaveBeenCalledWith(expect.stringContaining('do not run on Windows'));
+    }
+    expect(await handleNativeSetup(args, io)).toBe(0);
+    if (json) expect(JSON.parse(print.mock.calls[1][0])).toMatchObject({ memory: { scheduled: true } });
+    else expect(print.mock.calls[1][0]).toContain("Memory jobs scheduled: observe daily at 12:30, reflect on Mondays at 16:30 (this machine's time).");
+    expect(error).toHaveBeenCalledTimes(json ? 0 : 1);
   });
 
   it('prints Cowork consent only when preparation returns a connector', async () => {
