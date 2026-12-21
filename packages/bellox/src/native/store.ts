@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import { open, realpath, stat, unlink } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { ensureNativeRoleMemory } from './roleMemory.js';
+import { appendNativeRoleActivity, ensureNativeRoleMemory } from './roleMemory.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
 import type { NativeProvider } from './claudeProvider.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
@@ -120,4 +121,56 @@ export async function withSessionLock<T>(home: string, projectId: string | undef
     await handle.close();
     await unlink(file);
   }
+}
+
+
+/** Call after original-thread reply confirmation, outside provider/session locks.
+ * A retry repairs memory only: it must never cause a reply or provider turn replay.
+ */
+export async function recordNativeOutcome(input: {
+  home: string; projectId: string; eventId: string; worker: boolean; projectCreated: boolean;
+}): Promise<void> {
+  if (typeof input.projectId !== 'string' || typeof input.eventId !== 'string' || !input.eventId.trim()
+    || input.eventId.length > 256 || /[\p{C}]/u.test(input.eventId)
+    || typeof input.worker !== 'boolean' || typeof input.projectCreated !== 'boolean') {
+    throw new NativeError('invalid-outcome', 'Native activity requires a project, an opaque event key and boolean outcome flags.');
+  }
+  validateProjectId(input.projectId);
+  // Only this digest is persisted. The internal delivery request ID is never written or echoed.
+  const key = createHash('sha256').update(JSON.stringify(['native-outcome-v1', input.projectId, input.eventId])).digest('hex');
+  await withSessionLock(input.home, input.projectId, async () => {
+    const pm = await readSession(input.home, input.projectId);
+    if (!pm) throw new NativeError('setup-required', 'The project PM must exist before recording activity.');
+    const apply = async (oldblue?: NativeSession) => {
+      const folder = join(input.home, 'native', 'outcomes');
+      await nativeDirectory(folder, true, true);
+      const receipt = join(folder, `${key}.json`);
+      const metadata = { version: 1, worker: input.worker, projectCreated: input.projectCreated };
+      const pending = JSON.stringify({ ...metadata, completed: false });
+      const completed = JSON.stringify({ ...metadata, completed: true });
+      try {
+        const previous = (await readNativeFile(receipt, 1024, true)).toString('utf8');
+        if (previous === completed) return; // Deduplication survives eviction of older entries from Markdown.
+        if (previous !== pending) throw new NativeError('invalid-outcome', 'The saved activity receipt conflicts with this outcome.');
+      } catch (error) { if (!missingNativeFile(error)) throw error; }
+      // Pin flags before either role changes, including retries after partial completion.
+      await writeNativeFile(receipt, pending);
+      const event = { key, projectId: input.projectId, worker: input.worker, projectCreated: input.projectCreated };
+      await appendNativeRoleActivity(input.home, pm, event);
+      if (oldblue) await appendNativeRoleActivity(input.home, oldblue, event);
+      // Written only after both tiers succeed. The block key also covers a retry
+      // after a partial update or a crash before this local receipt is committed.
+      await writeNativeFile(receipt, completed);
+    };
+    if (input.projectCreated) {
+      // Match setup's PM -> OldBlue lock order. Never reclaim a busy/stale lock.
+      await withSessionLock(input.home, undefined, async () => {
+        const oldblue = await readSession(input.home);
+        if (!oldblue) throw new NativeError('setup-required', 'OldBlue must exist before recording project creation.');
+        await apply(oldblue);
+      });
+    } else await apply();
+  });
+  // Retry capture even for a deduped event: an earlier local queue attempt may have failed.
+  await queueNativeMemoryBackup(input.home);
 }
