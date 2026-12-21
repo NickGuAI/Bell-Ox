@@ -348,12 +348,14 @@ try {
   assert.deepEqual(JSON.parse(await cli(['access', 'list', '--json'])), {
     authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: hubId, link: hubLink },
   });
+  const quote = text => "'" + text.replaceAll("'", "'\"'\"'") + "'";
   const cronFile = join(paths.scheduler, 'crontab');
   const cron = readFileSync(cronFile, 'utf8');
   const entries = cron.split('\n').filter(line => line.startsWith('* * * * * '));
   assert.equal(entries.length, 1, 'Setup must install exactly one finite Docs schedule');
   assert.match(entries[0], /hub watch --once --json/);
-  assert.ok(entries[0].includes(installed), 'The scheduled entry must use the installed package');
+  assert.ok(entries[0].includes(`${quote(join(paths.prefix, 'bin/bellox'))} hub watch --once --json`),
+    'The scheduled entry must use the installed CLI whose package target was verified');
   assert.ok(entries[0].includes(`HOME='${paths.home}'`));
   assert.ok(entries[0].includes(`BELLOX_HOME_DIR='${belloxHome}'`));
   const scheduled = JSON.parse(await cli(['hub', 'watch', '--json']));
@@ -368,7 +370,6 @@ try {
   // Exercise the product-generated command, including its installed entry and
   // clean environment. Add ONLY offline boundary/guard variables to env -i;
   // this does not claim cron daemon execution or real provider acceptance.
-  const quote = text => "'" + text.replaceAll("'", "'\"'\"'") + "'";
   const fixtureKeys = ['NODE_OPTIONS', 'BELLOX_WRITE_ROOTS', 'BELLOX_WRITE_LOG', 'BELLOX_NETWORK_LOG',
     'FAKE_GWSCLI_DIR', 'BELLOX_E2E_PROVIDER', 'BELLOX_E2E_NATIVE', 'BELLOX_E2E_SCHEDULER',
     'TMPDIR', 'TMP', 'TEMP', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME'];
@@ -472,16 +473,27 @@ try {
   const roleFolders = readdirSync(join(belloxHome, 'commanders'));
   assert.equal(roleFolders.length, 2);
   const pmRole = roleFolders.find(name => name !== 'oldblue');
-  const l1Relative = `commanders/${pmRole}/agentcontext/memory/0-observations.jsonl`;
-  const memory = readFileSync(join(belloxHome, l1Relative), 'utf8');
+  const memoryRelative = `commanders/${pmRole}/agentcontext/memory/1-working-memory.md`;
+  const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
   assert.ok(memory.trim(), 'Accepted native outcomes must have durable role memory');
+  // Native delivery appends safe outcome metadata to the managed L2 block;
+  // the on-demand L1 observer does not run during this scheduled journey.
+  const activity = /<!-- bellox:project-activity:v1 -->\n## Project activity \(managed by BellOx\)\n([\s\S]*?)\n<!-- \/bellox:project-activity:v1 -->/.exec(memory);
+  assert.ok(activity, 'Native delivery must record a managed activity block');
+  const outcomes = [...activity[1].matchAll(/^- [^\n]+ — Project `project-a`: (.+) <!-- activity:[a-f0-9]{64} -->$/gm)]
+    .map(match => match[1]);
+  assert.equal(activity[1].split('\n').length, 2, 'Repeated passes must not duplicate memory activity');
+  assert.deepEqual(outcomes, [
+    'project created; worker result delivered to the original thread.',
+    'PM response delivered to the original thread.',
+  ]);
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const backup = JSON.parse(await cli(['backup', 'now', '--json']));
   assert.equal(backup.queued, true); assert.equal(backup.uploaded, false);
   const queued = readJson(join(belloxHome, 'backup/queue', `${backup.snapshotId}.json`));
   assert.equal(queued.account, owner);
   const snapshot = JSON.parse(gunzipSync(Buffer.from(queued.archive, 'base64')).toString('utf8'));
-  const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === l1Relative);
+  const memoryIndex = snapshot.manifest.files.findIndex(file => file.path === memoryRelative);
   assert.ok(memoryIndex >= 0);
   assert.equal(Buffer.from(snapshot.contents[memoryIndex], 'base64').toString('utf8'), memory);
   assert.ok(snapshot.manifest.files.every(file => !file.path.startsWith('native/') && !file.path.startsWith('.codex/')),
