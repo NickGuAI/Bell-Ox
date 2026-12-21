@@ -6,6 +6,8 @@ import { handleIndependentCommand, MAX_STDIN_BYTES, readStdin } from './command.
 import { setupIndependent, sendIndependent, type TurnRunner } from './sessions.js';
 import { readSession, sessionPath, withSessionLock } from './store.js';
 
+vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => ({ allowed: true })) }));
+
 let root: string;
 let home: string;
 let path: string;
@@ -48,7 +50,7 @@ describe('independent CLI', () => {
     const send = invoke(['pm', 'send', '--independent', '--project', 'project-a', '--json'], 'Keep this\nmessage exactly.');
     expect(await send.done).toBe(0);
     expect(send.readStdin).toHaveBeenCalledOnce();
-    expect(turn.mock.calls[2][0]).toEqual({ cwd: path, threadId: result.pm.session.threadId, prompt: 'Keep this\nmessage exactly.' });
+    expect(turn.mock.calls[2][0]).toMatchObject({ cwd: path, threadId: result.pm.session.threadId, prompt: 'Keep this\nmessage exactly.', context: expect.any(String) });
     expect(JSON.parse(send.lines[0])).toMatchObject({ type: 'independent-pm-turn', threadId: result.pm.session.threadId, text: 'Ready' });
     expect((await stat(join(home, 'native'))).mode & 0o777).toBe(0o700);
     expect((await stat(sessionPath(home, 'project-a'))).mode & 0o777).toBe(0o600);
@@ -104,7 +106,7 @@ describe('independent CLI', () => {
     const call = invoke(['pm', 'send', '--project', 'a', '--json'], 'Continue');
     expect(await call.done).toBe(0);
     expect(JSON.parse(call.lines[0])).toMatchObject({ threadId: saved!.threadId, text: 'Ready' });
-    expect(turn).toHaveBeenLastCalledWith({ cwd: path, threadId: saved!.threadId, prompt: 'Continue' });
+    expect(turn).toHaveBeenLastCalledWith({ cwd: path, threadId: saved!.threadId, prompt: 'Continue', context: expect.any(String) });
   });
 
   it('forwards the setup engine and preserves it when the next setup omits a choice', async () => {
