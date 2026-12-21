@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setupIndependent, sendOldBlue } from './sessions.js';
 import { ensureNativeRoleMemory } from './roleMemory.js';
 
+// Keep the real admission policy independent of host load in this unit fixture.
+vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn(async () => ({
+  status: 'ok', sampledAt: '2026-01-01T00:00:00Z', cpu: { busyPercent: 10, sampleWindowMs: 250 },
+  memory: { usedBytes: 20, totalBytes: 100 },
+})) }));
+
 let home: string;
 beforeEach(async () => { home = await mkdtemp(join(tmpdir(), 'bellox-onboarding-')); });
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });

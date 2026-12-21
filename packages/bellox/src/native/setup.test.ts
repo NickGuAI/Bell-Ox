@@ -10,6 +10,12 @@ import { handleNativeSetup } from './command.js';
 import { NativeError, readSession, withSessionLock } from './store.js';
 import { withDeliveryStore } from './deliveryStore.js';
 
+// Keep the real admission policy independent of host load in this unit fixture.
+vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn(async () => ({
+  status: 'ok', sampledAt: '2026-01-01T00:00:00Z', cpu: { busyPercent: 10, sampleWindowMs: 250 },
+  memory: { usedBytes: 20, totalBytes: 100 },
+})) }));
+
 const ACCOUNT = 'owner@example.com';
 const FOLDER = { id: 'folder-1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', trashed: false };
 const HUB = { id: 'hub-1', title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', trashed: false };
