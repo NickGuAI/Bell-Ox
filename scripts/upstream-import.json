@@ -1812,8 +1812,16 @@
         "reason": "Offline tests of the native commands' help text."
       },
       {
+        "path": "packages/bellox/src/native/hubRecovery.test.ts",
+        "reason": "Offline tests of Hub route recovery: only the original Hub context with a matching local PM restores a tab, and earlier answered posts are recognized without replay."
+      },
+      {
         "path": "packages/bellox/src/native/hubRecovery.ts",
         "reason": "Native default path: on a fresh home, restores Hub project routes only from a matching local receipt and saved PM, treats earlier marked replies as no-replay receipts, and reports a missing route instead of creating a duplicate."
+      },
+      {
+        "path": "packages/bellox/src/native/hubRecoveryIntake.test.ts",
+        "reason": "Offline tests of reused-Hub intake: a fresh Hub still answers its first comment, old replies are recorded without a provider turn, and lost or unbound routes are held without a duplicate PM."
       },
       {
         "path": "packages/bellox/src/native/launcher.test.ts",
@@ -1829,11 +1837,7 @@
       },
       {
         "path": "packages/bellox/src/native/lockProcess.test.ts",
-        "reason": "Offline tests of the native lock's owner-process identity and guard."
-      },
-      {
-        "path": "packages/bellox/src/native/lockProcess.ts",
-        "reason": "Native default path: owner-process identity and the exclusive guard behind native locks."
+        "reason": "Offline tests that exactly one concurrent reclaimer replaces a dead native lock owner and leaves the new lock intact."
       },
       {
         "path": "packages/bellox/src/native/memoryBackup.test.ts",
