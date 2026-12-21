@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,8 @@ import test from 'node:test';
 
 const script = fileURLToPath(new URL('e2e-codex.mjs', import.meta.url));
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'bellox-native-provider-'));
+  // Match child process.cwd() even when macOS tmpdir uses the /var alias.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-native-provider-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = join(root, 'work'); mkdirSync(cwd);
   const env = { HOME: root, BELLOX_E2E_NATIVE: '1', BELLOX_E2E_PROVIDER: root };
