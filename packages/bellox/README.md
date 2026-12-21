@@ -77,7 +77,7 @@ comment on a Project tab → its PM  → an answer, or one read-only worker → 
 - Native locks recover only when BellOx can prove the previous owner is gone. Never delete a live or uncertain lock or clear pending records to force a retry. Linux uses an abstract UNIX socket guard; macOS uses a fixed local TCP guard.
 - `bellox hub watch --once` runs one pass now. `bellox hub watch` installs the schedule if it is missing.
 - To stop the schedule, delete its block, from `# bellox-native-watch:` to the matching `:end` line, with `crontab -e`.
-- The memory jobs have their own block, from `# bellox-native-memory:` to its `:end` line; delete it the same way to stop them. [MEMORY.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/MEMORY.md#the-schedule) gives the times and logs.
+- The memory jobs have their own block, from `# bellox-native-memory:` to its `:end` line; delete it the same way to stop them, and setup leaves them off after that. They read only OldBlue's and each PM's own saved sessions. [MEMORY.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/MEMORY.md#the-schedule) gives the times, logs and how to turn them on again.
 
 [HUB-WATCH.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/HUB-WATCH.md)
 covers routing, the state files and recovery.

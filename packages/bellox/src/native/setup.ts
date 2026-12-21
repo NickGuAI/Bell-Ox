@@ -19,7 +19,7 @@ export interface NativeSetupResult {
   pm: null;
   cowork?: { path: string; consentRequired: true };
   watch?: { scheduled: true } | { scheduled: false; code: string; error: string };
-  memory?: { scheduled: true } | { scheduled: false; code: string; error: string };
+  memory?: { scheduled: true } | { scheduled: false; off: true } | { scheduled: false; code: string; error: string };
 }
 
 export interface NativeSetupDependencies {
@@ -28,8 +28,9 @@ export interface NativeSetupDependencies {
   run?: TurnRunner;
   authorize?: (input: GoogleAuthorizationInput) => Promise<GoogleResult<Profile>>;
   ensureWatch?: (home: string) => Promise<void>;
-  /** Installs the daily observe and weekly reflect jobs; never runs them. */
-  ensureMemory?: (home: string) => Promise<void>;
+  /** Installs the daily observe and weekly reflect jobs, unless the user
+   * removed them before ('off'); never runs them. */
+  ensureMemory?: (home: string) => Promise<void | 'on' | 'off'>;
   prepareCoworkPlugin?: (home: string) => Promise<{ path: string } | undefined>;
   /** A finite completion hook for the scheduling owner; never the polling loop. */
   afterSetup?: (result: NativeSetupResult) => Promise<void>;
@@ -96,7 +97,7 @@ export async function setupNative(input: { home: string; account?: string; crede
   const ensureWatch = dependencies.ensureWatch ?? (injected === undefined
     ? async (home: string) => (await import('./watch.js')).ensureNativeWatch(home) : undefined);
   const ensureMemory = dependencies.ensureMemory ?? (injected === undefined
-    ? async (home: string) => { await (await import('./memorySchedule.js')).scheduleNativeMemory(home); } : undefined);
+    ? async (home: string) => (await import('./memorySchedule.js')).ensureNativeMemorySchedule(home) : undefined);
   const prepareCowork = dependencies.prepareCoworkPlugin ?? (injected === undefined
     ? async (home: string) => (await import('./coworkPlugin.js')).prepareCoworkPlugin(home) : undefined);
   const installedProvider = dependencies.installedProvider ?? (injected === undefined ? installedNativeProvider : undefined);
@@ -233,8 +234,7 @@ export async function setupNative(input: { home: string; account?: string; crede
     }
     if (ensureMemory) {
       try {
-        await ensureMemory(input.home);
-        result.memory = { scheduled: true };
+        result.memory = await ensureMemory(input.home) === 'off' ? { scheduled: false, off: true } : { scheduled: true };
       } catch (cause) {
         // The same contract as the Hub check: report, keep the setup result.
         const code = cause instanceof NativeError ? cause.code : 'scheduler-failed';

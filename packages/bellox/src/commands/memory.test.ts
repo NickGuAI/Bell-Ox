@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,8 @@ import { ensureRoleFolder } from '@/memory/roles';
 import { writeSession } from '@/native/store';
 import { handleMemoryCommand, MEMORY_USAGE } from './memory';
 
-const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN'] as const;
+const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
+const THREAD = '00000000-0000-0000-0000-000000000001';
 const saved = Object.fromEntries(SETTINGS.map((key) => [key, process.env[key]]));
 const packageFolder = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -54,10 +55,24 @@ process.exit(${exitCode});
   return () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 }
 
+/** A saved OldBlue and one transcript of its own session, in stand-in engine stores. */
+async function bindOldBlue(provider: 'codex' | 'claude'): Promise<void> {
+  const at = '2026-12-01T00:00:00.000Z';
+  await writeSession(home, { schemaVersion: 1, provider, role: 'oldblue', projectId: null, path: home, threadId: THREAD, createdAt: at, updatedAt: at });
+  const stores = await folder();
+  process.env.CODEX_HOME = path.join(stores, 'codex');
+  process.env.CLAUDE_CONFIG_DIR = path.join(stores, 'claude');
+  const transcript = provider === 'claude'
+    ? path.join(stores, 'claude', 'projects', 'workspace', `${THREAD}.jsonl`)
+    : path.join(stores, 'codex', 'sessions', '2026', '12', '18', `rollout-2026-12-18T00-00-00-${THREAD}.jsonl`);
+  mkdirSync(path.dirname(transcript), { recursive: true });
+  writeFileSync(transcript, '{"timestamp":"2026-12-18T12:00:00Z"}\n');
+}
+
 beforeEach(async () => {
   home = await folder();
   process.env.BELLOX_HOME_DIR = home;
-  for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN'] as const) delete process.env[key];
+  for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const) delete process.env[key];
   output = [];
   vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
 });
@@ -129,16 +144,21 @@ describe('bellox memory', () => {
   });
 
   describe.skipIf(process.platform === 'win32')('observe and reflect', () => {
-    it('observe runs the shipped observer on the BellOx home and returns its exit code', async () => {
+    it('observe runs the shipped observer on a private copy of each bound role, and starts nothing without one', async () => {
       const runs = await fakeTools(3);
-      await expect(handleMemoryCommand(['observe', '--since', '2026-12-01', '--until', '2026-12-07'])).resolves.toBe(3);
-      expect(runs()).toEqual([{
-        args: ['-B', memoryScripts(packageFolder).observer, '--since', '2026-12-01', '--until', '2026-12-07'],
-        env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: null },
-      }]);
+      await expect(handleMemoryCommand(['observe', '--since', '2026-12-01', '--until', '2026-12-07'])).resolves.toBe(0);
+      expect(runs()).toEqual([]);
+      await bindOldBlue('codex');
+      await expect(handleMemoryCommand(['observe', '--since', '2026-12-01', '--until', '2026-12-07'])).resolves.toBe(1);
+      const [run] = runs();
+      expect(run!.args).toEqual(['-B', memoryScripts(packageFolder).observer, '--since', '2026-12-01', '--until', '2026-12-07']);
+      // Not the BellOx home: a private copy holding this role alone, removed afterwards.
+      expect(run!.env.HAPPYHERD_HOME_DIR).not.toBe(home);
+      expect(existsSync(run!.env.HAPPYHERD_HOME_DIR!)).toBe(false);
     });
 
     it('observe --days runs the observer over the last complete days, as the daily schedule does', async () => {
+      await bindOldBlue('codex');
       const runs = await fakeTools(0);
       await expect(handleMemoryCommand(['observe', '--days', '3'])).resolves.toBe(0);
       const [run] = runs();
@@ -149,8 +169,7 @@ describe('bellox memory', () => {
     });
 
     it.each(['claude', 'codex'] as const)('both jobs run on the engine OldBlue was set up with: %s', async (provider) => {
-      const at = '2026-12-01T00:00:00.000Z';
-      await writeSession(home, { schemaVersion: 1, provider, role: 'oldblue', projectId: null, path: home, threadId: '00000000-0000-0000-0000-000000000001', createdAt: at, updatedAt: at });
+      await bindOldBlue(provider);
       const runs = await fakeTools(0, [provider]);
       await expect(handleMemoryCommand(['observe', '2026-12-18'])).resolves.toBe(0);
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);

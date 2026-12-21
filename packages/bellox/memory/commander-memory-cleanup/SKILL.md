@@ -228,13 +228,15 @@ With `--harness claude`, each child is `claude --print` started in its staged
 workspace, with the same minimal environment (Claude Code's configuration
 location instead of Codex's), no saved session, no user, project or local
 settings, hooks, slash commands or MCP servers, maximum effort and an explicit
-model (`opus` by default). Its file tools refuse writes outside the
-workspace; the shell runs in Claude Code's sandbox with no network and no
+model (`opus` by default). It works in its run's folder (the staged
+workspace, a copy of this skill text, the control files and, for the audit,
+the evidence) and cannot read or write outside it; its file edits go only to
+the workspace. The shell runs in Claude Code's sandbox with no network and no
 unsandboxed retry, and Claude Code refuses to start when that sandbox is
 unavailable. Claude Code's own temporary files, its scratchpad among them, go
-to a private folder beside the workspace that is deleted with the run, and
-staging uses the resolved temporary folder so that edit rules match the
-paths as written. Its single JSON result is drained under the same byte cap;
+to a private folder in the run's folder, deleted with the run, and staging
+uses the resolved temporary folder so that edit rules match the paths as
+written. Its single JSON result is drained under the same byte cap;
 only the structured report is kept, and nothing is printed. Sandbox helpers
 that are already exiting get two seconds to leave the process group before a
 remaining member counts as a leak.

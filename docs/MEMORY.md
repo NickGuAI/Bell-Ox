@@ -10,7 +10,7 @@ OldBlue and each Project's project manager keep a memory between sessions. It is
 
 ```mermaid
 flowchart LR
-    T["Agent sessions on this machine<br/>(Claude and Codex transcripts)"] -->|"every day<br/>bellox memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
+    T["Each role's own saved session<br/>(its Claude Code or Codex transcripts)"] -->|"every day<br/>bellox memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
     L1 -->|"every week<br/>bellox memory reflect"| L2["L2 working memory<br/>1-working-memory.md"]
     L1 -->|"every week<br/>bellox memory reflect"| L3["L3 long-term memory<br/>2-long-term-memory.md"]
     L2 -->|"session start<br/>up to 64 KiB"| S["Next session of the same role"]
@@ -80,7 +80,7 @@ In HappyHerd a side chat kept its parent's Commander and so loaded that Commande
 | When | What runs | Reads | Writes | Limits |
 | --- | --- | --- | --- | --- |
 | A session of OldBlue or a project manager starts or resumes | BellOx's native session runner (`src/native/roleMemory.ts`) | Its L2 and L3 | Nothing. The memory goes into that turn's input as background notes, never as instructions. | 64 KiB per memory file. L1 is not loaded. |
-| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py`: one agent on [OldBlue's engine](#the-engine) | The Claude and Codex transcripts of the last three complete days on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. |
+| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py` once for each role with a saved session: one agent on [OldBlue's engine](#the-engine), in a private copy | That role's own saved session: its transcripts, found by file name, from the last three complete days; that role's L1. No other session is opened | New lines at the end of that role's L1, after BellOx checks them | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. A role without a saved session is not observed. |
 | Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect` runs `memory-reflector.py weekly`: one agent per role, then one audit agent, on [OldBlue's engine](#the-engine) | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
 | When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
 
@@ -105,7 +105,7 @@ HOME="<your home folder>"
 - An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `bellox setup` again.
 - Linux and macOS only. On Windows this step stops with `scheduler-platform`, and the jobs refuse to run there.
 - `bellox setup --independent` installs no schedule.
-- **To stop the memory jobs,** delete the block, from its first line to its `:end` line, with `crontab -e`. The Hub check keeps running. Running `bellox setup` again installs the block again.
+- **To stop the memory jobs,** delete the block, from its first line to its `:end` line, with `crontab -e`. The Hub check keeps running. Setup keeps your choice: `native/memory-schedule.json` in the BellOx home records whether it installed the block, so when the block is gone, later setups record "off" and leave it out. To turn the jobs on again, delete that file and run `bellox setup`.
 
 ## What the memory jobs need
 
@@ -130,8 +130,9 @@ the scheduled jobs do not see it
 | | Codex | Claude Code |
 | --- | --- | --- |
 | Agent command | `codex exec --ephemeral`, as HappyHerd ships it | `claude --print --no-session-persistence --output-format json` |
-| Where it works | the observer: your home folder; a reflector agent: its staged copy | the observer: the roles' folder, `commanders/` in the BellOx home; a reflector agent: its staged copy, under the resolved temporary folder |
-| What it may write | Codex's `workspace-write` sandbox: the working folder | file tools refuse writes outside the working folder; the shell runs in Claude Code's sandbox; Claude Code's own temporary files, its scratchpad among them, go to a private folder that is deleted after the run |
+| Where it works | the observer: the private copy of one role; a reflector agent: `-C` its staged copy | the observer: the private copy of one role; a reflector agent: its run's folder (staged copy, control files, audit evidence), under the resolved temporary folder |
+| What it may read | anything its user can (Codex's sandbox does not limit reading); it is given only the copies | only its working folder: file tools and the sandboxed shell refuse reads outside it, apart from Claude Code's own files |
+| What it may write | Codex's `workspace-write` sandbox: the working folder, not `/tmp` | file tools refuse writes outside the working folder, and edits go only to the staged copy; the shell runs in Claude Code's sandbox; Claude Code's own temporary files, its scratchpad among them, go to a private folder deleted with the run |
 | Network for the shell | off | off: the sandbox allows no host, and no command may leave it |
 | Settings, hooks, tool servers | user configuration and rules ignored (reflector) | user, project and local settings, hooks, slash commands and MCP servers off |
 | Environment (reflector) | a short allowlist with Codex's sign-in location | the same allowlist with Claude Code's configuration location; the observer's agent gets it too |
@@ -145,10 +146,24 @@ Known behaviour kept as it is: the observer counts days in New York time (`Ameri
 
 ### The observer
 
-- It adds lines only. It never edits, merges, reorders or deletes a line.
-- It finds the roles from the role files, and decides who owns a transcript from the role named in the session's context or from a working folder inside exactly one role's workspace. It skips sessions with an unclear owner and reports them.
-- Each session and day gets one `source` and `ref` pair. If L1 already holds the pair, that session and day are skipped, so a rerun changes nothing.
-- It leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript.
+```text
+native/oldblue.json, native/pm-*.json ──► each role's saved session (engine, session ID)
+   │  no saved session ──► role not observed
+   ▼
+find that session's transcripts by file name     Claude Code: projects/<folder>/<session ID>.jsonl
+   (nothing is opened yet; other sessions never)  Codex: sessions/YYYY/MM/DD/rollout-…-<thread ID>.jsonl
+   ▼
+private copy: those transcripts + the role's file + its L1 ──► observer agent works there
+   ▼
+BellOx checks: L1 only grew; each new line is one observation of that session
+   ├─ yes, and live L1 unchanged meanwhile ──► append the new lines to the role's L1
+   └─ otherwise ──► L1 unchanged, run reported as failed
+```
+
+- One run per role, one role at a time. A role is OldBlue or a native project manager with a saved session; anything else is not observed. Files of that session last changed before the window are left out.
+- Only that session's transcripts are copied, so the agent's scan covers nothing else. Claude Code's agent cannot read or write outside the copy. Codex's agent writes only there (no `/tmp`, no user configuration or rules), but Codex's sandbox does not limit reading: it is given only the copy, and could still read a file it names.
+- New lines must be exactly one observation each, with the fields below, `source` `session-observer:<engine>:<date>` and `refs` naming that session. A pair already in L1 is dropped, so a rerun adds nothing.
+- The agent adds lines only. It never edits, merges, reorders or deletes a line, and leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript.
 
 ### The reflector
 
