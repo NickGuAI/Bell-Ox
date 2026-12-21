@@ -50,7 +50,7 @@ export async function handleOldBlueCommand(args: readonly string[], io: OldBlueC
     return receipt.status === 'waiting-for-provider' || !receipt.sessionId ? 1 : 0;
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'OldBlue could not be ensured.';
-    const message = NO_DAEMON.test(reason) ? `${reason}. Start the BellOx daemon with bellox daemon start, then run this again.` : reason;
+    const message = NO_DAEMON.test(reason) ? `${reason}. bellox oldblue ensure uses the explicit HappyHerd runtime integration. For native OldBlue, run bellox setup; inspect saved state with bellox oldblue status --json.` : reason;
     if (json) print(JSON.stringify({ error: message, code: 'failed' }));
     else printError(`Error: ${message}`);
     return 1;
