@@ -10,6 +10,9 @@ export const WORKER_HELP = `BellOx worker controller
   bellox worker start --via codex --project ID --task ID [--json] < brief.txt
   bellox worker result --via codex --project ID --task ID [--json]
   bellox worker accept --via codex --project ID --task ID [--json]
+  bellox worker start --via claude --project ID --task ID [--json] < brief.txt
+  bellox worker result --via claude --project ID --task ID [--json]
+  bellox worker accept --via claude --project ID --task ID [--json]
 
   bellox worker start --via ssh --target ID --project ID --task ID [--json] < brief.txt
   bellox worker result --via ssh --target ID --project ID --task ID [--json]
@@ -40,9 +43,10 @@ switch routes. Use a new ID for new work. Start reads up to 64 KiB from stdin.
 --via happyherd requires --provider on start to select its engine. Even with
 --provider codex, this uses HappyHerd; it is not the direct Codex route.
 --via codex runs a new one-shot, read-only Codex worker and never takes --provider.
+--via claude runs a new one-shot, read-only Claude Code worker and never takes --provider.
 The controller saves its final answer after exit (ready), delivers it to the PM
 (delivered), then records explicit acceptance (accepted). No resume or rework.
-The direct route's sessionId is the new Codex thread ID. Retries return current state.
+The direct route's sessionId is the new native session ID. Retries return current state.
 Result sends the task's private result back to the same independent PM and
 prints the PM's answer. If busy, retry result with the same IDs.
 Accept is explicit approval after delivery; HappyHerd archives only the owned worker.
@@ -118,8 +122,8 @@ export async function handleWorkerCommand(args: readonly string[], io: WorkerIO 
       print(json ? JSON.stringify({ help: WORKER_HELP }) : WORKER_HELP);
       return 0;
     }
-    if (!action || (values.via !== 'happyherd' && values.via !== 'codex' && values.via !== 'ssh') || !values.project || !values.task) {
-      throw new NativeError('usage', 'Select start, result or accept with --via happyherd|codex|ssh --project ID --task ID.');
+    if (!action || (values.via !== 'happyherd' && values.via !== 'codex' && values.via !== 'claude' && values.via !== 'ssh') || !values.project || !values.task) {
+      throw new NativeError('usage', 'Select start, result or accept with --via happyherd|codex|claude|ssh --project ID --task ID.');
     }
     if (values.via === 'ssh') {
       if (!values.target || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(values.target)) throw new NativeError('usage', 'SSH requires --target ID from private native/remote.json.');
@@ -129,7 +133,7 @@ export async function handleWorkerCommand(args: readonly string[], io: WorkerIO 
       throw new NativeError('usage', 'Task ID must be 1–128 letters, digits, dots, dashes or underscores, starting with a letter or digit.');
     }
     if (values.via !== 'happyherd' && values.provider !== undefined) {
-      throw new NativeError('usage', values.via === 'ssh' ? 'SSH uses the provider pinned in its explicit agent selection; do not pass --provider.' : 'Direct Codex workers do not take --provider. Use --via codex alone.');
+      throw new NativeError('usage', values.via === 'ssh' ? 'SSH uses the provider pinned in its explicit agent selection; do not pass --provider.' : `Direct ${values.via === 'claude' ? 'Claude Code' : 'Codex'} workers do not take --provider. Use --via ${values.via} alone.`);
     }
     if (action === 'start' && values.via === 'happyherd') {
       if (!values.provider || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(values.provider)) {
@@ -143,20 +147,24 @@ export async function handleWorkerCommand(args: readonly string[], io: WorkerIO 
       const brief = await (io.readStdin ?? readWorkerBrief)();
       if (Buffer.byteLength(brief, 'utf8') > MAX_BRIEF_BYTES) throw new NativeError('usage', 'The stdin brief exceeds the 64 KiB limit.');
       if (!brief.trim() || brief.includes('\0')) throw new NativeError('usage', 'Provide a non-empty text brief through stdin, without NUL bytes.');
-      const { startHappyHerdWorker, startCodexWorker, startRemoteWorker } = await import('./happyherdWorker.js');
+      const { startHappyHerdWorker, startCodexWorker, startClaudeWorker, startRemoteWorker } = await import('./happyherdWorker.js');
       const result = values.via === 'ssh'
         ? await startRemoteWorker({ home, projectId: values.project, taskId: values.task, brief, target: values.target! })
         : values.via === 'codex'
         ? await startCodexWorker({ home, projectId: values.project, taskId: values.task, brief })
+        : values.via === 'claude'
+        ? await startClaudeWorker({ home, projectId: values.project, taskId: values.task, brief })
         : await startHappyHerdWorker({ home, projectId: values.project, taskId: values.task, provider: values.provider!, brief });
       print(json ? JSON.stringify({ schemaVersion: 1, type: 'worker-start', via: values.via, ...result })
         : `Worker ${result.taskId} for project ${result.projectId}: ${result.sessionId} (${result.status}${result.reused ? ', reused' : ''})`);
     } else {
-      const { finishHappyHerdWorker, finishCodexWorker, finishRemoteWorker } = await import('./happyherdWorker.js');
+      const { finishHappyHerdWorker, finishCodexWorker, finishClaudeWorker, finishRemoteWorker } = await import('./happyherdWorker.js');
       const result = values.via === 'ssh'
         ? await finishRemoteWorker({ home, projectId: values.project, taskId: values.task, action, target: values.target! })
         : values.via === 'codex'
         ? await finishCodexWorker({ home, projectId: values.project, taskId: values.task, action })
+        : values.via === 'claude'
+        ? await finishClaudeWorker({ home, projectId: values.project, taskId: values.task, action })
         : await finishHappyHerdWorker({ home, projectId: values.project, taskId: values.task, action });
       const summary = `Worker ${result.taskId} for project ${result.projectId}: ${result.sessionId} (${result.status})`;
       print(json ? JSON.stringify({ schemaVersion: 1, type: `worker-${action}`, via: values.via, ...result })

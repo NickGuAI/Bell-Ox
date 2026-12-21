@@ -5,6 +5,7 @@ import { NativeError } from './store.js';
 const worker = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 const remote = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 const codex = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
+const claude = vi.hoisted(() => ({ start: vi.fn(), finish: vi.fn() }));
 vi.mock('./happyherdWorker.js', () => ({
   startRemoteWorker: remote.start,
   finishRemoteWorker: remote.finish,
@@ -12,6 +13,8 @@ vi.mock('./happyherdWorker.js', () => ({
   finishHappyHerdWorker: worker.finish,
   startCodexWorker: codex.start,
   finishCodexWorker: codex.finish,
+  startClaudeWorker: claude.start,
+  finishClaudeWorker: claude.finish,
 }));
 
 const identity = { projectId: 'project-a', taskId: 'task-001', sessionId: 'worker-session' };
@@ -40,6 +43,10 @@ beforeEach(() => {
   codex.finish.mockImplementation(async input => ({ ...codexIdentity,
     status: input.action === 'result' ? 'delivered' : 'accepted',
     ...(input.action === 'result' ? { text: 'PM reviewed the Codex result.' } : {}),
+  }));
+  claude.start.mockResolvedValue({ ...identity, status: 'ready', reused: false });
+  claude.finish.mockImplementation(async input => ({ ...identity,
+    status: input.action === 'result' ? 'delivered' : 'accepted', text: 'PM reviewed the Claude result.',
   }));
 });
 
@@ -148,6 +155,7 @@ describe('worker controller CLI contract (mocked worker)', () => {
       expect(codex.start).not.toHaveBeenCalled();
       expect(codex.finish).not.toHaveBeenCalled();
       expect(JSON.parse(call.stdout[0]).help).toContain('--via codex');
+      expect(JSON.parse(call.stdout[0]).help).toContain('--via claude');
       expect(JSON.parse(call.stdout[0]).help).toContain('one-shot, read-only');
     },
   );
@@ -366,6 +374,45 @@ describe('direct Codex CLI contract (mocked worker)', () => {
   });
 });
 
+
+describe('explicit Claude worker selection', () => {
+  const selection = ['--via=claude', '--project=project-a', '--task=task-001'];
+  it('routes the exact stdin brief to Claude and returns its saved state on retry', async () => {
+    const brief = 'Task $(literal) `literal` 中文';
+    for (const reused of [false, true]) {
+      claude.start.mockResolvedValueOnce({ ...identity, status: 'ready', reused });
+      const call = invoke(['worker', 'start', ...selection, '--json'], brief);
+      expect(await call.done).toBe(0);
+      expect(call.readStdin).toHaveBeenCalledOnce();
+      expect(claude.start).toHaveBeenLastCalledWith({ home: '/test-only/bellox', projectId: 'project-a', taskId: 'task-001', brief });
+      expect(JSON.parse(call.stdout[0])).toEqual({ schemaVersion: 1, type: 'worker-start', via: 'claude', ...identity, status: 'ready', reused });
+    }
+    expect(worker.start).not.toHaveBeenCalled(); expect(codex.start).not.toHaveBeenCalled(); expect(remote.start).not.toHaveBeenCalled();
+    expect(claude.finish).not.toHaveBeenCalled();
+  });
+  it.each(['result', 'accept'])('routes %s explicitly without stdin', async action => {
+    const call = invoke(['worker', action, ...selection, '--json']);
+    expect(await call.done).toBe(0); expect(call.readStdin).not.toHaveBeenCalled();
+    expect(claude.finish).toHaveBeenCalledExactlyOnceWith({ home: '/test-only/bellox', projectId: 'project-a', taskId: 'task-001', action });
+    expect(JSON.parse(call.stdout[0])).toMatchObject({ via: 'claude', type: `worker-${action}`, status: action === 'result' ? 'delivered' : 'accepted' });
+    expect(worker.finish).not.toHaveBeenCalled(); expect(codex.finish).not.toHaveBeenCalled(); expect(remote.finish).not.toHaveBeenCalled();
+  });
+  it.each(['start', 'result', 'accept'])('rejects provider and target overrides before %s dispatch', async action => {
+    for (const extra of [['--provider=claude'], ['--provider=codex'], ['--target=chosen'], ['--via=codex']]) {
+      const call = invoke(['worker', action, ...selection, ...extra, '--json']);
+      expect(await call.done).toBe(2); expect(call.readStdin).not.toHaveBeenCalled();
+      expect(JSON.parse(call.stdout[0])).toMatchObject({ code: 'usage' });
+    }
+    expect(claude.start).not.toHaveBeenCalled(); expect(claude.finish).not.toHaveBeenCalled();
+  });
+  it('reports Claude failure without dispatching another provider', async () => {
+    claude.start.mockRejectedValueOnce(new NativeError('claude-unavailable', 'Claude Code is unavailable.'));
+    const call = invoke(['worker', 'start', ...selection, '--json']);
+    expect(await call.done).toBe(1);
+    expect(JSON.parse(call.stdout[0])).toEqual({ code: 'claude-unavailable', error: 'Claude Code is unavailable.' });
+    expect(worker.start).not.toHaveBeenCalled(); expect(codex.start).not.toHaveBeenCalled(); expect(remote.start).not.toHaveBeenCalled();
+  });
+});
 
 describe('explicit SSH worker selection', () => {
   it('routes the configured target without a host or executable from stdin', async () => {
