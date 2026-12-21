@@ -5,7 +5,9 @@ import { NativeError, type NativeSession } from './store.js';
 export interface DesktopRegistration {
   threadId: string;
   name: string;
-  history: 'listed' | 'not-listed';
+  history: 'listed' | 'not-listed' | 'unverified';
+  status?: 'registered' | 'unsupported' | 'unavailable';
+  reason?: string;
   // A history API response is not evidence of a rendered desktop session.
   desktopVerified: false;
 }
@@ -16,13 +18,13 @@ const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Name the existing thread through the provider API; never fork or edit its storage.
- * Uses the same ambient Codex profile as runCodexTurn. The caller must arrange
+ * Uses the same ambient Codex authentication home as nativeSessionRunner. The caller must arrange
  * for that profile to be the one used by the desktop app.
  * Protocol: https://developers.openai.com/codex/app-server/
  */
 export const registerCodexDesktop: DesktopRegistrar = async session => {
   const name = session.role === 'oldblue' ? 'OldBlue' : `PM: ${session.projectId}`;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(session.threadId)
+  if (!/^[a-zA-Z0-9_-]{1,256}$/.test(session.threadId)
     || !isAbsolute(session.path) || /[\r\n\0]/.test(session.path)
     || (session.role === 'pm' && !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(session.projectId ?? ''))) {
     throw new NativeError('desktop-invalid-session', 'Cannot name an invalid native session. Its record has been kept.');
@@ -93,7 +95,7 @@ export const registerCodexDesktop: DesktopRegistrar = async session => {
       if (!('id' in message) && typeof message.method === 'string' && message.method !== 'error') return;
       if (message.error || message.method === 'error') {
         // Do not echo provider diagnostics, thread previews, paths or account data.
-        fail('desktop-unavailable', `Codex desktop ${stage} failed. Check app-server support and the native profile; the saved session has been kept.`);
+        fail(record(message.error) && message.error.code === -32601 ? 'desktop-unsupported' : 'desktop-unavailable', `Codex desktop ${stage} failed. Check app-server support and the native profile; the saved session has been kept.`);
         return;
       }
       if (result || message.id !== id || !record(message.result) || 'method' in message) {

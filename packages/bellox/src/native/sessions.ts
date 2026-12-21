@@ -1,15 +1,13 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NativeError, readSession, validateProjectId, withSessionLock, workspace, writeSession, type NativeSession } from './store.js';
-import { registerCodexDesktop, type DesktopRegistrar } from './desktop.js';
+import { registerCodexDesktop, type DesktopRegistrar, type DesktopRegistration } from './desktop.js';
 import { COWORK_DESKTOP_SUPPORT } from './cowork.js';
+import { selectNativeProvider, type NativeProvider } from './claudeProvider.js';
+import { nativeSessionRunner } from './provider.js';
+import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 
 export type TurnRunner = (input: { cwd: string; prompt: string; threadId?: string }) => Promise<{ threadId: string; text: string }>;
-
-const nativeTurn: TurnRunner = async (input) => {
-  const { runCodexTurn } = await import('./codex.js');
-  return runCodexTurn(input);
-};
 
 function rolePrompt(projectId?: string): string {
   return projectId === undefined
@@ -18,20 +16,29 @@ function rolePrompt(projectId?: string): string {
 }
 
 function checkResult(result: { threadId: string; text: string }, expectedId?: string): void {
-  if (typeof result.threadId !== 'string' || !result.threadId.trim() || /[\r\n\0]/.test(result.threadId)
-    || typeof result.text !== 'string') throw new NativeError('invalid-response', 'Codex did not return a valid native thread.');
+  if (!result || typeof result.threadId !== 'string' || !result.threadId.trim() || /[\r\n\0]/.test(result.threadId)
+    || typeof result.text !== 'string') throw new NativeError('invalid-response', 'The provider did not return a valid native thread.');
   if (expectedId !== undefined && expectedId !== result.threadId) {
-    throw new NativeError('thread-mismatch', 'Codex returned a different thread. The saved PM has not been replaced.');
+    throw new NativeError('thread-mismatch', 'The provider returned a different thread. The saved session has not been replaced.');
   }
 }
 
-async function create(home: string, path: string, run: TurnRunner, projectId?: string, oldblueThreadId?: string): Promise<NativeSession> {
-  const result = await run({ cwd: path, prompt: rolePrompt(projectId) });
+function assertDistinct(pm: NativeSession, oldblue: NativeSession): void {
+  if (pm.threadId === oldblue.threadId && selectNativeProvider(undefined, pm) === selectNativeProvider(undefined, oldblue)) {
+    throw new NativeError('thread-mismatch', 'OldBlue and the PM must have distinct native threads within their provider.');
+  }
+}
+
+async function create(home: string, path: string, provider: NativeProvider, run?: TurnRunner,
+  projectId?: string, oldblue?: NativeSession): Promise<NativeSession> {
+  const role = { role: projectId === undefined ? 'oldblue' as const : 'pm' as const, projectId: projectId ?? null, path };
+  const memory = await loadNativeRoleMemory(home, role);
+  const result = await (run ?? nativeSessionRunner(provider))({ cwd: path, prompt: `${rolePrompt(projectId)}\n\n${memory.context}` });
   checkResult(result);
-  if (result.threadId === oldblueThreadId) throw new NativeError('thread-mismatch', 'OldBlue and the PM must have distinct native threads.');
   const at = new Date().toISOString();
-  const session: NativeSession = { schemaVersion: 1, role: projectId === undefined ? 'oldblue' : 'pm',
-    projectId: projectId ?? null, path, threadId: result.threadId, createdAt: at, updatedAt: at };
+  const session: NativeSession = { schemaVersion: 1, ...role, provider,
+    threadId: result.threadId, createdAt: at, updatedAt: at };
+  if (oldblue) assertDistinct(session, oldblue);
   try { await writeSession(home, session); }
   catch {
     throw new NativeError('record-write-failed', `Created native thread ${result.threadId}, but could not save its record. Recover this thread before retrying setup.`);
@@ -39,27 +46,47 @@ async function create(home: string, path: string, run: TurnRunner, projectId?: s
   return session;
 }
 
-async function ensureOldBlue(home: string, run: TurnRunner, desktop?: DesktopRegistrar) {
+/** Metadata is optional: a missing desktop cannot undo a saved CLI identity. */
+async function desktopStatus(session: NativeSession, desktop?: DesktopRegistrar): Promise<DesktopRegistration | undefined> {
+  const name = session.role === 'oldblue' ? 'OldBlue' : `PM: ${session.projectId}`;
+  if (selectNativeProvider(undefined, session) === 'claude') {
+    return { threadId: session.threadId, name, history: 'unverified', status: 'unsupported',
+      desktopVerified: false, reason: COWORK_DESKTOP_SUPPORT.reason };
+  }
+  if (!desktop) return undefined;
+  try { return await desktop(session); }
+  catch (error) {
+    return { threadId: session.threadId, name, history: 'unverified', desktopVerified: false,
+      status: error instanceof NativeError && error.code === 'desktop-unsupported' ? 'unsupported' : 'unavailable',
+      reason: 'Desktop registration did not finish. The saved native thread remains available to the CLI.' };
+  }
+}
+
+async function ensureOldBlue(home: string, provider?: NativeProvider, run?: TurnRunner, desktop?: DesktopRegistrar) {
   return withSessionLock(home, undefined, async () => {
     const saved = await readSession(home);
+    const selected = selectNativeProvider(provider, saved);
     if (saved) {
       if (await workspace(saved.path) !== saved.path) throw new NativeError('workspace-mismatch', 'The OldBlue workspace now resolves to a different directory.');
-      return { session: saved, created: false, desktop: await desktop?.(saved) };
+      await ensureNativeRoleMemory(home, saved);
+      return { session: saved, created: false, desktop: await desktopStatus(saved, desktop) };
     }
     const path = join(home, 'native', 'oldblue-workspace');
     await mkdir(path, { recursive: true, mode: 0o700 });
-    const session = await create(home, await workspace(path), run);
-    return { session, created: true, desktop: await desktop?.(session) };
+    const session = await create(home, await workspace(path), selected, run);
+    return { session, created: true, desktop: await desktopStatus(session, desktop) };
   });
 }
 
-export async function setupIndependent(input: { home: string; projectId?: string; path?: string }, run: TurnRunner = nativeTurn,
-  // Preserve custom runner callers: they must supply their own metadata adapter,
-  // never accidentally connect a synthetic thread to a real provider profile.
-  desktop: DesktopRegistrar | undefined = run === nativeTurn ? registerCodexDesktop : undefined) {
+/** With --project, provider selects only that PM. Otherwise it selects OldBlue.
+ * A new PM inherits OldBlue; an existing PM always keeps its saved engine.
+ */
+export async function setupIndependent(input: { home: string; projectId?: string; path?: string; provider?: NativeProvider }, run?: TurnRunner,
+  // An injected runner must never accidentally access a real provider profile.
+  desktop: DesktopRegistrar | undefined = run === undefined ? registerCodexDesktop : undefined) {
   if (input.projectId === undefined) {
     if (input.path !== undefined) throw new NativeError('usage', '--path requires --project.');
-    return { oldblue: await ensureOldBlue(input.home, run, desktop), pm: null, cowork: COWORK_DESKTOP_SUPPORT };
+    return { oldblue: await ensureOldBlue(input.home, input.provider, run, desktop), pm: null, cowork: COWORK_DESKTOP_SUPPORT };
   }
   validateProjectId(input.projectId);
   if (!input.path) throw new NativeError('usage', '--project requires --path ABSOLUTE_PATH.');
@@ -68,23 +95,42 @@ export async function setupIndependent(input: { home: string; projectId?: string
   return withSessionLock(input.home, projectId, async () => {
     const saved = await readSession(input.home, projectId);
     if (saved && saved.path !== path) throw new NativeError('workspace-mismatch', 'This project already has a PM in a different workspace. Use its saved workspace.');
-    const oldblue = await ensureOldBlue(input.home, run, desktop);
-    const pm = saved ?? await create(input.home, path, run, projectId, oldblue.session.threadId);
-    if (pm.threadId === oldblue.session.threadId) throw new NativeError('thread-mismatch', 'OldBlue and the PM must have distinct native threads.');
-    return { oldblue, pm: { session: pm, created: !saved, desktop: await desktop?.(pm) }, cowork: COWORK_DESKTOP_SUPPORT };
+    // Reject an invalid request or a provider change before touching OldBlue.
+    const requested = input.provider === undefined ? undefined : selectNativeProvider(input.provider, saved);
+    if (saved) selectNativeProvider(input.provider, saved);
+    const oldblue = await ensureOldBlue(input.home, undefined, run, desktop);
+    const provider = saved ? selectNativeProvider(input.provider, saved)
+      : requested ?? selectNativeProvider(undefined, oldblue.session);
+    const pm = saved ?? await create(input.home, path, provider, run, projectId, oldblue.session);
+    assertDistinct(pm, oldblue.session);
+    await ensureNativeRoleMemory(input.home, pm);
+    return { oldblue, pm: { session: pm, created: !saved, desktop: await desktopStatus(pm, desktop) }, cowork: COWORK_DESKTOP_SUPPORT };
   });
 }
 
-export async function sendIndependent(input: { home: string; projectId: string; prompt: string }, run: TurnRunner = nativeTurn) {
-  validateProjectId(input.projectId);
-  if (!input.prompt.trim()) throw new NativeError('usage', 'Read an empty message from stdin. Pipe a non-empty message to bellox pm send.');
-  return withSessionLock(input.home, input.projectId, async () => {
-    const pm = await readSession(input.home, input.projectId);
-    if (!pm) throw new NativeError('setup-required', 'No independent PM for this project. Run bellox setup --independent --project ID --path ABSOLUTE_PATH first.');
-    if (await workspace(pm.path) !== pm.path) throw new NativeError('workspace-mismatch', 'The saved PM workspace now resolves to a different directory.');
-    const result = await run({ cwd: pm.path, prompt: input.prompt, threadId: pm.threadId });
-    checkResult(result, pm.threadId);
-    await writeSession(input.home, { ...pm, updatedAt: new Date().toISOString() });
-    return { projectId: input.projectId, threadId: pm.threadId, text: result.text };
+async function send(home: string, prompt: string, projectId: string | undefined, run?: TurnRunner) {
+  if (!prompt.trim()) throw new NativeError('usage', 'Read an empty message from stdin. Pipe a non-empty message to BellOx.');
+  return withSessionLock(home, projectId, async () => {
+    const session = await readSession(home, projectId);
+    if (!session) throw new NativeError('setup-required', projectId === undefined
+      ? 'No native OldBlue session. Run bellox setup first.'
+      : 'No independent PM for this project. Run bellox setup --independent --project ID --path ABSOLUTE_PATH first.');
+    const provider = selectNativeProvider(undefined, session);
+    if (await workspace(session.path) !== session.path) throw new NativeError('workspace-mismatch', 'The saved workspace now resolves to a different directory.');
+    const memory = await loadNativeRoleMemory(home, session);
+    const result = await (run ?? nativeSessionRunner(provider))({ cwd: session.path,
+      prompt: `${memory.context}\n\nCurrent user message:\n${prompt}`, threadId: session.threadId });
+    checkResult(result, session.threadId);
+    await writeSession(home, { ...session, updatedAt: new Date().toISOString() });
+    return { threadId: session.threadId, text: result.text };
   });
+}
+
+export async function sendIndependent(input: { home: string; projectId: string; prompt: string }, run?: TurnRunner) {
+  validateProjectId(input.projectId);
+  return { projectId: input.projectId, ...await send(input.home, input.prompt, input.projectId, run) };
+}
+
+export async function sendOldBlue(input: { home: string; prompt: string }, run?: TurnRunner): Promise<{ threadId: string; text: string }> {
+  return send(input.home, input.prompt, undefined, run);
 }
