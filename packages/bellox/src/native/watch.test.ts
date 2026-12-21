@@ -1,8 +1,50 @@
 import { describe, expect, it, vi } from 'vitest';
 import { scheduleNativeWatch, type CronCommand } from './watchSchedule.js';
 import { handleNativeWatch } from './watch.js';
+import { deliverNativeComments } from './delivery.js';
+import { flushNativeMemoryBackup } from './memoryBackup.js';
+
+vi.mock('./delivery.js', () => ({ deliverNativeComments: vi.fn() }));
+vi.mock('./memoryBackup.js', () => ({ flushNativeMemoryBackup: vi.fn() }));
 
 describe('native Docs command and scheduler', () => {
+  it('drains queued memory on the production pass even without a new comment', async () => {
+    vi.mocked(deliverNativeComments).mockReset().mockResolvedValue({ processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] });
+    vi.mocked(flushNativeMemoryBackup).mockReset();
+    const print = vi.fn();
+    expect(await handleNativeWatch(['hub', 'watch', '--once'], { home: '/fixture/home', print })).toBe(0);
+    expect(deliverNativeComments).toHaveBeenCalledExactlyOnceWith('/fixture/home');
+    expect(flushNativeMemoryBackup).toHaveBeenCalledExactlyOnceWith('/fixture/home');
+  });
+
+  it('still drains the queue when Docs fails, and preserves the original failure', async () => {
+    vi.mocked(deliverNativeComments).mockReset().mockRejectedValue(new Error('Docs unavailable'));
+    vi.mocked(flushNativeMemoryBackup).mockReset().mockRejectedValue(new Error('upload unavailable'));
+    const print = vi.fn();
+    expect(await handleNativeWatch(['hub', 'watch', '--once', '--json'], { home: '/fixture/home', print })).toBe(1);
+    expect(flushNativeMemoryBackup).toHaveBeenCalledExactlyOnceWith('/fixture/home');
+    expect(JSON.parse(print.mock.calls[0][0])).toMatchObject({ code: 'watch-failed' });
+  });
+
+  it('keeps a completed delivery successful when a queued upload fails', async () => {
+    const once = vi.fn(async () => ({ processed: 1, posted: 1, ignored: 0, pending: 0, errors: [] }));
+    const flush = vi.fn<typeof flushNativeMemoryBackup>().mockRejectedValue(new Error('upload unavailable'));
+    const print = vi.fn();
+    expect(await handleNativeWatch(['hub', 'watch', '--once'], { home: '/fixture/home', once, flush, print })).toBe(0);
+    expect(once).toHaveBeenCalledTimes(1);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(print.mock.calls[0][0])).toMatchObject({ posted: 1, memoryBackup: { state: 'failed' } });
+  });
+
+  it('keeps injected passes and help isolated from production backup uploads', async () => {
+    vi.mocked(flushNativeMemoryBackup).mockClear();
+    const once = vi.fn(async () => ({ processed: 0, posted: 0, ignored: 0, pending: 0, errors: [] }));
+    const print = vi.fn();
+    expect(await handleNativeWatch(['hub', 'watch', '--once'], { home: '/fixture/home', once, print })).toBe(0);
+    expect(await handleNativeWatch(['hub', 'watch', '--help'], { print })).toBe(0);
+    expect(flushNativeMemoryBackup).not.toHaveBeenCalled();
+  });
+
   it('routes --once without scheduling and returns failures to cron', async () => {
     const once = vi.fn(async () => ({ processed: 0, posted: 0, ignored: 0, pending: 1, errors: [{ requestId: 'example', code: 'not-accepted' }] }));
     const print = vi.fn(); const schedule = vi.fn();

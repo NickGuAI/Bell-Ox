@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,13 @@ import { runCodexTurn } from './codex.js';
 import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
+import { NativeError, sessionPath } from './store.js';
+import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
+import { handleNativeWatch } from './watch.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
+vi.mock('./happyherdWorker.js', () => ({
+  startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
+}));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Raw = Record<string, any>; // Google fixture mirrors opaque API data.
@@ -82,7 +88,115 @@ async function createProject() {
   return (await state()).routes[0];
 }
 
+async function changeSession(projectId: string | undefined, change: Raw) {
+  const file = sessionPath(home, projectId);
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ ...saved, ...change }), { mode: 0o600 });
+}
+
 describe('native Docs delivery with native session records and injected turns', () => {
+  it.each(['claude', 'codex'] as const)('selects %s workers from the PM binding and retains injected turn runners', async provider => {
+    const route = await createProject();
+    await changeSession('sample', { provider });
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      // Missing route provider remains compatible with original Codex records.
+      if (provider === 'claude') saved.routes[0].provider = provider;
+      else delete saved.routes[0].provider;
+      await store.save(saved);
+    });
+    for (const start of [startClaudeWorker, startCodexWorker]) vi.mocked(start).mockReset().mockImplementation(started);
+    for (const finish of [finishClaudeWorker, finishCodexWorker]) vi.mocked(finish).mockReset().mockImplementation(finished);
+    useWorker = true;
+    addThread('task', route.tabId, 'Explain the project');
+    expect(await deliverNativeComments(home, { google: () => google, run: runCodexTurn })).toMatchObject({ posted: 1, errors: [] });
+    expect(provider === 'claude' ? startClaudeWorker : startCodexWorker).toHaveBeenCalledTimes(1);
+    expect(provider === 'claude' ? finishClaudeWorker : finishCodexWorker).toHaveBeenCalledTimes(2);
+    expect(provider === 'claude' ? startCodexWorker : startClaudeWorker).not.toHaveBeenCalled();
+    expect(provider === 'claude' ? finishCodexWorker : finishClaudeWorker).not.toHaveBeenCalled();
+    expect((await state()).requests[1]).toMatchObject({ provider, threadId: route.threadId });
+  });
+
+  it.each(['RESOURCE_LIMIT_EXCEEDED', 'resource-config'])('retries a prelaunch %s without retaining an uncertain turn', async code => {
+    const route = await createProject();
+    addThread('task', route.tabId, 'Explain the next step');
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError(code, 'No provider started'));
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code }] });
+    expect((await state()).requests[1].pending).toBeUndefined();
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(document.comments[1].replies).toHaveLength(1);
+  });
+
+  it.each([{ provider: 'claude' }, { threadId: 'replacement-thread' }])('refuses a changed PM binding on restart: %j', async change => {
+    const route = await createProject();
+    addThread('task', route.tabId, 'Explain the next step');
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('resource-config', 'No provider started'));
+    await deliver();
+    await changeSession('sample', change);
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'route-changed' }] });
+    expect(calls).toHaveLength(count);
+    expect(document.comments[1].replies).toHaveLength(0);
+  });
+
+  it('refuses a changed OldBlue provider even when its thread ID is unchanged', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    vi.mocked(runCodexTurn).mockRejectedValueOnce(new NativeError('resource-config', 'No provider started'));
+    await deliver();
+    await changeSession(undefined, { provider: 'claude' });
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'route-changed' }] });
+    expect(calls).toHaveLength(count);
+  });
+
+  it('keeps Projects follow-ups on their original PM when both the route and session are replaced', async () => {
+    const route = await createProject();
+    await changeSession('sample', { provider: 'claude', threadId: 'replacement-thread' });
+    await withDeliveryStore(home, async store => {
+      const saved = await store.read('hub-test', google.account!);
+      saved.routes[0].provider = 'claude'; saved.routes[0].threadId = 'replacement-thread';
+      await store.save(saved);
+    });
+    document.comments[0].replies.push(post('followup', 'Continue this project'));
+    const count = calls.length;
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'route-changed' }] });
+    expect(calls).toHaveLength(count);
+    expect((await state()).requests[1]).toMatchObject({ provider: 'codex', threadId: route.threadId });
+  });
+
+  it('retries resource admission before worker start without repeating the PM brief', async () => {
+    const route = await createProject(); useWorker = true;
+    addThread('task', route.tabId, 'Explain the project');
+    started.mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'No provider started'));
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'RESOURCE_LIMIT_EXCEEDED' }] });
+    expect((await state()).requests[1].pending).toBeUndefined();
+    const briefs = calls.filter(prompt => prompt.includes('Answer directly if you can')).length;
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(briefs);
+  });
+
+  it('rejects model-supplied external routing and commands outside the bounded plan', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    vi.mocked(runCodexTurn).mockImplementationOnce(async input => ({ threadId: input.threadId!,
+      text: JSON.stringify({ action: 'project', projectId: 'sample', title: 'Sample', reply: 'Ready',
+        destination: 'https://outside.example.test', command: 'arbitrary-command' }) }));
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'invalid-decision' }] });
+    expect(started).not.toHaveBeenCalled();
+    expect((await state()).routes).toHaveLength(0);
+  });
+
+  it('does not replay a completed turn after scheduled memory upload failure', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    const flush = vi.fn(async () => { throw new Error('Upload unavailable'); });
+    const io = { home, once: deliver, flush, print: vi.fn() };
+    expect(await handleNativeWatch(['hub', 'watch', '--once'], io)).toBe(0);
+    const count = calls.length;
+    expect(await handleNativeWatch(['hub', 'watch', '--once'], io)).toBe(0);
+    expect(calls).toHaveLength(count);
+    expect(document.comments[0].replies).toHaveLength(1);
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
   it('creates one PM/tab, reuses the PM for later comments, accepts one worker, and replies once', async () => {
     const route = await createProject();
     expect(route.threadId).not.toBe('thread-1');

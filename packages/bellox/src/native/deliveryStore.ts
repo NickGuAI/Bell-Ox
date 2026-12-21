@@ -7,17 +7,19 @@ import { NativeError } from './store.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const text = z.string().min(1).max(65536);
+// Records written before provider selection existed always belonged to Codex.
+const provider = z.enum(['codex', 'claude']).optional();
 const plan = z.discriminatedUnion('action', [
   z.object({ action: z.literal('project'), projectId: id, title: z.string().trim().min(1).max(100), reply: text }).strict(),
   z.object({ action: z.literal('reply'), reply: text }).strict(),
 ]);
 export const projectPlan = plan;
-const route = z.object({ projectId: id, title: text, tabId: id.optional(), tabCreating: z.boolean().optional(), threadId: text, path: text }).strict();
+const route = z.object({ projectId: id, title: text, tabId: id.optional(), tabCreating: z.boolean().optional(), provider, threadId: text, path: text }).strict();
 const request = z.object({
   id: z.string().uuid(), commentId: text, postId: text, tabId: text, content: text,
   projectId: id.optional(), targetProjectId: id.optional(), projectsSource: z.boolean().optional(),
   anchorId: text.optional(), author: text.optional(), replyPostId: text.optional(),
-  threadId: text, pending: text.optional(), plan: plan.optional(),
+  provider, threadId: text, path: text.optional(), pending: text.optional(), plan: plan.optional(),
   decision: z.object({ action: z.literal('reply'), taskId: text, accepted: z.boolean(), reply: text }).strict().optional(),
   brief: text.optional(), projectReady: z.boolean().optional(), tabReady: z.boolean().optional(),
   workerStarted: z.boolean().optional(), review: text.optional(), accepted: z.boolean().optional(),

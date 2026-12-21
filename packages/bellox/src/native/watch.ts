@@ -6,12 +6,14 @@ import { readSession, NativeError } from './store.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
 import { scheduleNativeWatch } from './watchSchedule.js';
+import { flushNativeMemoryBackup } from './memoryBackup.js';
 
 export const NATIVE_WATCH_HELP = `bellox hub watch [--once] [--json]
 
 Without --once, install one system cron job that checks the saved Google Hub
 once per minute on Linux/macOS. Cron must be enabled; no BellOx server or
-persistent agent process is required. --once processes comments now.
+persistent agent process is required. --once processes comments now and retries
+already queued memory backups, including passes with no new comments.
 
 Only authors allowed by the Hub's README can trigger work; agent posts are ignored.
 Projects comments reach native OldBlue, which creates a project tab and PM.
@@ -37,6 +39,7 @@ async function installWatch(home: string, schedule: typeof scheduleNativeWatch) 
 
 export async function handleNativeWatch(args: readonly string[], io: {
   home?: string; once?: typeof deliverNativeComments; schedule?: typeof scheduleNativeWatch;
+  flush?: typeof flushNativeMemoryBackup;
   print?: (text: string) => void; error?: (text: string) => void;
 } = {}): Promise<number> {
   const print = io.print ?? console.log;
@@ -51,7 +54,23 @@ export async function handleNativeWatch(args: readonly string[], io: {
     if (parsed.values.help) { print(json ? JSON.stringify({ help: NATIVE_WATCH_HELP }) : NATIVE_WATCH_HELP); return 0; }
     const home = io.home ?? belloxHome();
     let result;
-    if (parsed.values.once) result = await (io.once ?? deliverNativeComments)(home);
+    if (parsed.values.once) {
+      // Injected passes stay isolated from real Google/backup operations. The
+      // production pass always drains the existing queue, even when Docs fails
+      // or there are no comments. This never captures new data or launches a daemon.
+      const flush = io.flush ?? (io.once ? undefined : flushNativeMemoryBackup);
+      let memoryBackup: unknown;
+      try { result = await (io.once ?? deliverNativeComments)(home); }
+      finally {
+        if (flush) {
+          try { memoryBackup = await flush(home); }
+          catch { memoryBackup = { state: 'failed' }; }
+        }
+      }
+      // Backup failure is independent of the already committed delivery receipt.
+      // A later pass retries the queue without replaying a completed native turn.
+      if (flush) result = { ...result, memoryBackup };
+    }
     else result = await installWatch(home, io.schedule ?? scheduleNativeWatch);
     print(JSON.stringify(result));
     return 'errors' in result && result.errors.length ? 1 : 0;
