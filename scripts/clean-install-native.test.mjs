@@ -16,7 +16,7 @@ function fixture(t) {
   };
   const manifest = { name: 'bellox', version: '0.0.0-test', bin: { bellox: './bin/bellox.mjs' }, dependencies: { tar: '1.0.0' } };
   write('package.json', JSON.stringify(manifest));
-  for (const file of ['bin/bellox.mjs', 'dist/index.mjs',
+  for (const file of ['bin/bellox.mjs', 'dist/native/cli.js', 'dist/memory/roster.js',
     'dist/native/command.js', 'dist/native/setup.js', 'dist/native/workerCommand.js',
     'dist/native/sessions.js', 'dist/native/store.js', 'dist/native/codex.js', 'dist/native/claude.js',
     'dist/native/provider.js', 'dist/native/roleCommandsRouter.js', 'dist/native/roleCommands.js',
@@ -38,7 +38,13 @@ test('rejects a bundled server even if the manifest does not declare it', t => {
   assert.throws(() => assertNativePackage(installed), /must not bundle a server/);
 });
 
-for (const file of ['bin/bellox.mjs', 'dist/index.mjs', 'dist/native/command.js',
+test('rejects the HappyHerd runtime bundle', t => {
+  const { installed, write } = fixture(t);
+  write('dist/index.mjs');
+  assert.throws(() => assertNativePackage(installed), /must not ship the HappyHerd runtime bundle/);
+});
+
+for (const file of ['bin/bellox.mjs', 'dist/native/cli.js', 'dist/memory/roster.js', 'dist/native/command.js',
   'dist/native/claude.js', 'dist/native/roleCommandsRouter.js', 'dist/native/watch.js']) {
   test(`rejects incomplete native discovery: ${file}`, t => {
     const { installed } = fixture(t);

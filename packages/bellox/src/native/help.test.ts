@@ -22,10 +22,10 @@ describe('native help limits', () => {
     const help = json ? JSON.parse(lines[0]).help : lines[0];
     for (const text of ['cowork/bellox.plugin.zip', 'manual import', 'explicit consent',
       'never creates sessions', 'Claude Code is not', 'read-only', 'cron',
-      'desktop visibility is unverified', 'bellox setup google-workspace|github|ticktick']) {
+      'desktop visibility is unverified']) {
       expect(help).toContain(text);
     }
-    for (const retired of ['--legacy', '--server', '--recovery-file', '--link-account', '3005']) {
+    for (const retired of ['--legacy', '--server', '--recovery-file', '--link-account', '3005', 'google-workspace', 'ticktick', '--tracker']) {
       expect(help).not.toContain(retired);
     }
     expect(help).not.toContain('detected Cowork');

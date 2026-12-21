@@ -16,160 +16,37 @@
   "bin": {
     "bellox": "./bin/bellox.mjs"
   },
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.mjs",
-  "types": "./dist/index.d.cts",
-  "exports": {
-    ".": {
-      "require": {
-        "types": "./dist/index.d.cts",
-        "default": "./dist/index.cjs"
-      },
-      "import": {
-        "types": "./dist/index.d.mts",
-        "default": "./dist/index.mjs"
-      }
-    },
-    "./lib": {
-      "require": {
-        "types": "./dist/lib.d.cts",
-        "default": "./dist/lib.cjs"
-      },
-      "import": {
-        "types": "./dist/lib.d.mts",
-        "default": "./dist/lib.mjs"
-      }
-    },
-    "./codex/happyherdMcpStdioBridge": {
-      "require": {
-        "types": "./dist/codex/happyherdMcpStdioBridge.d.cts",
-        "default": "./dist/codex/happyherdMcpStdioBridge.cjs"
-      },
-      "import": {
-        "types": "./dist/codex/happyherdMcpStdioBridge.d.mts",
-        "default": "./dist/codex/happyherdMcpStdioBridge.mjs"
-      }
-    },
-    "./codex/agentMcpStdioBridge": {
-      "require": {
-        "types": "./dist/codex/agentMcpStdioBridge.d.cts",
-        "default": "./dist/codex/agentMcpStdioBridge.cjs"
-      },
-      "import": {
-        "types": "./dist/codex/agentMcpStdioBridge.d.mts",
-        "default": "./dist/codex/agentMcpStdioBridge.mjs"
-      }
-    },
-    "./codex/agentCodexPolicy": {
-      "require": {
-        "types": "./dist/codex/agentCodexPolicy.d.cts",
-        "default": "./dist/codex/agentCodexPolicy.cjs"
-      },
-      "import": {
-        "types": "./dist/codex/agentCodexPolicy.d.mts",
-        "default": "./dist/codex/agentCodexPolicy.mjs"
-      }
-    }
-  },
   "files": [
     "dist",
-    "hub/scripts/watch_comments.py",
-    "hub/scripts/watch_runtime.py",
     "bin",
-    "native",
-    "tools/archives",
-    "tools/licenses",
-    "skills",
-    "LICENSE",
-    "README.md",
-    "scripts/unpack-tools.cjs",
-    "scripts/prepare-server.cjs",
-    "scripts/seed-shared-knowledge.cjs",
-    "scripts/claude_local_launcher.cjs",
-    "scripts/claude_remote_launcher.cjs",
-    "scripts/claude_version_utils.cjs",
-    "scripts/ripgrep_launcher.cjs",
-    "scripts/session_hook_forwarder.cjs",
     "memory/memory-observer.py",
     "memory/commander-memory-cleanup/SKILL.md",
     "memory/commander-memory-cleanup/scripts",
-    "memory/systemops-preserve-ai-state/scripts"
+    "memory/systemops-preserve-ai-state/scripts",
+    "LICENSE",
+    "README.md"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.modules.json --noEmit",
-    "bundle:server": "node scripts/bundle-server.cjs",
-    "bundle:server:all": "node scripts/bundle-server.cjs --all-platforms",
-    "build:capability": "sh scripts/build-capability.sh",
-    "test:capability-lifetime": "node scripts/test-capability-parent-lifetime.cjs",
-    "build": "shx rm -rf dist && tsc --noEmit && pkgroll && tsc -p tsconfig.modules.json",
-    "test": "vitest run --project unit && node scripts/run-module-tests.mjs && node scripts/test-capability-parent-lifetime.cjs",
-    "test:integration": "npm run build && vitest run --project integration-empty --project integration-plan-mode --project integration-authenticated",
+    "build": "shx rm -rf dist && tsc --noEmit && tsc -p tsconfig.modules.json",
+    "test": "vitest run --project unit && node scripts/run-module-tests.mjs",
     "prepublishOnly": "npm test",
-    "postinstall": "node scripts/unpack-tools.cjs",
     "lint": "eslint src scripts bin test",
     "pack:check": "node ../../scripts/pack-check.mjs",
     "prepack": "npm run build",
-    "test:packed": "node scripts/packed-native-check.mjs",
-    "build:server": "npm run build:runtime --workspace happyherd-server-self-host && node scripts/assemble-server.cjs",
-    "prepare:server": "node scripts/prepare-server.cjs",
-    "test:packed:legacy": "node scripts/packed-home-check.mjs"
+    "test:packed": "node scripts/packed-native-check.mjs"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "^0.14.1",
-    "@anthropic-ai/claude-agent-sdk": "^0.3.295",
-    "@anthropic-ai/sandbox-runtime": "^0.0.37",
-    "@lydell/node-pty": "1.2.0-beta.15",
     "@modelcontextprotocol/sdk": "1.29.0",
-    "@paralleldrive/cuid2": "^2.2.2",
-    "@slopus/happy-terminal": "^0.3.3",
-    "@stablelib/base64": "^2.0.1",
-    "@stablelib/hex": "^2.0.1",
-    "@types/cross-spawn": "^6.0.6",
-    "@types/http-proxy": "^1.17.17",
-    "@types/qrcode-terminal": "^0.12.2",
-    "@types/react": "^19.2.7",
-    "@types/tmp": "^0.2.6",
-    "ai": "^5.0.107",
-    "axios": "^1.13.2",
-    "chalk": "^5.6.2",
-    "cron-parser": "5.7.0",
-    "cross-spawn": "^7.0.6",
-    "fastify": "^5.6.2",
-    "fastify-type-provider-zod": "^6.1.0",
-    "http-proxy": "^1.18.1",
-    "http-proxy-middleware": "^3.0.5",
-    "ink": "^6.5.1",
-    "inquirer": "^13.2.2",
-    "node-cron": "4.2.1",
-    "open": "^10.2.0",
-    "ps-list": "^8.1.1",
-    "qrcode-terminal": "^0.12.0",
-    "react": "^19.2.0",
-    "socket.io-client": "^4.8.1",
     "tar": "^7.5.2",
-    "tmp": "^0.2.5",
-    "tweetnacl": "^1.0.3",
-    "undici": "^6.28.0",
-    "which": "2.0.2",
-    "yaml": "2.8.2",
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@happyherd/wire": "0.1.0",
-    "@types/inquirer": "^9.0.9",
     "@types/node": ">=20",
-    "@types/which": "2.0.2",
-    "@xterm/headless": "5.5.0",
-    "cross-env": "^10.1.0",
-    "expo-server-sdk": "^3.15.0",
-    "pkgroll": "^2.14.2",
     "shx": "^0.3.3",
-    "ts-node": "^10",
     "tsx": "^4.20.6",
     "typescript": "5.9.3",
-    "vitest": "^3.2.4",
-    "happyherd-control-agent": "0.1.0",
-    "socket.io": "^4.8.1"
+    "vitest": "^3.2.4"
   },
   "publishConfig": {
     "access": "public",

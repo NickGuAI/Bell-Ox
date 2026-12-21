@@ -16,7 +16,7 @@ const search = ['drive', 'search_files', `--query=title = 'BellOx' and mimeType 
 const create = ['drive', 'create_file', '--title=BellOx', '--parentId=root', `--contentMimeType=${folderType}`];
 const get = (id: string) => ['drive', 'get_file_metadata', `--fileId=${id}`, '--excludeContentSnippets'];
 const folder = (id: string) => ({ id, title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false });
-const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
+const signInStep = 'Install gwscli and sign in with: bellox setup';
 let directory: string;
 let home: string;
 let bin: string;
@@ -196,7 +196,7 @@ describe('drive', () => {
 
   // This starts the built CLI; Windows runner load can make process startup
   // exceed the ordinary five-second unit-test budget.
-  it('documents both actions in the built help and the shared guide, and no guidance names context-folder', async () => {
+  it('documents both actions in the built help, and no guidance names context-folder', async () => {
     const result = spawnSync(process.execPath, [cli, 'drive', '--help'], {
       env: { ...process.env, HOME: directory, BELLOX_HOME_DIR: home }, encoding: 'utf8',
     });
@@ -204,17 +204,12 @@ describe('drive', () => {
     for (const usage of ['bellox drive show [--json]', 'bellox drive ensure [--account EMAIL] [--json]']) expect(result.stdout).toContain(usage);
     expect(result.stdout).not.toContain('set --id');
     const read = (file: string) => readFile(new URL(file, import.meta.url), 'utf8');
-    const guide = await read('../agentContext/sharedKnowledgeTemplates.ts');
-    for (const command of ['bellox drive show --json', 'bellox drive ensure --account EMAIL --json']) expect(guide).toContain(command);
-    expect(guide).not.toMatch(/\bgog\b/);
     // The command was renamed from context-folder: the router, the hints and what agents read name only bellox drive.
     // Credentials sends the User to it before first use: every file in its folder, and its guide, names the new command.
     const credentials = (await readdir(new URL('../credentials/', import.meta.url), { withFileTypes: true }))
       .filter((entry) => entry.isFile()).map((entry) => `../credentials/${entry.name}`);
     expect(credentials).toContain('../credentials/command.ts');
-    for (const file of ['../index.ts', '../google/managedFolder.ts', '../agentContext/sharedKnowledgeTemplates.ts',
-      '../agentContext/defaultAssistantTemplate.ts', '../../skills/bellox-google-workspace/SKILL.md',
-      ...credentials, '../../../../docs/CREDENTIALS.md']) {
+    for (const file of ['../native/cli.ts', '../google/managedFolder.ts', ...credentials, '../../../../docs/CREDENTIALS.md']) {
       expect(await read(file), file).not.toContain('context-folder');
     }
   }, process.platform === 'win32' ? 15_000 : 5_000);

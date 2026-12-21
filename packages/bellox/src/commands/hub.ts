@@ -2,12 +2,12 @@
  * The BellOx Hub: the Google Doc in the BellOx Drive folder where the user
  * gives work by comment (hub/README.md). ensure copies the Hub template once
  * and records it; show prints the recorded Hub without contacting Google.
- * bellox setup google-workspace runs the same ensure.
+ * Native bellox setup makes the same Hub through ensureHub.
  */
 import { belloxHome } from '../artifacts/record.js';
-import { createGwscli } from '@/google/gwscli';
-import { ensureHub, HUB_TITLE, hubLink, HubRecordError, hubStore, readHub, type EnsuredHub } from '@/google/hub';
-import { readGoogleSelection } from '@/google/managedFolder';
+import { createGwscli } from '../google/gwscli.js';
+import { ensureHub, HUB_TITLE, hubLink, HubRecordError, hubStore, readHub, type EnsuredHub } from '../google/hub.js';
+import { readGoogleSelection } from '../google/managedFolder.js';
 
 /** What ensure did: the Hub, or why there is none yet. */
 export type HubReport =
@@ -49,8 +49,8 @@ Hub yet: one Google Doc named "${HUB_TITLE}" with the tabs README, Projects and
 Global Rules. It records the Hub in the BellOx home, so it never copies the
 template twice: a recorded Hub, or the one Hub already in the folder, is kept
 as it is, and two are listed without picking one. It needs the BellOx Drive
-folder (bellox drive ensure --account EMAIL); bellox setup google-workspace
-runs it too.
+folder (bellox drive ensure --account EMAIL); bellox setup makes the same
+Hub itself.
 show prints the recorded Hub's link and account without contacting Google.
 Exit status: 0 ready, 2 no finished Hub yet (see the hint), 1 error.`;
 

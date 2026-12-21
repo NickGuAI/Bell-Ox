@@ -49,12 +49,16 @@ try {
   const installed = join(prefix, process.platform === 'win32' ? 'node_modules/bellox' : 'lib/node_modules/bellox');
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   assert.ok(!existsSync(join(installed, 'dist', staleModule)), 'Stale output must not ship');
-  assert.ok(!existsSync(join(installed, 'vendor/server')), 'The default tarball must not contain a server');
-  for (const dependency of ['prisma', '@prisma/client', '@prisma/engines', '@electric-sql/pglite', 'ioredis', 'elevenlabs']) {
-    assert.ok(!existsSync(join(installed, 'node_modules', dependency)), `Installed server dependency: ${dependency}`);
+  // No HappyHerd runtime: no server, legacy bundle, tool archives or install-time unpacking.
+  for (const path of ['vendor/server', 'dist/index.mjs', 'dist/lib.mjs', 'tools', 'native', 'hub', 'skills']) {
+    assert.ok(!existsSync(join(installed, path)), `The package must not contain ${path}`);
   }
-  for (const file of ['native/command.js', 'native/workerCommand.js', 'native/sessions.js',
-    'native/store.js', 'native/codex.js', 'native/happyherdWorker.js', 'artifacts/record.js']) {
+  for (const dependency of ['prisma', '@prisma/client', '@prisma/engines', '@electric-sql/pglite', 'ioredis', 'elevenlabs',
+    'fastify', 'socket.io-client', '@anthropic-ai/claude-agent-sdk', '@lydell/node-pty']) {
+    assert.ok(!existsSync(join(installed, 'node_modules', dependency)), `Installed runtime dependency: ${dependency}`);
+  }
+  for (const file of ['native/cli.js', 'native/command.js', 'native/workerCommand.js', 'native/sessions.js',
+    'native/store.js', 'native/codex.js', 'native/happyherdWorker.js', 'artifacts/record.js', 'memory/roster.js']) {
     assert.ok(existsSync(join(installed, 'dist', file)), `Missing shipped module: ${file}`);
   }
   // These commands load the real installed native graph without creating a
@@ -66,9 +70,14 @@ try {
   assert.match(worker, /bellox worker/);
   const version = run(process.execPath, [entry, '--version']);
   assert.equal(version.trim(), `bellox version: ${manifest.version}`);
+  const help = run(process.execPath, [entry, '--help']);
+  for (const removed of ['bellox daemon', 'bellox session', 'bellox auth', 'bellox machine', 'setup google-workspace']) {
+    assert.ok(!help.includes(removed), `Help must not list ${removed}`);
+  }
+  assert.deepEqual(JSON.parse(run(process.execPath, [entry, 'commander', 'list', '--json'])).commanders, []);
   assert.ok(!existsSync(join(home, '.bellox')), 'Read-only probes must not create user state');
   assert.ok(!existsSync(join(home, '.happyherd')), 'Probes must not touch a HappyHerd home');
-  console.log('[packed-native] PASS: installed native commands, version, server exclusion and empty home');
+  console.log('[packed-native] PASS: installed native commands, version, help, runtime exclusion and empty home');
 } finally {
   if (wroteStaleProbe) rmSync(stalePath, { force: true });
   if (process.env.BELLOX_KEEP_TEST_DIR) console.log(`[packed-native] Kept ${root}`);

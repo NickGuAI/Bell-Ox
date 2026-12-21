@@ -3,10 +3,6 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/happyherd-wire",
-    "packages/happyherd-control-agent",
-    "packages/happyherd-server",
-    "packages/happyherd-server-self-host",
     "packages/bellox"
   ],
   "engines": {
@@ -17,10 +13,9 @@
     "test": "npm run test:scripts && npm run test --workspaces",
     "test:scripts": "cd scripts && node --test --test-concurrency=1",
     "test:clean-install": "node scripts/clean-install.mjs",
-    "typecheck": "npm run build --workspace @happyherd/wire && npm run build --workspace happyherd-control-agent && npm run typecheck --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint scripts eslint.config.mjs && npm run lint --workspaces",
     "pack:check": "node scripts/pack-check-all.mjs",
-    "postinstall": "node patches/fix-pglite-prisma-bytes.cjs",
     "test:e2e": "node scripts/e2e-journey.mjs"
   },
   "devDependencies": {
@@ -29,11 +24,5 @@
     "eslint": "10.17.0",
     "typescript": "5.9.3",
     "typescript-eslint": "8.76.0"
-  },
-  "overrides": {
-    "whatwg-url": "14.2.0",
-    "pglite-prisma-adapter": {
-      "@prisma/client": "6.19.2"
-    }
   }
 }

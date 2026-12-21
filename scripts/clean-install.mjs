@@ -12,7 +12,7 @@ const nativeArtifacts = [
   'native/sessions.js', 'native/store.js', 'native/codex.js', 'native/claude.js',
   'native/provider.js', 'native/roleCommandsRouter.js', 'native/roleCommands.js',
   'native/watch.js', 'native/delivery.js', 'native/happyherdWorker.js',
-  'native/coworkPlugin.js', 'artifacts/record.js',
+  'native/coworkPlugin.js', 'native/cli.js', 'memory/roster.js', 'artifacts/record.js',
 ];
 const serverDependencies = new Set([
   'happyherd-server', 'happyherd-server-self-host', 'prisma', '@prisma/client',
@@ -29,7 +29,8 @@ export function assertNativePackage(installed) {
     assert.ok(!serverDependencies.has(dependency), `Declared server dependency: ${dependency}`);
   }
   assert.ok(!existsSync(join(installed, 'vendor/server')), 'The default package must not bundle a server');
-  for (const file of ['bin/bellox.mjs', 'dist/index.mjs', ...nativeArtifacts.map(file => `dist/${file}`)]) {
+  assert.ok(!existsSync(join(installed, 'dist/index.mjs')), 'The package must not ship the HappyHerd runtime bundle');
+  for (const file of ['bin/bellox.mjs', ...nativeArtifacts.map(file => `dist/${file}`)]) {
     assert.ok(existsSync(join(installed, file)), `Missing installed native CLI file: ${file}`);
   }
   function dependencies(directory) {
@@ -64,15 +65,6 @@ async function main() {
   const paths = Object.fromEntries(['home', 'prefix', 'cache', 'tmp', 'work', 'artifacts', 'config', 'node-bin', 'checkout']
     .map((name) => [name, join(root, name)]));
   for (const path of Object.values(paths)) mkdirSync(path);
-  // The source workspace still builds the optional service. Its Prisma macOS
-  // tooling ignores XDG_CONFIG_HOME. Redirect its Library tree
-  // outside the fixture home before taking the baseline, without allowing writes
-  // to the home itself. This is tool configuration, not BellOx application state.
-  if (process.platform === 'darwin') {
-    const library = join(paths.config, 'Library');
-    mkdirSync(library);
-    symlinkSync(library, join(paths.home, 'Library'));
-  }
   const belloxHome = join(paths.home, '.bellox');
   function homeContents() {
     const entries = [];
@@ -94,10 +86,6 @@ async function main() {
   const globalConfig = join(paths.config, 'global-npmrc');
   writeFileSync(userConfig, '');
   writeFileSync(globalConfig, '');
-  // Keep provider discovery pointed at a fixture, never a contributor's
-  // installed provider, while testing BellOx's own CLI surface.
-  const providerHelp = join(paths.config, 'provider-help.cjs');
-  writeFileSync(providerHelp, "if (process.argv.length !== 3 || process.argv[2] !== '--help') process.exit(97); console.log('Offline provider help fixture');\n");
 
   function within(path, parent) {
     const suffix = relative(parent, path);
@@ -194,14 +182,11 @@ async function main() {
     // Keep native dist output to exercise installed discovery, but install into new
     // dependency paths so no earlier build can retain a Windows DLL handle there.
     copyBuiltCheckout(repository, paths.checkout);
-    for (const artifact of ['packages/bellox/dist/index.mjs',
-      ...nativeArtifacts.map(file => `packages/bellox/dist/${file}`),
-      'packages/happyherd-server-self-host/prisma/schema.prisma']) {
+    for (const artifact of nativeArtifacts.map(file => `packages/bellox/dist/${file}`)) {
       assert.ok(existsSync(join(paths.checkout, artifact)), `built checkout must retain ${artifact}`);
     }
     assert.ok(!existsSync(join(paths.checkout, 'node_modules')), 'built copy must start without dependencies');
-    // A built checkout has three workspace generators sharing the hoisted Prisma
-    // engine. Foreground scripts serialize them; no download/rename retry is used.
+    // Foreground scripts keep any dependency install output visible.
     run('npm ci (built checkout)', process.execPath, [npmCli, 'ci', '--foreground-scripts'], { cwd: paths.checkout });
     untouched('npm ci (built checkout)');
     const pack = JSON.parse(run('Pack bellox', process.execPath, [npmCli, 'pack', '--workspace', 'bellox',
@@ -232,7 +217,7 @@ async function main() {
     }
     env.PATH = [bin, paths['node-bin'], ...nativePath].join(delimiter);
     for (const entry of env.PATH.split(delimiter)) assert.ok(!within(resolve(entry), repository), 'repository on CLI PATH');
-    const commandEnv = { ...env, BELLOX_WRITE_ROOTS: JSON.stringify([belloxHome]), HAPPYHERD_CLAUDE_PATH: providerHelp };
+    const commandEnv = { ...env, BELLOX_WRITE_ROOTS: JSON.stringify([belloxHome]) };
     const command = (args) => windows
       ? run(`bellox ${args.join(' ')}`, process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `bellox ${args.join(' ')}`], {
         cwd: paths.work, env: commandEnv, windowsVerbatimArguments: true, timeout: 120_000,
@@ -244,9 +229,9 @@ async function main() {
     assert.equal(manifest.version, version, 'installed version must match the packed source');
     assert.equal(command(['--version']).trim(), `bellox version: ${version}`);
     untouched('--version');
-    // Exercise default native routes through the global shim, before doctor
-    // seeds guides. Help must not authenticate, launch a provider,
-    // schedule work, create a Hub or initialize either application's home.
+    // Exercise default native routes through the global shim. Help must not
+    // authenticate, launch a provider, schedule work, create a Hub or
+    // initialize either application's home.
     for (const [args, expected] of [
       [['setup', '--help'], /No BellOx account, bundled server, daemon or second terminal/],
       [['setup', '--independent', '--help'], /BellOx native sessions/],
@@ -268,29 +253,32 @@ async function main() {
     for (const text of ['Default journey:',
       'setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> scheduled Hub checks',
       'bellox setup', 'bellox oldblue status', 'bellox pm list', 'bellox pm send',
-      'bellox hub watch', 'bellox worker', 'bellox cowork serve',
-      'bellox setup google-workspace|github|ticktick']) {
+      'bellox hub watch', 'bellox worker', 'bellox cowork serve', 'bellox memory',
+      'bellox backup', 'bellox credentials', 'bellox artifact', 'bellox archive']) {
       assert.ok(help.includes(text), `Default help must describe ${text}`);
     }
     assert.match(help, /No BellOx\s+account, bundled server, daemon or second terminal is required\./);
     for (const retired of ['Earlier service-backed commands', '--legacy', '--server',
       '--recovery-file', '--link-account', 'bellox server', 'bellox daemon', '3005',
+      'bellox session', 'bellox auth', 'bellox doctor', 'setup google-workspace',
       'Start the bundled server and create an account', 'Claude Code options (from claude --help)']) {
       assert.ok(!help.includes(retired), `Default help must not advertise ${retired}`);
     }
     untouched('--help');
-    // Doctor still owns diagnostic initialization; default help must not seed it.
-    const doctor = command(['doctor']);
-    assert.match(doctor, /BellOx Home: .*\.bellox/);
-    assert.ok(doctor.includes(belloxHome), 'doctor must report the isolated BellOx home');
-    assert.match(doctor, /Not authenticated \(no credentials\)/);
-    assert.match(doctor, /Daemon is not running/);
-    assert.deepEqual(readdirSync(paths.home).sort(), [...homeBefore.map(([name]) => name), '.bellox'].sort(), 'CLI wrote outside its own home');
-    for (const file of ['AGENTS.md', 'agentcontext/README.md', 'agentcontext/bellox-cli.md']) {
-      assert.ok(existsSync(join(belloxHome, file)), `doctor must seed ${file}`);
+    // The HappyHerd runtime commands are gone: each is refused before any
+    // diagnostics, sign-in, daemon or provider runs, and nothing is written.
+    for (const args of [['doctor'], ['daemon', 'status'], ['auth', 'status'], ['session', 'list']]) {
+      const label = `bellox ${args.join(' ')}`;
+      const result = windows
+        ? spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', label], { cwd: paths.work, env: commandEnv, encoding: 'utf8', windowsVerbatimArguments: true, timeout: 120_000 })
+        : spawnSync('bellox', args, { cwd: paths.work, env: commandEnv, encoding: 'utf8', timeout: 120_000 });
+      assert.ifError(result.error);
+      assert.equal(result.status, 2, `${label}: exit ${result.status}\n${result.stdout}\n${result.stderr}`);
+      assert.match(result.stderr, /Unknown command/);
+      assert.equal(readFileSync(guardLog, 'utf8'), '', `${label}: unexpected filesystem writes`);
+      untouched(label);
     }
-    assert.ok(!existsSync(join(belloxHome, 'access.key')), 'account-free commands must not sign in');
-    assert.ok(!existsSync(join(belloxHome, 'daemon.state.json')), 'diagnostics must not start a daemon');
+    assert.ok(!existsSync(belloxHome), 'read-only commands must not create the BellOx home');
     assert.deepEqual(readdirSync(paths.work), [], 'CLI wrote into the working directory');
     // Uninstall removes code, never the user's guides or saved records. Use only
     // fixture data; these paths must survive byte-for-byte, even when unfamiliar.

@@ -16,12 +16,14 @@ export interface BackupWorkerOptions extends Pick<GitHubDependencies, 'credentia
 }
 
 /**
- * The daemon's backup worker. Every interval it reads the selected store and
+ * A backup upload worker. Every interval it reads the selected store and
  * makes one upload pass for that destination, so a snapshot that
  * `bellox backup now` could not upload is retried with the queue's backoff.
  * The pass holds the queue's upload lock, so it never uploads at the same time
  * as `bellox backup now` in another process. Without a saved account it does
- * nothing; the commands report that.
+ * nothing; the commands report that. No command starts it since the HappyHerd
+ * daemon was removed: `bellox backup now` and `archive` make their own pass,
+ * and each Hub check pass makes one for queued Drive snapshots.
  */
 export function startBackupWorker(options: BackupWorkerOptions) {
   const gwscliFor = options.gwscliFor ?? ((account: string) => createGwscli({ account, env: options.env }));

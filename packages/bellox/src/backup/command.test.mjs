@@ -196,7 +196,7 @@ test('remote commands use the saved Google account; missing and damaged selectio
     assert.match(result.value.error, /bellox drive ensure --account EMAIL/);
   }
   const text = await run(['now'], { home });
-  assert.match(text.stderr.join('\n'), /^Error: No Google account and BellOx folder are selected for BellOx yet\. Run bellox setup google-workspace/);
+  assert.match(text.stderr.join('\n'), /^Error: No Google account and BellOx folder are selected for BellOx yet\. Run bellox setup, or: bellox drive ensure --account EMAIL/);
   await assert.rejects(readdir(join(home, 'backup')), { code: 'ENOENT' }, 'nothing is captured without an account');
 
   const saved = join(home, 'google', 'drive-folder.json');

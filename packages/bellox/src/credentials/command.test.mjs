@@ -126,7 +126,7 @@ test('help works before setup; commands require a Google selection', async (t) =
 test('every operation without Google selection stops before Google calls or value input', async (t) => {
   const io = await fixture(t);
   let reads = 0;
-  const message = 'Google account and managed-folder setup are required. Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL';
+  const message = 'Google account and managed-folder setup are required. Run bellox setup, or: bellox drive ensure --account EMAIL';
   for (const selection of [
     {},
     { gwscli: io.gwscli },
