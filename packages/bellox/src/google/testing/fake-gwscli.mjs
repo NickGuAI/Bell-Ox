@@ -16,6 +16,16 @@ const earlier = existsSync(log)
   : 0;
 appendFileSync(log, `${JSON.stringify(args)}\n`);
 
+// The real Docs API rejects names on writes, even though read_doc returns them.
+if (command === 'docs update_doc') {
+  const requests = args.filter((arg) => arg.startsWith('--requests=')).map((arg) => JSON.parse(arg.slice(11)));
+  const invalid = requests.findIndex((request) => request.insertPerson && Object.hasOwn(request.insertPerson.personProperties ?? {}, 'name'));
+  if (invalid !== -1) {
+    process.stderr.write(`Error: INVALID_ARGUMENT: Invalid requests[${invalid}].insertPerson: Insert person requests should not specify a name.\n`);
+    process.exit(1);
+  }
+}
+
 const replies = [JSON.parse(readFileSync(join(dir, 'scenario.json'), 'utf8'))[command] ?? { stderr: `Error: unknown command "${args[1]}"`, code: 1 }].flat();
 const reply = replies[Math.min(earlier, replies.length - 1)];
 

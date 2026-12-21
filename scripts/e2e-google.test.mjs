@@ -5,6 +5,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
+test('setup Google fixture accepts email-only inserts, rejects names, and returns resolved names on reads', t => {
+  const root = mkdtempSync(join(tmpdir(), 'bellox-google-people-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'google/testing'), { recursive: true });
+  copyFileSync(new URL('e2e-google.mjs', import.meta.url), join(root, 'e2e-google.mjs'));
+  copyFileSync(new URL('../packages/bellox/src/google/testing/fake-gwscli.mjs', import.meta.url), join(root, 'google/testing/fake-gwscli.mjs'));
+  const person = { personProperties: { email: 'owner@example.com', name: 'Owner' } };
+  const document = { documentId: 'fixture-hub', tabs: [{ tabProperties: { tabId: 't.0', title: 'README' },
+    documentTab: { body: { content: [{ paragraph: { elements: [{ person }] } }] } } }] };
+  writeFileSync(join(root, 'scenario.json'), JSON.stringify({
+    'docs update_doc': { stdout: { replies: [{}] } },
+    'docs read_doc': { stdout: { content: document } },
+  }));
+  const call = (tool, ...flags) => spawnSync(process.execPath, [join(root, 'e2e-google.mjs'), 'docs', tool,
+    '--documentId=fixture-hub', ...flags], { env: { FAKE_GWSCLI_DIR: root, BELLOX_E2E_NATIVE: '1' }, encoding: 'utf8', timeout: 5000 });
+  const insert = personProperties => `--requests=${JSON.stringify({ insertPerson: { personProperties, location: { index: 1, tabId: 't.0' } } })}`;
+  const emailOnly = call('update_doc', insert({ email: person.personProperties.email }));
+  assert.equal(emailOnly.status, 0, emailOnly.stderr);
+  for (const name of ['Owner', '']) {
+    const rejected = call('update_doc', insert({ email: person.personProperties.email, name }));
+    assert.equal(rejected.status, 1);
+    assert.match(rejected.stderr, /Invalid requests\[0\]\.insertPerson: Insert person requests should not specify a name\./);
+  }
+  const read = call('read_doc');
+  assert.equal(read.status, 0, read.stderr);
+  assert.deepEqual(JSON.parse(read.stdout).content, document);
+});
+
 // The wrapper's fixture-relative imports are the same layout as the journey.
 test('native Google fixture permits distinct follow-ups but refuses a duplicate request marker', t => {
   const root = mkdtempSync(join(tmpdir(), 'bellox-google-replies-'));
