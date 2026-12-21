@@ -16,9 +16,9 @@ import { archiveProjectManagerSession, assertProjectManagerProvider, createProje
 export const PM_HELP = `bellox pm - Project managers, their sessions, Hub tabs and memory
 
 Usage:
-  bellox pm list [--json]
+  bellox pm list --legacy [--json]
   bellox pm create --project PROJECT_ID --path ABSOLUTE_PATH [--provider codex] [--json]
-  bellox pm show <pm-id> [--json]
+  bellox pm show <pm-id> --legacy [--json]
   bellox pm remove <pm-id> [--json]
 
 The PM ID is its Project ID. Create reuses an active PM with the same settings.
@@ -27,6 +27,7 @@ The Project, Hub, running daemon and account-control sign-in must already exist.
 must be an existing directory. Create starts a persistent local session with
 the Project's memory role; it sends no task. Give it work with session send or
 a comment on its Hub tab.
+List and show require --legacy for these integration PMs; plain list/show use native PMs.
 List reads active local records. Show also reads memory and the latest task
 among the session's 100 most recent messages when the daemon is available.
 Remove stops and archives the session and its workers, disables its Hub tab's
@@ -49,7 +50,7 @@ export interface ProjectManagerCommandIO {
 class CommandError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
-const usage = () => new CommandError('usage', 'Invalid pm arguments. Run: bellox pm --help');
+const usage = () => new CommandError('usage', 'Invalid pm arguments. Run: bellox pm --legacy --help');
 
 function parse(args: readonly string[]) {
   try {
@@ -116,7 +117,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
     }
     if (action === 'show') {
       const pm = await readProjectManager(home, id);
-      if (!pm) throw new CommandError('not-found', `No project manager ${id}. Run: bellox pm list`);
+      if (!pm) throw new CommandError('not-found', `No project manager ${id}. Run: bellox pm list --legacy`);
       const memory = await readRoleMemory(home, pm.memoryRoleId).catch((cause: unknown) => {
         if ((cause as { code?: string }).code === 'not-found') return null;
         throw cause;
@@ -142,7 +143,7 @@ export async function handleProjectManagerCommand(args: readonly string[], io: P
     if (action === 'remove') {
       await withProjectManagerLock(home, pmId, async () => {
         const saved = await readProjectManager(home, pmId);
-        if (!saved) throw new CommandError('not-found', `No project manager ${pmId}. Run: bellox pm list`);
+        if (!saved) throw new CommandError('not-found', `No project manager ${pmId}. Run: bellox pm list --legacy`);
         let pm: ProjectManagerRecord = saved;
         if (pm.status !== 'removed') {
           pm = { ...pm, status: 'removing', updatedAt: new Date().toISOString() };
