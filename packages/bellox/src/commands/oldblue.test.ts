@@ -44,14 +44,19 @@ describe('bellox oldblue', () => {
         expect(result.stdout[1]).toMatch(/No coding agent is ready/);
     });
 
-    it('says how to start the daemon when none runs', async () => {
-        const noDaemon = async () => { throw new Error('No daemon running, no state file found'); };
+    it('preserves the runtime error and points to native setup and status without retrying', async () => {
+        const noDaemon = vi.fn(async () => { throw new Error('No daemon running, no state file found'); });
+        const message = 'No daemon running, no state file found. bellox oldblue ensure uses the explicit HappyHerd runtime integration. For native OldBlue, run bellox setup; inspect saved state with bellox oldblue status --json.';
         const text = await run(['ensure'], noDaemon);
         expect(text.code).toBe(1);
-        expect(text.stderr).toEqual(['Error: No daemon running, no state file found. Start the BellOx daemon with bellox daemon start, then run this again.']);
+        expect(text.stderr).toEqual([`Error: ${message}`]);
+        expect(text.stdout).toEqual([]);
+        expect(noDaemon).toHaveBeenCalledTimes(1);
         const json = await run(['ensure', '--json'], noDaemon);
         expect(json.code).toBe(1);
-        expect(JSON.parse(json.stdout[0])).toEqual({ code: 'failed', error: expect.stringContaining('bellox daemon start') });
+        expect(JSON.parse(json.stdout[0])).toEqual({ code: 'failed', error: message });
+        expect(json.stderr).toEqual([]);
+        expect(noDaemon).toHaveBeenCalledTimes(2);
     });
 
     it('refuses wrong usage with exit 2 and never calls the daemon', async () => {
