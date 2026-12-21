@@ -13,10 +13,10 @@ With that package available, install and start setup:
 
 ```sh
 npm install -g bellox
-bellox setup
+bellox setup --legacy
 ```
 
-Setup defaults to the bundled server at `http://127.0.0.1:3005`. If it starts
+Legacy setup defaults to the bundled server at `http://127.0.0.1:3005`. If it starts
 that server, leave the terminal open and use a second terminal for commands.
 If the server is already running, setup reuses it. To select an existing server,
 use `bellox setup --server URL`. Both the account and later commands use that
