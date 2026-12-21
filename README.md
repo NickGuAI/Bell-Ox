@@ -5,6 +5,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
 - **OldBlue, the super agent.** One per installation: it answers on your Hub, a Google Doc, creates a manager for each Project and routes work between them.
 - **A manager per Project.** It keeps the Project's context, takes your comments on the Project's page and answers in the same thread.
 - **Short-lived workers.** A manager starts one per task, from a written brief. A worker starts blank, runs once and is accepted explicitly.
+- **Project preferences.** Tell the manager “From now on, include sources.” It applies the preference to the current request and future owner requests on that Project. [See how to change it or make a one-time exception.](docs/MEMORY.md#project-preferences)
 - **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. The Hub check backs it up to your Google Drive.
 
 ## Install

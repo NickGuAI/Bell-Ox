@@ -14,6 +14,18 @@ The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-nex
 
 The table below preserves the original development sequence and historical pull requests. Current commands are listed in [COMMANDS.md](docs/COMMANDS.md).
 
+## Project memory and component coverage
+
+The [project preference path](docs/MEMORY.md#project-preferences) adds immediate owner corrections, a one-request exception and automatic reuse by the same manager. This extension is separate from the 21 components below. Real provider delivery of a saved preference remains unverified.
+
+| Previously exercised components | Evidence |
+| --- | --- |
+| 12 on macOS | Default setup, Projects tab, project tab, access and routing, OldBlue, project manager, Codex, single-thread reply, standalone entry, native resume, project and session receipts, backup and restore. |
+| 2 with partial live coverage | The installed client searched two private Q&A repositories. Both searches completed with zero hits and cross-repository references were rejected. The resource guard blocked a launch above a lowered limit. |
+| 7 in isolation | Scheduled comment checks, HappyHerd worker, Claude Code, remote execution, commentable artifacts, credential isolation and Markdown memory. |
+
+These records span revisions. Full private contribution and reuse, a real scheduler firing, a second-machine return and desktop visibility still need their own evidence.
+
 ## What BellOx is
 
 1. **Position.** HappyHerd is the interface layer. BellOx is the bot layer and works without the HappyHerd interface. One command line tool runs across platforms and coding agents. A Superagent, OldBlue, coordinates one project manager per project. Managers keep context and start short-lived workers. Commander personas stay in HappyHerd.
