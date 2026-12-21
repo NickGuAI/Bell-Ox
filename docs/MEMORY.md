@@ -131,8 +131,8 @@ the scheduled jobs do not see it
 | --- | --- | --- |
 | Agent command | `codex exec --ephemeral`, as HappyHerd ships it | `claude --print --no-session-persistence --output-format json` |
 | Where it works | the observer: the private copy of one role; a reflector agent: `-C` its staged copy | the observer: the private copy of one role; a reflector agent: its run's folder (staged copy, control files, audit evidence), under the resolved temporary folder |
-| What it may read | anything its user can (Codex's sandbox does not limit reading); it is given only the copies | only its working folder: file tools and the sandboxed shell refuse reads outside it, apart from Claude Code's own files |
-| What it may write | Codex's `workspace-write` sandbox: the working folder, not `/tmp` | file tools refuse writes outside the working folder, and edits go only to the staged copy; the shell runs in Claude Code's sandbox; Claude Code's own temporary files, its scratchpad among them, go to a private folder deleted with the run |
+| What it may read | anything its user can (Codex's sandbox does not limit reading); it is given only the copies | BellOx requests a working-folder read limit. Enforcement by the installed Claude Code version has not been confirmed. |
+| What it may write | Codex's `workspace-write` sandbox: the working folder, not `/tmp` | BellOx requests a working-folder write limit and uses sandboxed shell commands. |
 | Network for the shell | off | off: the sandbox allows no host, and no command may leave it |
 | Settings, hooks, tool servers | user configuration and rules ignored (reflector) | user, project and local settings, hooks, slash commands and MCP servers off |
 | Environment (reflector) | a short allowlist with Codex's sign-in location | the same allowlist with Claude Code's configuration location; the observer's agent gets it too |
@@ -162,9 +162,9 @@ BellOx checks: L1 only grew; each new line is one observation of that session
 ```
 
 - One run per role, one role at a time. A role is OldBlue or a native project manager with a saved session; anything else is not observed. Files of that session last changed before the window are left out.
-- Only that session's transcripts are copied, so the agent's scan covers nothing else. Claude Code's agent cannot read or write outside the copy. Codex's agent writes only there (no `/tmp`, no user configuration or rules), but Codex's sandbox does not limit reading: it is given only the copy, and could still read a file it names.
+- BellOx copies only the active role’s session into the observer’s working folder. Codex can read other files it can name. BellOx asks Claude Code to restrict reads to the working folder, but this has not been confirmed on a live installation. Run the observer only under an account whose file access you trust.
 - New lines must be exactly one observation each, with the fields below, `source` `session-observer:<engine>:<date>` and `refs` naming that session. A pair already in L1 is dropped, so a rerun adds nothing.
-- The agent adds lines only. It never edits, merges, reorders or deletes a line, and leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript.
+- The agent adds lines only. It never edits, merges, reorders or deletes a line, and leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript. If the session contains only automation instructions or status polls, the observer may produce no observations.
 
 ### The reflector
 
