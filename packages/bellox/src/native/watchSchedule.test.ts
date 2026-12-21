@@ -57,12 +57,49 @@ describe('native watch first-use cron and job isolation', () => {
 
   it.each([
     { userHome: 'relative' }, { userHome: '' }, { userHome: '/bad\nHOME' }, { userHome: '/bad"HOME' },
-    { path: '' }, { path: '/bin:' }, { path: ':/bin' }, { path: '/bin::/usr/bin' },
-    { path: '.:/bin' }, { path: '/bin:relative' }, { path: '/bin\nSHELL=/elsewhere' },
+    { path: '/bin\nSHELL=/elsewhere' }, { path: '/bin:/unsafe%path' },
   ])('rejects invalid HOME or PATH before reading crontab', async invalid => {
     const command = vi.fn<CronCommand>();
     await expect(scheduleNativeWatch(home, { ...options, ...invalid, command })).rejects.toMatchObject({ code: 'scheduler-path' });
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['', '/usr/bin:/bin'], ['.:relative:', '/usr/bin:/bin'],
+    ['/bin:', '/bin'], [':/bin', '/bin'], ['/bin::/usr/bin', '/bin:/usr/bin'],
+    ['.:/bin:relative:/bin', '/bin'],
+  ])('drops working-directory searches from PATH %j', async (path, expected) => {
+    const cron = table('');
+    await scheduleNativeWatch(home, { ...options, path, command: cron.command });
+    expect(cron.text()).toContain(`PATH='${expected}'`);
+    expect(await scheduleNativeWatch(home, { ...options, path: `${expected}:.:`, command: cron.command })).toMatchObject({ reused: true });
+    expect(cron.command.mock.calls.filter(([args]) => args[0] === '-')).toHaveLength(1);
+  });
+
+  it.each([
+    { path: '/editor/bin:/usr/bin:/bin' },
+    { executable: '/new-node/bin/node' },
+    { cli: "/new prefix/'bellox.mjs" },
+    { userHome: '/fixture/new-user' },
+  ])('replaces only its owned block when launch settings change: %j', async changedOptions => {
+    const prefix = 'HOME="/other home"\nSHELL=/bin/fish\n17 4 * * * before-job\n';
+    const suffix = '# user comment\nHOME=/after\nSHELL=/bin/bash\n19 5 * * * after-job\n';
+    const seed = table(prefix);
+    await scheduleNativeWatch(home, { ...options, command: seed.command });
+    // Keep a different BellOx home's job byte-for-byte as well.
+    await scheduleNativeWatch('/fixture/another-home', { ...options, command: seed.command });
+    const original = seed.text() + suffix;
+    const cron = table(original);
+    const tag = `# bellox-native-watch:${Buffer.from(home).toString('base64url')}`;
+    const tail = original.slice(original.indexOf(`${tag}:end\n`) + `${tag}:end\n`.length);
+    expect(await scheduleNativeWatch(home, { ...options, ...changedOptions, command: cron.command })).toMatchObject({ scheduled: true, reused: false });
+    expect(cron.text().startsWith(prefix)).toBe(true);
+    expect(cron.text().endsWith(tail)).toBe(true);
+    expect(cron.text().split('\n').filter(line => line === tag)).toHaveLength(1);
+    expect(cron.text()).toContain(`\nHOME="/other home"\nSHELL=/bin/fish\n${tag}:end`);
+    expect(cron.text()).not.toBe(original);
+    expect(await scheduleNativeWatch(home, { ...options, ...changedOptions, command: cron.command })).toMatchObject({ reused: true });
+    expect(cron.command.mock.calls.filter(([args]) => args[0] === '-')).toHaveLength(1);
   });
 
   it('isolates the job and restores the previous HOME and SHELL without editing other jobs', async () => {
@@ -96,6 +133,50 @@ describe('native watch first-use cron and job isolation', () => {
     const changed = table(cron.text().replace('SHELL=/bin/sh\nHOME=', 'SHELL=/bin/fish\nHOME='));
     await expect(scheduleNativeWatch(home, { ...options, command: changed.command })).rejects.toMatchObject({ code: 'scheduler-mismatch' });
     expect(changed.command.mock.calls.every(([args]) => args[0] === '-l')).toBe(true);
+  });
+
+  it('refuses malformed, duplicate, foreign and untagged blocks without changing any content', async () => {
+    const seed = table('');
+    await scheduleNativeWatch(home, { ...options, command: seed.command });
+    const block = seed.text();
+    const lines = block.trimEnd().split('\n');
+    for (const original of [
+      block + block,
+      lines.slice(0, -1).join('\n') + '\n',
+      lines.slice(1).join('\n') + '\n',
+      `${lines.at(-1)}\n`,
+      block.replace(' hub watch --once --json', ' hub watch --once --json; unrelated-command'),
+      block.replace("BELLOX_HOME_DIR='/fixture/bellox'", "BELLOX_HOME_DIR='/fixture/foreign'"),
+      block.replace(' 2>&1\n', ' 2>&1\n0 0 * * * user-job\n'),
+      block.replace(lines[0], `  ${lines[0]}`),
+      `${lines[3]}\n`,
+    ]) {
+      const cron = table(original);
+      await expect(scheduleNativeWatch(home, { ...options, path: '/new/bin', command: cron.command })).rejects.toMatchObject({ code: 'scheduler-mismatch' });
+      expect(cron.text()).toBe(original);
+      expect(cron.command.mock.calls.every(([args]) => args[0] === '-l')).toBe(true);
+    }
+  });
+
+  it('refuses an intervening edit when replacing an owned block', async () => {
+    const seed = table('');
+    await scheduleNativeWatch(home, { ...options, command: seed.command });
+    let reads = 0;
+    const command = vi.fn<CronCommand>(async () => ({ code: 0, stdout: seed.text() + (++reads > 1 ? '0 0 * * * new-job\n' : ''), stderr: '' }));
+    await expect(scheduleNativeWatch(home, { ...options, path: '/new/bin', command })).rejects.toMatchObject({ code: 'scheduler-changed' });
+    expect(command.mock.calls.every(([args]) => args[0] === '-l')).toBe(true);
+  });
+
+  it.each(['write', 'confirmation'])('reports a failed %s instead of claiming the replacement is installed', async failure => {
+    const seed = table('');
+    await scheduleNativeWatch(home, { ...options, command: seed.command });
+    const command = vi.fn<CronCommand>(async args => args[0] === '-'
+      ? { code: failure === 'write' ? 1 : 0, stdout: '', stderr: '' }
+      : { code: 0, stdout: seed.text(), stderr: '' });
+    await expect(scheduleNativeWatch(home, { ...options, path: '/new/bin', command })).rejects.toMatchObject({
+      code: failure === 'write' ? 'scheduler-write' : 'scheduler-unconfirmed',
+    });
+    expect(command.mock.calls.filter(([args]) => args[0] === '-')).toHaveLength(1);
   });
 });
 

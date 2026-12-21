@@ -4,7 +4,6 @@ import { readHub } from '../google/hub.js';
 import { readAllowedAuthors } from '../google/access.js';
 import { readSession, NativeError } from './store.js';
 import { deliverNativeComments } from './delivery.js';
-import { withDeliveryStore } from './deliveryStore.js';
 import { scheduleNativeWatch } from './watchSchedule.js';
 import { flushNativeMemoryBackup } from './memoryBackup.js';
 
@@ -28,13 +27,13 @@ export async function ensureNativeWatch(home: string): Promise<void> {
 }
 
 async function installWatch(home: string, schedule: typeof scheduleNativeWatch) {
-  return withDeliveryStore(home, async () => {
-    const hub = await readHub(home);
-    if (!hub?.filled || !await readSession(home)) throw new NativeError('setup-required', 'Complete native OldBlue and Google Hub setup before scheduling.');
-    const access = await readAllowedAuthors(home);
-    if (!access.ok || access.value.hub.id !== hub.id || access.value.hub.account !== hub.account) throw new NativeError('access-failed', 'Could not verify the Hub author list before scheduling.');
-    return schedule(home);
-  });
+  // Scheduling neither reads nor changes delivery receipts. A live pass keeps
+  // its lock; it must not prevent setup from repairing the next scheduled pass.
+  const hub = await readHub(home);
+  if (!hub?.filled || !await readSession(home)) throw new NativeError('setup-required', 'Complete native OldBlue and Google Hub setup before scheduling.');
+  const access = await readAllowedAuthors(home);
+  if (!access.ok || access.value.hub.id !== hub.id || access.value.hub.account !== hub.account) throw new NativeError('access-failed', 'Could not verify the Hub author list before scheduling.');
+  return schedule(home);
 }
 
 export async function handleNativeWatch(args: readonly string[], io: {
@@ -76,7 +75,10 @@ export async function handleNativeWatch(args: readonly string[], io: {
     return 'errors' in result && result.errors.length ? 1 : 0;
   } catch (cause) {
     const code = cause instanceof NativeError ? cause.code : 'watch-failed';
-    const message = code === 'usage' ? 'Use bellox hub watch [--once] [--json].' : `Docs watch failed (${code}). Inspect the private watch state before retrying uncertain actions.`;
+    const message = code === 'usage' ? 'Use bellox hub watch [--once] [--json].'
+      : code.startsWith('scheduler-') && cause instanceof NativeError
+        ? `Hub scheduling failed (${code}). ${cause.message} Enable system cron and access to /usr/bin/crontab, then rerun bellox hub watch. No working schedule was confirmed.`
+        : `Docs watch failed (${code}). Inspect the private watch state before retrying uncertain actions.`;
     (json ? print : io.error ?? console.error)(json ? JSON.stringify({ code, error: message }) : message);
     return code === 'usage' ? 2 : 1;
   }

@@ -5,7 +5,7 @@ import { ensureHub, hubQuery, hubStore, type EnsuredHub } from '../google/hub.js
 import { ensureManagedFolder, managedFolderStore, type EnsuredFolder } from '../google/managedFolder.js';
 import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
 import { setupIndependent, type TurnRunner } from './sessions.js';
-import { NativeError, readSession } from './store.js';
+import { NativeError, readSession, workspace } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
 import { selectNativeProvider } from './claudeProvider.js';
 
@@ -16,6 +16,7 @@ export interface NativeSetupResult {
   oldblue: Awaited<ReturnType<typeof setupIndependent>>['oldblue'];
   pm: null;
   cowork?: { path: string; consentRequired: true };
+  watch?: { scheduled: true } | { scheduled: false; code: string; error: string };
 }
 
 export interface NativeSetupDependencies {
@@ -195,12 +196,31 @@ export async function setupNative(input: { home: string; account?: string; crede
     // Omission preserves the engine in the saved native session. The sessions
     // owner selects the default only when it creates a new session.
     const sessionInput = { home: input.home, provider: input.provider };
-    const sessions = await setupIndependent(sessionInput, dependencies.run);
-    const result: NativeSetupResult = { account, folder: ensuredFolder, hub: ensuredHub, oldblue: sessions.oldblue, pm: null };
+    // A saved session is already initialized. Re-entering setupIndependent here
+    // would acquire its turn lock and race a live watcher (and rerun desktop IO).
+    // Read the atomic record without changing the session or its memory.
+    const existing = await readSession(input.home);
+    selectNativeProvider(input.provider, existing);
+    if (existing && await workspace(existing.path) !== existing.path) throw new NativeError('workspace-mismatch', 'The OldBlue workspace now resolves to a different directory.');
+    const oldblue = existing ? { session: existing, created: false, desktop: undefined }
+      : (await setupIndependent(sessionInput, dependencies.run)).oldblue;
+    const result: NativeSetupResult = { account, folder: ensuredFolder, hub: ensuredHub, oldblue, pm: null };
     const cowork = await prepareCowork?.(input.home);
     if (cowork) result.cowork = { path: cowork.path, consentRequired: true };
     await dependencies.afterSetup?.(result);
-    await ensureWatch?.(input.home);
+    if (ensureWatch) {
+      try {
+        await ensureWatch(input.home);
+        result.watch = { scheduled: true };
+      } catch (cause) {
+        // Keep the successful setup result (especially the Hub URL), but make
+        // partial completion explicit. Never echo arbitrary adapter diagnostics.
+        const code = cause instanceof NativeError ? cause.code : 'scheduler-failed';
+        const detail = cause instanceof NativeError ? cause.message : 'The scheduler did not complete.';
+        result.watch = { scheduled: false, code,
+          error: `Hub scheduling failed (${code}). ${detail} Check system cron and access to /usr/bin/crontab, then rerun bellox hub watch. No working schedule was confirmed.` };
+      }
+    }
     return result;
   });
 }
