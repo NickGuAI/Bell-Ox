@@ -1,0 +1,127 @@
+import { randomUUID } from 'node:crypto';
+import { chmod, lstat, mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+
+export class NativeError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+export interface NativeSession {
+  schemaVersion: 1;
+  role: 'oldblue' | 'pm';
+  projectId: string | null;
+  path: string;
+  threadId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function validateProjectId(id: string): void {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(id)) {
+    throw new NativeError('usage', 'Project ID must be 1–128 letters, digits, dots, dashes or underscores, starting with a letter or digit.');
+  }
+}
+
+export async function workspace(path: string): Promise<string> {
+  if (!isAbsolute(path) || /[\r\n\0]/.test(path)) {
+    throw new NativeError('usage', 'The workspace must be an absolute directory path.');
+  }
+  try {
+    const canonical = await realpath(path);
+    if ((await stat(canonical)).isDirectory()) return canonical;
+  } catch { /* Report a workspace error without provider or filesystem details. */ }
+  throw new NativeError('invalid-workspace', 'The workspace must be an existing directory.');
+}
+
+function key(projectId?: string): string {
+  if (projectId === undefined) return 'oldblue';
+  validateProjectId(projectId);
+  return `pm-${projectId}`;
+}
+
+export function sessionPath(home: string, projectId?: string): string {
+  return join(home, 'native', `${key(projectId)}.json`);
+}
+
+async function refuseLink(path: string): Promise<void> {
+  try {
+    if ((await lstat(path)).isSymbolicLink()) {
+      throw new NativeError('unsafe-path', 'Native session records and locks must not be symbolic links.');
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+}
+
+async function ensureFolder(home: string): Promise<string> {
+  const folder = join(home, 'native');
+  await refuseLink(folder);
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  await refuseLink(folder);
+  await chmod(folder, 0o700);
+  return folder;
+}
+
+const line = (value: unknown): value is string => typeof value === 'string'
+  && value.trim().length > 0 && !/[\r\n\0]/.test(value);
+
+function validate(value: unknown, projectId?: string): NativeSession {
+  const record = value as Partial<NativeSession> | null;
+  if (!record || record.schemaVersion !== 1 || record.role !== (projectId === undefined ? 'oldblue' : 'pm')
+    || record.projectId !== (projectId ?? null) || !line(record.path) || !isAbsolute(record.path)
+    || !line(record.threadId) || !line(record.createdAt) || !Number.isFinite(Date.parse(record.createdAt))
+    || !line(record.updatedAt) || !Number.isFinite(Date.parse(record.updatedAt))) {
+    throw new NativeError('invalid-record', 'The native session record is invalid or belongs to another role. It has been kept unchanged.');
+  }
+  return record as NativeSession;
+}
+
+export async function readSession(home: string, projectId?: string): Promise<NativeSession | undefined> {
+  const file = sessionPath(home, projectId);
+  await refuseLink(join(home, 'native'));
+  await refuseLink(file);
+  let text: string;
+  try { text = await readFile(file, 'utf8'); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new NativeError('invalid-record', 'The native session record is not valid JSON. It has been kept unchanged.'); }
+  return validate(value, projectId);
+}
+
+/** Save each completed creation immediately, including when later setup steps fail. */
+export async function writeSession(home: string, record: NativeSession): Promise<void> {
+  const projectId = record.role === 'oldblue' ? undefined : record.projectId ?? '';
+  validate(record, projectId);
+  const file = sessionPath(home, projectId);
+  await ensureFolder(home);
+  await refuseLink(file);
+  const temporary = `${file}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    await rename(temporary, file);
+  } finally {
+    await unlink(temporary).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+  }
+}
+
+/** The same lock protects creation and turns; never reclaim an uncertain live turn. */
+export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>): Promise<T> {
+  const file = `${sessionPath(home, projectId)}.lock`;
+  await ensureFolder(home);
+  await refuseLink(file);
+  const handle = await open(file, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'EEXIST') throw new NativeError('busy', `This native session is busy. Retry after its command finishes. After an interrupted process, confirm its provider has stopped before removing ${file}.`);
+    throw error;
+  });
+  try {
+    await handle.writeFile(`${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`);
+    return await action();
+  } finally {
+    await handle.close();
+    await unlink(file);
+  }
+}
