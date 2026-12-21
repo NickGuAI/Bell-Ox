@@ -175,6 +175,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       const route = state.routes.find(r => r.tabId === tabId);
       const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
       if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
+      if (tabId !== projectsId && !route && !recovered.holds.some(hold => hold.tabId === tabId)) continue;
       // Snapshot before intake: dedup receipts created below must not make
       // later posts in the same unknown thread eligible for dispatch.
       const knownThread = hasLocalThread(state, string(thread.commentId));

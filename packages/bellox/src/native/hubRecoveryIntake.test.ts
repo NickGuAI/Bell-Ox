@@ -164,13 +164,26 @@ describe('default CLI delivery intake recovery', () => {
     const result = await deliver();
     expect(result.posted).toBe(1);
     expect(result.errors.filter(error => error.requestId.startsWith('tab:')).map(error => error.requestId))
-      .toEqual(['tab:notes', 'tab:child', 'tab:old']);
+      .toEqual(['tab:old']);
+    expect((await saved()).requests.some((request: Raw) => request.commentId === 'notes-comment')).toBe(false);
     expect((await saved()).requests.find((request: Raw) => request.commentId === 'old-comment'))
       .toMatchObject({ posted: 'old-answer', outcomeRecorded: true });
     expect(run).toHaveBeenCalledTimes(1);
     expect((await saved()).routes).toEqual([]);
     expect(doc.tabs).toEqual(before);
     expect(start).not.toHaveBeenCalled();
+  });
+  it('quietly skips unassigned comments on idle passes without pending requests or provider turns', async () => {
+    doc.tabs.push(textTab('unassigned', 'Unassigned', 'Notes only.'));
+    addThread('unassigned-comment', 'unassigned');
+    for (let pass = 0; pass < 2; pass++) {
+      expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
+      await withDeliveryStore(home, async store => {
+        expect(await store.read('hub', 'owner@example.test')).toMatchObject({ routes: [], requests: [] });
+      });
+    }
+    expect(run).not.toHaveBeenCalled(); expect(start).not.toHaveBeenCalled();
+    expect(doc.comments[0].replies).toEqual([]);
   });
   it('holds a duplicated bound project while another bound project and Projects still answer', async () => {
     for (const id of ['sample', 'other']) {

@@ -35,7 +35,9 @@ export async function recoverHubRoutes(home: string, state: DeliveryState, docum
     const title = /^(.*) \(([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\)$/.exec(string(props.title));
     const text = pageText(tab);
     const header = /^(?:PM: [^\n]+ PM\.\n)?Project: ([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\n/.exec(text);
-    const projectIds = [...new Set([known?.projectId, title?.[2], header?.[1]].filter((id): id is string => !!id))];
+    const priorProjects = state.requests.filter(request => request.tabId === tabId
+      && tabId !== projectsId && !request.projectsSource).map(request => request.projectId);
+    const projectIds = [...new Set([known?.projectId, title?.[2], header?.[1], ...priorProjects].filter((id): id is string => !!id))];
     return { tab, props, tabId, known, title, header, projectIds };
   });
   for (const page of pages) {
@@ -49,8 +51,8 @@ export async function recoverHubRoutes(home: string, state: DeliveryState, docum
       if (projectIds.length > 1 || (known && tabId === projectsId)) fail('A project page conflicts with its local route.');
       if (known) continue;
       if (!title && !header) {
-        if (['README', 'Projects', 'Global Rules'].includes(string(props.title))) continue;
-        holds.push({ tabId, projectIds, message: 'This tab has no BellOx project route. Leave notes here; send work in a new Projects comment or an existing bound project page.' });
+        if (projectIds.length) fail('A formerly bound project page has lost its identity labels and route.');
+        // Ordinary notes and unassigned tabs are outside watcher intake.
         continue;
       }
       const existing = title && state.routes.find(route => route.projectId === title[2]);
