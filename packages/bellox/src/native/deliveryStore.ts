@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { NativeError } from './store.js';
+import { withNativeLock } from './lock.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const text = z.string().min(1).max(65536);
@@ -59,11 +60,7 @@ export async function withDeliveryStore<T>(home: string, action: (store: {
   await directory(folder);
   const lock = join(folder, 'docs-watch.lock');
   const file = join(folder, 'docs-watch.json');
-  const handle = await open(lock, 'wx', 0o600).catch(() => {
-    throw new NativeError('watch-busy', 'Docs watch is locked. After an interruption, verify that the watcher and its child provider have stopped before removing the exact native/docs-watch.lock file. Locks are never reclaimed by age.');
-  });
-  try {
-    await handle.writeFile(JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+  return withNativeLock(lock, { busyCode: 'watch-busy', busyMessage: 'Docs watch is busy or its previous lock owner is uncertain. Retry after the active pass finishes. Keep uncertain lock and delivery records for reconciliation; never remove a live lock.' }, async () => {
     return await action({
       async read(hubId, account) {
         const raw = await read(file);
@@ -85,5 +82,5 @@ export async function withDeliveryStore<T>(home: string, action: (store: {
         await rename(temporary, file);
       },
     });
-  } finally { await handle.close(); await unlink(lock); }
+  });
 }

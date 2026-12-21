@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createGwscli, signedInProfile, type Gwscli, type GoogleResult, type Profile } from '../google/gwscli.js';
 import { ensureHub, hubQuery, hubStore, type EnsuredHub } from '../google/hub.js';
@@ -8,6 +8,7 @@ import { setupIndependent, type TurnRunner } from './sessions.js';
 import { NativeError, readSession } from './store.js';
 import { authorizeGoogle, type GoogleAuthorizationInput } from './authGoogle.js';
 import { selectNativeProvider } from './claudeProvider.js';
+import { withNativeLock } from './lock.js';
 
 export interface NativeSetupResult {
   account: string;
@@ -45,7 +46,7 @@ async function refuseLink(path: string) {
   }
 }
 
-/** One local setup at a time. Interrupted locks are kept for explicit recovery. */
+/** One local setup at a time; pending external creates survive lock recovery. */
 async function withSetupLock<T>(home: string, action: () => Promise<T>): Promise<T> {
   const directory = join(home, 'google');
   await refuseLink(directory);
@@ -53,17 +54,7 @@ async function withSetupLock<T>(home: string, action: () => Promise<T>): Promise
   await chmod(directory, 0o700);
   for (const file of ['drive-folder.json', 'hub.json', 'setup-pending.json', 'setup.lock']) await refuseLink(join(directory, file));
   const path = join(directory, 'setup.lock');
-  const lock = await open(path, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'EEXIST') throw new NativeError('busy', 'Setup is already running or was interrupted. Confirm the previous setup has stopped before removing google/setup.lock from the BellOx home.');
-    throw error;
-  });
-  try {
-    await lock.writeFile(JSON.stringify({ pid: process.pid }));
-    return await action();
-  } finally {
-    await lock.close();
-    await unlink(path);
-  }
+  return withNativeLock(path, {}, action);
 }
 
 type Pending = { account: string; kind: 'folder' | 'hub' };

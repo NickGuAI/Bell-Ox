@@ -9,6 +9,7 @@ import { agentIdentity, remoteId, remoteSelection, sameAgent, validateRemoteAgen
 import { runRemoteAgent, RemotePreflightError } from './remoteTransport.js';
 import { sendIndependent } from './sessions.js';
 import { NativeError, readSession, sessionPath, validateProjectId, withSessionLock, workspace, type NativeSession } from './store.js';
+import { withNativeLock } from './lock.js';
 
 const TEXT_LIMIT = 64 * 1024;
 const OUTPUT_LIMIT = 256 * 1024;
@@ -153,7 +154,7 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
 function recoveryContext(task: Task, folder: string, worker: Pick<Worker, 'pmThreadId' | 'path'> & Partial<Worker>) {
   return `Project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}; same ${worker.pmProvider ?? 'codex'} PM thread ${JSON.stringify(worker.pmThreadId)} at ${JSON.stringify(worker.path)}. Reservation time: ${worker.reservedAt ?? 'not recorded in this older reservation'}. Record: ${JSON.stringify(join(folder, 'worker.json'))}. Worker lock: ${JSON.stringify(join(folder, 'lock'))}. PM record: ${JSON.stringify(sessionPath(task.home, task.projectId))}; PM lock: ${JSON.stringify(`${sessionPath(task.home, task.projectId)}.lock`)}. Result: ${JSON.stringify(join(folder, 'result.txt'))}. Worker session ID: ${worker.sessionId ?? 'not confirmed'}${worker.candidateSessionId ? `; unverified candidate session ID: ${worker.candidateSessionId}` : ''}.`;
 }
-const lockRecovery = 'Never remove a lock of an active owner. Wait for its command to finish. Only after confirming that no owning bellox worker or PM command, provider turn, or child CLI is still running may an operator remove that exact abandoned lock. Lock age alone is not evidence; no lock is removed automatically.';
+const lockRecovery = 'Never remove a lock of an active owner. Wait for its command to finish. Recovery must establish that no owning bellox worker or PM command, provider turn, or child CLI is still running. Proven dead local lock owners are reclaimed under a kernel guard; uncertain owners and operation records are kept. Lock age alone is not evidence.';
 function createRecovery(task: Task, folder: string, worker: Worker) {
   if (worker.via === 'ssh') return `Remote execution is uncertain; do not redispatch. ${recoveryContext(task, folder, worker)} Selected target: ${JSON.stringify(worker.remoteTargetId)}, agent: ${JSON.stringify(worker.remoteTarget?.agentId)}. ${lockRecovery} Reconcile the remote agent's saved request ${JSON.stringify(worker.messageId)} and turn before any new task. A disconnected SSH client does not prove the remote turn stopped. No relay or fallback was attempted.`;
   if (worker.via === 'codex' || worker.via === 'claude') {
@@ -217,19 +218,18 @@ async function locked<T>(task: Task, action: (task: Task, folder: string) => Pro
     const folder = join(root, digest(JSON.stringify([task.projectId, task.taskId])));
     await directory(folder, true);
     const lockPath = join(folder, 'lock');
-    const lock = await open(lockPath, 'wx', 0o600).catch(async (error: NodeJS.ErrnoException) => {
-      if (error.code === 'EEXIST') return busy(task, folder, lockPath);
-      throw error;
-    });
+    let entered = false;
     try {
-      await lock.writeFile(JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
-      await lock.sync();
-      try { return await action(task, folder); }
-      catch (error) {
-        if (error instanceof NativeError && error.code === 'busy') return await busy(task, folder, `${sessionPath(task.home, task.projectId)}.lock`);
-        throw error;
+      return await withNativeLock(lockPath, {}, async () => {
+        entered = true;
+        return action(task, folder);
+      });
+    } catch (error) {
+      if (error instanceof NativeError && error.code === 'busy') {
+        return busy(task, folder, entered ? `${sessionPath(task.home, task.projectId)}.lock` : lockPath);
       }
-    } finally { await lock.close(); await unlink(lockPath); }
+      throw error;
+    }
   } catch (error) {
     if (error instanceof NativeError) throw error;
     return fail('worker-storage', 'Worker storage is unavailable or unsafe. No automatic recovery was attempted.');
