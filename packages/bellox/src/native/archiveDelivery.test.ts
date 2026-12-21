@@ -1223,4 +1223,73 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       expect(workspaceWrites).toBe(2);
     });
   });
+
+
+  it.each(['missing', 'invalid'] as const)('pr87 delta: preserves initial %s time refusal while deferring the same incomplete field after valid capture', async kind => {
+    await setupTopic(); fresh('initially-ineligible');
+    const config = await readFile(topicFile(), 'utf8');
+    if (kind === 'missing') delete document.comments[0].headPost.createTime;
+    else document.comments[0].headPost.createTime = 'invalid-time';
+    expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-topic-old-source' }));
+    document.comments[0].headPost.createTime = new Date(now).toISOString();
+    expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-topic-old-source' }));
+    expect((await saved()).requests[0].archiveTopic.grant).toBeUndefined();
+    fresh('valid-capture');
+    const original = google.call; let reads = 0;
+    google.call = vi.fn<Gwscli['call']>(async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'read_doc' && args[2]?.commentsIncluded === true && ++reads === 2 && result.ok) {
+        const value = structuredClone(result.value) as typeof document;
+        const source = value.content.comments.find((t: any) => t.commentId === 'valid-capture').headPost;
+        if (kind === 'missing') delete source.createTime; else source.createTime = 'invalid-time';
+        return { ok: true, value };
+      }
+      return result;
+    });
+    expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
+    const valid = (await saved()).requests[1];
+    expect(valid.archiveTopic.grant).toBeTruthy(); expect(valid.archiveBlocked).toBeUndefined();
+    expect(valid.pending).toBeUndefined(); expect(workspaceWrites).toBe(0); expect(writes()).toEqual([]);
+    expect((await pass()).report).toMatchObject({ posted: 1, pending: 1 });
+    expect((await saved()).requests[1].archiveTopic.grant).toEqual(valid.archiveTopic.grant);
+    expect((await saved()).requests[0].archiveBlocked).toBe('archive-topic-old-source');
+    expect(await readFile(topicFile(), 'utf8')).toBe(config);
+    expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+    expect(workerPrompts).toHaveLength(1); expect(prompts).toHaveLength(2);
+    expect(document.comments[1].replies[0].content).toContain('Verified archive answer:');
+  });
+});
+
+
+describe('pr87 delta: exact approval refusal does not activate ordinary archive work', () => {
+  it('blocks an edited approved source on first intake while ordinary work continues, retaining the refusal after grant removal', async () => {
+    await approve(); document.comments[0].headPost.content = 'Edited scope without its original marker.';
+    request('ordinary-neighbor', 'Record this ordinary Workspace review.');
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 1, errors: [expect.objectContaining({ code: 'archive-scope' })] });
+    const rows = (await saved()).requests;
+    expect(rows[0].archiveBlocked).toBe('archive-scope'); expect(rows[0].archive).toBeUndefined();
+    expect(rows[0].archiveHold).toBeUndefined(); expect(rows[0].posted).toBeUndefined();
+    expect(rows[1].archive).toBeUndefined(); expect(rows[1].posted).toBeTruthy();
+    expect(prompts).toHaveLength(1); expect(factory).not.toHaveBeenCalled(); expect(spawn).not.toHaveBeenCalled();
+    approvals = []; await saveApprovals();
+    await deliver();
+    expect(prompts).toHaveLength(1); expect(workspaceWrites).toBe(1);
+    expect((await saved()).requests[0].archiveBlocked).toBe('archive-scope');
+  });
+
+  it('never selects archive work from an unmarked matching approval or an unreadable unrelated approval file', async () => {
+    const approval = await approve();
+    approval.source.content = 'An ordinary unmarked request.';
+    document.comments[0].headPost.content = approval.source.content;
+    await saveApprovals();
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    await writeFile(approvalFile(), '{malformed', { mode: 0o600 });
+    request('another-ordinary', 'Another ordinary unmarked request.');
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    for (const row of (await saved()).requests) {
+      expect(row.archiveHold).toBeUndefined(); expect(row.archive).toBeUndefined(); expect(row.archiveBlocked).toBeUndefined();
+    }
+    expect(prompts).toHaveLength(2); expect(factory).not.toHaveBeenCalled(); expect(fake.state.calls).toEqual([]);
+    expect(spawn).not.toHaveBeenCalled();
+  });
 });

@@ -243,7 +243,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           ...(answeredBy ? { posted: answeredBy, outcomeRecorded: true } : {}),
           ...(held ? { pending: 'hub-recovery-required' } : {}),
           ...(destination ? { projectId: destination.projectId, projectsSource: tabId === projectsId } : {}) };
-        await captureNativeArchive(home, request, post, access.value.ownerIdentity);
+        await captureNativeArchive(home, state, request, post, access.value.ownerIdentity);
         state.requests.push(request);
         if (answeredBy || held) report.ignored++;
         await save();
@@ -281,6 +281,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         return allowed.value;
       }
       async function rememberArchiveFailure(code: string) {
+        // A failed approval-file read is not a new decision about a waiting
+        // one-shot ticket. Report it without changing that pending receipt.
+        if (code === 'archive-scope' && !request.archiveTopic && !request.archive) return;
         if ((request.archiveHold || request.archiveTopic || request.archiveBlocked) && request.archiveBlocked !== code
           && !(request.archiveTopic && archiveTopicInvalidated(request.archiveBlocked))
           && !['archive-read-deferred', 'busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(code)) {
@@ -326,6 +329,9 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
         }
         // Refresh authorization, source and destination before each request and before publication.
         const live = async (noticeOnly = false) => {
+          // Initial eligibility refusals have no captured grant to resume.
+          // Only a once-valid source can use the deferred-read path below.
+          if (!noticeOnly && request.archiveTopic && !request.archiveTopic.grant) await validateNativeArchiveTopic(home, request);
           const allowed = await readAccess();
           ownerIdentity = allowed.ownerIdentity;
           const doc = await readDocument(reader);

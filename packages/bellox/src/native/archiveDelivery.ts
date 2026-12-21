@@ -27,9 +27,27 @@ const archiveVerdict = (taskId: string) => z.object({ taskId: z.literal(taskId),
 }).strict();
 
 /** Called exactly once at intake, never when resuming an existing receipt. */
-export async function captureNativeArchive(home: string, request: DeliveryRequest, post: Raw, ownerIdentity?: OwnerIdentity) {
+export async function captureNativeArchive(home: string, state: DeliveryState, request: DeliveryRequest, post: Raw, ownerIdentity?: OwnerIdentity) {
   const name = topicRequested(request.content);
-  if (!request.projectId || (!name && !archiveRequested(request.content)) || request.posted) return;
+  if (!request.projectId || request.posted) return;
+  if (!name && !archiveRequested(request.content)) {
+    // A removed marker cannot erase a valid owner's exact source binding.
+    // This check can only refuse a known mismatch, never select archive work.
+    // Unrelated or unreadable approval files leave ordinary tasks untouched.
+    let approval: ArchiveApproval | undefined;
+    try {
+      approval = (await readArchiveApprovals(home, request.projectId)).find(a => a.hubId === state.hubId
+        && a.source.commentId === request.commentId && a.source.postId === request.postId);
+    } catch { return; }
+    if (approval && (approval.account !== state.account || approval.source.content !== request.content
+      || approval.source.author !== request.author || approval.source.tabId !== request.tabId || approval.source.anchorId !== request.anchorId
+      || approval.pmThreadId !== request.threadId || approval.path !== request.path || approval.provider !== (request.provider ?? 'codex')
+      || !state.routes.some(route => route.projectId === approval.projectId && route.tabId === approval.routeTabId
+        && route.threadId === approval.pmThreadId && route.path === approval.path && (route.provider ?? 'codex') === approval.provider))) {
+      request.archiveBlocked = 'archive-scope';
+    }
+    return;
+  }
   try {
     const intake = await readArchiveIntake(home, request.projectId);
     if (!intake) return; // Unconfigured projects retain their ordinary behavior.
@@ -75,6 +93,7 @@ export async function validateNativeArchiveTopic(home: string, request: Delivery
 /** Before ordinary consumption: a marker can only select a local owner's hold. */
 export async function holdNativeArchive(home: string, state: DeliveryState, request: DeliveryRequest, save: () => Promise<void>) {
   if (!request.projectId || request.archive) return;
+  if (request.archiveBlocked && !request.archiveHold) return archiveFailure(request.archiveBlocked);
   if (!request.archiveHold && (!archiveRequested(request.content) || request.plan || request.brief
     || request.decision || request.workerStarted || request.reply || request.pending)) return;
   const intake = await readArchiveIntake(home, request.projectId);
@@ -122,7 +141,7 @@ export function archiveFailureReply(request: DeliveryRequest): string {
 export async function deliverNativeArchive(input: Input): Promise<boolean> {
   const { home, state, request } = input;
   if (!request.projectId) return false;
-  // Plain tasks never open an approval file, including a damaged one.
+  // Ordinary tasks never enter archive execution; intake only denies known mismatches.
   if (!request.archive && !request.archiveHold && !request.archiveTopic) return false;
   await validateNativeArchiveTopic(home, request);
   const grant = request.archiveTopic?.grant;
