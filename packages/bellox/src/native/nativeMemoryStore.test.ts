@@ -51,6 +51,8 @@ describe('native session storage (owner deferred execution)', () => {
     await mkdir(join(home, 'native'), { recursive: true });
     const target = join(root, 'unrelated');
     await writeFile(target, JSON.stringify(session), { mode: 0o644 });
+    // Creation modes are filtered by umask; exercise an actually public target.
+    await chmod(target, 0o644);
     const attach = kind === 'symlink' ? symlink : link;
     await attach(target, sessionPath(home, 'example'));
     await expect(readSession(home, 'example')).rejects.toMatchObject({ code: 'unsafe-path' });
@@ -75,8 +77,10 @@ describe('native session storage (owner deferred execution)', () => {
 
   it('restricts owned records while leaving home and unrelated permissions alone', async () => {
     await mkdir(home, { mode: 0o755 });
+    await chmod(home, 0o755);
     const unrelated = join(home, 'unrelated');
     await writeFile(unrelated, 'keep', { mode: 0o644 });
+    await chmod(unrelated, 0o644);
     await writeSession(home, session);
     const file = sessionPath(home, 'example');
     await chmod(file, 0o644);
