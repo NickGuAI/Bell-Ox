@@ -12,7 +12,7 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
                                               ▼
  hub/HANDOVER.md ───────────────────────────► OldBlue fills it in ──► the user
 
- hub/template/4-project-page ──► bellox pm create ──────────────────► one page per Project
+ hub/template/4-project-page ──► OldBlue, from a Projects comment ──► one page per Project
  hub/template/pm-doc ──────────► the PM, at setup ─────────────────► one PM Doc per Project
 ```
 
@@ -31,7 +31,7 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
 | --- | --- | --- |
 | `{{OWNER}}` | The signed-in Google user, as a person mention. When Google gives no display name it stays, and the comment watcher reads it as the owner | The copy step |
 | `{{HUB_LINK}}`, `{{FOLDER_LINK}}` | The Hub's link and the BellOx Drive folder's link | OldBlue, in the handover |
-| `<…>` in the page template | The Project's own values; the first line names the PM's session | The PM, at its setup: `bellox pm create` adds the page with the placeholders in place |
+| `<…>` in the page template | The Project's own values; the first line names the PM's session | BellOx, when OldBlue creates the Project and its PM from a Projects comment |
 | `<…>` in the PM Doc template | The PM's record | The PM, at its setup |
 
 ## What the other parts rely on
@@ -48,7 +48,7 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 
 ## The copy step
 
-`bellox hub ensure` copies the template once the BellOx Drive folder is chosen (`bellox drive ensure --account EMAIL`); `bellox setup google-workspace`, or `bellox setup --all`, runs it once Google Workspace is ready. Until the folder is chosen it copies nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
+`bellox hub ensure` copies the template once the BellOx Drive folder is chosen (`bellox drive ensure --account EMAIL`); native `bellox setup` makes the same Hub itself. Until the folder is chosen it copies nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
 
 ```text
 Hub recorded for this account? ──yes──► a Google Doc, not in the trash? ──yes──► keep it as it is
@@ -65,7 +65,7 @@ search the BellOx folder: Google Docs named "BellOx Hub"        stop: restore it
 3. `{{OWNER}}` becomes a mention of the signed-in user.
 4. The Hub's ID is saved in `google/hub.json` in the BellOx home, before its tabs are filled in. Later runs reuse it and change nothing; a run that stopped part-way, for example at a sign-in step, is finished by the next one and never copied again. A damaged record stops setup with its path and is left in place.
 
-The CLI carries the template's text in `packages/bellox/src/google/hubTemplate.ts`, and its tests check that it matches these files: change both together. Nested lists, which a Project page uses, come with `bellox pm create`.
+The CLI carries the template's text in `packages/bellox/src/google/hubTemplate.ts`, and its tests check that it matches these files: change both together. Nested lists, which a Project page uses, are written when BellOx creates the Project's page.
 
 `bellox hub show` prints the link that OldBlue puts into the handover, from the record and without contacting Google. Until a finished Hub is recorded it exits 2 and says what to run. Other commands read the record through `readHub(home)` in `packages/bellox/src/google/hub.ts`, never the file itself.
 

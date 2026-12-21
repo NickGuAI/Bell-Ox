@@ -26,10 +26,10 @@ The npm launcher downloads the gwscli program from `dl.google.com` and updates i
 
 ## How you sign in
 
-You do this once, in your own terminal. `bellox setup google-workspace` does steps 2 and 3 for you: it installs gwscli when it is missing (`npm install --global @googleworkspace/gwscli`), asks, then runs `gwscli auth setup` when you give `--credentials FILE`, and the sign-in below. Without a terminal, or with `--json`, it starts no sign-in and names this step instead: a sign-in opens a browser and waits, so it cannot run unattended.
+You do this once, in your own terminal. `bellox setup` does steps 2 and 3 for you: it installs gwscli when it is missing (`npm install --global @googleworkspace/gwscli`), runs `gwscli auth setup` when you give `--credentials FILE`, and then the sign-in below, unless a sign-in for the same account already works. The sign-in opens a browser and waits, so it cannot run unattended; with `--json`, its prompts go to standard error and the result to standard output.
 
 1. Create an OAuth client in Google Cloud, as the [guide](https://developers.google.com/workspace/guides/workspace-cli) shows: application type "Desktop app", with "Use this client for an AI-powered agent" selected, and the Drive, Docs, Sheets and People services turned on.
-2. `gwscli auth setup --oauth_client_file=/path/to/client_secret.json`, or `bellox setup google-workspace --credentials /path/to/client_secret.json`
+2. `gwscli auth setup --oauth_client_file=/path/to/client_secret.json`, or `bellox setup --credentials /path/to/client_secret.json`
 3. Sign in for exactly the commands BellOx runs:
 
    ```sh

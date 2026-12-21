@@ -52,7 +52,7 @@ Follow [Google setup](GOOGLE.md); include `"drive get_file_permissions"` in its
 commands. The credentials handler never starts a sign-in flow itself.
 
 ```sh
-bellox setup google-workspace
+bellox setup
 bellox drive ensure --account you@example.com
 bellox credentials add service-token
 bellox credentials list

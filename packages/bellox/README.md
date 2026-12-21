@@ -58,9 +58,9 @@ without retry: keep the receipt and inspect the README before recovery.
 - `--provider codex|claude` sets the engine of a new OldBlue. An existing OldBlue keeps its engine, and setup refuses another one.
 - `--json` prints one JSON result.
 
-The package contains no server and the install prepares none. Its install
-script only unpacks the bundled tools; `--foreground-scripts` shows that output
-in your terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+The package contains no server and runs no install script, so the install
+prepares nothing. `--foreground-scripts` keeps any install output in your
+terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
 
 ## Hub comments
 
@@ -131,11 +131,10 @@ bellox worker accept --via codex --project example --task task-001 --json
 - **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. Setup writes the plugin file, `cowork/bellox.plugin.zip` in the BellOx home, and prints its location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
 - **Claude Code** is the separate engine that `--provider claude` selects; it is not Cowork.
 
-## HappyHerd runtime commands
+## HappyHerd
 
-`bellox session`, `daemon`, `machine`, `auth`, `project`, `automation`,
-`oldblue ensure` and `pm create|remove` come from HappyHerd's runtime. They stay
-callable but are not part of setup, and need a HappyHerd sync server that you
-run yourself; BellOx neither ships nor starts one.
+BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions,
+sign-in, machines or schedules. `bellox worker --via happyherd` runs a HappyHerd
+that you installed separately, and nothing else uses it.
 [PROVENANCE.md](https://github.com/NickGuAI/Bell-Ox/blob/main/docs/PROVENANCE.md)
-says what was imported from HappyHerd and how to verify it.
+says what was imported from HappyHerd, what was removed and how to verify it.
