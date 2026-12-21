@@ -72,6 +72,32 @@ afterEach(async () => {
 });
 
 describe('direct read-only Codex worker', () => {
+  it('keeps ordinary Docs result/accept behavior and does not expose the raw result', async () => {
+    await start();
+    const review = await finishCodexWorker({ ...input, action: 'result', reviewChannel: 'docs' });
+    expect(review.status).toBe('delivered');
+    expect(review.workerResult).toBeUndefined();
+    expect((await finish('result')).text).toBe(review.text);
+    expect((await finish('accept')).status).toBe('accepted');
+  });
+
+  it('pins archive review and returns the exact saved Worker result only to that controller', async () => {
+    await start();
+    const review = await finishCodexWorker({ ...input, action: 'result', reviewChannel: 'archive' });
+    expect(review.workerResult).toBe(RESULT);
+    expect(calls[1].prompt).toContain('"publishable":boolean');
+    expect((await rejection(finish('result'))).code).toBe('review-channel-mismatch');
+    expect((await rejection(finish('accept'))).code).toBe('review-channel-mismatch');
+    expect((await finishCodexWorker({ ...input, action: 'accept', reviewChannel: 'archive' })).status).toBe('accepted');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('cannot upgrade an interactive verdict into archive publication', async () => {
+    await start(); await finish();
+    expect((await rejection(finishCodexWorker({ ...input, action: 'result', reviewChannel: 'archive' }))).code).toBe('review-channel-mismatch');
+    expect(calls).toHaveLength(2);
+  });
+
   it('runs fresh via stdin, persists only after exit, delivers once to its PM and explicitly accepts locally', async () => {
     const oldblueBefore = await readFile(sessionPath(home), 'utf8');
     let streamed = false;

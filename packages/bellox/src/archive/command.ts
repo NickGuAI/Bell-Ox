@@ -20,6 +20,11 @@ Usage:
   bellox archive answer <discussion> --file <path|-> [--json]
   bellox archive accept <discussion> <comment-id> --file <path|-> [--json]
   bellox archive public <terms> [--json]
+  bellox archive enable --project PROJECT [--json]
+  bellox archive preauthorize --project PROJECT --topic NAME --file OWNER_PROJECTION.json [--json]
+  bellox archive requests --project PROJECT [--json]
+  bellox archive authorize --project PROJECT --request TICKET --file OWNER_PROJECTION.json [--json]
+  bellox archive revoke --project PROJECT [--topic NAME] [--json]
 
 Quote multiword search terms. A discussion is its number or its exact GitHub
 discussion URL in the configured archive. --file reads one JSON object, at most
@@ -35,6 +40,12 @@ public is a separate read-only search, configured with public.credentialName and
 public.privateTerms; its credential name must differ from the private one.
 It refuses sensitive or uncertain queries before credential or network access.
 No repository override, ambient GitHub token or token literal is accepted.
+Native enable/preauthorize/requests/authorize/revoke use the existing project and Google selection,
+with owner-approved fields only. enable permits holding explicit [UWA] requests;
+authorize binds a held ticket and pins internal identities before work resumes.
+preauthorize fixes one named topic for new authenticated owner Workspace posts;
+[UWA:topic] selects only that fixed query/question, never arbitrary outbound text.
+They do not require editing receipts or using the standalone write commands.
 See docs/UWA.md. All commands accept --help without opening settings.`;
 
 const MESSAGES = {
@@ -183,6 +194,10 @@ function threadText(item: ArchiveThread): string {
 
 /** Parse locally, load only nonsecret settings, then select one credential and one scoped client. */
 export async function handleArchiveCommand(args: readonly string[], io: ArchiveCommandIO = {}): Promise<number> {
+  if (['enable', 'preauthorize', 'requests', 'authorize', 'revoke'].includes(args[0] ?? '')) {
+    const { handleArchiveAuthorization } = await import('../native/archiveAuthorization.js');
+    return handleArchiveAuthorization(args, { home: io.home ?? belloxHome(io.env), google: io.gwscli, fetch: io.fetch, print: io.print, error: io.error });
+  }
   const print = io.print ?? ((text: string) => console.log(text));
   const error = io.error ?? ((text: string) => console.error(text));
   const json = args.includes('--json');

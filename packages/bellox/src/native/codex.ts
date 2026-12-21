@@ -13,7 +13,7 @@ function record(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-type CodexTurnInput = { cwd: string; prompt: string; threadId?: string };
+type CodexTurnInput = { cwd: string; prompt: string; threadId?: string; fieldsOnly?: true };
 type CodexTurnResult = { threadId: string; text: string };
 
 /** Run one native Codex turn. The caller owns persistence and per-thread serialization. */
@@ -22,7 +22,7 @@ export async function runCodexTurn(input: CodexTurnInput): Promise<CodexTurnResu
 }
 
 /** A separate finite budget for fresh, read-only workers; never resume a role. */
-export async function runCodexWorker(input: { cwd: string; prompt: string }): Promise<CodexTurnResult> {
+export async function runCodexWorker(input: { cwd: string; prompt: string; fieldsOnly?: true }): Promise<CodexTurnResult> {
     if (!input || 'threadId' in input) {
         throw new NativeError('usage', 'A native Codex worker must start a fresh session.');
     }
@@ -148,6 +148,10 @@ async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTur
                         fail('Native Codex emitted malformed output.');
                     } else if (event.item.type === 'error') {
                         fail('Native Codex turn failed.');
+                    } else if (worker && input.fieldsOnly && !['agent_message', 'reasoning'].includes(event.item.type as string)) {
+                        // Never deliver tool-derived evidence from the archive's
+                        // fields-only task. Ordinary Workers retain their tools.
+                        fail('Archive Workers may not use tools.');
                     } else if (event.item.type !== 'agent_message') {
                         // Tool/reasoning work separates a preamble from the answer.
                         // The final response itself can span several message items.

@@ -20,11 +20,13 @@ then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
 evidence and accepted answers. BellOx runs no central knowledge service.
 
-**Status:** the private archive library, separate public lookup and full offline
-Workspace launch example and `bellox archive` commands are implemented. The
-commands require customer-provided repository settings and an existing named
-Google-backed credential. This is an offline proof, not a live GitHub/Google
-check or a running agent scheduler.
+**Status:** the private archive library, public lookup, offline launch example,
+`bellox archive` commands and the opt-in native watcher controller are implemented.
+The controller requires a trusted local approval for each exact Workspace request;
+global `archive.json` settings and role-memory advice do not enable it. Offline
+regressions are not installed-product acceptance against live Google/GitHub.
+The release containing the controller must be installed and independently accepted
+before claiming that production journey works.
 
 ## One customer, one private repository
 
@@ -262,6 +264,353 @@ are refused. Operations cannot override the configured repository.
 Success exits 0, usage errors exit 2, and operational errors exit 1. `--json`
 prints one result object or `{ "error", "code" }`; safe failures do not echo
 input text, paths or credentials. An incomplete search stays incomplete.
+
+## Native Workspace delivery: explicit owner approval
+
+```text
+Owner: archive enable (hold only) → requests → authorize one held ticket
+                                      │
+[UWA] Workspace source → durable hold → original PM scope confirmation
+                                      │
+                           pinned private archive search/show
+                            │ miss                 │ accepted evidence
+                            ▼                      │
+                       approved question           │
+                            │                      │
+                       native Worker               │
+                    approved fields only           │
+                            │                      │
+                            └──────► original PM verification
+                                      │
+                         answer/accept or cited reuse
+                                      │
+                           original Workspace reply
+                                      │
+                            person reviews/accepts
+```
+
+The existing installed `bellox hub watch --once --json` path calls this controller.
+It uses the saved original PM and real native Worker lifecycle. There is no
+replacement PM, manually supplied Worker result, or hand-posted GitHub answer.
+People continue to request, review, request changes and accept in Workspace.
+Archive verification never claims human acceptance.
+
+### Supported owner authorization
+
+First complete ordinary BellOx Google setup, establish the project and its Hub
+page, and provision the existing named credential using the supported credentials
+commands. The customer's private repository and Q&A category must already exist.
+This feature does not create repositories, enable Discussions, change sharing,
+provision credentials or install another watcher.
+
+1. Before using this optional journey on an **existing** project, the local owner
+   enables holding. `pm list` supplies the supported project name; no service or
+   provider IDs are needed. This binds the existing Hub, account, route, original
+   PM/provider and workspace. It grants **no permission to search, post or run a
+   provider** for a selected task.
+
+   ```sh
+   bellox pm list --json
+   bellox archive enable --project sample --json
+   ```
+
+2. In that project's existing Workspace page, the person starts a request with
+   the exact marker `[UWA]` followed by a space or newline. For example:
+   `[UWA] Explain the fixture sum for this project.` The existing watcher saves
+   its exact post, content, author, anchor and original PM binding, then holds it
+   **before ordinary consumption, any provider turn, credential lookup or archive
+   call**. Leave the schedule running. Any number of watcher cycles may pass.
+   Normal awaiting-approval is reported as `pending`, with no watcher error or
+   notification; real configuration and binding errors still fail closed.
+   Plain requests, and projects that were never enabled, use ordinary delivery.
+   A plain follow-up can proceed while a marked request waits; its PM context
+   excludes the held source. The marker only requests a hold; it cannot grant
+   permissions, select credentials or provide outbound archive content.
+
+3. The owner discovers the saved task later:
+
+   ```sh
+   bellox archive requests --project sample --json
+   ```
+
+   Each entry has a stable local `ticket` such as `uwa-…`, a safe preview, the
+   original Workspace link, status and whether a GitHub write was reserved or
+   attempted. Select a ticket from this output. Do not transcribe Google post
+   IDs, PM thread IDs, raw comment text or receipt fields. Two identical comments
+   have different tickets. A ticket is a local selector, never an authorization.
+
+4. Prepare `owner-projection.json`, the owner's input file, **not a product
+   receipt**. It contains only the bounded fields below (made-up example). Do not
+   copy arbitrary comments or project context into it. Omit `question` to permit
+   only search/show and verified reuse.
+
+   ```json
+   {
+     "customerId": "example-customer",
+     "archive": {
+       "owner": "example-org",
+       "repository": "archive-a",
+       "category": "Q&A",
+       "credentialName": "archive-token"
+     },
+     "query": "fixture sum",
+     "question": {
+       "title": "Fixture sum",
+       "question": "What is 2 plus 3?",
+       "constraints": "Use only these synthetic operands.",
+       "evidenceRequired": "Repeat the addition and state its limits."
+     }
+   }
+   ```
+
+   ```sh
+   bellox archive authorize --project sample --request TICKET_FROM_LIST --file owner-projection.json --json
+   ```
+
+   Authorization holds the existing watch lock, checks the saved source against
+   the current open and allowed post, rechecks the original PM/provider/workspace
+   and route, uses the selected Google credential store, and pins the private
+   repository and Q&A IDs with read-only calls. It launches no provider and writes
+   no Workspace/GitHub content or delivery receipt. It never selects a source by
+   text. Internal service IDs and `sourceText` are not accepted input fields.
+   Repeating the identical grant before execution is idempotent.
+
+5. The next ordinary watcher cycle resumes that exact saved task once. The
+   original PM still must confirm scope and verify the evidence. The person
+   reviews the resulting reply and accepts or requests changes **in Workspace**.
+   Human acceptance is never inferred from an archive answer or owner grant.
+
+The command-managed configuration lives under
+`BELLOX_HOME_DIR/native/archive-intake/` and `native/archive-approvals/`, with
+private file/directory permissions. The intake setting only permits holding
+marked requests on the original project. Do not edit product receipts. To revoke
+all outstanding grants for this project while retaining the holds and receipts:
+
+```sh
+bellox archive revoke --project sample --json
+```
+
+A revoked task stays held; it never falls back to ordinary dispatch. Before any
+work begins, the owner may explicitly grant that same unchanged ticket again.
+Once a task has started, `authorize` refuses to restart or replace it. Changed
+source content, author, anchor, route, account, original PM or intake binding
+fails closed. Restore the exact original binding where appropriate, or leave the
+old task held and make a separately approved new request. Neither repair nor a
+new request permits replay of an uncertain write.
+
+Unreadable approval files hold selected tasks silently and never intercept plain
+requests. `requests` reports the damaged configuration; `revoke` can replace a
+malformed ordinary configuration file with an empty private one. Unsafe linked
+files remain refused and need local filesystem repair by the owner, never receipt
+editing. Existing tasks already consumed by the ordinary watcher cannot be
+converted: enable first, then use a fresh marked request. This is initial opt-in,
+not a per-request timing requirement. Global `archive.json`, role memory, comments
+and model output never grant archive authority. All commands have local `--help`.
+
+### One bounded topic for everyday Workspace use
+
+For a recurring, deliberately shareable subject, the trusted local connection
+owner can preauthorize **one named topic per existing project** during initial
+configuration. This is separate from the retained `[UWA]` ticket/approval route.
+A topic contains the same owner-approved `customerId`, repository/credential,
+fixed `query` and optional fixed `question` as the JSON example above. It is not a
+template: no comment text, substituted variable, PM memory or project context can
+become the query, question or Worker evidence. Prefer omitting `question` when
+only verified reuse is needed.
+
+The existing Hub owner identity proof must already exist, with the owner still
+allowed on the README. Current setup supplies it; older Hubs have the existing
+`bellox access bind-owner` procedure described in [GOOGLE.md](GOOGLE.md#who-wrote-a-comment).
+Preauthorization never creates or repairs that proof, changes access, provisions
+credentials or changes the customer's repository. Only the trusted local owner
+runs these configuration commands; neither comments nor models can grant topics.
+
+```sh
+bellox archive enable --project sample --json
+bellox archive preauthorize --project sample --topic fixture-sum --file owner-projection.json --json
+```
+
+`fixture-sum` is the human-facing topic name: lowercase letters/digits with single
+hyphens, beginning with a letter, at most 40 characters. No internal IDs are input.
+The grant pins the existing Google account and bound owner user, credential-folder
+ID, customer/project, original PM/provider/workspace, route, private repository
+and Q&A identity. A repeat of the identical configuration is idempotent; it does
+not move the freshness boundary or release waiting posts. Replacing its content
+requires explicit revocation followed by a new grant in the same stored scope.
+
+After configuration, the owner works in Workspace:
+
+```text
+[UWA:fixture-sum] Explain the fixture sum for this task.
+[UWA:fixture-sum] Reuse that verified result for my next task.
+```
+
+Each must be a **new** post from the authenticated bound Google owner. No terminal
+step is needed per task. The marker selects only the granted fixed projection;
+the original PM confirms applicability and scope before archive operations, and
+verifies the exact fields-only Worker answer before answer/accept. Results return
+to the original Workspace thread with both canonical citations. Changes and human
+acceptance stay in Workspace. Plain follow-ups keep ordinary behavior.
+
+The watcher captures the active grant only on first intake. Granting records the
+existing post IDs and a time boundary. A topic post needs Google's `createTime`
+(or adapter `createdTime`) strictly after that boundary and not in the saved
+exclusion list. Missing, invalid or future timestamps fail closed; clock skew can
+therefore hold a request. Existing tickets, previously seen posts, old posts that
+arrive late, other authors, display-name lookalikes and misspelled topics never
+inherit a grant. The exact source and grant are rechecked on resume. A safety
+failure remains blocked; restoring or regranting a topic does not silently release
+that task. Boundaries and uncertain write reservations are never reset.
+
+A failed or demonstrably incomplete source/access recheck reports
+`archive-read-deferred`, without invalidating the topic or posting a failure
+notice. A later watcher pass revalidates the original source, owner, access,
+project and grant in full. Missing source/author/anchor data is not proof of an
+edit. Explicit edits, closure, removed access, identity changes and revocation
+remain sticky. A reserved action is never reissued, even if the failed read
+happened before its outcome could be recorded.
+
+If a topic task stops after a GitHub write was reserved or attempted, the watcher
+can send one fixed, content-free stop notice in the original Workspace thread.
+This uses a separate check of the unchanged source, original bound owner, current
+access and original project/PM. It neither restores archive authority nor calls
+the provider again. If that check is unsafe or unreadable, nothing is sent. A
+lost notice response is only reconciled by its existing owned receipt; no second
+reply is attempted. `requests` keeps the invalidation reason and reports
+`stopNotice: posted` when the notice is confirmed. Human acceptance stays separate.
+
+```sh
+bellox archive requests --project sample --json
+bellox archive revoke --project sample --topic fixture-sum --json
+```
+
+`requests` lists the active topic and held/blocked source links, including marked
+comments whose stored PM/route no longer matches. It does not require a working PM
+binding to show its blocked reason. No automatic rebind is offered. Revoking a
+named topic leaves one-shot grants intact; omitting `--topic` revokes both kinds.
+Regranting creates a new grant for future posts; old held/revoked posts stay blocked.
+The command-managed topic file is `native/archive-topics/<projectId>.json` in the
+same BellOx home. Do not edit it or delivery receipts.
+
+| Blocked reason | Meaning |
+| --- | --- |
+| `archive-binding-changed`, `route-changed` | Original project/PM/route or intake binding changed; no replacement was selected. |
+| `archive-topic-owner` | Source or current owner proof is not the granted authenticated owner. |
+| `archive-topic-old-source` | Source predates the grant, was already present, or lacks a usable creation time. |
+| `archive-topic-name`, `archive-topic-unavailable` | No exact granted human-facing name matched at first intake. |
+| `archive-topic-revoked` | The captured grant was removed or replaced; the old task is not restarted. |
+| `source-changed`, `archive-scope`, `archive-credential-scope` | Source, configuration or credential binding failed its existing checks. |
+
+The same customer's verified knowledge may be shared only after the owner
+explicitly configures each additional project's own bounded topic and original
+PM binding. Unrelated/unconfigured projects keep their ordinary journey. A lost
+ask response or an unanswered existing question never authorizes a second ask,
+even if search indexing misses the first. Existing inspection-only recovery and
+no-replay limits below still apply.
+
+### Scope, evidence and resume
+
+The controller pins and rechecks the approved customer/project, original PM,
+provider, canonical workspace, project route, source post/text/author/anchor,
+Google account and credential-folder ID, private repository ID and answer-capable
+Q&A category ID. A renamed/replaced repository or category, changed credential
+account/folder, changed source/route/PM, public visibility or lost permissions
+stops further work. The credentials use the same
+`google/drive-folder.json` selection as `bellox credentials`, with its
+`selectedFolder` explicitly supplied. Reads cannot rediscover/create a folder,
+credential Sheet or local key. A folder rename retains its existing ID.
+
+A second project may share the same customer's verified knowledge only when the
+owner explicitly authorizes that project's own source, PM and route for the
+same customer archive. An unrelated project with no authorization never opens
+it. A different customer cannot reuse that repository in retained local scope.
+The customer's repository permissions remain an independent boundary.
+
+The approved `query` and `question` are the disclosure boundary. On a confirmed
+zero-result search the controller posts exactly that question. Incomplete,
+ambiguous or unanswered existing matches cannot authorize a duplicate question.
+Omit `question` for read-only search/show/reuse; a miss then launches no Worker
+and performs no GitHub mutation. Later accepted evidence is shown to the original
+PM for applicability review. Both contribution and reuse replies carry the
+canonical question URL and accepted-answer URL, supplied by the controller. The
+PM reply permits ordinary technical text such as `Result: 5`, `package.json`,
+`Node.js`, versions and punctuation. Links, active markup and forged citation
+labels remain refused; surrounding whitespace is normalized with the same verdict
+schema during review and final verification. Canonical
+URLs are validated against the approved repository separately from model-text
+privacy checks; names such as `archive`, `github` or `private` are not secrets.
+
+The contribution Worker receives only fixed instructions and the owner-approved
+question fields, not a PM-generated brief, raw comment, review text, role memory
+or project context. It runs freshly in an empty private task directory. Claude's
+archive invocation disables tools; Codex rejects any result with a tool event.
+Ordinary Workers retain their existing behavior. The Worker returns structured
+`conclusion`, `evidence`, `check`, `applicability` and `limits`; insufficient approved
+fields must be reported as a limitation, not filled from unrelated context.
+
+The original PM must explicitly verify that exact Worker result and approve its
+publication. Its review/check/reply is not copied into GitHub answer evidence.
+Negative, malformed, unsafe or non-publishable results stop. Mentions, encoded
+mentions and issue/discussion notification references are refused in all
+published fields. No notification API is invoked. Ordinary GitHub notifications
+to repository subscribers are controlled by GitHub and cannot be suppressed by
+this posting API; this feature does not change subscriptions or permissions.
+Recognizable credentials, email addresses, host paths and native session bindings
+are also refused. These checks supplement owner/PM review, not a general semantic
+privacy proof or an OS sandbox between processes of the same user.
+
+Each mutation saves intent before dispatch and a receipt afterward. Unknown
+outcomes remain held and are never replayed. Saved evidence is compared before
+acceptance and on readback. Concurrent remote edits cannot be atomic with model
+review and mark-answer; a mismatch blocks a success claim.
+
+Use `archive requests` to inspect the ticket and phase. A pre-write refusal (for
+example a read-only miss or negative scope verdict) says no GitHub content was
+posted by that task. A reserved/attempted write is reported separately; it does
+not claim the remote write succeeded or failed. Stop granting duplicate work,
+revoke outstanding grants if needed, and inspect the original discussion with
+the supported read-only `archive search`/`show` commands using the same owner's
+standalone repository configuration. Those commands do not supply replacements
+for the native PM/Worker path.
+
+An unanswered question can remain after a negative review, malformed Worker JSON
+(including Markdown fences), interruption or lost response. It blocks an
+identical automatic ask, even if search indexing lags. A pending read/provider
+operation also is not automatically replayed unless its controller has an
+existing safe retry receipt. This version offers inspection and revocation,
+**not repair, deletion, task restart or automated completion of abandoned
+questions**. Keep the receipts; do not hand-post an answer or edit state to make a
+native acceptance claim. Further recovery beyond these supported read-only
+steps remains a limitation for the owner/integrator, not permission to broaden
+scope or bypass duplicate protection.
+
+### Installed pass and focused regression
+
+After the parent reviews, integrates and installs this revision, the existing
+operator invocation is:
+
+```sh
+BELLOX_HOME_DIR='/absolute/already-configured-bellox-home' bellox hub watch --once --json
+```
+
+This performs the actual service pass, including its existing README sync and
+queued-backup behavior. It is not an offline check. The implementation task did
+not run it, install a package or claim real acceptance.
+
+Focused offline regression, from `packages/bellox` with dependencies installed:
+
+```sh
+../../node_modules/.bin/vitest run --config vitest.native-archive.config.ts src/native/archiveDelivery.test.ts -t 'scope correction:'
+```
+
+This delta selection exercises delayed approval across watcher cycles, plain-task
+isolation, revocation, source/identity changes, notification refusal, pre-write
+reporting and canonical citations. The retained regression exercises the archive command and watch handlers, real credential
+store with the selected folder, real native Worker lifecycle and archive clients
+against fake Google, fake provider processes and a two-repository HTTP fixture.
+Existing `launch.test.mjs` remains regression coverage. Neither fixture nor
+hand-written content is real installed acceptance. Live original-PM delivery,
+human review and independent review remain the integrator's acceptance work.
 
 ## Public lookup
 

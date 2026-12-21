@@ -889,7 +889,7 @@
       },
       {
         "path": "packages/bellox/src/archive/command.ts",
-        "reason": "BellOx UWA command handler: configured repository scope, named Google credentials, separate guarded public reads and safe local setup/usage errors."
+        "reason": "BellOx UWA command handler: configured repository scope, named Google credentials, separate guarded public reads and safe local setup/usage errors. Routes supported native owner authorization commands before ordinary archive argument parsing."
       },
       {
         "path": "packages/bellox/src/archive/credentials.test.mjs",
@@ -921,7 +921,7 @@
       },
       {
         "path": "packages/bellox/src/archive/index.ts",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build. Native PM verification can pin the exact reviewed evidence before mark-answer. Exposes read-only identity discovery and checks pinned repository/category IDs across native resumes."
       },
       {
         "path": "packages/bellox/src/archive/public-guard.test.mjs",
@@ -1445,7 +1445,7 @@
       },
       {
         "path": "packages/bellox/src/credentials/store.ts",
-        "reason": "BellOx encrypted credential store; a supplied shared selection is checked by folder ID without discovery or replacement."
+        "reason": "BellOx encrypted credential store; a supplied shared selection is checked by folder ID without discovery or replacement. Adds an opt-in read-only credential mode that forbids discovery, provisioning and mutation; existing command behavior is unchanged."
       },
       {
         "path": "packages/bellox/src/daemon/controlClient.busyDaemon.test.ts",
@@ -1700,6 +1700,30 @@
         "reason": "Requires a real ripgrep version rather than accepting the unavailable mock backend; retains native search and JSON cases."
       },
       {
+        "path": "packages/bellox/src/native/archiveApproval.ts",
+        "reason": "Trusted local per-project UWA approval schema and private-file validation, plus durable source-bound archive receipts. Command-managed approval pins credential folder, repository/category identities and exact route/source author/anchor."
+      },
+      {
+        "path": "packages/bellox/src/native/archiveAuthorization.ts",
+        "reason": "Supported owner requests/authorize/revoke commands resolve exact Workspace source and native PM bindings without receipt edits or guessed IDs; pin private repository, Q&A and credential selection identities."
+      },
+      {
+        "path": "packages/bellox/src/native/archiveConnection.ts",
+        "reason": "Native UWA uses the shared Google selection and selected credential folder in strictly read-only mode, rejecting account or folder drift without provisioning."
+      },
+      {
+        "path": "packages/bellox/src/native/archiveDelivery.test.ts",
+        "reason": "Focused offline native watcher, original PM and real Worker lifecycle regression using fake Google, provider processes and two-repository GraphQL. Exercises supported owner authorization, actual selected-folder credential integration, identity drift, explicit customer sharing and notification refusal with offline fixtures."
+      },
+      {
+        "path": "packages/bellox/src/native/archiveDelivery.ts",
+        "reason": "Opt-in native Docs to original PM and Worker archive lifecycle with scoped credentials, verified reuse and fail-closed write receipts. Rechecks identity on resume, sends only approved fields to the Worker and rejects mention/notification output."
+      },
+      {
+        "path": "packages/bellox/src/native/archiveProjection.ts",
+        "reason": "Refuses private material, mentions and notification references in native archive projections and evidence."
+      },
+      {
         "path": "packages/bellox/src/native/authGoogle.test.ts",
         "reason": "Offline tests of native Google Workspace CLI installation and sign-in with fake commands."
       },
@@ -1709,11 +1733,11 @@
       },
       {
         "path": "packages/bellox/src/native/claude.test.ts",
-        "reason": "Offline tests of the Claude Code turn and worker runners with fake processes."
+        "reason": "Offline tests of the Claude Code turn and worker runners with fake processes. Tests archive fields-only tool disabling alongside ordinary Claude transport."
       },
       {
         "path": "packages/bellox/src/native/claude.ts",
-        "reason": "Native default path: runs read-only Claude Code turns from stdin, resuming only the exact saved session, and fresh one-shot workers."
+        "reason": "Native default path: runs read-only Claude Code turns from stdin, resuming only the exact saved session, and fresh one-shot workers. Archive fields-only Workers disable tools with invocation-local options; ordinary transport remains unchanged."
       },
       {
         "path": "packages/bellox/src/native/claudeProvider.test.ts",
@@ -1733,11 +1757,11 @@
       },
       {
         "path": "packages/bellox/src/native/codex.ts",
-        "reason": "Native default path: runs one read-only Codex turn from stdin and resumes only the saved thread, without the daemon or server."
+        "reason": "Native default path: runs one read-only Codex turn from stdin and resumes only the saved thread, without the daemon or server. Archive fields-only Workers refuse any tool-bearing result before PM delivery; ordinary transport remains unchanged."
       },
       {
         "path": "packages/bellox/src/native/codexWorker.test.ts",
-        "reason": "Offline tests of the direct read-only Codex worker route with fake processes."
+        "reason": "Offline tests of the direct read-only Codex worker route with fake processes. Covers archive review channel pinning and unchanged Docs result/accept behavior."
       },
       {
         "path": "packages/bellox/src/native/command.test.ts",
@@ -1773,7 +1797,7 @@
       },
       {
         "path": "packages/bellox/src/native/delivery.ts",
-        "reason": "Native default path: delivers allowed Hub comments to OldBlue and project managers and posts each accepted answer once, with durable receipts."
+        "reason": "Native default path: delivers allowed Hub comments to OldBlue and project managers and posts each accepted answer once, with durable receipts. Connects only explicitly approved per-project UWA requests to the archive controller; normal delivery remains the default."
       },
       {
         "path": "packages/bellox/src/native/deliveryGoogle.test.ts",
@@ -1797,7 +1821,7 @@
       },
       {
         "path": "packages/bellox/src/native/deliveryStore.ts",
-        "reason": "Native default path: private, locked state for Hub comment routes and requests."
+        "reason": "Native default path: private, locked state for Hub comment routes and requests. Persists scoped archive approval and effect receipts alongside original Workspace delivery."
       },
       {
         "path": "packages/bellox/src/native/deliveryTemplate.ts",
@@ -1817,7 +1841,7 @@
       },
       {
         "path": "packages/bellox/src/native/happyherdWorker.ts",
-        "reason": "Native default path: worker lifecycle for the direct Codex and installed-HappyHerd routes: reservation, saved result, delivery to the same project manager and explicit acceptance."
+        "reason": "Native default path: worker lifecycle for the direct Codex and installed-HappyHerd routes: reservation, saved result, delivery to the same project manager and explicit acceptance. Pins the archive review channel and delivers exact Worker evidence to the original PM with a controller source guard. Archive Workers run in an empty private task directory with only approved input fields; ordinary review channels remain compatible."
       },
       {
         "path": "packages/bellox/src/native/help.test.ts",
@@ -1953,7 +1977,7 @@
       },
       {
         "path": "packages/bellox/src/native/roleMemory.ts",
-        "reason": "Native default path: creates and loads each native role's own bounded Markdown memory."
+        "reason": "Native default path: creates and loads each native role's own bounded Markdown memory. Clarifies that archive advice and global settings do not authorize native watched-comment publication."
       },
       {
         "path": "packages/bellox/src/native/sessions.test.ts",
@@ -2194,6 +2218,10 @@
       {
         "path": "packages/bellox/tsconfig.modules.json",
         "reason": "Builds the BellOx modules beside the imported runtime, including the UWA archive module added on main so its automatically discovered tests can load the compiled files. Shared project-manager records for active Hub routing and retained memory, with offline tests. Compiles the native default-path modules."
+      },
+      {
+        "path": "packages/bellox/vitest.native-archive.config.ts",
+        "reason": "Focused offline native UWA regression configuration without the global build or service checks."
       }
     ],
     "omittedPaths": [

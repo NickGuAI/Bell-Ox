@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { NativeError } from './store.js';
 import { withNativeLock } from './lock.js';
+import { archiveIntake, archiveReceipt, archiveTopicGrant } from './archiveApproval.js';
 
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/);
 const text = z.string().min(1).max(65536);
@@ -25,6 +26,10 @@ const request = z.object({
   brief: text.optional(), projectReady: z.boolean().optional(), tabReady: z.boolean().optional(),
   workerStarted: z.boolean().optional(), review: text.optional(), accepted: z.boolean().optional(),
   reply: text.optional(), posted: text.optional(), outcomeRecorded: z.boolean().optional(),
+  archive: archiveReceipt.optional(),
+  archiveHold: archiveIntake.optional(),
+  archiveTopic: z.object({ name: z.string().min(1).max(128), createdTime: z.string(), grant: archiveTopicGrant.optional() }).strict().optional(),
+  archiveBlocked: z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,79}$/).optional(),
 }).strict();
 const schema = z.object({ version: z.literal(1), hubId: text, account: text,
   accessSyncAt: z.number().int().nonnegative().optional(),

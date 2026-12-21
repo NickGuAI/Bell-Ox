@@ -84,6 +84,17 @@ describe('standalone Claude Code native transport', () => {
         await pending;
     });
 
+    it('disables tools for an archive fields-only Worker without changing normal turns', async () => {
+        const pending = runClaudeWorker({ ...input, fieldsOnly: true });
+        const args = vi.mocked(spawn).mock.calls[0][1] as string[];
+        close();
+        await expect(pending).resolves.toEqual({ threadId: SESSION, text: success.result });
+        expect(args[args.indexOf('--tools') + 1]).toBe('');
+        expect(args[args.indexOf('--allowedTools') + 1]).toBe('');
+        expect(args).toContain('--strict-mcp-config');
+        expect(args).toContain('--no-chrome');
+    });
+
     it('resumes the supplied exact UUID without continue, fork, or a replacement', async () => {
         const pending = runClaudeTurn({ ...input, threadId: SESSION });
         expect(vi.mocked(spawn).mock.calls[0][1]).toEqual([...expectedArgs, '--resume', SESSION]);
