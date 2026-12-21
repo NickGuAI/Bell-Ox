@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { withNativeLock } from './lock.js';
 
+// Node subprocesses only. No Python, shell, provider or external service.
 describe.skipIf(!['linux', 'darwin'].includes(process.platform))('lock process death and competing reapers', () => {
   let home: string, file: string;
   const children = new Set<ChildProcess>();

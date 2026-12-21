@@ -1,98 +1,173 @@
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { lstat, open, unlink } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { constants, type Stats } from 'node:fs';
+import { link, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { hostname } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { NativeError } from './store.js';
-import { lockProcess } from './lockProcess.js';
 
 type Options = { busyCode?: string; busyMessage?: string; protectInterrupted?: boolean };
+type Owner = {
+  version: 2; kind: 'bellox-native-lock'; guard: 'loopback-v1'; identity: string;
+  port: number; pid: number; host: string; token: string; startedAt: string;
+};
+type Snapshot = { info: Stats; text: string; value: Record<string, unknown> };
+const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const busy = (options: Options) => new NativeError(options.busyCode ?? 'busy', options.busyMessage
-  ?? 'This operation is busy or its previous owner cannot be identified safely. Retry after it finishes. Keep uncertain lock and operation records for reconciliation; never delete a live owner’s lock.');
-const unavailable = () => new NativeError('lock-unavailable', 'Native locking requires Python 3 with POSIX flock on Linux or macOS. The operation was not started.');
+  ?? 'This operation is busy or its previous owner cannot be identified safely. Retry after it finishes. Keep uncertain lock and operation records; never delete a live owner’s lock.');
+const unsafe = () => new NativeError('unsafe-lock', 'Lock storage must be private, owned regular files without links. It was kept unchanged.');
+const sameFile = (left: Stats, right: Stats) => left.dev === right.dev && left.ino === right.ino;
+const privateFile = (info: Stats) => info.isFile() && info.nlink === 1 && !(info.mode & 0o077)
+  && (!process.getuid || info.uid === process.getuid());
 
-async function acquire(path: string, fd: number, token: string, options: Options): Promise<void> {
+/** Directory identity also covers alternate paths to the same home. Port
+ * collisions fail busy; never probe another port, which would split ownership.
+ */
+export function nativeLockIdentity(directory: Pick<Stats, 'dev' | 'ino'>, name: string) {
+  const identity = createHash('sha256').update(JSON.stringify(['bellox-lock-loopback-v1', directory.dev, directory.ino, name])).digest('hex');
+  return { identity, port: 16384 + (Number.parseInt(identity.slice(0, 8), 16) % 49152) };
+}
+
+async function kernelGuard(port: number, options: Options): Promise<() => Promise<void>> {
+  // This socket is only a kernel-owned mutex, with no request protocol. It is
+  // never advertised, never connects anywhere and drops every inbound socket.
+  const server = createServer({ pauseOnConnect: true }, socket => { socket.destroy(); });
   await new Promise<void>((resolve, reject) => {
-    const child = spawn('python3', ['-I', '-c', lockProcess], {
-      shell: false, stdio: ['pipe', 'pipe', 'pipe', fd],
-      // Isolated Python ignores PYTHONPATH, user site packages and startup hooks.
+    server.once('error', (error: NodeJS.ErrnoException) => {
+      reject(error.code === 'EADDRINUSE' ? busy(options)
+        : new NativeError('lock-unavailable', 'Could not reserve the local native lock. The operation was not started.'));
     });
-    let stdout = '', settled = false;
-    const timer = setTimeout(() => { child.kill('SIGKILL'); }, 10_000);
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (error) reject(error); else resolve();
-    };
-    child.on('error', () => finish(unavailable()));
-    child.stdin!.on('error', () => { child.kill('SIGKILL'); });
-    child.stdout!.on('error', () => { child.kill('SIGKILL'); });
-    child.stderr!.on('error', () => { child.kill('SIGKILL'); });
-    child.stdout!.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8');
-      if (stdout.length > 8192) child.kill('SIGKILL');
-    });
-    child.stderr!.resume();
-    // Wait for exit before releasing fd, including timeouts: the helper must
-    // never keep mutating lock files after its caller has given up ownership.
-    child.on('close', (code, signal) => {
-      if (code !== 0 || signal) { finish(unavailable()); return; }
-      try {
-        const result = JSON.parse(stdout);
-        if (result.status === 'acquired' && result.record?.token === token && result.record?.pid === process.pid) finish();
-        else if (['busy', 'uncertain'].includes(result.status)) finish(busy(options));
-        else if (result.status === 'unsafe') finish(new NativeError('unsafe-lock', 'Lock storage must be private, owned regular files without links. It was kept unchanged.'));
-        else finish(unavailable());
-      } catch { finish(unavailable()); }
-    });
-    child.stdin!.end(JSON.stringify({ path, pid: process.pid, token,
-      startedAt: new Date().toISOString(), protectInterrupted: options.protectInterrupted ?? false }));
+    server.listen({ host: '127.0.0.1', port, exclusive: true }, resolve);
+  });
+  // The protected command owns the lifetime; no daemon or background service.
+  return () => new Promise<void>((resolve, reject) => {
+    server.close(error => { if (error) reject(error); else resolve(); });
   });
 }
 
-/** Same-host, nonblocking exclusion. The guard inode is permanent; the kernel
- * drops its lock on process death/reboot. No age test or check-then-unlink race.
- * Do not release on SIGINT/SIGTERM before the protected action has actually
- * stopped: provider children may still be running. Crash recovery is next-entry.
- */
-export async function withNativeLock<T>(path: string, options: Options, action: () => Promise<T>): Promise<T> {
-  if (!['linux', 'darwin'].includes(process.platform)) throw unavailable();
-  const directory = await lstat(dirname(path));
-  if (!directory.isDirectory() || (directory.mode & 0o077) || directory.uid !== process.getuid!()) {
-    throw new NativeError('unsafe-lock', 'Lock storage must be a private owned directory.');
-  }
-  const guard = await open(`${path}.guard`, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600);
-  const token = randomUUID();
-  let acquired = false;
+async function readOwner(path: string): Promise<Snapshot | undefined> {
+  let file;
+  try { file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
+  catch (error) { if (missing(error)) return undefined; throw unsafe(); }
   try {
-    await acquire(path, guard.fd, token, options);
-    acquired = true;
-    if (options.protectInterrupted) {
-      const interrupted = await lstat(`${path}.interrupted`).then(() => true, (error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return false;
-        throw error;
-      });
-      if (interrupted) throw new NativeError('session-interrupted', 'The previous native session command stopped without a completion receipt. Its interruption record was kept. Reconcile the original provider turn before sending another turn; no turn was replayed.');
+    const info = await file.stat();
+    if (!privateFile(info) || info.size > 4096) throw unsafe();
+    const buffer = Buffer.alloc(4097);
+    let count = 0;
+    while (count < buffer.length) {
+      const result = await file.read(buffer, count, buffer.length - count, null);
+      if (!result.bytesRead) break;
+      count += result.bytesRead;
     }
+    const after = await file.stat();
+    if (count !== info.size || count > 4096 || info.mtimeMs !== after.mtimeMs || info.ctimeMs !== after.ctimeMs
+      || !privateFile(after) || !sameFile(info, await lstat(path))) throw unsafe();
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, count));
+    let value: unknown;
+    try { value = JSON.parse(text); } catch { return { info, text, value: {} }; }
+    return { info, text, value: value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {} };
+  } finally { await file.close(); }
+}
+
+function absent(pid: number): boolean {
+  try { process.kill(pid, 0); return false; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
+function reclaimable(snapshot: Snapshot, identity: string, port: number): boolean {
+  const owner = snapshot.value;
+  if (!Number.isSafeInteger(owner.pid) || Number(owner.pid) <= 0) return false;
+  if (owner.version === 2 && owner.kind === 'bellox-native-lock' && owner.guard === 'loopback-v1') {
+    // Successfully binding THIS exact guard proves no v2 command still owns
+    // it. PID reuse and reboot cannot keep a dead command's port reservation.
+    return owner.host === hostname() && owner.identity === identity && owner.port === port
+      && typeof owner.token === 'string' && !!owner.token && typeof owner.startedAt === 'string';
+  }
+  if (owner.version === 1 && owner.kind === 'bellox-native-lock') {
+    // The previous flock implementation does not participate in this guard.
+    // Never touch its guard file, and never evict an alive/unknown legacy PID.
+    return owner.host === hostname() && owner.platform === process.platform && absent(Number(owner.pid));
+  }
+  const keys = Object.keys(owner).sort().join(',');
+  return ['pid', 'pid,startedAt', 'at,pid'].includes(keys) && absent(Number(owner.pid));
+}
+
+async function syncDirectory(path: string) {
+  const folder = await open(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY);
+  try { await folder.sync(); } finally { await folder.close(); }
+}
+
+async function publish(path: string, value: unknown, replace = false): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  const file = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+  try {
+    await file.writeFile(JSON.stringify(value));
+    await file.sync();
+  } finally { await file.close(); }
+  try {
+    if (replace) await rename(temporary, path);
+    else await link(temporary, path);
+  } finally { await unlink(temporary).catch(error => { if (!missing(error)) throw error; }); }
+  // Persist removal of the temporary hard link too. Otherwise a power loss
+  // could resurrect it and make the owner file appear multiply linked.
+  await syncDirectory(path);
+}
+
+async function keepInterruption(path: string, snapshot: Snapshot): Promise<void> {
+  const receipt = `${path}.interrupted`;
+  // This is a diagnostic receipt, not an operation/pending marker or a gate.
+  // Existing v1 interruption receipts likewise no longer strand later work.
+  const previous = await lstat(receipt).catch(error => { if (!missing(error)) throw error; return undefined; });
+  if (previous && !privateFile(previous)) throw unsafe();
+  await publish(receipt, { version: 2, kind: 'bellox-native-interruption', status: 'reported',
+    previousOwner: snapshot.value, recoveredAt: new Date().toISOString() }, true);
+}
+
+/** Same-host local-filesystem lock. Reserve the kernel guard before inspecting
+ * or replacing ANY owner file, and retain it through release. Do not unlock in
+ * a signal handler while the protected action or its children may still run.
+ * The OS releases the port on process exit; the next entry reclaims its record.
+ */
+export async function withNativeLock<T>(inputPath: string, options: Options, action: () => Promise<T>): Promise<T> {
+  if (!['linux', 'darwin'].includes(process.platform)) throw new NativeError('lock-unavailable', 'Native locks support Linux and macOS.');
+  const directory = await lstat(dirname(inputPath));
+  if (!directory.isDirectory() || (directory.mode & 0o077) || (process.getuid && directory.uid !== process.getuid())) throw unsafe();
+  const path = join(await realpath(dirname(inputPath)), basename(inputPath));
+  const { identity, port } = nativeLockIdentity(directory, basename(path));
+  const release = await kernelGuard(port, options);
+  const owner: Owner = { version: 2, kind: 'bellox-native-lock', guard: 'loopback-v1', identity, port,
+    pid: process.pid, host: hostname(), token: randomUUID(), startedAt: new Date().toISOString() };
+  let created: Stats | undefined;
+  try {
+    // Fail before mutation if the parent directory changed during guard setup.
+    if (!sameFile(directory, await lstat(dirname(path)))) throw unsafe();
+    const previous = await readOwner(path);
+    if (previous) {
+      if (!reclaimable(previous, identity, port)) throw busy(options);
+      if (options.protectInterrupted) await keepInterruption(path, previous);
+      if (!sameFile(previous.info, await lstat(path))) throw busy(options);
+      await unlink(path);
+      await syncDirectory(path);
+      if (options.protectInterrupted) {
+        // Fail this takeover, never rerun its callback. The prior attempt's
+        // terminal receipt is nonblocking: later *new* commands may proceed.
+        // Delivery/setup/worker pending records still decide whether a specific
+        // request may be retried; this layer never clears those records.
+        throw new NativeError('session-interrupted', 'The previous native session command was interrupted. This invocation was not run; its interruption receipt was kept. Submit a new request after reconciling any uncertain operation. Later requests are not blocked by this receipt.');
+      }
+    }
+    try { await publish(path, owner); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw busy(options); throw error; }
+    created = await lstat(path);
     return await action();
   } finally {
     try {
-      if (acquired) {
-        const owner = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-        try {
-          const info = await owner.stat();
-          if (!info.isFile() || info.nlink !== 1 || info.size > 4096 || info.uid !== process.getuid!()) {
-            throw new NativeError('unsafe-lock', 'The lock owner record changed; it was kept.');
-          }
-          const record = JSON.parse(await owner.readFile('utf8'));
-          const named = await lstat(path);
-          if (record.token !== token || named.ino !== info.ino || named.dev !== info.dev) {
-            throw new NativeError('unsafe-lock', 'The lock owner changed; its record was kept.');
-          }
-          await unlink(path);
-        } finally { await owner.close(); }
+      if (created) {
+        const current = await readOwner(path);
+        if (!current || !sameFile(created, current.info) || current.value.token !== owner.token) throw unsafe();
+        await unlink(path);
+        await syncDirectory(path);
       }
-    } finally { await guard.close(); }
+    } finally { await release(); }
   }
 }
