@@ -1,12 +1,23 @@
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { getSetupRoute } from './command.js';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import ts from 'typescript';
 
 let root: string;
 let launcher: string;
+let setupRouteCode: string;
+beforeAll(async () => {
+  // Function.toString() retains Vitest's rewritten import references, which
+  // cannot resolve in the plain Node child and silently hit the native fallback.
+  const source = ts.createSourceFile('command.ts', await readFile(new URL('./command.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true);
+  const route = source.statements.find(statement => ts.isFunctionDeclaration(statement) && statement.name?.text === 'getSetupRoute');
+  if (!route) throw new Error('Missing production getSetupRoute function');
+  setupRouteCode = ts.transpileModule(route.getText(source), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+  }).outputText;
+});
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'bellox-launcher-test-'));
   launcher = join(root, 'bin', 'bellox.mjs');
@@ -16,7 +27,7 @@ beforeEach(async () => {
   await copyFile(new URL('../../bin/bellox.mjs', import.meta.url), launcher);
   await writeFile(join(root, 'dist', 'native', 'command.js'), `
     import { parseArgs } from 'node:util';
-    export const getSetupRoute = ${getSetupRoute.toString()};
+    ${setupRouteCode}
     export async function handleNativeSetup(args) {
       if (getSetupRoute(args) === 'retired') { console.error('Service setup options have been retired.'); return 2; }
       console.log(JSON.stringify({ setup: true, args }));
