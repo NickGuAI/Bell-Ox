@@ -144,18 +144,14 @@ describe('ensureHub', () => {
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB1', filled: true });
   });
 
-  it('fills only what an earlier run left empty and inserts the owner by email when the profile has no name', async () => {
+  it('fills only what an earlier run left empty, and leaves the placeholder when Google gives no name', async () => {
     const { store } = home();
     await store.write({ account: OWNER, id: 'HUB1', filled: false });
     const half = doc(tab('t.0', 'README', paragraph(1, '{{OWNER}}\n')), tab('t.p', 'Projects', paragraph(1, 'Projects\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
-    const resolved = doc(tab('t.0', 'README', ownerChip(1)), tab('t.p', 'Projects', paragraph(1, 'Projects\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
-    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': [half, resolved], 'docs update_doc': { stdout: {} },
+    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': half, 'docs update_doc': { stdout: {} },
       'people get_user_profile': { stdout: { emailAddress: OWNER } } });
     assert.deepEqual(await ensureHub(gwscli, 'FOLDER', store), created('completed'));
-    assert.deepEqual(calls(), [PROFILE, METADATA, READ, PROFILE, update([
-      { deleteContentRange: { range: { startIndex: 1, endIndex: 10, tabId: 't.0' } } },
-      { insertPerson: { personProperties: { email: OWNER }, location: { index: 1, tabId: 't.0' } } },
-    ]), READ, update(markdownRequests(HUB_TABS[2].markdown, 't.g'))]);
+    assert.deepEqual(calls(), [PROFILE, METADATA, READ, PROFILE, update(markdownRequests(HUB_TABS[2].markdown, 't.g'))]);
   });
 
   it('records a Hub already in the folder and changes nothing in it', async () => {
