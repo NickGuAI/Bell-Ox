@@ -88,7 +88,8 @@ describe('explicit setup integrations', () => {
 
   it('does not infer integration probes from tracker settings', async () => {
     await handleSetupCommand(['--tracker', 'github', '--json'], { interactive: false });
-    expect(mocks.readCredentials).toHaveBeenCalledOnce();
+    expect(mocks.existsSync).toHaveBeenCalledWith(expect.stringMatching(/agent\.key$/));
+    expect(mocks.readCredentials).not.toHaveBeenCalled();
     expect(mocks.spawn).not.toHaveBeenCalled();
     expect(mocks.signedInProfile).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();

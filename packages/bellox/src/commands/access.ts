@@ -6,9 +6,9 @@
  */
 import { join } from 'node:path';
 import type { HappyHerdAutomation, HappyHerdAutomationCreateInput } from '@happyherd/wire';
-import { configuration } from '@/configuration';
-import { daemonAutomationAction } from '@/daemon/controlClient';
-import { ensureDaemonRunning } from '@/daemon/ensureDaemonRunning';
+import { belloxHome } from '../artifacts/record.js';
+import type { daemonAutomationAction } from '@/daemon/controlClient';
+import type { ensureDaemonRunning } from '@/daemon/ensureDaemonRunning';
 import { AUTHORS_HEADING, readAllowedAuthors, syncAllowedAuthors, type AllowedAuthors } from '@/google/access';
 import { HUB_TITLE, hubLink } from '@/google/hub';
 import { projectPath } from '@/projectPath';
@@ -43,7 +43,9 @@ type AutomationDependencies = {
 
 /** One schedule, tagged bellox-access-sync, runs `bellox access sync --once` every 5 minutes. */
 export async function ensureAccessSyncAutomation(home: string, dependencies: AutomationDependencies = {}): Promise<{ automation: HappyHerdAutomation; reused: boolean }> {
-  const action = dependencies.automationAction ?? daemonAutomationAction;
+  // Only explicit recurring sync uses the existing automation service. Reading
+  // access or syncing once must never initialize that runtime.
+  const action = dependencies.automationAction ?? (await import('@/daemon/controlClient')).daemonAutomationAction;
   const input: HappyHerdAutomationCreateInput = {
     name: 'Hub access sync',
     kind: 'scheduled',
@@ -56,7 +58,7 @@ export async function ensureAccessSyncAutomation(home: string, dependencies: Aut
     status: 'active',
     tags: [ACCESS_SYNC_TAG],
   };
-  await (dependencies.ensureDaemon ?? ensureDaemonRunning)();
+  await (dependencies.ensureDaemon ?? (await import('@/daemon/ensureDaemonRunning')).ensureDaemonRunning)();
   const listing = await action('list');
   if (!Array.isArray(listing?.automations)) throw new Error('The daemon returned an invalid automation list.');
   const matches = (listing.automations as HappyHerdAutomation[]).filter((automation) => automation.tags.includes(ACCESS_SYNC_TAG));
@@ -76,7 +78,7 @@ function listText({ authors, owner, source }: AllowedAuthors): string {
   return [`Who may trigger agents, from the README of your ${HUB_TITLE}:`, ...authors.map((name) => `- ${name}`)].join('\n');
 }
 
-export async function handleAccessCommand(args: string[], home = configuration.happyHomeDir, dependencies: AutomationDependencies = {}): Promise<number> {
+export async function handleAccessCommand(args: string[], home = belloxHome(), dependencies: AutomationDependencies = {}): Promise<number> {
   const json = args.includes('--json');
   const once = args.includes('--once');
   const [action, ...extra] = args.filter((arg) => arg !== '--json' && arg !== '--once');
