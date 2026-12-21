@@ -1812,6 +1812,10 @@
         "reason": "Offline tests of the native commands' help text."
       },
       {
+        "path": "packages/bellox/src/native/hubRecovery.ts",
+        "reason": "Native default path: on a fresh home, restores Hub project routes only from a matching local receipt and saved PM, treats earlier marked replies as no-replay receipts, and reports a missing route instead of creating a duplicate."
+      },
+      {
         "path": "packages/bellox/src/native/launcher.test.ts",
         "reason": "Offline tests that the public launcher reaches the native commands without loading the legacy entry."
       },
