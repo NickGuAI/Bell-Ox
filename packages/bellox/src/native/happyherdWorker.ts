@@ -57,10 +57,13 @@ function owned(stat: Stats) {
   return (!process.getuid || stat.uid === process.getuid()) && (stat.mode & 0o077) === 0;
 }
 async function directory(path: string, create = false) {
-  if (create) await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error;
+  const stat = await lstat(path).catch(async (error: NodeJS.ErrnoException) => {
+    if (!create || error.code !== 'ENOENT') throw error;
+    await mkdir(path, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    return lstat(path);
   });
-  const stat = await lstat(path);
   if (!stat.isDirectory() || stat.isSymbolicLink() || !owned(stat)) fail('unsafe-path', 'Worker storage must be a private owned directory, without symbolic links.');
 }
 /** Nonblocking open also prevents a substituted FIFO from hanging this controller. */

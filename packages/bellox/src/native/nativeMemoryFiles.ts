@@ -12,10 +12,15 @@ const owned = (info: { uid: number }) => !process.getuid || info.uid === process
 export async function nativeDirectory(path: string, create = false, privateMode = false): Promise<void> {
   const absolute = resolve(path), parent = dirname(absolute);
   if (parent !== absolute) await nativeDirectory(parent, create);
-  if (create) await mkdir(absolute, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EEXIST') throw error;
+  const before = await lstat(absolute).catch(async error => {
+    if (!create || !missingNativeFile(error) || parent === absolute) throw error;
+    // Existing ancestors are read-only. Create only a missing child, then check
+    // what is there even if another creator won the race.
+    await mkdir(absolute, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+    return lstat(absolute);
   });
-  const before = await lstat(absolute);
   if (!before.isDirectory()) throw unsafe();
   if (!privateMode) return;
   if (!owned(before)) throw unsafe();

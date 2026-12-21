@@ -1,13 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chmod, link, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { chmod, link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readSession, sessionPath, withSessionLock, writeSession, type NativeSession } from './store.js';
+import { nativeDirectory } from './nativeMemoryFiles.js';
+
+vi.mock('node:fs/promises', async original => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, mkdir: vi.fn(fs.mkdir) };
+});
 
 let root: string, home: string;
 let session: NativeSession;
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'bellox-memory-store-'));
+  // macOS may expose tmpdir through an alias; product paths must stay real.
+  root = await realpath(await mkdtemp(join(tmpdir(), 'bellox-memory-store-')));
   home = join(root, 'home');
   const at = '2026-01-01T00:00:00.000Z';
   session = { schemaVersion: 1, role: 'pm', projectId: 'example', path: root, threadId: 'fixture-thread', createdAt: at, updatedAt: at };
@@ -15,6 +22,33 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe('native session storage (owner deferred execution)', () => {
+  it('creates only missing home children and never attempts mkdir on existing ancestors', async () => {
+    const folder = join(home, 'native');
+    const parentMode = (await stat(root)).mode;
+    vi.mocked(mkdir).mockClear();
+    await nativeDirectory(folder, true, true);
+    expect(vi.mocked(mkdir).mock.calls.map(([path]) => path)).toEqual([home, folder]);
+    expect((await stat(folder)).mode & 0o777).toBe(0o700);
+    expect((await stat(root)).mode).toBe(parentMode);
+    vi.mocked(mkdir).mockClear();
+    await nativeDirectory(folder, true, true);
+    expect(mkdir).not.toHaveBeenCalled();
+  });
+
+  it('rechecks an EEXIST race and refuses a substituted symlink without changing its target', async () => {
+    await mkdir(home);
+    const target = join(home, 'target');
+    await mkdir(target);
+    await chmod(target, 0o755);
+    const folder = join(home, 'native');
+    vi.mocked(mkdir).mockImplementationOnce(async path => {
+      await symlink(target, path);
+      throw Object.assign(new Error('Another creator won'), { code: 'EEXIST' });
+    });
+    await expect(nativeDirectory(folder, true, true)).rejects.toMatchObject({ code: 'unsafe-path' });
+    expect((await stat(target)).mode & 0o777).toBe(0o755);
+  });
+
   it.each(['codex', 'claude'] as const)('persists and binds %s to its native record', async provider => {
     await writeSession(home, { ...session, provider });
     expect(await readSession(home, 'example')).toEqual({ ...session, provider });
