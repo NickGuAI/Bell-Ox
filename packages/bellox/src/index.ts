@@ -63,6 +63,12 @@ import { ensureSharedKnowledge } from './agentContext/sharedKnowledge'
 (async () => {
   const args = process.argv.slice(2)
 
+  if (args.includes('--independent')) {
+    const { handleIndependentCommand } = await import('./native/command.js');
+    process.exitCode = await handleIndependentCommand(args);
+    return;
+  }
+
   if (args[0] === 'hub' && args[1] === 'watch') {
     process.exitCode = await handleHubWatchCommand(args.slice(2));
     return;
