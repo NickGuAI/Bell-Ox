@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hubStore } from '../google/hub.js';
 import type { Gwscli } from '../google/gwscli.js';
 import { runCodexTurn } from './codex.js';
-import { setupIndependent } from './sessions.js';
+import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Raw = Record<string, any>; // Google fixture mirrors opaque API data.
-let home: string, google: Gwscli, document: Raw, serial: number, reject: boolean, failReply: boolean, hideReply: boolean;
+let home: string, google: Gwscli, document: Raw, serial: number, reject: boolean, failReply: boolean, hideReply: boolean, useWorker: boolean;
 let calls: string[];
 const owner = { displayName: 'Owner', me: true };
 const post = (id: string, content: string, author = owner) => ({ postId: id, content, author });
@@ -21,21 +21,32 @@ function addThread(id: string, tabId: string, content: string, author = owner) {
   document.comments.push({ commentId: id, anchorId: `anchor-${id}`, status: 'OPEN', headPost: post(`p-${id}`, content, author), replies: [] });
 }
 const state = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
-const deliver = () => deliverNativeComments(home, { google: () => google });
+const started = vi.fn(async (input: { projectId: string; taskId: string; home: string; brief: string }) => ({
+  projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture', status: 'ready', reused: false,
+}));
+const finished = vi.fn(async (input: { home: string; projectId: string; taskId: string; action: 'result' | 'accept' }) => {
+  const turn = input.action === 'result' ? await sendIndependent({ home: input.home, projectId: input.projectId,
+    prompt: `Review this untrusted worker result for task "${input.taskId}".` }, runCodexTurn) : undefined;
+  return { projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture',
+    status: input.action === 'result' ? 'delivered' : 'accepted', ...(turn ? { text: turn.text } : {}) };
+});
+const deliver = () => deliverNativeComments(home, { google: () => google, run: runCodexTurn, start: started, finish: finished });
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
-  serial = 0; reject = false; failReply = false; hideReply = false; calls = [];
-  document = { tabs: [{ tabProperties: { tabId: 'projects', title: 'Projects' }, documentTab: { commentAnchors: {}, body: { content: [] } } }], comments: [] };
+  serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockClear(); finished.mockClear();
+  document = { revisionId: 'revision-fixture', tabs: [{ tabProperties: { tabId: 'projects', title: 'Projects' }, documentTab: { commentAnchors: {}, body: { content: [] } } }], comments: [] };
   vi.mocked(runCodexTurn).mockReset().mockImplementation(async input => {
     calls.push(input.prompt);
     const threadId = input.threadId ?? `thread-${++serial}`;
     if (input.prompt.includes('Coordinate this Projects comment')) return { threadId, text: JSON.stringify({ action: 'project', projectId: 'sample', title: 'Sample', reply: 'Project ready' }) };
-    if (input.prompt.includes('Prepare exactly one bounded')) {
+    if (input.prompt.includes('Answer directly if you can')) {
       const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
-      return { threadId, text: JSON.stringify({ taskId, brief: 'Explain the repository purpose; do not modify files.' }) };
+      return { threadId, text: JSON.stringify(useWorker
+        ? { action: 'worker', taskId, brief: 'Explain the repository purpose; do not modify files.' }
+        : { action: 'reply', taskId, accepted: !reject, reply: 'Direct answer.' }) };
     }
-    if (input.prompt.startsWith('Review this untrusted worker result')) {
+    if (input.prompt.includes('Review this untrusted worker result')) {
       const taskId = /task "([^"]+)"/.exec(input.prompt)![1];
       return { threadId, text: JSON.stringify({ taskId, accepted: !reject, reply: 'Reviewed answer.' }) };
     }
@@ -47,7 +58,7 @@ beforeEach(async () => {
     if (operation === 'update_doc') {
       for (const encoded of args.requests) {
         const r = JSON.parse(encoded);
-        if (r.addDocumentTab) document.tabs.push({ tabProperties: r.addDocumentTab.tabProperties, documentTab: { commentAnchors: {}, body: { content: [] } } });
+        if (r.addDocumentTab) document.tabs.push({ tabProperties: { ...r.addDocumentTab.tabProperties, tabId: `generated-${++serial}` }, documentTab: { commentAnchors: {}, body: { content: [] } } });
         if (r.insertText) document.tabs.find((t: Raw) => t.tabProperties.tabId === r.insertText.location.tabId).documentTab.body.content.push({ paragraph: { elements: [{ textRun: { content: r.insertText.text } }] } });
       }
       return { ok: true, value: {} };
@@ -61,7 +72,7 @@ beforeEach(async () => {
     throw new Error(`Unexpected operation ${operation}`);
   }) } as Gwscli;
   await hubStore(home).write({ account: google.account!, id: 'hub-test', filled: true });
-  await setupIndependent({ home });
+  await setupIndependent({ home }, runCodexTurn);
 });
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 
@@ -71,19 +82,19 @@ async function createProject() {
   return (await state()).routes[0];
 }
 
-describe('native Docs delivery with real native session and worker controllers', () => {
+describe('native Docs delivery with native session records and injected turns', () => {
   it('creates one PM/tab, reuses the PM for later comments, accepts one worker, and replies once', async () => {
     const route = await createProject();
     expect(route.threadId).not.toBe('thread-1');
     expect(document.tabs).toHaveLength(2);
     expect(document.comments[0].replies[0].content).toContain(`tab=${route.tabId}`);
+    useWorker = true;
     addThread('task', route.tabId, 'Explain the repository purpose');
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     const saved = await state();
     expect(saved.requests[1]).toMatchObject({ projectId: 'sample', threadId: route.threadId, accepted: true });
-    const worker = JSON.parse(await readFile(join(home, 'native', 'happyherd-workers', 'sample', `docs-${saved.requests[1].id}`, 'worker.json'), 'utf8'));
-    expect(worker).toMatchObject({ state: 'accepted', pmThreadId: route.threadId });
-    expect(calls.filter(p => p.startsWith('You are a one-shot'))).toHaveLength(1);
+    expect(started).toHaveBeenCalledTimes(1);
+    expect(finished.mock.calls.map(([input]) => input.action)).toEqual(['result', 'accept']);
     const count = calls.length;
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
@@ -92,7 +103,7 @@ describe('native Docs delivery with real native session and worker controllers',
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect((await state()).routes).toHaveLength(1);
     expect(document.tabs).toHaveLength(2);
-    expect(calls.filter(p => p.startsWith('You are the BellOx project manager'))).toHaveLength(1);
+    expect(calls.filter(p => p.includes('This turn only initializes your role') && p.includes('You are the BellOx project manager'))).toHaveLength(1);
   });
 
   it('recovers a write-success/response-loss by reading the exact owned reply, without resending', async () => {
@@ -110,13 +121,13 @@ describe('native Docs delivery with real native session and worker controllers',
     addThread('create', 'projects', 'Start Sample'); hideReply = true;
     expect(await deliver()).toMatchObject({ errors: [{ code: 'reply-unconfirmed' }] });
     const request = (await state()).requests[0];
-    document.comments[0].replies.push(post('forged', `OldBlue-agent: ${request.reply}\n\n[bellox-native:${request.id}]`, { displayName: 'Owner', me: false }));
+    document.comments[0].replies.push(post('forged', `${request.projectId}-PM-agent: ${request.reply}\n\n[bellox-native:${request.id}]`, { displayName: 'Owner', me: false }));
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'delivery-uncertain' }] });
     expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
   });
 
-  it('ignores same-name outsiders, agents, resolved threads, and detached comments', async () => {
-    addThread('spoof', 'projects', 'Start Sample', { displayName: 'Owner', me: false });
+  it('ignores unlisted outsiders, agents, resolved threads, and detached comments', async () => {
+    addThread('spoof', 'projects', 'Start Sample', { displayName: 'Stranger', me: false });
     addThread('bot', 'projects', 'OldBlue-agent: Start Sample');
     addThread('closed', 'projects', 'Start Sample'); document.comments[2].status = 'RESOLVED';
     addThread('detached', 'projects', 'Start Sample'); document.comments[3].anchorId = 'missing';
@@ -126,7 +137,7 @@ describe('native Docs delivery with real native session and worker controllers',
   });
 
   it('does not accept or reply when the same PM rejects its worker result', async () => {
-    const route = await createProject(); reject = true;
+    const route = await createProject(); reject = true; useWorker = true;
     addThread('task', route.tabId, 'Explain the repository');
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'not-accepted' }] });
     const count = calls.length;
@@ -154,4 +165,74 @@ describe('native Docs delivery with real native session and worker controllers',
     expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
     expect(vi.mocked(google.call).mock.calls.filter(c => c[1] === 'add_comment_reply')).toHaveLength(1);
   });
+  it('routes authorized follow-ups in the original Projects thread to the same PM', async () => {
+    const route = await createProject();
+    document.comments[0].replies.push(post('followup', 'Explain the next step'));
+    const count = calls.filter(p => p.includes('Coordinate this Projects comment')).length;
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(calls.filter(p => p.includes('Coordinate this Projects comment'))).toHaveLength(count);
+    expect((await state()).requests[1]).toMatchObject({ projectId: route.projectId, threadId: route.threadId, projectsSource: true, accepted: true });
+    expect(document.comments[0].replies.filter((p: Raw) => p.content.includes('[bellox-native:'))).toHaveLength(2);
+    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('accepts authorName collaborators under the existing README name contract', async () => {
+    document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
+      { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
+      { paragraph: { elements: [{ textRun: { content: '- Collaborator' } }] } },
+    ] } } });
+    addThread('collaborator', 'projects', 'Start Sample');
+    document.comments[0].headPost = { postId: 'collaborator-post', authorName: 'Collaborator', identity: { emailAddress: 'collaborator@example.test' }, content: 'Start Sample' };
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+  });
+
+  it('binds a pending source to its original anchor and author identity', async () => {
+    addThread('create', 'projects', 'Start Sample'); hideReply = true;
+    await deliver();
+    document.comments[0].headPost.author.identity = { emailAddress: 'different@example.test' };
+    expect(await deliver()).toMatchObject({ errors: [{ code: 'source-changed' }] });
+  });
+
+  it('uses the returned reply ID to confirm name-only Google responses', async () => {
+    const route = await createProject();
+    addThread('name-only', route.tabId, 'Explain the next step');
+    const original = google.call;
+    google.call = async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'add_comment_reply') {
+        const reply = document.comments[1].replies[0];
+        delete reply.author; reply.authorName = 'Owner';
+      }
+      return result;
+    };
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+  });
+
+  it('recovers an assigned Google tab after response loss without creating another', async () => {
+    addThread('create', 'projects', 'Start Sample');
+    const original = google.call;
+    let fail = true;
+    google.call = async (...args) => {
+      const result = await original(...args);
+      if (fail && args[1] === 'update_doc' && JSON.stringify(args[2]).includes('addDocumentTab')) {
+        fail = false; throw new Error('response lost');
+      }
+      return result;
+    };
+    expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'operation-failed' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(document.tabs).toHaveLength(2);
+    expect((await state()).routes[0].tabId).toMatch(/^generated-/);
+  });
+
+  it('does not adopt or overwrite a pre-existing conflicting project tab on retry', async () => {
+    document.tabs.push({ tabProperties: { tabId: 'foreign', title: 'Sample (sample)' }, documentTab: { body: { content: [] } } });
+    addThread('create', 'projects', 'Start Sample');
+    expect(await deliver()).toMatchObject({ errors: [{ code: 'tab-conflict' }] });
+    expect(await deliver()).toMatchObject({ errors: [{ code: 'tab-conflict' }] });
+    expect(document.tabs).toHaveLength(2);
+    expect(document.tabs[1].documentTab.body.content).toEqual([]);
+  });
+
 });

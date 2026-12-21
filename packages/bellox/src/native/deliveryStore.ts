@@ -12,10 +12,13 @@ const plan = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reply'), reply: text }).strict(),
 ]);
 export const projectPlan = plan;
-const route = z.object({ projectId: id, title: text, tabId: id, threadId: text, path: text }).strict();
+const route = z.object({ projectId: id, title: text, tabId: id.optional(), tabCreating: z.boolean().optional(), threadId: text, path: text }).strict();
 const request = z.object({
   id: z.string().uuid(), commentId: text, postId: text, tabId: text, content: text,
-  projectId: id.optional(), threadId: text, pending: text.optional(), plan: plan.optional(),
+  projectId: id.optional(), targetProjectId: id.optional(), projectsSource: z.boolean().optional(),
+  anchorId: text.optional(), author: text.optional(), replyPostId: text.optional(),
+  threadId: text, pending: text.optional(), plan: plan.optional(),
+  decision: z.object({ action: z.literal('reply'), taskId: text, accepted: z.boolean(), reply: text }).strict().optional(),
   brief: text.optional(), projectReady: z.boolean().optional(), tabReady: z.boolean().optional(),
   workerStarted: z.boolean().optional(), review: text.optional(), accepted: z.boolean().optional(),
   reply: text.optional(), posted: text.optional(),
@@ -66,7 +69,7 @@ export async function withDeliveryStore<T>(home: string, action: (store: {
         try { state = schema.parse(JSON.parse(raw)); } catch { throw failure(); }
         if (state.hubId !== hubId || state.account !== account
           || new Set(state.routes.map(r => r.projectId)).size !== state.routes.length
-          || new Set(state.routes.map(r => r.tabId)).size !== state.routes.length
+          || new Set(state.routes.flatMap(r => r.tabId ? [r.tabId] : [])).size !== state.routes.filter(r => r.tabId).length
           || new Set(state.requests.map(r => JSON.stringify([r.commentId, r.postId]))).size !== state.requests.length
           || new Set(state.requests.map(r => r.id)).size !== state.requests.length) throw failure();
         return state;

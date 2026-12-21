@@ -41,4 +41,11 @@ describe('native Docs command and scheduler', () => {
     command.mockResolvedValue({ code: 0, stdout: `# bellox-native-watch:${Buffer.from('/users/example').toString('base64url')}\n* * * * * wrong-command\n`, stderr: '' });
     await expect(scheduleNativeWatch('/users/example', options)).rejects.toMatchObject({ code: 'scheduler-mismatch' });
   });
+  it('refuses a crontab changed by another installer before writing', async () => {
+    let reads = 0;
+    const command = vi.fn<CronCommand>(async () => ({ code: 0, stdout: ++reads === 1 ? 'first-job\n' : 'first-job\nnew-job\n', stderr: '' }));
+    await expect(scheduleNativeWatch('/fixture/home', { platform: 'linux', cli: '/fixture/cli.mjs', executable: '/bin/node', path: '/bin', userHome: '/fixture', command })).rejects.toMatchObject({ code: 'scheduler-changed' });
+    expect(command.mock.calls.every(([args]) => args[0] === '-l')).toBe(true);
+  });
+
 });

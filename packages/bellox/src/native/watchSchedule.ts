@@ -32,7 +32,7 @@ export async function scheduleNativeWatch(home: string, options: {
   const executable = options.executable ?? process.execPath;
   if (!cli || ![home, cli, executable].every(isAbsolute)) throw new NativeError('scheduler-path', 'The watcher needs absolute home, CLI and Node executable paths.');
   const tag = `# bellox-native-watch:${Buffer.from(home).toString('base64url')}`;
-  const entry = `* * * * * /usr/bin/env HOME=${quote(options.userHome ?? homedir())} PATH=${quote(options.path ?? process.env.PATH ?? '')} BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json >> ${quote(`${home}/native/docs-watch.log`)} 2>&1`;
+  const entry = `* * * * * umask 077; /usr/bin/env HOME=${quote(options.userHome ?? homedir())} PATH=${quote(options.path ?? process.env.PATH ?? '')} BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json >> ${quote(`${home}/native/docs-watch.log`)} 2>&1`;
   const run = options.command ?? command;
   const list = await run(['-l']);
   if (list.code !== 0 && !(list.code === 1 && /^no crontab for [^\r\n]+\s*$/i.test(list.stderr))) {
@@ -46,6 +46,11 @@ export async function scheduleNativeWatch(home: string, options: {
     return { scheduled: true, reused: true, scheduler: 'cron', schedule: '* * * * *' };
   }
   const next = `${current}${current && !current.endsWith('\n') ? '\n' : ''}${tag}\n${entry}\n`;
+  // Refuse to overwrite jobs installed while this command prepared its entry.
+  const latest = await run(['-l']);
+  if (latest.code !== list.code || latest.stdout !== list.stdout || latest.stderr !== list.stderr) {
+    throw new NativeError('scheduler-changed', 'The crontab changed during installation. Retry against the current entries.');
+  }
   const result = await run(['-'], next);
   if (result.code !== 0) throw new NativeError('scheduler-write', 'The system scheduler did not confirm installation. Inspect crontab before retrying.');
   const after = await run(['-l']);
