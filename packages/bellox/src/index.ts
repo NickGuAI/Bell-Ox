@@ -47,7 +47,8 @@ Native commands:
 Provider and consent limits:
   Native OldBlue/PMs use Codex by default or --provider claude (Claude Code).
   Saved sessions keep their engine; new PMs inherit OldBlue's unless selected.
-  Native roles and direct workers are read-only. Hub-started workers use Codex.
+  Native roles and direct workers are read-only. Hub-started workers inherit
+  their PM's engine (Codex or Claude Code).
   Only authors allowed in the Hub README trigger work; agent posts are ignored.
   Setup writes cowork/bellox.plugin.zip in the BellOx home for manual import and
   approval in Cowork. Every send needs explicit consent and resumes a saved

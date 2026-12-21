@@ -131,7 +131,8 @@ If scheduling fails, setup prints the Hub link and repair steps and exits nonzer
 It writes cowork/bellox.plugin.zip in the BellOx home for manual import and
 approval in Cowork. Each connector send requires explicit consent and resumes
 an existing session; the connector never creates sessions. Claude Code is not
-Cowork. Native roles run read-only; Hub-started workers use Codex.
+Cowork. Native roles run read-only; Hub-started workers inherit their PM's engine
+(Codex or Claude Code).
 Codex thread names/history are registered; desktop visibility is unverified.
 No BellOx account, bundled server, daemon or second terminal is required.
 --independent prepares native sessions only, without Google or a Hub.
