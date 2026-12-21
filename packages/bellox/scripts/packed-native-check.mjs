@@ -1,0 +1,67 @@
+// Run after build: npm run test:packed --workspace bellox
+// BELLOX_TARBALL reuses an already built tarball. BELLOX_KEEP_TEST_DIR retains
+// the isolated installation for inspection. This check never launches a provider.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const packageRoot = fileURLToPath(new URL('..', import.meta.url));
+const npmCli = process.env.npm_execpath;
+assert.ok(npmCli, 'Run through npm run test:packed');
+const root = mkdtempSync(join(tmpdir(), 'bellox-native-package-'));
+const prefix = join(root, 'prefix');
+const home = join(root, 'home');
+mkdirSync(home);
+// Do not inherit provider settings or the operator's BellOx/HappyHerd homes.
+const env = Object.fromEntries(['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TMP', 'TEMP', 'LANG']
+  .filter(key => process.env[key] !== undefined).map(key => [key, process.env[key]]));
+Object.assign(env, { HOME: home, USERPROFILE: home, npm_config_audit: 'false', npm_config_fund: 'false' });
+if (process.env.npm_config_cache) env.npm_config_cache = process.env.npm_config_cache;
+
+function run(command, args, timeout = 30_000) {
+  const result = spawnSync(command, args, { cwd: root, env, encoding: 'utf8', timeout, maxBuffer: 1 << 24 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`);
+  return result.stdout;
+}
+
+try {
+  let tarball = process.env.BELLOX_TARBALL && resolve(process.env.BELLOX_TARBALL);
+  if (!tarball) {
+    // Build is a separate step: never silently rebuild a second time here.
+    assert.ok(existsSync(join(packageRoot, 'dist/native/command.js')), 'Build BellOx before checking its package');
+    const packed = JSON.parse(run(process.execPath, [npmCli, 'pack', packageRoot,
+      '--ignore-scripts', '--json', '--pack-destination', root], 120_000));
+    tarball = join(root, packed[0].filename);
+  }
+  console.log('[packed-native] Installing with lifecycle scripts enabled');
+  run(process.execPath, [npmCli, 'install', '--global', '--prefix', prefix, tarball], 300_000);
+  const installed = join(prefix, process.platform === 'win32' ? 'node_modules/bellox' : 'lib/node_modules/bellox');
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
+  assert.ok(!existsSync(join(installed, 'vendor/server')), 'The default tarball must not contain a server');
+  for (const dependency of ['prisma', '@prisma/client', '@prisma/engines', '@electric-sql/pglite', 'ioredis', 'elevenlabs']) {
+    assert.ok(!existsSync(join(installed, 'node_modules', dependency)), `Installed server dependency: ${dependency}`);
+  }
+  for (const file of ['native/command.js', 'native/workerCommand.js', 'native/sessions.js',
+    'native/store.js', 'native/codex.js', 'native/happyherdWorker.js', 'artifacts/record.js']) {
+    assert.ok(existsSync(join(installed, 'dist', file)), `Missing shipped module: ${file}`);
+  }
+  // These commands load the real installed native graph without creating a
+  // provider session. No repository node_modules or source loader is available.
+  const entry = join(installed, 'bin/bellox.mjs');
+  const setup = run(process.execPath, [entry, 'setup', '--independent', '--help']);
+  assert.match(setup, /bellox setup/);
+  const worker = run(process.execPath, [entry, 'worker', '--help']);
+  assert.match(worker, /bellox worker/);
+  const version = run(process.execPath, [entry, '--version']);
+  assert.equal(version.trim(), `bellox version: ${manifest.version}`);
+  assert.ok(!existsSync(join(home, '.bellox')), 'Read-only probes must not create user state');
+  assert.ok(!existsSync(join(home, '.happyherd')), 'Probes must not touch a HappyHerd home');
+  console.log('[packed-native] PASS: installed native commands, version, server exclusion and empty home');
+} finally {
+  if (process.env.BELLOX_KEEP_TEST_DIR) console.log(`[packed-native] Kept ${root}`);
+  else rmSync(root, { recursive: true, force: true });
+}

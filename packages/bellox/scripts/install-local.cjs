@@ -1,16 +1,15 @@
 #!/usr/bin/env node
 
 /**
- * Install this workspace as the global `happyherd` binary for local development.
+ * Install this workspace as the global `bellox` binary for local development.
  *
  * Steps:
  *   1. build
- *   2. stop any running daemon (ignores failure)
- *   3. npm link (replaces the globally-installed `happyherd` with a symlink to this workspace)
- *   4. start the daemon again
- *   5. verify by running `happyherd --version`
+ *   2. npm link
+ *   3. verify by running `bellox --version`
  *
- * Reuses the configured HappyHerd home. Auth and sessions carry over.
+ * Pass --legacy-daemon to stop and restart an explicitly configured old daemon.
+ * Without that flag this installer leaves running services and their data alone.
  * To undo: `npm unlink -g bellox && npm i -g bellox@latest`.
  */
 
@@ -20,6 +19,12 @@ const path = require('path');
 const PACKAGE_DIR = path.resolve(__dirname, '..');
 const WORKSPACE_ROOT = path.resolve(PACKAGE_DIR, '..', '..');
 const IS_WINDOWS = process.platform === 'win32';
+const args = process.argv.slice(2);
+if (args.some((arg) => arg !== '--legacy-daemon')) {
+    console.error('Usage: node scripts/install-local.cjs [--legacy-daemon]');
+    process.exit(2);
+}
+const legacyDaemon = args.includes('--legacy-daemon');
 
 function run(cmd, args, { allowFailure = false, env = process.env } = {}) {
     const label = [cmd, ...args].join(' ');
@@ -57,15 +62,15 @@ function withoutWorkspaceBinPaths() {
     return { ...process.env, [pathKey]: cleanPath };
 }
 
-run('pnpm', ['run', 'build']);
-run('bellox', ['daemon', 'stop'], { allowFailure: true });
+run('npm', ['run', 'build']);
+if (legacyDaemon) run('bellox', ['daemon', 'stop'], { allowFailure: true });
 run('npm', ['link']);
 // pnpm prepends workspace node_modules/.bin to PATH for lifecycle scripts.
 // A missing optional native agent package can leave a discoverable but broken
 // local shim there, shadowing the user's working global Codex/Claude binary in
 // every daemon-spawned session. The daemon should inherit the normal shell PATH.
 const daemonEnvironment = withoutWorkspaceBinPaths();
-run('bellox', ['daemon', 'start'], { env: daemonEnvironment });
+if (legacyDaemon) run('bellox', ['daemon', 'start'], { env: daemonEnvironment });
 run('bellox', ['--version'], { env: daemonEnvironment });
 
 console.log(`\n✓ Installed from ${PACKAGE_DIR}`);

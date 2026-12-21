@@ -5,9 +5,9 @@
 // file system call that touches a HappyHerd or older Happy home, including the
 // homes named by HAPPYHERD_HOME_DIR and HAPPY_HOME_DIR, in every Node process.
 //
-// Run through npm so the installed package can reuse npm's cache:
-//   npm run test:packed --workspace bellox
-// Set BELLOX_TARBALL to check an existing tarball instead of packing one.
+// Historical bundled-server check, retained for an explicit legacy tarball:
+//   BELLOX_TARBALL=<legacy.tgz> npm run test:packed:legacy --workspace bellox
+// The default CLI has no bundled server; use test:packed for its installed check.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
@@ -164,7 +164,8 @@ function stopTree(child) {
 }
 
 test('the packed bellox keeps its state in ~/.bellox and never touches a HappyHerd home', { timeout: 15 * 60_000 }, async (t) => {
-  assert.ok(npmCli, 'Run this test through npm, for example npm run test:packed --workspace bellox');
+  assert.ok(npmCli, 'Run this test through npm run test:packed:legacy --workspace bellox');
+  assert.ok(process.env.BELLOX_TARBALL, 'Supply a legacy bundled-server tarball with BELLOX_TARBALL; the default CLI uses test:packed');
   const root = mkdtempSync(join(tmpdir(), 'bellox-packed-home-'));
   const home = join(root, 'home');
   const prefix = join(root, 'prefix');
