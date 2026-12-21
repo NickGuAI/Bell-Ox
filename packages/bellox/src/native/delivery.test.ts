@@ -30,7 +30,7 @@ function addThread(id: string, tabId: string, content: string, author = owner) {
   document.comments.push({ commentId: id, anchorId: `anchor-${id}`, status: 'OPEN', headPost: post(`p-${id}`, content, author), replies: [] });
 }
 const state = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
-const started = vi.fn(async (input: { projectId: string; taskId: string; home: string; brief: string }) => ({
+const started = vi.fn<typeof startCodexWorker>(async input => ({
   projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture', status: 'ready', reused: false,
 }));
 const finished = vi.fn(async (input: { home: string; projectId: string; taskId: string; action: 'result' | 'accept' }) => {
