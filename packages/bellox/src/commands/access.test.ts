@@ -88,6 +88,8 @@ describe('bellox access', () => {
     expect(bellox('sync', '--once', '--json')).toMatchObject({ status: 2 });
     expect(bellox('copy')).toMatchObject({ status: 1 });
     expect(await googleCalls()).toEqual([]);
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(existsSync(path.join(home, 'logs'))).toBe(false);
   }, 60_000);
 
   it('lists who may trigger agents from the Hub README, the list hub watch reads, and sync adds who is mentioned on that tab', async () => {
@@ -106,6 +108,8 @@ describe('bellox access', () => {
     ];
     // Each person once: a second sync adds nobody and writes nothing.
     expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner'] });
+    expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
+    expect(existsSync(path.join(home, 'logs'))).toBe(false);
     expect(await googleCalls()).toEqual([
       ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'],
       ['docs', 'update_doc', '--documentId=hub-fixture', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)],

@@ -154,24 +154,13 @@ Local records use BELLOX_HOME_DIR (default ~/.bellox).
   const { sanitizeSessionEnvironment } = await import('./daemon/sessionEnvironment')
   const { handleAutomationCommand } = await import('./commands/automation')
   const { handleCommanderCommand } = await import('./commands/commander')
-  const { handleHubWatchCommand } = await import('./commands/hubWatch')
   const { handleOldBlueCommand } = await import('./commands/oldblue')
   const { handleMachineCommand, handleSessionCommand } = await import('./commands/machine')
   const { handleProjectCommand } = await import('./commands/project')
   const { handleProjectManagerCommand } = await import('./pm/command')
-  const { handleDriveCommand } = await import('./commands/drive')
-  const { handleHubCommand } = await import('./commands/hub')
-  const { handleAccessCommand } = await import('./commands/access')
-  const { handleArtifactCommand } = await import('./artifacts/index.js')
-  const { handleIntegrationCommand, handleTrackerCommand } = await import('./commands/setup')
   const { configuration } = await import('./configuration')
   const { activateCredentialAccount } = await import('./credentialPool/activate')
   const { ensureSharedKnowledge } = await import('./agentContext/sharedKnowledge')
-
-  if (args[0] === 'hub' && args[1] === 'watch') {
-    process.exitCode = await handleHubWatchCommand(args.slice(2));
-    return;
-  }
 
   // Installation prepares package files only. Seed user-owned guidance on
   // first CLI use, preserving the side-effect-free help and version probes above.
@@ -290,42 +279,6 @@ Conversation history is preserved on the server, but in-flight tool calls are in
     return;
   } else if (subcommand === 'oldblue') {
     process.exitCode = await handleOldBlueCommand(args.slice(1));
-    return;
-  } else if (subcommand === 'drive') {
-    try {
-      await handleDriveCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'hub') {
-    try {
-      process.exitCode = await handleHubCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'access') {
-    try {
-      process.exitCode = await handleAccessCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
-    return;
-  } else if (subcommand === 'artifact') {
-    process.exitCode = await handleArtifactCommand(args.slice(1));
-    return;
-  } else if (subcommand === 'integration' || subcommand === 'tracker') {
-    try {
-      if (subcommand === 'integration') await handleIntegrationCommand(args.slice(1));
-      else await handleTrackerCommand(args.slice(1));
-    } catch (error) {
-      console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error');
-      process.exitCode = 1;
-    }
     return;
   } else if (subcommand === 'pm') {
     // The standalone router owns native list/show. --legacy preserves explicit

@@ -18,13 +18,11 @@ import spawn from 'cross-spawn';
 import tweetnacl from 'tweetnacl';
 import { z } from 'zod';
 import { decodeBase64, encodeBase64 } from '@/api/encryption';
-import { configuration } from '@/configuration';
+import { belloxHome } from '../artifacts/record.js';
 import { BELLOX_COMMANDS, findGwscli, gwscliCommand, signedInProfile } from '@/google/gwscli';
 import { HUB_TITLE } from '@/google/hub';
 import { projectPath } from '@/projectPath';
-import { readLocalHappyHerdAgentCredentials } from '@/resume/localHappyHerdAgentAuth';
 import { ensureBelloxHub, HUB_STATE_LABELS, type HubReport } from './hub';
-import { createDefaultClient } from './machine';
 
 type State = 'ready' | 'not-signed-in' | 'not-installed';
 type Tracker = 'ticktick' | 'github';
@@ -208,13 +206,19 @@ function isTracker(value: unknown): value is Tracker {
  * the account-control link holds and the CLI's own sign-in does not, and it
  * keeps keys it does not know when it saves.
  */
-function accountLink(): { token: string; secret: Uint8Array } {
-    const credentials = readLocalHappyHerdAgentCredentials();
+async function accountLink(): Promise<{ token: string; secret: Uint8Array }> {
+    // Native installations have no account-control link. Preserve the existing
+    // error without creating legacy configuration or loading provider code.
+    const home = belloxHome();
+    if (!existsSync(join(home, 'agent.key'))) throw new Error(NOT_LINKED);
+    const { readLocalHappyHerdAgentCredentials } = await import('@/resume/localHappyHerdAgentAuth');
+    const credentials = readLocalHappyHerdAgentCredentials(home);
     if (!credentials) throw new Error(NOT_LINKED);
     return credentials;
 }
 
 async function accountSettingsRequest(link: { token: string }, body?: unknown): Promise<unknown> {
+    const { configuration } = await import('@/configuration');
     let response: Response;
     try {
         response = await fetch(`${configuration.serverUrl.replace(/\/+$/, '')}/v1/account/settings`, {
@@ -257,14 +261,14 @@ function sealSettings(settings: AccountSettings, secret: Uint8Array): string {
 }
 
 async function readAccountSettings(): Promise<AccountSettings> {
-    const link = accountLink();
+    const link = await accountLink();
     const current = settingsResponseSchema.parse(await accountSettingsRequest(link));
     return openSettings(current.settings, link.secret);
 }
 
 /** Saves onto the latest account settings with the server's version check, keeping every other key. */
 async function updateAccountSettings(update: (settings: AccountSettings) => AccountSettings): Promise<void> {
-    const link = accountLink();
+    const link = await accountLink();
     let current = settingsResponseSchema.parse(await accountSettingsRequest(link));
     for (let attempt = 0; attempt < 3; attempt++) {
         const settings = update(openSettings(current.settings, link.secret));
@@ -305,6 +309,7 @@ function linkStep(reason: string | undefined): string {
 }
 
 async function listAccountProjects(): Promise<Project[]> {
+    const { createDefaultClient } = await import('./machine');
     const client = await createDefaultClient();
     return (await client.listProjects({ timeoutMs: NETWORK_TIMEOUT_MS })).map(({ id, name }) => ({ id, name }));
 }
@@ -615,7 +620,7 @@ export async function handleSetupCommand(args: string[], dependencies: SetupDepe
             results.push({ integration, check, skillInstalled: check.state !== 'not-installed' && !skillError, skillError });
         }
         const googleReady = results.some(({ integration, check }) => integration.name === 'google-workspace' && check.state === 'ready');
-        const hub = googleReady ? await ensureBelloxHub(configuration.happyHomeDir) : undefined;
+        const hub = googleReady ? await ensureBelloxHub(belloxHome()) : undefined;
 
         if (!account) ({ settings: account, reason: accountReason } = await tryAccountSettings());
         const saved = trackerOf(account);

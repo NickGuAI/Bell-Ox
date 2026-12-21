@@ -78,5 +78,7 @@ describe('bellox backup', () => {
         expect(backup('status', '--json').status).toBe(0);
 
         expect(backup('nothing').status).toBe(2);
+        await expect(access(path.join(root, 'home', '.claude.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(access(path.join(root, '.bellox', 'logs'))).rejects.toMatchObject({ code: 'ENOENT' });
     }, 90_000);
 });
