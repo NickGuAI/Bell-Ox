@@ -48,13 +48,14 @@ async function rejection(promise: Promise<unknown>): Promise<NativeError> {
 }
 
 beforeEach(async () => {
+  calls = [];
   home = await mkdtemp(join(tmpdir(), 'bellox-codex-worker-test-'));
   cwd = join(home, 'work space;$literal'); await mkdir(cwd);
   input = { home, projectId: 'project', taskId: 'task', brief: 'Private brief: $(literal) `literal` 你好' };
   const at = new Date().toISOString();
   await writeSession(home, { schemaVersion: 1, role: 'pm', projectId: input.projectId, path: cwd, threadId: PM, createdAt: at, updatedAt: at });
   await writeSession(home, { schemaVersion: 1, role: 'oldblue', projectId: null, path: home, threadId: OLDBLUE, createdAt: at, updatedAt: at });
-  calls = []; behavior = call => complete(call);
+  behavior = call => complete(call);
   vi.mocked(spawn).mockReset().mockImplementation((command, args) => {
     expect(command).toBe('codex');
     const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(() => true) });
