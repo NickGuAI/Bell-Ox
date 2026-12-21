@@ -14,7 +14,6 @@
  */
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -43,6 +42,14 @@ export class MemoryJobError extends Error {
 
 /** What Claude Code's sandbox, which runs the memory agents' shell, needs on Linux. */
 export const CLAUDE_SANDBOX_TOOLS_LINUX = ['bwrap', 'socat'] as const;
+
+/** The variables the memory scripts may see: system basics, the engines' own
+ * locations and certificates, and the BellOx home for the reflector's roster. */
+const JOB_ENVIRONMENT = new Set([
+  'HOME', 'PATH', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ',
+  'CODEX_HOME', 'CODEX_BIN', 'CODEX_CI', 'CODEX_MANAGED_BY_NPM', 'CODEX_MANAGED_PACKAGE_ROOT', 'CLAUDE_CONFIG_DIR', 'CLAUDE_BIN',
+  'BELLOX_HOME_DIR', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+]);
 
 /** The oldest Python the shipped scripts run on. */
 export const MIN_PYTHON = [3, 9] as const;
@@ -157,6 +164,12 @@ function badArguments(message: string): never {
   throw new MemoryJobError('bad-arguments', message);
 }
 
+/** The window's first day, in the observer's time zone: what `observeArguments` covers. */
+export function observeWindowStart(input: ObserveInput, now: Date = new Date()): string {
+  if (input.days !== undefined) return observerDate(now, -input.days);
+  return input.date ?? input.since ?? observerDate(now, -1);
+}
+
 /** The observer's own arguments. The script itself checks the window (at most 14 days). */
 export function observeArguments(input: ObserveInput, now: Date = new Date()): string[] {
   for (const value of [input.date, input.since, input.until]) {
@@ -202,7 +215,8 @@ export interface MemoryJobContext {
   belloxHome: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  /** The home folder whose Claude and Codex transcripts the observer reads. */
+  /** The home folder that holds the engines' stores, where each role's own
+   * session transcripts are found by name. Nothing else there is read. */
   operatorHome?: string;
   /** The `bellox` executable; the reflector runs `bellox commander list --json` for its roster. */
   belloxCommand?: string;
@@ -260,14 +274,12 @@ export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput
       `Claude Code runs the memory agents' shell in its sandbox, which on Linux needs ${sandboxMissing.map((tool) => `\`${tool}\``).join(' and ')} on PATH: install the bubblewrap and socat packages (for example, sudo apt-get install bubblewrap socat). No job was started.`,
     );
   }
-  const operatorHome = context.operatorHome ?? homedir();
-  const jobEnv: NodeJS.ProcessEnv = {
-    ...env,
-    HAPPYHERD_HOME_DIR: context.belloxHome,
-    HAPPYHERD_OPERATOR_HOME: operatorHome,
-    HAPPYHERD_WORKSPACE_ROOT: operatorHome,
-  };
+  // The scripts and their agents get a short list of variables. The observer's
+  // folders are set for each role's private copy (src/memory/observeScope.ts),
+  // never the home folder.
+  const jobEnv: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(env).filter(([key]) => JOB_ENVIRONMENT.has(key)));
   if (job === 'reflect') {
+    jobEnv.HAPPYHERD_HOME_DIR = context.belloxHome;
     const bellox = context.belloxCommand ?? findExecutable('bellox', env);
     if (!bellox) {
       throw new MemoryJobError('bellox-missing', 'The reflector reads its roster through `bellox commander list --json`, but no `bellox` command was found on PATH.');

@@ -47,14 +47,18 @@ CLAUDE_ENV_ALLOWLIST = frozenset(
         "CURL_CA_BUNDLE",
     }
 )
-# Invocation-only settings: no hooks or auto memory, file tools that refuse
-# writes outside the working folder, and Bash inside Claude Code's sandbox with
-# no network, no unsandboxed retry, and no start at all when the sandbox is
-# unavailable. The working folder is the roles' folder, where L1 lives.
+# Invocation-only settings: no hooks or auto memory, file tools and sandboxed
+# commands that cannot read or write outside the working folder, and Bash
+# inside Claude Code's sandbox with no network, no unsandboxed retry, and no
+# start at all when the sandbox is unavailable. The working folder is the
+# private copy BellOx prepares for one role (HAPPYHERD_WORKSPACE_ROOT).
 CLAUDE_SETTINGS = {
     "autoMemoryEnabled": False,
     "disableAllHooks": True,
-    "permissions": {"blockWritesOutsideWorkingDirectories": True},
+    "permissions": {
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+    },
     "sandbox": {
         "allowUnsandboxedCommands": False,
         "autoAllowBashIfSandboxed": True,
@@ -350,10 +354,16 @@ explicitly. Do not include raw messages or secrets in the report.
 
 
 def codex_command(codex_binary: str = "codex") -> list[str]:
+    # BellOx runs each pass in a private folder holding one role's own
+    # session copies and L1 (HAPPYHERD_WORKSPACE_ROOT). Writes stay there:
+    # /tmp and $TMPDIR are not writable, and user configuration and rules
+    # (tool servers among them) are ignored, as for the reflector's agents.
     return [
         codex_binary,
         "exec",
         "--ephemeral",
+        "--ignore-user-config",
+        "--ignore-rules",
         "-C",
         WORKSPACE,
         "--sandbox",
@@ -362,6 +372,10 @@ def codex_command(codex_binary: str = "codex") -> list[str]:
         'approval_policy="never"',
         "-c",
         'model_reasoning_effort="max"',
+        "-c",
+        "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c",
+        "sandbox_workspace_write.exclude_slash_tmp=true",
         "--skip-git-repo-check",
         "-",
     ]
@@ -392,9 +406,9 @@ def claude_command(claude_binary: str = "claude") -> list[str]:
     """One non-interactive Claude Code agent, the counterpart of codex_command.
 
     No session is saved, so the next observer pass does not observe itself.
-    File edits are allowed only under the working folder, the roles' folder
-    that holds every L1; user, project and local settings, MCP servers and
-    slash commands are off.
+    Reads and edits stay in the working folder, the private copy of one
+    role's session transcripts and L1; user, project and local settings, MCP
+    servers and slash commands are off.
     """
     return [
         claude_binary,
@@ -447,8 +461,8 @@ def run_claude(window: EvidenceWindow, claude_binary: str | None = None) -> None
     if shutil.which(binary) is None:
         raise FileNotFoundError(f"Claude Code executable not found: {binary}")
 
-    # The agent works in the roles' folder, not the home folder: its edits
-    # and sandboxed shell writes stay with the L1 files it appends to.
+    # The agent works in the private copy BellOx prepared for one role (its
+    # session transcripts and L1), not in the home folder.
     roles = Path(HAPPYHERD_HOME) / "commanders"
     if not roles.is_dir():
         print("No role folders yet; nothing to observe.", flush=True)
@@ -460,23 +474,22 @@ def run_claude(window: EvidenceWindow, claude_binary: str | None = None) -> None
         flush=True,
     )
     # Claude Code's own temporary files, its scratchpad among them, go to a
-    # private folder that is deleted after the run.
+    # private folder that is deleted after the run. TMPDIR stays short: the
+    # sandbox puts its socket bridges there.
     with tempfile.TemporaryDirectory(prefix="memory-observer-") as private:
         environment = {
             key: value
             for key, value in os.environ.items()
             if key in CLAUDE_ENV_ALLOWLIST
         }
-        environment.update(
-            HAPPYHERD_HOME_DIR=HAPPYHERD_HOME, TMPDIR=private, CLAUDE_CODE_TMPDIR=private
-        )
+        environment.update(HAPPYHERD_HOME_DIR=HAPPYHERD_HOME, CLAUDE_CODE_TMPDIR=private)
         completed = subprocess.run(
             command,
             input=build_prompt(window),
             text=True,
             stdout=subprocess.PIPE,
             env=environment,
-            cwd=str(roles),
+            cwd=WORKSPACE,
             check=False,
         )
     succeeded, text = claude_outcome(completed.stdout)

@@ -164,6 +164,11 @@ export interface CronBlock {
   names: { block: string; job: string };
 }
 
+/** The current crontab, complete or not at all. */
+export async function readCrontab(run: CronCommand): Promise<string> {
+  return cronText(await run(['-l']));
+}
+
 /** Replace one positively identified block in a single crontab install. */
 export async function installCronBlock(block: CronBlock, run: CronCommand): Promise<{ reused: boolean }> {
   const size = block.jobs.length + 6;

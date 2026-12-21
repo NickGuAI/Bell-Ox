@@ -145,14 +145,17 @@ CLAUDE_ENV_ALLOWLIST = frozenset(
         "CURL_CA_BUNDLE",
     }
 )
-# Invocation-only Claude Code settings: no hooks or auto memory, file tools that
-# refuse writes outside the working folder, and Bash only inside Claude Code's
-# sandbox, with no network and no unsandboxed retry. If the sandbox cannot
-# start, Claude Code refuses to run at all.
+# Invocation-only Claude Code settings: no hooks or auto memory, file tools and
+# sandboxed commands that cannot read or write outside the run's own folder,
+# and Bash only inside Claude Code's sandbox, with no network and no
+# unsandboxed retry. If the sandbox cannot start, Claude Code refuses to run.
 CLAUDE_AGENT_SETTINGS = {
     "autoMemoryEnabled": False,
     "disableAllHooks": True,
-    "permissions": {"blockWritesOutsideWorkingDirectories": True},
+    "permissions": {
+        "blockReadsOutsideWorkingDirectories": True,
+        "blockWritesOutsideWorkingDirectories": True,
+    },
     "sandbox": {
         "allowUnsandboxedCommands": False,
         "autoAllowBashIfSandboxed": True,
@@ -1357,11 +1360,13 @@ def claude_exec_command(
 ) -> list[str]:
     """One non-interactive Claude Code agent, the counterpart of codex_exec_command.
 
-    It runs in the staged workspace (the process's working directory). No
-    session is saved; user, project and local settings, MCP servers and slash
-    commands are off; file edits are allowed only under the workspace, and
-    Bash runs in Claude Code's sandbox (CLAUDE_AGENT_SETTINGS). The final
-    answer must match the same report schema.
+    It runs in the run's own folder (the process's working directory), which
+    holds the staged `workspace/`, its `control/` files and, for the audit,
+    its `evidence/`; it cannot read or write outside that folder, and its file
+    edits go only to `workspace/`. No session is saved; user, project and
+    local settings, MCP servers and slash commands are off, and Bash runs in
+    Claude Code's sandbox (CLAUDE_AGENT_SETTINGS). The final answer must
+    match the same report schema.
     """
     return [
         *claude_command,
@@ -1380,7 +1385,7 @@ def claude_exec_command(
         "--tools",
         "Read,Glob,Grep,Edit,Write,Bash",
         "--allowedTools",
-        "Read,Glob,Grep,Edit(./**),Bash",
+        "Read,Glob,Grep,Edit(./workspace/**),Bash",
         "--strict-mcp-config",
         "--mcp-config",
         '{"mcpServers":{}}',
@@ -1831,7 +1836,9 @@ def invoke_claude(
     timeout_seconds: int | None,
 ) -> CodexResult:
     # Claude Code's own temporary files, its scratchpad among them, go to a
-    # private folder beside the workspace, so they are deleted with the run.
+    # private folder in the run's folder, so they are deleted with the run.
+    # TMPDIR is left alone: the sandbox puts its socket bridges there, and a
+    # path inside the run folder can exceed the socket path limit.
     agent_tmp = workspace.parent / "agent-tmp"
     try:
         agent_tmp.mkdir(mode=0o700)
@@ -1841,12 +1848,8 @@ def invoke_claude(
         command,
         prompt,
         timeout_seconds,
-        env={
-            **isolated_claude_env(),
-            "TMPDIR": str(agent_tmp),
-            "CLAUDE_CODE_TMPDIR": str(agent_tmp),
-        },
-        cwd=workspace,
+        env={**isolated_claude_env(), "CLAUDE_CODE_TMPDIR": str(agent_tmp)},
+        cwd=workspace.parent,
         prefix="claude",
         discard=lambda: None,
         settle_seconds=CLAUDE_GROUP_SETTLE_SECONDS,
@@ -2895,6 +2898,12 @@ def _run_commander_staged(
     last_message_path = control / "last-message.json"
     schema = build_agent_schema(commander, mode, before, inventory, run_nonce)
     write_control_json(schema_path, schema)
+    if harness == "claude":
+        # Claude Code cannot read outside the run's folder: give it a copy.
+        skill_copy = control / "SKILL.md"
+        shutil.copyfile(skill_path, skill_copy)
+        skill_copy.chmod(0o444)
+        skill_path = skill_copy
     prompt = build_agent_prompt(
         commander,
         mode,

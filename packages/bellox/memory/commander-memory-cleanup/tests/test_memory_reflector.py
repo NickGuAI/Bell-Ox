@@ -3328,7 +3328,7 @@ Path(config["record"]).write_text(json.dumps({"argv": sys.argv[1:], "cwd": os.ge
     "prompt_bytes": len(prompt.encode("utf-8"))}), encoding="utf-8")
 if config["live_l2"]:
     Path(config["live_l2"]).write_text("An agent wrote live memory.\\n", encoding="utf-8")
-Path("1-working-memory.md").write_text(config["staged_l2"], encoding="utf-8")
+Path("workspace", "1-working-memory.md").write_text(config["staged_l2"], encoding="utf-8")
 print(json.dumps({"type": "result", "subtype": "success", "is_error": config["is_error"],
     "result": "private final text", "structured_output": config["report"]}))
 sys.exit(config["exit_code"])
@@ -3367,10 +3367,13 @@ class ClaudeHarnessTests(unittest.TestCase):
         self.assertEqual(value("--mcp-config"), '{"mcpServers":{}}')
         self.assertEqual(value("--json-schema"), '{"type":"object"}\n')
         # File edits only under the staged workspace; nothing else may write.
-        self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./**),Bash")
+        self.assertEqual(value("--allowedTools"), "Read,Glob,Grep,Edit(./workspace/**),Bash")
         self.assertNotIn("WebFetch", value("--tools"))
         settings = json.loads(value("--settings"))
-        self.assertEqual(settings["permissions"], {"blockWritesOutsideWorkingDirectories": True})
+        self.assertEqual(
+            settings["permissions"],
+            {"blockReadsOutsideWorkingDirectories": True, "blockWritesOutsideWorkingDirectories": True},
+        )
         self.assertEqual(
             settings["sandbox"],
             {
@@ -3476,12 +3479,10 @@ class ClaudeHarnessTests(unittest.TestCase):
         self.assertEqual(captured_out.getvalue() + captured_err.getvalue(), "")
         kwargs = popen.call_args.kwargs
         agent_tmp = workspace.parent / "agent-tmp"
-        self.assertEqual(kwargs["cwd"], workspace)
-        # Claude Code's own temporary files stay inside the run folder.
-        self.assertEqual(
-            kwargs["env"],
-            {"PATH": "/safe/bin", "TMPDIR": str(agent_tmp), "CLAUDE_CODE_TMPDIR": str(agent_tmp)},
-        )
+        # It works in the run's folder; its own temporary files stay there,
+        # while TMPDIR is left alone for the sandbox's socket paths.
+        self.assertEqual(kwargs["cwd"], workspace.parent)
+        self.assertEqual(kwargs["env"], {"PATH": "/safe/bin", "CLAUDE_CODE_TMPDIR": str(agent_tmp)})
         self.assertEqual(agent_tmp.stat().st_mode & 0o777, 0o700)
         self.assertTrue(kwargs["start_new_session"])
         self.assertEqual(kwargs["stderr"], subprocess.DEVNULL)
@@ -3637,9 +3638,9 @@ class ClaudeHarnessTests(unittest.TestCase):
             self.assertTrue(result.success, result.error_code)
             self.assertEqual(result.phase, "published")
             self.assertEqual(commander.l2_file.read_bytes(), staged_l2)
-            # The agent worked in the staged copy, not in the live memory folder.
-            self.assertEqual(Path(run["cwd"]).name, "workspace")
-            self.assertEqual(Path(run["cwd"]).parent.parent, staging.resolve())
+            # The agent worked in its run's folder, not in the live memory folder.
+            self.assertTrue(Path(run["cwd"]).name.startswith("memory-reflector-alpha-id-"))
+            self.assertEqual(Path(run["cwd"]).parent, staging.resolve())
             self.assertIn("--json-schema", run["argv"])
             self.assertGreater(run["prompt_bytes"], 0)
             self.assertEqual(
@@ -3649,7 +3650,7 @@ class ClaudeHarnessTests(unittest.TestCase):
             )
             # Claude Code's temporary files went beside the workspace and
             # left with the run folder.
-            self.assertEqual(Path(run["tmp"]), Path(run["cwd"]).parent / "agent-tmp")
+            self.assertEqual(Path(run["tmp"]), Path(run["cwd"]) / "agent-tmp")
             self.assertEqual(list(staging.iterdir()), [])
 
     def test_stand_in_claude_engine_cannot_publish_after_touching_live_memory(self) -> None:

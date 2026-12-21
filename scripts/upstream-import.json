@@ -1684,6 +1684,10 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/memory/observeScope.ts",
+        "reason": "Role-scoped observation: each saved role session's transcripts, found by name, in a private copy; checked L1 appends."
+      },
+      {
         "path": "packages/bellox/src/memory/roles.test.mjs",
         "reason": "Existing BellOx module or memory helper retained from main."
       },

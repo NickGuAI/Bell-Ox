@@ -203,16 +203,17 @@ test('a missing or old Python, or a missing harness, is named', { skip: posixOnl
   rejectsCode(() => planMemoryJob('reflect', {}, context(fakeTools().env)), 'bellox-missing');
 });
 
-test('observe runs the observer script with the BellOx home', { skip: posixOnly }, async () => {
+test('observe\'s plan names no home folder; each role\'s private copy is set per run', { skip: posixOnly }, async () => {
   const tools = fakeTools();
-  const plan = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env));
+  const plan = planMemoryJob('observe', { date: '2026-12-18' }, context({ ...tools.env, SECRET_SENTINEL: 'not passed' }));
 
   assert.equal(await runMemoryJob(plan), 0);
 
   assert.deepEqual(tools.runs(), [{
     args: ['-B', memoryScripts().observer, '2026-12-18'],
-    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: null },
+    env: { HAPPYHERD_HOME_DIR: null, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: null },
   }]);
+  assert.equal(plan.env.SECRET_SENTINEL, undefined);
 });
 
 test('reflect runs the reflector with bellox as its roster command, and passes its exit code back', { skip: posixOnly }, async () => {
@@ -223,6 +224,6 @@ test('reflect runs the reflector with bellox as its roster command, and passes i
 
   assert.deepEqual(tools.runs(), [{
     args: ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2'],
-    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: '/operator', HAPPYHERD_WORKSPACE_ROOT: '/operator', HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
+    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
   }]);
 });

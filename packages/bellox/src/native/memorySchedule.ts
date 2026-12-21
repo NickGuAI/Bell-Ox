@@ -1,6 +1,7 @@
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { missingNativeFile, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
 import { NativeError } from './store.js';
-import { absolute, CRON_LOG_BYTES, cronHome, cronLaunch, installCronBlock, quote, type CronLaunch, type CronOptions } from './watchSchedule.js';
+import { absolute, CRON_LOG_BYTES, cronHome, cronLaunch, installCronBlock, quote, readCrontab, type CronLaunch, type CronOptions } from './watchSchedule.js';
 
 /**
  * The memory jobs, in this machine's local time (cron's). Midday, when laptops
@@ -45,12 +46,18 @@ function ownedMemoryBlock(lines: readonly string[], home: string, tag: string): 
   } catch { return false; }
 }
 
-/** Install or refresh the one memory block of this BellOx home; never runs a job. */
-export async function scheduleNativeMemory(home: string, options: CronOptions = {}) {
+const memoryTag = (home: string) => `# bellox-native-memory:${Buffer.from(home).toString('base64url')}`;
+
+function refuseWindows(options: CronOptions) {
   const platform = options.platform ?? process.platform;
   if (!['linux', 'darwin'].includes(platform)) throw new NativeError('scheduler-platform', 'The memory jobs need Linux or macOS system cron; they do not run on Windows.');
+}
+
+/** Install or refresh the one memory block of this BellOx home; never runs a job. */
+export async function scheduleNativeMemory(home: string, options: CronOptions = {}) {
+  refuseWindows(options);
   const launch = cronLaunch(home, options, 'The memory schedule');
-  const tag = `# bellox-native-memory:${Buffer.from(home).toString('base64url')}`;
+  const tag = memoryTag(home);
   const { reused } = await installCronBlock({
     tag, userHome: launch.userHome,
     jobs: [memoryJob('observe', home, launch), memoryJob('reflect', home, launch)],
@@ -59,4 +66,47 @@ export async function scheduleNativeMemory(home: string, options: CronOptions = 
     names: { block: 'memory cron block', job: 'memory job' },
   }, launch.run);
   return { scheduled: true, reused, scheduler: 'cron', observe: MEMORY_JOBS.observe.schedule, reflect: MEMORY_JOBS.reflect.schedule };
+}
+
+const SCHEDULE_RECORD = 'memory-schedule.json';
+
+async function readScheduleRecord(path: string): Promise<'on' | 'off' | undefined> {
+  let text: string;
+  try {
+    text = (await readNativeFile(path, 4096)).toString('utf8');
+  } catch (error) {
+    if (missingNativeFile(error)) return undefined;
+    throw error;
+  }
+  try {
+    const value = JSON.parse(text) as { schemaVersion?: unknown; memoryJobs?: unknown };
+    if (value.schemaVersion === 1 && (value.memoryJobs === 'on' || value.memoryJobs === 'off')) return value.memoryJobs;
+  } catch {
+    // Reported below.
+  }
+  throw new NativeError('invalid-record', 'The memory schedule record native/memory-schedule.json is damaged. It was kept unchanged, and no schedule was changed.');
+}
+
+/**
+ * Setup's memory step. The first run installs the block and records that in
+ * `native/memory-schedule.json`. A block that is missing later was removed by
+ * the user: that choice is recorded, and setup never puts the block back.
+ * Deleting the record turns the memory jobs on again at the next setup.
+ */
+export async function ensureNativeMemorySchedule(home: string, options: CronOptions = {}): Promise<'on' | 'off'> {
+  refuseWindows(options);
+  const record = join(home, 'native', SCHEDULE_RECORD);
+  const saved = await readScheduleRecord(record);
+  if (saved === 'off') return 'off';
+  if (saved === 'on') {
+    const launch = cronLaunch(home, options, 'The memory schedule');
+    const tag = memoryTag(home);
+    if (!(await readCrontab(launch.run)).split('\n').some((line) => line.trim() === tag)) {
+      await writeNativeFile(record, `${JSON.stringify({ schemaVersion: 1, memoryJobs: 'off' })}\n`);
+      return 'off';
+    }
+  }
+  await scheduleNativeMemory(home, options);
+  if (saved !== 'on') await writeNativeFile(record, `${JSON.stringify({ schemaVersion: 1, memoryJobs: 'on' })}\n`);
+  return 'on';
 }

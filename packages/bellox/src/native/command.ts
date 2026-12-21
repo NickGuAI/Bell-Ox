@@ -181,9 +181,10 @@ export async function handleNativeSetup(args: readonly string[], io: NativeSetup
       `${result.oldblue.created ? 'Created' : 'Reused'} OldBlue: ${result.oldblue.session.threadId}`,
       ...(result.watch?.scheduled === false ? [] : ['Comment on the Projects tab to give OldBlue work.']),
       ...(result.memory?.scheduled ? [`Memory jobs scheduled: ${MEMORY_SCHEDULE_SUMMARY}.`] : []),
+      ...(result.memory && 'off' in result.memory ? ['Memory jobs: off, because their schedule was removed. To turn them on, delete native/memory-schedule.json in the BellOx home and run bellox setup again.'] : []),
       ...(result.cowork ? [`Cowork connector prepared at ${result.cowork.path}. Add it in Cowork and approve its requested access to connect.`] : []),
     ].join('\n'));
-    const failures = [result.watch, result.memory].flatMap(step => step?.scheduled === false ? [step.error] : []);
+    const failures = [result.watch, result.memory].flatMap(step => step && 'error' in step ? [step.error] : []);
     if (!json) failures.forEach(failure => error(failure));
     return failures.length ? 1 : 0;
   } catch (cause) {
