@@ -63,6 +63,7 @@ async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTur
         let threadId: string | undefined;
         let started = false;
         let completed = false;
+        let answerParts: string[] = [];
         let lastAnswer: string | undefined;
         const timer = setTimeout(() => fail('Native Codex turn timed out.'), worker ? WORKER_TIMEOUT_MS : TURN_TIMEOUT_MS);
         const interrupted = () => fail('Native Codex turn was interrupted.');
@@ -147,9 +148,17 @@ async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTur
                         fail('Native Codex emitted malformed output.');
                     } else if (event.item.type === 'error') {
                         fail('Native Codex turn failed.');
-                    } else if (event.type === 'item.completed' && event.item.type === 'agent_message') {
+                    } else if (event.item.type !== 'agent_message') {
+                        // Tool/reasoning work separates a preamble from the answer.
+                        // The final response itself can span several message items.
+                        answerParts = [];
+                        lastAnswer = undefined;
+                    } else if (event.type === 'item.completed') {
                         if (typeof event.item.text !== 'string') fail('Native Codex emitted malformed output.');
-                        else lastAnswer = event.item.text;
+                        else {
+                            lastAnswer = event.item.text;
+                            answerParts.push(lastAnswer);
+                        }
                     }
                     break;
                 case 'turn.completed':
@@ -196,7 +205,8 @@ async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTur
             }
             consume(pending);
             if (settled) return;
-            const text = lastAnswer?.trim();
+            // A blank final message cannot fall back to an earlier preamble.
+            const text = lastAnswer?.trim() ? answerParts.join('\n').trim() : '';
             if (!threadId || !completed || !text) {
                 fail('Native Codex turn was incomplete.');
                 return;
