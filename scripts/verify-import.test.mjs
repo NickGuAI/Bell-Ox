@@ -120,6 +120,7 @@ test('every path list rejects unsorted and duplicate entries before an upstream 
     [manifest.runtimeImport, 'changedPaths', 'runtimeImport.changedPaths', pathEntry],
     [manifest.cliImport, 'changedPaths', 'cliImport.changedPaths', pathEntry],
     [manifest.cliImport, 'omittedPaths', 'cliImport.omittedPaths', pathEntry],
+    [manifest, 'removedPaths', 'removedPaths', pathEntry],
   ]) {
     const original = parent[field];
     for (const [paths, expected] of [
@@ -164,7 +165,7 @@ for (const [headFormat, upstreamFormat] of [
     const result = run();
     assert.equal(result.status, 0, result.output);
     assert.match(result.stdout, /Verified 4 files unchanged/);
-    assert.match(result.stdout, /4 changed or added files and 1 omissions have manifest reasons/);
+    assert.match(result.stdout, /4 changed or added files, 1 omissions and 0 removed paths \(0 files\) have manifest reasons/);
   });
 }
 
@@ -238,6 +239,39 @@ test('mapped CLI omissions and changed files require an accurate classification 
   rejected(/Listed changed file does not exist/);
   git('add', 'packages/cli/added.txt');
   assert.equal(run().status, 0);
+});
+
+test('removed paths take out every upstream file below them, keep BellOx files, and stay out', (t) => {
+  const { head, git, run, manifest, writeManifest } = fixture(t, 'sha256', 'sha1');
+  const rejected = (message) => {
+    const result = run();
+    assert.notEqual(result.status, 0, result.output);
+    assert.match(result.output, message);
+  };
+  // A single file, and a whole runtime package whose BellOx addition stays.
+  git('rm', '--quiet', 'packages/cli/kept.txt', 'packages/demo/binary.bin', 'packages/demo/unicode.txt', 'packages/demo/changed.txt');
+  manifest.runtimeImport.changedPaths = manifest.runtimeImport.changedPaths.filter(({ path }) => path !== 'packages/demo/changed.txt');
+  manifest.removedPaths = [
+    { path: 'packages/cli/kept.txt', reason: 'Synthetic removal of one file.' },
+    { path: 'packages/demo', reason: 'Synthetic removal of a package.' },
+  ];
+  writeManifest();
+  const result = run();
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.stdout, /Verified 1 files unchanged/); // the support patch stays
+  assert.match(result.stdout, /3 changed or added files, 1 omissions and 2 removed paths \(4 files\) have manifest reasons/);
+
+  writeFileSync(join(head, 'packages/demo/unicode.txt'), unicode);
+  git('add', 'packages/demo/unicode.txt');
+  rejected(/Removed file is present: packages\/demo\/unicode.txt \(removed by packages\/demo\)/);
+  git('rm', '--quiet', '--cached', 'packages/demo/unicode.txt');
+
+  manifest.removedPaths.push({ path: 'packages/unknown', reason: 'Synthetic path absent upstream.' });
+  writeManifest();
+  rejected(/Unknown removal: packages\/unknown/);
+  manifest.removedPaths = [{ path: 'packages/cli/kept.txt', reason: '' }, manifest.removedPaths[1]];
+  writeManifest();
+  rejected(/Missing classification reason: packages\/cli\/kept.txt/);
 });
 
 test('verification remains offline when the upstream commit is already available locally', (t) => {

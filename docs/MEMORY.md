@@ -1,6 +1,6 @@
 # Memory
 
-The native OldBlue and managers of the default path keep their own role memory, loaded into each turn and backed up by the Hub check: see [Onboarding](ONBOARDING.md), step 14. The memory-job schedules below are daemon automations, which the default path does not install.
+The native OldBlue and managers of the default path keep their own role memory, loaded into each turn and backed up by the Hub check: see [Onboarding](ONBOARDING.md), step 14. The two memory jobs below run when you start them; the HappyHerd daemon that could schedule them was removed, and the default path installs no schedule for them yet.
 
 OldBlue and each Project's project manager keep a memory between sessions. It is HappyHerd's memory system, shipped as it is: the same two Python jobs, the same files and the same loader. The only change is the owner: a role (OldBlue, or the manager of one Project) instead of a Commander. Back to the [roadmap](../ROADMAP.md) (task point h).
 
@@ -47,7 +47,7 @@ One L1 line:
       └─ (the same three files)
 ```
 
-- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer, reflector and session loader run unchanged.
+- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer and reflector run unchanged.
 - `COMMANDER.md` here is a short role file that BellOx writes: the role's name, workspace and duties, and no persona. The role's ID is its folder name. No HappyHerd Commander file is copied.
 - The role file starts with the block the loader reads. The `workspace` must be an absolute folder; the observer uses it to tell which sessions belong to the role.
 
@@ -71,15 +71,15 @@ PM session of Project A ──────► commanders/<A>/            only: n
 Worker or reviewer of that PM ► nothing                    starts fresh, with its brief only
 ```
 
-A session of OldBlue or of a project manager is bound to its role and loads only that role's L2 and L3. A worker or reviewer loads no memory: it starts with `--context fresh` and knows only its brief ([roles](../roles/README.md#elephant-and-goldfish)). Its session still runs in the Project's folder, so the observer can file its evidence under that Project's L1, and what is worth keeping reaches the manager through the handoff.
+A session of OldBlue or of a project manager is bound to its role and loads only that role's L2 and L3. A worker or reviewer loads no memory: it starts blank and knows only its brief ([roles](../roles/README.md)). Its session still runs in the Project's folder, so the observer can file its evidence under that Project's L1, and what is worth keeping reaches the manager through the handoff.
 
-In HappyHerd a side chat keeps its parent's Commander and so loads that Commander's memory. This is the one behaviour BellOx changes: the daemon starts a side chat made with `--context fresh` without its parent's role, so a worker or reviewer loads no memory. A side chat that inherits the parent's conversation keeps the role.
+In HappyHerd a side chat kept its parent's Commander and so loaded that Commander's memory. BellOx's native workers have no role, so a worker or reviewer loads no memory.
 
 ## What runs when
 
 | When | What runs | Reads | Writes | Limits |
 | --- | --- | --- | --- | --- |
-| A session of OldBlue or a project manager starts or resumes | The session loader | Its role file, L2 and L3 | Nothing. The context reaches the agent in a temporary file, with each file's path and bytes. | 64 KiB per memory file, cut at a whole character. L1 is not loaded. |
+| A session of OldBlue or a project manager starts or resumes | BellOx's native session runner (`src/native/roleMemory.ts`) | Its L2 and L3 | Nothing. The memory goes into that turn's input as background notes, never as instructions. | 64 KiB per memory file. L1 is not loaded. |
 | Every day, by schedule | `bellox memory observe` runs `memory-observer.py`: one Codex agent | The previous day's Claude and Codex transcripts on this machine; each role's L1 | New lines at the end of the L1 of the role that owns each session | One day by default, at most 14. A second run over the same days adds nothing. |
 | Every week, by schedule | `bellox memory reflect` runs `memory-reflector.py weekly`: one Codex agent per role, then one audit agent | L1, L2, L3 and the guides | L2, L3, and only the allowed L1 removals | At most 3 agents at a time. Each role's change is checked, then published whole or not at all. The audit can send roles back for correction, at most 2 rounds. |
 | When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
@@ -138,6 +138,5 @@ All from HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/HappyHerd/t
 | `packages/bellox/memory/memory-observer.py` and its tests | `server/scripts/` | None |
 | `packages/bellox/memory/commander-memory-cleanup/` (skill text, reflector, tests) | `.dev/skills/commander-memory-cleanup/` | One line of the skill text, so that its own contract test passes |
 | `packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py` | none; the reflector loads its patterns from this path | New, written from public token formats |
-| The session loader | `server/packages/happyherd-cli/src/agentContext/commanderContext.ts`, imported with the runtime | None |
-| The side-chat line in `packages/bellox/src/daemon/run.ts` | `server/packages/happyherd-cli/src/daemon/run.ts`, imported with the runtime | One line: a side chat made with `--context fresh` gets no role |
+| `packages/bellox/src/native/roleMemory.ts`: loads L2 and L3 into native turns | none | New. HappyHerd's session loader left with its runtime |
 | `packages/bellox/src/commands/memory.ts` (`bellox memory`) and `packages/bellox/src/memory/` (role folders, job runner) | none | New |

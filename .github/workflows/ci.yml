@@ -157,37 +157,6 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: python -m unittest discover -s tests -p 'test_*.py' -v
 
-  hub-jobs:
-    name: Hub jobs (${{ matrix.os }}, Python ${{ matrix.python }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        # The newest Python 3, and the oldest each runner offers that the scripts
-        # support: 3.10 on Ubuntu 26.04, 3.9 on macOS (the scripts need 3.9).
-        include:
-          - os: ubuntu-latest
-            python: '3.10'
-          - os: ubuntu-latest
-            python: '3.x'
-          - os: macos-latest
-            python: '3.9'
-          - os: macos-latest
-            python: '3.x'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-      - name: Watcher tests
-        working-directory: packages/bellox/hub
-        env:
-          TMPDIR: ${{ runner.temp }}
-        run: python -m unittest discover -s tests -p 'test_*.py' -v
-
   workflow-lint:
     name: Workflow lint
     runs-on: ubuntu-latest
@@ -209,7 +178,7 @@ jobs:
   required:
     name: CI required
     if: ${{ always() }}
-    needs: [checks, ubuntu20-package, clean-install, e2e-journey, memory-jobs, hub-jobs, workflow-lint]
+    needs: [checks, ubuntu20-package, clean-install, e2e-journey, memory-jobs, workflow-lint]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -220,6 +189,5 @@ jobs:
           INSTALL_RESULT: ${{ needs.clean-install.result }}
           JOURNEY_RESULT: ${{ needs.e2e-journey.result }}
           MEMORY_RESULT: ${{ needs.memory-jobs.result }}
-          HUB_RESULT: ${{ needs.hub-jobs.result }}
           LINT_RESULT: ${{ needs.workflow-lint.result }}
-        run: test "$CHECKS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$INSTALL_RESULT" = success && test "$JOURNEY_RESULT" = success && test "$MEMORY_RESULT" = success && test "$HUB_RESULT" = success && test "$LINT_RESULT" = success
+        run: test "$CHECKS_RESULT" = success && test "$PACKAGE_RESULT" = success && test "$INSTALL_RESULT" = success && test "$JOURNEY_RESULT" = success && test "$MEMORY_RESULT" = success && test "$LINT_RESULT" = success

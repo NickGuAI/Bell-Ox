@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { accessSyncPath, allowedAuthors, planAccessSync, readAllowedAuthors, readmeMentions, syncAllowedAuthors } from '../../dist/google/access.js';
 import { hubStore } from '../../dist/google/hub.js';
@@ -47,24 +45,38 @@ const cases = {
   'the owner name is trimmed': [doc(tab('README', [heading(LIST), line('{{OWNER}}')])), '  Owner  '],
 };
 
-/** The watcher's own allowed_authors, run by Python on the same cases; null where it raises. */
-function watcherAnswers() {
-  const scripts = fileURLToPath(new URL('../../hub/scripts', import.meta.url));
-  const program = 'import json, sys\nsys.path.insert(0, sys.argv[1])\nimport watch_comments as w\nout = []\n'
-    + 'for document, owner in json.load(sys.stdin):\n    try:\n        out.append(sorted(w.allowed_authors(document, owner)))\n'
-    + '    except w.WatchError:\n        out.append(None)\nprint(json.dumps(out))\n';
-  const result = spawnSync('python3', ['-c', program, scripts], { input: JSON.stringify(Object.values(cases)), encoding: 'utf8' });
-  if (result.error || result.status !== 0) return { skip: `python3 could not run the watcher: ${result.error?.message ?? result.stderr}` };
-  return { answers: JSON.parse(result.stdout) };
-}
+/**
+ * The authors that the former Python comment watcher's allowed_authors gave for
+ * each case above (null where it raised), recorded before that watcher was
+ * removed with the HappyHerd runtime. The native Hub check must keep them.
+ */
+const WATCHER_ANSWERS = {
+  'the copied template: one mention of the owner': ['Owner'],
+  'the placeholder stands for the owner': ['Owner'],
+  'Markdown bullets typed as text': ['Ada Lovelace', 'Bob'],
+  'mentions on one line with separators': ['Ada', 'Bob'],
+  'a mention inside a sentence does not count': [],
+  'pending suggestions do not count': ['Fay'],
+  'the next heading ends the list': ['Ada'],
+  'a Markdown heading typed as text ends the list': ['Ada'],
+  'the list heading typed as Markdown text': ['Ada'],
+  'no README tab: only the owner': ['Owner'],
+  'no list in the README: only the owner': ['Owner'],
+  'an empty list: nobody': [],
+  'two README tabs': null,
+  'two lists': null,
+  'the README as a child tab, its title padded': ['Ada'],
+  'a blank owner name': null,
+  'the owner name is trimmed': ['Owner'],
+};
 
 describe('allowedAuthors', () => {
-  const python = watcherAnswers();
-  it('gives the list that the comment watcher checks, case for case', { skip: python.skip ?? false }, () => {
-    Object.entries(cases).forEach(([name, [document, owner]], index) => {
+  it('gives the list that the comment watcher checked, case for case', () => {
+    assert.deepEqual(Object.keys(WATCHER_ANSWERS), Object.keys(cases));
+    for (const [name, [document, owner]] of Object.entries(cases)) {
       const result = allowedAuthors(document, owner);
-      assert.deepEqual(result.ok ? [...result.value.authors].sort() : null, python.answers[index], name);
-    });
+      assert.deepEqual(result.ok ? [...result.value.authors].sort() : null, WATCHER_ANSWERS[name], name);
+    }
   });
 
   it('keeps the list order and says where the list came from', () => {

@@ -34,6 +34,10 @@ const classified = rows => new Set(rows.map(({ path, reason }) => {
 }));
 const changed = classified([...runtimeImport.changedPaths, ...cliImport.changedPaths]);
 const omitted = classified(cliImport.omittedPaths);
+// Each removed path takes out every pinned upstream file at or below it. BellOx's
+// own files may still live below it, listed as changed.
+const removed = classified(manifest.removedPaths ?? []);
+const removedBy = path => [...removed].find(prefix => path === prefix || path.startsWith(`${prefix}/`));
 const paths = [...runtimeImport.packages, ...runtimeImport.supportPaths, cliImport.target];
 const expected = new Map();
 for (const { source, target } of mappings) {
@@ -50,9 +54,13 @@ const actual = new Map(git(['ls-files', '-s', '-z', '--', ...paths]).split('\0')
   return [path, `${mode} blob ${gitBlobId(bytes, commit)}`];
 }));
 let unchanged = 0;
+let removedFiles = 0;
 for (const [path, meta] of expected) {
   if (omitted.has(path)) {
     assert.ok(!actual.has(path), `Omitted file is present: ${path}`);
+  } else if (removedBy(path)) {
+    assert.ok(!actual.has(path), `Removed file is present: ${path} (removed by ${removedBy(path)})`);
+    removedFiles++;
   } else if (changed.has(path)) {
     assert.ok(actual.has(path), `Changed file is missing: ${path}`);
   } else {
@@ -64,6 +72,9 @@ for (const [path, meta] of expected) {
 for (const path of actual.keys()) assert.ok(expected.has(path) || changed.has(path), `Unclassified file: ${path}`);
 for (const path of changed) assert.ok(actual.has(path), `Listed changed file does not exist: ${path}`);
 for (const path of omitted) assert.ok(expected.has(path), `Unknown omission: ${path}`);
+for (const prefix of removed) {
+  assert.ok([...expected.keys()].some(path => removedBy(path) === prefix), `Unknown removal: ${prefix}`);
+}
 console.log(`Verified ${unchanged} files unchanged from ${repository} at ${commit}.`);
-console.log(`${changed.size} changed or added files and ${omitted.size} omissions have manifest reasons.`);
+console.log(`${changed.size} changed or added files, ${omitted.size} omissions and ${removed.size} removed paths (${removedFiles} files) have manifest reasons.`);
 NODE

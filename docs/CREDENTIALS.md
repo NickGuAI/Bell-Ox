@@ -57,7 +57,7 @@ not repeat a sign-in that still works. The credentials handler never starts a
 sign-in flow itself.
 
 ```sh
-bellox setup google-workspace
+bellox setup
 bellox drive ensure --account you@example.com
 bellox credentials add service-token
 bellox credentials list

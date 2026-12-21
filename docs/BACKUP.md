@@ -12,8 +12,8 @@ GitHub account or FUSE mount is needed. A private GitHub repository is optional.
 
 **Availability:** packing, the background queue, checked restore, retention
 and command handlers are implemented, and `bellox backup` runs them. `now`
-uploads its snapshot right away, and the BellOx daemon's worker retries
-failed uploads. `now`, `archive`, `list` and `restore` use the selected store.
+uploads its snapshot right away; a failed upload waits for a later pass: the
+next `now` or `archive`, or for Drive the next Hub check pass. `now`, `archive`, `list` and `restore` use the selected store.
 Drive uses the Google account that setup saved; `status` works offline. Normal-work
 notifications still need integration, so nothing snapshots by itself, and there
 is no file watcher.
@@ -74,7 +74,7 @@ unavailable. Upload failures remain queued. Repository/public-visibility mismatc
 fail closed and never fall back to Drive. Each job and retention receipt belongs to
 its original store and destination; changing stores leaves other jobs pending. An
 upload pass already in progress may finish against its original store. Select Drive
-again to resume its pending jobs. The worker reads the selection each pass.
+again to resume its pending jobs. Each pass reads the selection again.
 
 `status` remains offline and includes the GitHub selection beside the local queue
 history across stores. Pending count and last success/failure describe this home,
@@ -166,7 +166,7 @@ and restore only read Drive and never create missing folders.
 | Command | Result |
 | --- | --- |
 | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository and pins its default branch. |
-| `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for the daemon's worker. |
+| `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for a later pass. |
 | `bellox backup list [--json]` | List candidate snapshot IDs and store file IDs (Git blob SHAs on GitHub). Listing does not download or verify their contents. |
 | `bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
 | `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | Capture only the named paths, queue them durably, then upload them to the archive area; unchanged work is reused. |
@@ -181,10 +181,12 @@ uses `pending`, optional `lastSuccess` and optional `lastFailure`. A later
 success preserves failure history, so an old failure is not proof of a current
 upload failure. `status` does not check whether remote files still exist.
 
-The BellOx daemon runs the backup worker: once a minute it makes an upload
-pass against the store saved at that moment, so pending jobs resume after a
-restart and failed uploads are retried. Uploads hold `backup/queue/upload.lock`,
-so `now` and the worker never upload from one home at the same time. The
+Each upload pass works against the store saved at that moment, so pending jobs
+resume after a restart and failed uploads are retried. `now` and `archive` each
+make one pass, and so does each Hub check pass for the Drive store; no
+background process makes passes on its own. Uploads hold
+`backup/queue/upload.lock`, so two passes never upload from one home at the
+same time. The
 holder refreshes the lock while it works; a lock left by a process that died
 is taken over after two minutes. When the lock is held, `now` leaves its
 snapshot for the next pass. Normal-work integration will notify the queue
@@ -193,8 +195,8 @@ waiting for remote storage. There is no daily backup schedule built into this mo
 A slow or failed upload leaves local reads and writes usable. Upload retries
 start after 60 seconds and double up to one hour by default. Packing errors need the local cause fixed before another
 capture. The pending limit defaults to 10 per queue instance; a full queue is
-reported in status. Use one worker per BellOx home and await its shutdown
-before removing or replacing that home.
+reported in status. Let a running pass finish before removing or replacing
+that home.
 
 The queue and checked restore use one backup-store interface. Drive's folder,
 upload, download and ownership checks are in its adapter; snapshot packing,
@@ -252,7 +254,7 @@ from it are accepted; retry after pending uploads finish or use smaller batches.
 entry has `path`, `name`, `kind`, optional `project`, `archiveId`, `queued: true`,
 `uploaded`, and `destination` with the relative remote `path` and stored `name`.
 An uploaded entry also has destination `fileId`, `folderId` and `url`. A failed
-upload has `failure.kind` and `failure.message` and stays queued for the daemon.
+upload has `failure.kind` and `failure.message` and stays queued for a later pass.
 As with `backup now`, durable queue acceptance returns exit 0 even when upload
 is pending; callers should inspect `uploaded`. Invalid arguments return 2;
 local capture and other operational errors return 1. Use `--` before paths
@@ -260,7 +262,7 @@ whose names begin with a dash.
 
 ## Retention
 
-The worker keeps the newest **10 confirmed owned snapshots** by default,
+Each upload pass keeps the newest **10 confirmed owned snapshots** by default,
 ordered by snapshot creation time. Its `BackupQueueOptions.keepLast` setting
 accepts a positive integer. User-facing configuration wiring is still pending;
 there is no retention-setting command or flag yet.
@@ -297,8 +299,8 @@ On the new machine:
    named credential/key and select the same private repository with `backup store
    github --repository OWNER/REPO --credential NAME`. Backup never starts a sign-in
    flow itself.
-2. Stop the local BellOx runtime, backup worker and any other writers. Restore
-   does not stop them for you.
+2. Stop BellOx's writers first: remove or pause the crontab block, and let a
+   running command finish. Restore does not stop them for you.
 3. List snapshots and choose an ID. Choose a missing or empty destination with
    an existing parent, on a filesystem that supports hard links. Replace
    `SNAPSHOT_ID` below with the ID from `list`:

@@ -1,6 +1,6 @@
 # BellOx
 
-BellOx is an agent layer that you run from a terminal and from comments in Google Docs. It is built from the runtime of [HappyHerd](https://github.com/NickGuAI/HappyHerd), and its default path works without HappyHerd's app, sync server or daemon.
+BellOx is an agent layer that you run from a terminal and from comments in Google Docs. It was built from the runtime of [HappyHerd](https://github.com/NickGuAI/HappyHerd) and now runs without it: no HappyHerd app, sync server or daemon.
 
 - **OldBlue, the super agent.** One per installation: it answers on your Hub, a Google Doc, creates a manager for each Project and routes work between them.
 - **A manager per Project.** It keeps the Project's context, takes your comments on the Project's page and answers in the same thread.
@@ -31,7 +31,7 @@ BellOx is an agent layer that you run from a terminal and from comments in Googl
                   minute. No BellOx account, server or daemon.
 ```
 
-BellOx neither ships nor starts HappyHerd's sync server. The imported session, daemon and machine commands stay callable for use with a HappyHerd server you run; [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) describes what BellOx reuses.
+BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or account commands. One worker route can use a HappyHerd you install separately. [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) describes what BellOx took from HappyHerd and what was removed.
 
 ## Status
 
@@ -53,7 +53,7 @@ What that means today:
 
 - **Candidate available for acceptance.** Public installation awaits a release linked from this repository. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later, and macOS supports Node.js 20 or later. After a release, the first run is `npm install --global bellox --foreground-scripts`, then `bellox setup`. Do not install any package named `bellox` until a release in this repository links it.
 - **The default path: implemented; acceptance in progress.** `bellox setup` signs you in through Google's Workspace CLI, makes the BellOx Drive folder and your Hub, starts OldBlue as a Codex or Claude Code session and adds the one-minute Hub check. A comment on the Projects tab reaches OldBlue, which answers or creates a Project with its manager and tab. A comment on a Project's tab reaches its manager, which answers or runs one read-only worker, accepts the result and replies once in the same thread. The npm package contains no server. [ONBOARDING.md](docs/ONBOARDING.md) gives each step's state and limits.
-- **Also in this repository:** CI and the release pipeline; the Hub template, the role guides and their skills; the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups; and HappyHerd's runtime commands under the BellOx name, which need a HappyHerd server you run. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd.
+- **Also in this repository:** CI and the release pipeline; the Hub template; and the `memory`, `backup`, `credentials`, `artifact` and `archive` (UWA) command groups. [COMMANDS.md](docs/COMMANDS.md) gives every command's state, and [PROVENANCE.md](docs/PROVENANCE.md) says what was imported from HappyHerd and removed.
 - **Open before a release:** complete verification of the delivery candidate, including the clean-install and end-to-end jobs for the server-free package ([CI.md](docs/CI.md#k-clean-machine-run)) and the full clean-machine journey (k). Targeted unit runs and candidate packing do not prove real desktop behavior or public installation.
 
 ## Documents
@@ -64,14 +64,14 @@ What that means today:
 | [docs/HUB-WATCH.md](docs/HUB-WATCH.md) | How Hub comments reach OldBlue and the managers, the state it keeps, and how to stop or recover it |
 | [ROADMAP.md](ROADMAP.md) | The plan of record: requirements, task points and their state |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | Every command: what it does, its usage, its state in BellOx |
-| [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx reuses from HappyHerd's runtime |
-| [docs/PROVENANCE.md](docs/PROVENANCE.md) | Where the imported runtime slices come from, and how to verify them |
+| [docs/RUNTIME-REUSE.md](docs/RUNTIME-REUSE.md) | What BellOx took from HappyHerd, and what was removed |
+| [docs/PROVENANCE.md](docs/PROVENANCE.md) | What was imported from HappyHerd and removed, and how to verify it |
 | [docs/GOOGLE.md](docs/GOOGLE.md) | Google through Google's Workspace CLI: sign-in, the BellOx folder, calls, limits |
 | [docs/MEMORY.md](docs/MEMORY.md) | The memory of OldBlue and the managers: its layers, files and jobs |
 | [docs/ARTIFACTS.md](docs/ARTIFACTS.md) | HTML artifacts as previews in your Vercel account, with comments |
 | [docs/RESOURCE-GUARD.md](docs/RESOURCE-GUARD.md) | The CPU and memory guard for worker starts |
 | [roles/README.md](roles/README.md) | OldBlue, project managers and workers |
-| [skills/README.md](skills/README.md) | The skills the roles work by |
+| [skills/README.md](skills/README.md) | Why the runtime's role skills were removed, and where the native roles' instructions are |
 | [hub/README.md](hub/README.md) | The Hub template and how it is copied |
 | [docs/CI.md](docs/CI.md) | What CI proves for each task point, the guards on every change, and releases |
 

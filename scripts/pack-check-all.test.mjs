@@ -24,24 +24,6 @@ function fixture(t) {
   }));
   const source = join(root, 'packages/bellox');
   mkdirSync(join(source, 'scripts'), { recursive: true });
-  copyFileSync(join(repository, 'packages/bellox/scripts/check-internal-package.cjs'), join(source, 'scripts/check-internal-package.cjs'));
-  const internalNames = [];
-  for (const workspace of manifest.workspaces.filter(path => path !== 'packages/bellox')) {
-    const path = join(root, workspace);
-    const original = read(join(repository, workspace, 'package.json'));
-    internalNames.push(original.name);
-    mkdirSync(join(path, 'dist'), { recursive: true });
-    writeFileSync(join(path, 'dist/index.js'), '');
-    writeFileSync(join(path, 'package.json'), JSON.stringify({
-      name: original.name, version: '1.0.0', private: true, main: 'dist/index.js',
-      scripts: { 'pack:check': original.scripts['pack:check'] },
-    }));
-    if (original.name === 'happyherd-server-self-host') {
-      mkdirSync(join(path, 'prisma/migrations'), { recursive: true });
-      writeFileSync(join(path, 'dist/standalone.mjs'), '');
-      writeFileSync(join(path, 'prisma/schema.prisma'), '');
-    }
-  }
   const log = join(root, 'events.jsonl');
   const common = `import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -109,7 +91,7 @@ try {
   });
   writeFileSync(env.BELLOX_TARBALL, 'ambient archive must never be consumed');
   return {
-    root, source, internalNames,
+    root, source,
     events: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [],
     run: (failure, overrides = {}) => spawnSync(process.execPath, [npmCli, 'run', 'pack:check'], {
       cwd: root, env: { ...env, ...overrides, FIXTURE_FAILURE: failure ?? '' }, encoding: 'utf8', timeout: 90_000,
@@ -131,7 +113,6 @@ test('root command packs once per invocation for independent no-lifecycle and li
   for (let invocation = 1; invocation <= 2; invocation++) {
     const result = f.run(undefined, invocation === 2 ? { TMPDIR: '.', TMP: '.', TEMP: '.' } : {});
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    for (const name of f.internalNames) assert.ok(result.stdout.includes(`Verified internal workspace artifacts for ${name}`));
     assert.equal(read(join(f.source, 'build.json')).build, invocation);
     const events = f.events();
     assert.equal(events.filter(e => e.event === 'pack').length, invocation);
@@ -154,16 +135,6 @@ test('refuses disabled lifecycle scripts before packing', t => {
   const result = f.run(undefined, { NPM_CONFIG_IGNORE_SCRIPTS: 'true' });
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /requires npm lifecycle scripts/);
-  assert.deepEqual(f.events(), []);
-  clean(f);
-});
-
-test('internal workspace failure stops the aggregate before packing', t => {
-  const f = fixture(t);
-  rmSync(join(f.root, manifest.workspaces[0], 'dist/index.js'));
-  const result = f.run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stdout + result.stderr, /Missing .* artifact/);
   assert.deepEqual(f.events(), []);
   clean(f);
 });

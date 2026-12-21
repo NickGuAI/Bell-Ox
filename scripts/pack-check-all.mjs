@@ -12,8 +12,8 @@ assert.ok(npmCli, 'Run this check through npm run pack:check');
 assert.equal(process.argv.length, 2, 'Use the bellox workspace pack:check for --keep or --tarball.');
 const { workspaces } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const publicWorkspace = 'packages/bellox';
-assert.ok(workspaces.includes(publicWorkspace));
-const internal = workspaces.filter(workspace => workspace !== publicWorkspace);
+// BellOx is the only workspace: the HappyHerd runtime workspaces were removed.
+assert.deepEqual(workspaces, [publicWorkspace]);
 const { version } = JSON.parse(readFileSync(join(root, publicWorkspace, 'package.json'), 'utf8'));
 // A skipped prepack or postinstall would invalidate the installed checks.
 for (const [key, value] of Object.entries(process.env)) {
@@ -33,7 +33,6 @@ function run(args, environment = env) {
 }
 
 try {
-  if (internal.length) run(['run', 'pack:check', ...internal.flatMap(workspace => ['--workspace', workspace])]);
   // Keep the existing no-lifecycle install/version check and its checksum receipt.
   run(['run', 'pack:check', '--workspace', 'bellox', '--', '--keep', artifacts]);
   const pack = JSON.parse(readFileSync(join(artifacts, 'pack.json'), 'utf8'));

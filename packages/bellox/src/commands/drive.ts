@@ -5,10 +5,10 @@
  */
 import { parseArgs } from 'node:util';
 import { belloxHome } from '../artifacts/record.js';
-import { createGwscli, type GoogleErrorKind } from '@/google/gwscli';
-import { ensureManagedFolder, folderLink, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '@/google/managedFolder';
+import { createGwscli, type GoogleErrorKind } from '../google/gwscli.js';
+import { ensureManagedFolder, folderLink, MANAGED_FOLDER_NAME, managedFolderStore, readGoogleSelection } from '../google/managedFolder.js';
 
-const signInStep = 'Install gwscli and sign in with: bellox setup google-workspace';
+const signInStep = 'Install gwscli and sign in with: bellox setup';
 const nextSteps: Partial<Record<GoogleErrorKind, string>> = {
   'no-account': 'Choose the Google account: bellox drive ensure --account EMAIL',
   'not-installed': signInStep,
@@ -52,7 +52,7 @@ export async function handleDriveCommand(args: string[]): Promise<void> {
     }
     const [action, ...options] = args.filter((arg) => arg !== '--json');
     if (action === 'set') throw new Error('BellOx does not let you choose its folder. Run: bellox drive ensure');
-    if (!['show', 'ensure'].includes(action)) throw new Error(`Unknown drive command: ${action}`);
+    if (action === undefined || !['show', 'ensure'].includes(action)) throw new Error(`Unknown drive command: ${action}`);
     const { values } = parseArgs({ args: options, options: { account: { type: 'string' } } });
     if (values.account !== undefined && (action === 'show' || !values.account.trim())) {
       throw new Error(`Usage: bellox drive ${action}${action === 'show' ? '' : ' [--account EMAIL]'} [--json]`);

@@ -183,7 +183,7 @@ export async function readGoogleSelection(home: string): Promise<GoogleSelection
       error: {
         kind: 'not-set-up',
         message: 'No Google account and BellOx folder are selected for BellOx yet.',
-        hint: 'Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL',
+        hint: 'Run bellox setup, or: bellox drive ensure --account EMAIL',
       },
     };
   }

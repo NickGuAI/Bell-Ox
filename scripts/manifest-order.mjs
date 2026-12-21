@@ -24,4 +24,5 @@ export function assertManifestOrder(manifest) {
   ordered('runtimeImport.changedPaths', runtimeImport.changedPaths);
   ordered('cliImport.changedPaths', cliImport.changedPaths);
   ordered('cliImport.omittedPaths', cliImport.omittedPaths);
+  ordered('removedPaths', manifest.removedPaths ?? []);
 }

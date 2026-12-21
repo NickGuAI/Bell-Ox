@@ -1,4 +1,4 @@
-/** Runs bellox access through the built CLI's router with a fake gwscli on PATH; the schedule with a stand-in daemon. */
+/** Runs bellox access through the built CLI's router with a fake gwscli on PATH. */
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -6,8 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { HappyHerdAutomation } from '@happyherd/wire';
-import { ACCESS_SYNC_TAG, ensureAccessSyncAutomation, handleAccessCommand } from './access';
+import { handleAccessCommand } from './access';
 
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
 const fake = fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url));
@@ -78,8 +77,8 @@ async function recordHub(filled = true) {
   await writeFile(path.join(home, 'google', 'hub.json'), JSON.stringify({ account: owner, id: 'hub-fixture', filled }));
 }
 
-describe('standalone data commands through the bundled entry', () => {
-  it.each(['access', 'drive', 'hub', 'integration', 'tracker'])('serves %s help without legacy state', async command => {
+describe('data commands through the launcher', () => {
+  it.each(['access', 'drive', 'hub'])('serves %s help without creating state', async command => {
     const result = runCli(command, '--help');
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`bellox ${command}`);
@@ -91,10 +90,10 @@ describe('standalone data commands through the bundled entry', () => {
   it.each([
     { args: ['access', 'list'], code: 2, receipt: { kind: 'no-hub' } },
     { args: ['access', 'sync', '--once'], code: 2, receipt: { kind: 'no-hub' } },
+    { args: ['access', 'sync'], code: 2, receipt: { kind: 'no-hub' } },
     { args: ['drive', 'show'], code: 0, receipt: { name: 'BellOx', id: null, account: null } },
     { args: ['hub', 'show'], code: 2, receipt: { error: 'No BellOx Hub is recorded yet.' } },
-    { args: ['tracker', 'show'], code: 1, receipt: { error: expect.stringContaining('Account-level machine control is not linked.') } },
-  ])('preserves $args receipts without legacy initialization', async ({ args, code, receipt }) => {
+  ])('preserves $args receipts without creating state', async ({ args, code, receipt }) => {
     const result = runCli(...args, '--json');
     expect(result.status, result.stderr).toBe(code);
     expect(result.json()).toMatchObject(receipt);
@@ -208,37 +207,18 @@ describe('bellox access', () => {
     ]);
   }, 60_000);
 
-  it('makes sure one schedule runs sync every 5 minutes, and keeps or resumes it', async () => {
+  it('syncs once without --once and keeps no schedule: each Hub check pass syncs', async () => {
     await recordHub();
     for (const [key, value] of Object.entries(environment())) vi.stubEnv(key, value);
-    const automations: HappyHerdAutomation[] = [];
-    const action = vi.fn(async (name: string, options: { id?: string; input?: unknown } = {}) => {
-      if (name === 'list') return { automations };
-      if (name === 'create') {
-        const created = { ...(options.input as object), id: 'automation-1' } as unknown as HappyHerdAutomation;
-        automations.push(created);
-        return created;
-      }
-      if (name === 'resume') return Object.assign(automations[0]!, { status: 'active' });
-      throw new Error(`unexpected ${name}`);
-    });
-    const dependencies = { automationAction: action as never, ensureDaemon: async () => {}, executable: '/fixture/node', cliPath: '/fixture/bellox.mjs' };
     const output: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((value) => { output.push(String(value)); });
 
-    expect(await handleAccessCommand(['sync', '--json'], home, dependencies)).toBe(0);
-    expect(JSON.parse(output[0]!)).toMatchObject({ added: [ada], schedule: { id: 'automation-1', reused: false } });
-    expect(automations[0]).toMatchObject({
-      kind: 'scheduled', rail: 'exec', executable: '/fixture/node', workspace: home, schedule: '*/5 * * * *', timezone: 'UTC', tags: [ACCESS_SYNC_TAG],
-      arguments: ['/fixture/bellox.mjs', 'access', 'sync', '--once', '--json'],
-    });
-
-    Object.assign(automations[0]!, { status: 'paused' });
-    expect(await ensureAccessSyncAutomation(home, dependencies)).toMatchObject({ automation: { id: 'automation-1', status: 'active' }, reused: true });
-    expect(action.mock.calls.filter(([name]) => name === 'create')).toHaveLength(1);
-    Object.assign(automations[0]!, { schedule: '* * * * *' });
-    await expect(ensureAccessSyncAutomation(home, dependencies)).rejects.toThrow(/runs a different command or schedule/);
-    automations.push({ ...automations[0]!, id: 'automation-2' });
-    await expect(ensureAccessSyncAutomation(home, dependencies)).rejects.toThrow(/More than one schedule is tagged bellox-access-sync/);
+    expect(await handleAccessCommand(['sync', '--json'], home)).toBe(0);
+    expect(output).toHaveLength(1);
+    const report = JSON.parse(output[0]!);
+    expect(report).toMatchObject({ added: [ada] });
+    expect(report).not.toHaveProperty('schedule');
+    expect((await readdir(home)).sort()).toEqual(['google']);
+    expect(await handleAccessCommand(['list', '--once', '--json'], home)).toBe(1);
   }, 60_000);
 });

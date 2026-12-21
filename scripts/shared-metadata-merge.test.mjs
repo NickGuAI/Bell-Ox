@@ -110,7 +110,7 @@ test('unrelated manifest paths and CI area rows merge with plain Git and pass bo
   });
   assert.equal(imported.status, 0, imported.stdout + imported.stderr);
   assert.match(imported.stdout, /Verified 1 files unchanged/);
-  assert.match(imported.stdout, /5 changed or added files and 0 omissions/);
+  assert.match(imported.stdout, /5 changed or added files, 0 omissions and 0 removed paths/);
   const mapped = spawnSync(process.execPath, ['scripts/sync-guard.mjs', base, 'HEAD'], {
     cwd: head, env, encoding: 'utf8',
   });

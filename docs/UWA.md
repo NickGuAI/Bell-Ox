@@ -191,8 +191,8 @@ archive public → local sensitivity guard → separate named public credential
 
 The router registers `search`, `ask`, `answer`, `accept`, `show` and `public`;
 see the [command table](COMMANDS.md#uwa-agent-archive). It handles this group
-before argument logging, server authentication, daemon startup or a provider
-launch. `bellox archive --help` and each operation's `--help` need no setup.
+without logging arguments or starting a provider. `bellox archive --help` and
+each operation's `--help` need no setup.
 
 Place non-secret settings in `archive.json` inside the BellOx home
 (`BELLOX_HOME_DIR`, otherwise `~/.bellox`). This file names credentials; never

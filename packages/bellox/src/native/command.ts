@@ -3,7 +3,7 @@ import { belloxHome } from '../artifacts/record.js';
 import { NativeError } from './store.js';
 import { sendIndependent, setupIndependent, type TurnRunner } from './sessions.js';
 
-export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup or bellox setup google-workspace|github|ticktick for an integration.';
+export const RETIRED_SETUP_ERROR = 'Service setup options --legacy, --server, --recovery-file and --link-account have been retired. Use bellox setup for native setup.';
 
 /** Classify option tokens, never their values or arguments after --. */
 export function getSetupRoute(args: readonly string[]): 'native' | 'independent' | 'integration' | 'retired' {
@@ -119,7 +119,6 @@ export const NATIVE_SETUP_HELP = `BellOx setup
 
   bellox setup [--account EMAIL] [--provider codex|claude] [--credentials FILE] [--json]
   bellox setup --independent [--provider codex|claude] [--project ID --path ABSOLUTE_PATH] [--json]
-  bellox setup google-workspace|github|ticktick
 
 Plain setup installs Google's Workspace CLI if needed and completes its browser
 sign-in here. It reuses your signed-in Google account, creates or reuses the BellOx

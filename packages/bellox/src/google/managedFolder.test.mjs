@@ -123,7 +123,7 @@ describe('readGoogleSelection', () => {
     const home = temporaryDirectory();
     const result = await readGoogleSelection(home);
     assert.equal(failure(result).kind, 'not-set-up');
-    assert.equal(result.error.hint, 'Run bellox setup google-workspace, then: bellox drive ensure --account EMAIL');
+    assert.equal(result.error.hint, 'Run bellox setup, or: bellox drive ensure --account EMAIL');
   });
 
   it('returns the saved account and folder, with the record that ensureManagedFolder keeps', async () => {

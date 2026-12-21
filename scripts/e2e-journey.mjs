@@ -62,16 +62,10 @@ syncBuiltinESMExports();
 `);
 for (const file of [writeLog, networkLog, processLog]) writeFileSync(file, '');
 for (const file of ['npmrc', 'global-npmrc']) writeFileSync(join(paths.config, file), '');
-// Prisma uses Library on macOS even with XDG_CONFIG_HOME set (clean-install).
-if (process.platform === 'darwin') {
-  mkdirSync(join(paths.config, 'Library'));
-  symlinkSync(join(paths.config, 'Library'), join(paths.home, 'Library'));
-}
 symlinkSync(process.execPath, join(paths.bin, 'node'));
 for (const [source, destination] of [
   ['packages/bellox/src/google/testing/fake-gwscli.mjs', 'google/testing/fake-gwscli.mjs'],
   ['packages/bellox/src/google/testing/ownerIdentity.mjs', 'google/testing/ownerIdentity.mjs'],
-  ['packages/bellox/src/pm/testing/gwscli.mjs', 'pm/testing/gwscli.mjs'],
   ['scripts/e2e-google.mjs', 'e2e-google.mjs'],
   ['scripts/e2e-codex.mjs', 'e2e-codex.mjs'],
   ['scripts/e2e-native-codex.mjs', 'e2e-native-codex.mjs'],
