@@ -1,0 +1,134 @@
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { spawn } from 'node:child_process';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { scheduleNativeWatch, type CronCommand } from './watchSchedule.js';
+
+vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
+vi.mock('node:os', () => ({ userInfo: () => ({ homedir: '/fixture/os-home' }) }));
+const home = '/fixture/bellox';
+const options = { platform: 'darwin', cli: "/apps/Bell Ox/'cli.mjs", executable: '/bin/node', path: '/usr/local/bin:/usr/bin:/bin', userHome: '/fixture/user' };
+afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+function table(initial: string | undefined, diagnostic = 'crontab: no crontab for fixture\n') {
+  let text = initial;
+  const command = vi.fn<CronCommand>(async (args, input) => {
+    if (args[0] === '-') { text = input!; return { code: 0, stdout: '', stderr: '' }; }
+    return text === undefined ? { code: 1, stdout: '', stderr: diagnostic } : { code: 0, stdout: text, stderr: '' };
+  });
+  return { command, text: () => text! };
+}
+
+describe('native watch first-use cron and job isolation', () => {
+  it.each([
+    'no crontab for fixture',
+    'no crontab for fixture\n',
+    'crontab: no crontab for fixture\n',
+    '/usr/bin/crontab: no crontab for fixture\n',
+    '/usr/sbin/crontab: no crontab for fixture\r\n',
+    '/bin/crontab: no crontab for service-user\n',
+  ])('installs once after an unambiguous absent response: %s', async diagnostic => {
+    const cron = table(undefined, diagnostic);
+    expect(await scheduleNativeWatch(home, { ...options, command: cron.command })).toMatchObject({ reused: false });
+    expect(await scheduleNativeWatch(home, { ...options, command: cron.command })).toMatchObject({ reused: true });
+    expect(cron.command.mock.calls.filter(([args]) => args[0] === '-')).toHaveLength(1);
+  });
+
+  it.each([
+    { code: 1, stdout: 'existing-job\n', stderr: 'crontab: no crontab for fixture\n' },
+    { code: 1, stdout: '\n', stderr: 'no crontab for fixture\n' },
+    { code: 2, stdout: '', stderr: 'crontab: no crontab for fixture\n' },
+    { code: 1, stdout: '', stderr: 'crontab: no crontab for fixture\npermission denied\n' },
+    { code: 1, stdout: '', stderr: 'crontab: no crontab for fixture\n\n' },
+    { code: 1, stdout: '', stderr: 'crontab: no crontab for ' },
+    { code: 1, stdout: '', stderr: 'crontab: permission denied\n' },
+    { code: 1, stdout: '', stderr: 'error: no crontab for fixture\n' },
+    { code: 0, stdout: '15 3 * * * partial-command', stderr: '' },
+    { code: 0, stdout: '15 3 * * * existing-job\n', stderr: 'warning: truncated\n' },
+    { code: 0, stdout: '15 3 * * * bad\u0000command\n', stderr: '' },
+    { code: 0, stdout: '15 3 * * * incomplete-utf8\ufffd\n', stderr: '' },
+    { code: 0, stdout: `${'x'.repeat(1024 * 1024)}\n`, stderr: '' },
+  ])('refuses incomplete or ambiguous listings without a write', async receipt => {
+    const command = vi.fn<CronCommand>(async () => receipt);
+    await expect(scheduleNativeWatch(home, { ...options, command })).rejects.toMatchObject({ code: 'scheduler-read' });
+    expect(command).toHaveBeenCalledTimes(1);
+    expect(command.mock.calls[0][0]).toEqual(['-l']);
+  });
+
+  it.each([
+    { userHome: 'relative' }, { userHome: '' }, { userHome: '/bad\nHOME' }, { userHome: '/bad"HOME' },
+    { path: '' }, { path: '/bin:' }, { path: ':/bin' }, { path: '/bin::/usr/bin' },
+    { path: '.:/bin' }, { path: '/bin:relative' }, { path: '/bin\nSHELL=/elsewhere' },
+  ])('rejects invalid HOME or PATH before reading crontab', async invalid => {
+    const command = vi.fn<CronCommand>();
+    await expect(scheduleNativeWatch(home, { ...options, ...invalid, command })).rejects.toMatchObject({ code: 'scheduler-path' });
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it('isolates the job and restores the previous HOME and SHELL without editing other jobs', async () => {
+    const original = 'HOME="/some other home"\nSHELL=/bin/fish\nPATH=.:/custom/bin\n15 3 * * * existing-job\n';
+    const cron = table(original);
+    await scheduleNativeWatch(home, { ...options, command: cron.command });
+    const installed = cron.text();
+    expect(installed.startsWith(original)).toBe(true);
+    expect(installed).toContain('SHELL=/bin/sh\nHOME="/fixture/user"\n* * * * * umask 077; cd');
+    expect(installed).toContain("cd '/fixture/bellox' && /usr/bin/env -i HOME='/fixture/user' PATH='/usr/local/bin:/usr/bin:/bin' SHELL=/bin/sh");
+    expect(installed).toContain("'/apps/Bell Ox/'\"'\"'cli.mjs' hub watch --once --json");
+    expect(installed).toContain('\nHOME="/some other home"\nSHELL=/bin/fish\n# bellox-native-watch:');
+    expect(await scheduleNativeWatch(home, { ...options, command: cron.command })).toMatchObject({ reused: true });
+    expect(cron.command.mock.calls.filter(([args]) => args[0] === '-')).toHaveLength(1);
+  });
+
+  it('takes default HOME from the OS account rather than the calling environment', async () => {
+    vi.stubEnv('HOME', 'relative-or-injected');
+    vi.stubEnv('SHELL', '/untrusted/shell');
+    vi.stubEnv('BASH_ENV', '/untrusted/startup');
+    const cron = table('');
+    await scheduleNativeWatch(home, { ...options, userHome: undefined, command: cron.command });
+    expect(cron.text()).toContain('HOME="/fixture/os-home"');
+    expect(cron.text()).not.toContain('untrusted');
+    expect(cron.text()).not.toContain('relative-or-injected');
+  });
+
+  it('refuses changed settings or a partial owned block on repeat setup', async () => {
+    const cron = table('');
+    await scheduleNativeWatch(home, { ...options, command: cron.command });
+    const changed = table(cron.text().replace('SHELL=/bin/sh\nHOME=', 'SHELL=/bin/fish\nHOME='));
+    await expect(scheduleNativeWatch(home, { ...options, command: changed.command })).rejects.toMatchObject({ code: 'scheduler-mismatch' });
+    expect(changed.command.mock.calls.every(([args]) => args[0] === '-l')).toBe(true);
+  });
+});
+
+function childFixture() {
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
+  });
+  vi.mocked(spawn).mockReturnValue(child as unknown as ReturnType<typeof spawn>);
+  return child;
+}
+
+describe('system crontab transport refuses partial receipts', () => {
+  it('uses a fixed executable, cwd and clean environment, and rejects signal termination', async () => {
+    const child = childFixture();
+    const pending = scheduleNativeWatch(home, options);
+    expect(spawn).toHaveBeenCalledWith('/usr/bin/crontab', ['-l'], {
+      cwd: '/', shell: false, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { HOME: '/fixture/os-home', PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+    });
+    child.stderr.write('crontab: no crontab for fixture\n');
+    child.emit('close', 1, 'SIGTERM');
+    await expect(pending).rejects.toMatchObject({ code: 'scheduler-interrupted' });
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('never turns output overflow followed by an absent diagnostic into an empty crontab', async () => {
+    const child = childFixture();
+    const pending = scheduleNativeWatch(home, options);
+    child.stdout.write('x'.repeat(1024 * 1024 + 1));
+    child.stderr.write('crontab: no crontab for fixture\n');
+    child.emit('close', 1, null);
+    await expect(pending).rejects.toMatchObject({ code: 'scheduler-output' });
+    expect(child.kill).toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledTimes(1);
+  });
+});
