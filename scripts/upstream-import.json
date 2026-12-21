@@ -1776,6 +1776,14 @@
         "reason": "Routes bare and account-option setup to onboarding while preserving explicit integration and tracker setup commands."
       },
       {
+        "path": "packages/bellox/src/terminalSetup/firstRun.test.ts",
+        "reason": "Proves the steps after bare setup's account with a gwscli stand-in and a stand-in daemon: no account chosen by itself, no sign-in started, folder and Hub copied once and kept on repeat, damaged records and duplicates left in place, OldBlue only when its prerequisites are met, and the handover text kept equal to the Hub template."
+      },
+      {
+        "path": "packages/bellox/src/terminalSetup/firstRun.ts",
+        "reason": "Finishes bare setup's first run after the account: the managed Drive folder, the Hub copy and OldBlue through the existing Google adapter and daemon, then prints the handover with the real links, naming each missing step instead of choosing for the user."
+      },
+      {
         "path": "packages/bellox/src/terminalSetup/identity.test.ts",
         "reason": "Proves identity recovery, stable machine keys, failed-enrollment retries, concurrent settings preservation and refusal cases with synthetic account fixtures."
       },

@@ -96,8 +96,8 @@ function run(command: string, args: string[], output: 'capture' | 'terminal' | '
     });
 }
 
-/** Asks one question in the terminal; Ctrl+C or end of input gives undefined. */
-async function askInTerminal(question: string): Promise<string | undefined> {
+/** Asks one question in the terminal; Ctrl+C or end of input gives undefined. Bare setup asks with it too. */
+export async function askInTerminal(question: string): Promise<string | undefined> {
     const prompt = createInterface({ input: process.stdin, output: process.stdout });
     const skip = new AbortController();
     prompt.on('SIGINT', () => skip.abort());
