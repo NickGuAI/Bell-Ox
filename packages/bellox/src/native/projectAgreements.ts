@@ -46,7 +46,12 @@ type Directive = { selection?: Selection; temporary: boolean; suspend?: true; un
 const topics = Object.keys(preferences) as Topic[];
 const digest = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const known = ({ topic, value }: Selection): boolean => Object.hasOwn(preferences[topic], value);
-const label = ({ topic, value }: Selection): string => (preferences[topic] as Record<string, string>)[value];
+const label = ({ topic, value }: Selection): string => {
+  const values = preferences[topic] as Record<string, string>;
+  const text = Object.hasOwn(values, value) ? values[value] : undefined;
+  if (typeof text !== 'string') throw invalid();
+  return text;
+};
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const selection = z.object({ topic: z.enum(['sources', 'format', 'length', 'language', 'visuals']), value: z.string().max(16) }).strict().refine(known);
 const source = z.object({ request: hash, revision: z.number().int().positive(), at: z.string().datetime() }).strict();
