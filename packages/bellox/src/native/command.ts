@@ -23,10 +23,18 @@ export interface IndependentIO {
   error?: (text: string) => void;
 }
 
-async function readStdin(): Promise<string> {
-  if (process.stdin.isTTY) throw new NativeError('usage', 'Pipe a message to bellox pm send through stdin.');
+export const MAX_STDIN_BYTES = 1024 * 1024;
+
+export async function readStdin(input: AsyncIterable<string | Buffer> = process.stdin): Promise<string> {
+  if (input === process.stdin && process.stdin.isTTY) throw new NativeError('usage', 'Pipe a message to bellox pm send through stdin.');
   const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  let bytes = 0;
+  for await (const chunk of input) {
+    const buffer = Buffer.from(chunk);
+    bytes += buffer.length;
+    if (bytes > MAX_STDIN_BYTES) throw new NativeError('usage', 'The stdin message exceeds the 1 MiB limit.');
+    chunks.push(buffer);
+  }
   return Buffer.concat(chunks).toString('utf8');
 }
 
@@ -62,7 +70,9 @@ export async function handleIndependentCommand(args: readonly string[], io: Inde
           ...(result.pm ? [`${result.pm.created ? 'Created' : 'Reused'} PM ${result.pm.session.projectId}: ${result.pm.session.threadId}`] : [])].join('\n'));
     } else {
       if (!values.project || values.path !== undefined) throw new NativeError('usage', 'Use bellox pm send --independent --project ID [--json] with a message on stdin.');
-      const result = await sendIndependent({ home, projectId: values.project, prompt: await (io.readStdin ?? readStdin)() }, io.run);
+      const prompt = await (io.readStdin ?? readStdin)();
+      if (Buffer.byteLength(prompt, 'utf8') > MAX_STDIN_BYTES) throw new NativeError('usage', 'The stdin message exceeds the 1 MiB limit.');
+      const result = await sendIndependent({ home, projectId: values.project, prompt }, io.run);
       print(json ? JSON.stringify({ schemaVersion: 1, type: 'independent-pm-turn', ...result }) : result.text);
     }
     return 0;

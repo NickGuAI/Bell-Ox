@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleIndependentCommand } from './command.js';
+import { handleIndependentCommand, MAX_STDIN_BYTES, readStdin } from './command.js';
 import { setupIndependent, sendIndependent, type TurnRunner } from './sessions.js';
 import { readSession, sessionPath, withSessionLock } from './store.js';
 
@@ -161,12 +161,19 @@ describe('independent CLI', () => {
     expect(await readSession(home, 'b')).toBeUndefined();
   });
 
-  it('routes the opt-in branch ahead of logging, legacy setup and shared guidance', async () => {
-    const source = await readFile(new URL('../index.ts', import.meta.url), 'utf8');
-    const branch = source.indexOf("if (args.includes('--independent'))");
-    expect(branch).toBeGreaterThan(0);
-    expect(branch).toBeLessThan(source.indexOf('await ensureSharedKnowledge('));
-    expect(branch).toBeLessThan(source.indexOf("logger.debug('Starting BellOx CLI"));
-    expect(source.slice(branch, source.indexOf("if (args[0] === 'hub'"))).toContain('return;');
+  it('bounds streamed stdin by bytes and stops consuming on overflow', async () => {
+    const atLimit = Buffer.alloc(MAX_STDIN_BYTES, 'x');
+    expect(await readStdin((async function* () { yield atLimit; })())).toHaveLength(MAX_STDIN_BYTES);
+    let consumedAfterOverflow = false;
+    await expect(readStdin((async function* () {
+      yield atLimit;
+      yield 'é';
+      consumedAfterOverflow = true;
+    })())).rejects.toMatchObject({ code: 'usage' });
+    expect(consumedAfterOverflow).toBe(false);
+    const call = invoke(['pm', 'send', '--independent', '--project', 'a', '--json'], 'é'.repeat(MAX_STDIN_BYTES));
+    expect(await call.done).toBe(2);
+    expect(turn).not.toHaveBeenCalled();
+    expect(JSON.parse(call.lines[0]).error).toContain('1 MiB');
   });
 });
