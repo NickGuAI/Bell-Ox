@@ -19,3 +19,11 @@ export function assertArchiveProjection(value: unknown, privateTerms: readonly s
     }
   }
 }
+
+/** Only the controller supplies citation links and labels in the Workspace reply. */
+export function assertArchiveReply(reply: string): void {
+  assertArchiveProjection(reply);
+  if (/[<>[\]`*]/u.test(reply) || /(?:[a-z][a-z0-9+.-]*:|www\.|\b[\p{L}\p{N}-]+\.[a-z]{2,}\b|verified\s+archive|accepted\s+answer\s*:)/iu.test(reply.normalize('NFKC'))) {
+    throw new NativeError('archive-private-output', 'The archive review reply must be plain text; the controller supplies the verified citations.');
+  }
+}

@@ -32,6 +32,31 @@ export const archiveApproval = z.object({
   question: z.object({ title: text(256), question: text(16000), constraints: text(16000), evidenceRequired: text(16000) }).strict().optional(),
 }).strict();
 export type ArchiveApproval = z.infer<typeof archiveApproval>;
+// Permission to HOLD explicitly marked requests, never permission to disclose.
+export const archiveIntake = archiveApproval.pick({ hubId: true, account: true, projectId: true,
+  provider: true, pmThreadId: true, path: true, routeTabId: true }).strict();
+export type ArchiveIntake = z.infer<typeof archiveIntake>;
+export const archiveRequested = (content: string) => /^\[UWA\](?:[ \t]|\r?\n)/.test(content);
+
+export async function readArchiveIntake(home: string, projectId: string): Promise<ArchiveIntake | undefined> {
+  validateProjectId(projectId);
+  const file = join(home, 'native', 'archive-intake', `${projectId}.json`);
+  try {
+    if (((await lstat(file)).mode & 0o077) !== 0) return archiveFailure();
+    const parsed = archiveIntake.parse(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readNativeFile(file, 16384))));
+    if (parsed.projectId !== projectId) return archiveFailure();
+    return parsed;
+  } catch (error) {
+    if (missingNativeFile(error)) return undefined;
+    return archiveFailure();
+  }
+}
+export async function writeArchiveIntake(home: string, value: ArchiveIntake) {
+  const parsed = archiveIntake.parse(value);
+  const directory = join(home, 'native', 'archive-intake');
+  await nativeDirectory(directory, true, true);
+  await writeNativeFile(join(directory, `${parsed.projectId}.json`), JSON.stringify(parsed));
+}
 export const archiveReceipt = z.object({
   approval: archiveApproval,
   authorized: z.object({ approved: z.boolean() }).strict().optional(),
@@ -40,6 +65,7 @@ export const archiveReceipt = z.object({
   workerStarted: z.boolean().optional(), review: text(65536).optional(), evidence: archiveEvidence.optional(),
   answer: z.object({ id: text(256), url: text(2048) }).strict().optional(),
   archiveAccepted: z.boolean().optional(), workerAccepted: z.boolean().optional(), reply: text(8000).optional(),
+  citation: z.object({ question: text(2048), answer: text(2048) }).strict().optional(),
 }).strict();
 
 export const archiveFailure = (code = 'archive-scope'): never => {

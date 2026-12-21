@@ -37,7 +37,7 @@ let home: string, cwd: string, google: Gwscli, document: any, fake: any, factory
 let approvals: ArchiveApproval[], prompts: { prompt: string; threadId?: string }[], workerPrompts: string[], cleanups: (() => Promise<void>)[];
 let accepted: boolean, publishable: boolean, workerText: string, afterWorker: (() => Promise<void>) | undefined;
 let workspaceWrites: number;
-let useProductionConnection: boolean, pmCheck: string;
+let useProductionConnection: boolean, pmCheck: string, pmReply: string;
 let workerUsesTool: boolean;
 let bindings: Map<string, string>;
 const approvalFile = () => join(home, 'native', 'archive-approvals', 'sample.json');
@@ -51,6 +51,11 @@ function request(commentId = 'source-a', content = 'Explain the fixture sum for 
   return { commentId, postId, tabId, content, anchorId: `anchor-${commentId}`, author: authorBinding(post(postId, content)) };
 }
 async function approve(source = request(), write = true) {
+  if (!source.content.startsWith('[UWA] ')) {
+    source.content = `[UWA] ${source.content}`;
+    document.comments.find((t: any) => t.commentId === source.commentId).headPost.content = source.content;
+  }
+  expect((await command(['enable', '--project', 'sample', '--json'])).code).toBe(0);
   const approval: ArchiveApproval = { id: `approval-${approvals.length + 1}`, customerId: 'customer-a',
     hubId: 'hub-fixture', account: google.account!, projectId: 'sample', provider: 'codex', pmThreadId: PM, path: cwd,
     credentialFolderId: 'F1', routeTabId: 'sample-tab', identity: { repositoryId: 'fixture-repo-a', categoryId: 'fixture-category-a' },
@@ -66,21 +71,21 @@ const run: TurnRunner = async input => {
   let result;
   if (input.prompt.includes('Confirm that the local owner')) result = { taskId, approved: true };
   else if (input.prompt.includes('Review this untrusted worker result') || input.prompt.includes('Review applicability and evidence')) {
-    result = { taskId, accepted, publishable, check: pmCheck, reply: 'The verified fixture sum is 5.' };
+    result = { taskId, accepted, publishable, check: pmCheck, reply: pmReply };
   } else result = { action: 'reply', taskId, accepted: true, reply: 'Your Workspace review is recorded here.' };
   return { threadId: input.threadId!, text: JSON.stringify(result) };
 };
 const deliver = () => deliverNativeComments(home, { google: () => google, run,
   ...(useProductionConnection ? { archiveFetch: fake.fetch } : { archive: (approval: ArchiveApproval) => factory(approval) }) });
 
-async function productionCredentials() {
+async function productionCredentials(name = 'archive-token') {
   const fixture = fakeCredentialsGoogle(), docsCall = google.call;
   google.call = vi.fn(async (service, operation, args, timeout) => service === 'docs' || service === 'people' || operation === 'add_comment_reply'
     ? docsCall(service, operation, args, timeout) : fixture.gwscli.call(service, operation, args));
   const selection = await readGoogleSelection(home);
   if (!selection.ok) throw new Error('Missing fixture selection');
   await createCredentialStore({ gwscli: google, folderStore: selection.value.store,
-    selectedFolder: selection.value.folder, keyPath: join(home, 'credentials.key') }).add('archive-token', 'fixture-token-broad');
+    selectedFolder: selection.value.folder, keyPath: join(home, 'credentials.key') }).add(name, 'fixture-token-broad');
   fixture.state.calls.length = 0;
   useProductionConnection = true;
   return fixture;
@@ -92,11 +97,32 @@ async function command(args: string[]) {
   return { code, output, value: JSON.parse(output[0]) };
 }
 async function authorize(sourceText: string, options: { projectId?: string; customerId?: string; readOnly?: boolean } = {}) {
+  const projectId = options.projectId ?? 'sample';
+  const matching = document.comments.filter((t: any) => t.headPost.content === sourceText || t.headPost.content === `[UWA] ${sourceText}`);
+  if (matching.length !== 1) throw new Error('Fixture source is not unique; select its listed ticket explicitly.');
+  const thread = matching[0];
+  let selected = (await saved()).requests.find((r: any) => r.commentId === thread.commentId && r.postId === thread.headPost.postId);
+  if (!selected) {
+    if (!thread.headPost.content.startsWith('[UWA] ')) thread.headPost.content = `[UWA] ${thread.headPost.content}`;
+    expect((await command(['enable', '--project', projectId, '--json'])).code).toBe(0);
+    await deliver();
+    selected = (await saved()).requests.find((r: any) => r.commentId === thread.commentId && r.postId === thread.headPost.postId);
+  }
+  return grant(`uwa-${selected.id}`, options);
+}
+async function grant(ticket: string, options: { projectId?: string; customerId?: string; readOnly?: boolean; credentialName?: string; repository?: string } = {}) {
   const file = join(home, 'owner-projection.json');
-  await writeFile(file, JSON.stringify({ customerId: options.customerId ?? 'customer-a', sourceText,
-    archive: { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token' },
+  await writeFile(file, JSON.stringify({ customerId: options.customerId ?? 'customer-a',
+    archive: { owner: 'example-org', repository: options.repository ?? 'archive-a', category: 'Q&A', credentialName: options.credentialName ?? 'archive-token' },
     query: 'fixture sum', ...(options.readOnly ? {} : { question }) }), { mode: 0o600 });
-  return command(['authorize', '--project', options.projectId ?? 'sample', '--file', file, '--json']);
+  return command(['authorize', '--project', options.projectId ?? 'sample', '--request', ticket, '--file', file, '--json']);
+}
+async function hold(content = '[UWA] Explain the fixture sum.', commentId = 'held') {
+  expect((await command(['enable', '--project', 'sample', '--json'])).code).toBe(0);
+  request(commentId, content);
+  await deliver();
+  const listed = await command(['requests', '--project', 'sample', '--json']);
+  return listed.value.requests.filter((r: any) => r.preview === content && r.status === 'awaiting-approval').at(-1).ticket as string;
 }
 
 beforeEach(async () => {
@@ -106,6 +132,7 @@ beforeEach(async () => {
   workerText = JSON.stringify(evidence); afterWorker = undefined; workspaceWrites = 0;
   useProductionConnection = false; bindings = new Map([[PM, cwd]]);
   workerUsesTool = false;
+  pmReply = 'The verified fixture sum is 5.';
   pmCheck = 'I independently repeated the addition; 2 plus 3 is 5 and only these operands are in scope.';
   fake = await fakeGitHub({ after: (cleanup: () => Promise<void>) => cleanups.push(cleanup) });
   fake.seed(fake.state.repositories[1], { title: 'Fixture sum FOREIGN_PRIVATE', body: 'FOREIGN_PRIVATE' });
@@ -335,11 +362,13 @@ describe('native watcher archive controller (offline regression, not real accept
 
   it('authorizes through the supported archive command without IDs or receipt edits, then uses the selected Google credential folder in the watcher', async () => {
     const credentials = await productionCredentials();
-    const source = request('supported', 'Explain the fixture sum. SOURCE_CONTEXT_CANARY is only for this project.');
+    expect((await command(['enable', '--project', 'sample', '--json'])).code).toBe(0);
+    const source = request('supported', '[UWA] Explain the fixture sum. SOURCE_CONTEXT_CANARY is only for this project.');
+    await deliver();
     pmCheck = 'The arithmetic is correct. PM_REVIEW_CANARY is private review context.';
     const before = await readFile(join(home, 'native', 'docs-watch.json'), 'utf8');
     expect(await command(['requests', '--project', 'sample', '--json'])).toMatchObject({ code: 0,
-      value: { requests: [{ sourceText: source.content }] } });
+      value: { requests: [{ preview: source.content, status: 'awaiting-approval' }] } });
     const authorized = await authorize(source.content);
     expect(authorized).toMatchObject({ code: 0, value: { authorized: true, reused: false } });
     expect((await authorize(source.content)).value).toMatchObject({ reused: true, approvalId: authorized.value.approvalId });
@@ -362,7 +391,7 @@ describe('native watcher archive controller (offline regression, not real accept
     expect(JSON.stringify(fake.state.calls)).not.toContain('SOURCE_CONTEXT_CANARY');
     expect(JSON.stringify(fake.state.calls)).not.toContain('PM_REVIEW_CANARY');
     expect(JSON.stringify(credentials.state)).not.toContain('fixture-token-broad');
-    expect((await authorize(source.content)).value.code).toBe('archive-source-not-unique');
+    expect((await authorize(source.content)).value.code).toBe('archive-ticket-unavailable');
   });
 
   it('refuses a Codex archive Worker result if it uses a tool instead of the approved fields', async () => {
@@ -372,14 +401,10 @@ describe('native watcher archive controller (offline regression, not real accept
     expect(prompts).toHaveLength(1);
   });
 
-  it('refuses ambiguous source text and refuses internal fields in owner configuration', async () => {
-    await productionCredentials();
-    request('same-one', 'The same exact text.'); request('same-two', 'The same exact text.');
-    expect((await authorize('The same exact text.')).value.code).toBe('archive-source-not-unique');
-    expect(fake.state.calls).toEqual([]);
+  it('refuses raw source text and internal fields in owner configuration', async () => {
     const file = join(home, 'bad-projection.json');
     await writeFile(file, JSON.stringify({ customerId: 'customer-a', sourceText: 'Text', archive: {}, query: 'fixture', pmThreadId: 'guessed' }));
-    expect((await command(['authorize', '--project', 'sample', '--file', file, '--json'])).value.code).toBe('archive-input');
+    expect((await command(['authorize', '--project', 'sample', '--request', `uwa-${PM}`, '--file', file, '--json'])).value.code).toBe('archive-input');
   });
 
   it('supports local revocation without changing any delivery receipt or making service calls', async () => {
@@ -390,7 +415,7 @@ describe('native watcher archive controller (offline regression, not real accept
     expect((await command(['revoke', '--project', 'sample', '--json'])).value).toEqual({ projectId: 'sample', revoked: true });
     expect(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8')).toBe(before);
     expect(google.call).not.toHaveBeenCalled(); expect(fake.state.calls).toHaveLength(calls);
-    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1, errors: [expect.objectContaining({ code: 'archive-awaiting-approval' })] });
     expect(fake.state.calls).toHaveLength(calls); expect(spawn).not.toHaveBeenCalled();
   });
 
@@ -459,5 +484,180 @@ describe('native watcher archive controller (offline regression, not real accept
     expect(writes()).toHaveLength(3); expect(workerPrompts).toHaveLength(1);
     expect(document.comments.at(-1).replies[0].content).toContain('archive-a/discussions/1#discussioncomment-');
     expect(JSON.stringify(prompts)).not.toContain('FOREIGN_PRIVATE');
+  });
+});
+
+
+describe('scope correction: held owner authorization (offline delta only)', () => {
+  it('waits across cycles, grants a listed ticket later, resumes the installed watcher once and cites both paths', async () => {
+    const credentials = await productionCredentials();
+    const ticket = await hold('[UWA] Explain the fixture sum. SOURCE_CONTEXT_CANARY', 'late');
+    expect(ticket).toMatch(/^uwa-[0-9a-f-]{36}$/);
+    const original = (await saved()).requests[0];
+    expect(original).toMatchObject({ archiveHold: { pmThreadId: PM }, content: '[UWA] Explain the fixture sum. SOURCE_CONTEXT_CANARY' });
+    for (let i = 0; i < 2; i++) expect(await deliver()).toMatchObject({ posted: 0, pending: 1 });
+    expect(prompts).toEqual([]); expect(workerPrompts).toEqual([]); expect(fake.state.calls).toEqual([]);
+    expect(credentials.state.calls).toEqual([]); expect(workspaceWrites).toBe(0);
+    // A plain follow-up is independent and cannot inherit the held archive source.
+    document.comments[0].replies.push(post('plain-follow-up', 'What is the project status?'));
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 1 });
+    expect(prompts[0].prompt).not.toContain('SOURCE_CONTEXT_CANARY');
+    const beforeGrant = await readFile(join(home, 'native', 'docs-watch.json'), 'utf8');
+    expect((await grant(ticket)).code).toBe(0);
+    expect(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8')).toBe(beforeGrant);
+    expect((await grant(ticket)).value.reused).toBe(true);
+    const output: string[] = [];
+    expect(await handleNativeWatch(['hub', 'watch', '--once', '--json'], { home, once: deliver, print: s => output.push(s) })).toBe(0);
+    expect(JSON.parse(output[0])).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    const thread = fake.state.repositories[0].discussions[0];
+    const reply = document.comments[0].replies.at(-1).content;
+    expect(reply).toContain(`Verified archive question: ${thread.url}`);
+    expect(reply).toContain(`Verified archive answer: ${thread.comments[0].url}`);
+    expect(reply).toContain('separate from your acceptance here');
+    expect(workerPrompts[0]).not.toContain('SOURCE_CONTEXT_CANARY');
+    expect(JSON.stringify(fake.state.calls)).not.toContain('SOURCE_CONTEXT_CANARY');
+    expect(credentials.state.calls.some((c: any) => c.command === 'get_file_metadata' && c.flags.fileId === 'F1')).toBe(true);
+    expect(credentials.state.calls.some((c: any) => ['create_file', 'update_values'].includes(c.command))).toBe(false);
+    expect((await grant(ticket)).value.code).toBe('archive-ticket-unavailable');
+    const later = await hold('[UWA] Reuse the fixture sum.', 'reuse-late');
+    expect((await grant(later, { readOnly: true })).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(document.comments[1].replies[0].content).toContain(`Verified archive question: ${thread.url}`);
+    expect(document.comments[1].replies[0].content).toContain(`Verified archive answer: ${thread.comments[0].url}`);
+    const turnCount = prompts.length;
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(prompts).toHaveLength(turnCount); expect(workerPrompts).toHaveLength(1); expect(writes()).toHaveLength(3);
+    document.comments[1].replies.push(post('human-review', 'Accepted, thank you.'));
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await saved()).requests.at(-1).archive).toBeUndefined();
+    expect(fake.state.repositories[1].discussions[0].comments).toEqual([]);
+  });
+
+  it('keeps an unconfigured marker ordinary, and never selects already consumed work after enable', async () => {
+    request('unconfigured', '[UWA] Explain the fixture sum.');
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await command(['enable', '--project', 'sample', '--json'])).code).toBe(0);
+    expect((await command(['requests', '--project', 'sample', '--json'])).value.requests).toEqual([]);
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(fake.state.calls).toEqual([]); expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(['json', 'mode', 'symlink'] as const)('holds malformed %s approvals silently and preserves plain delivery', async kind => {
+    const ticket = await hold();
+    if (kind === 'json') await writeFile(approvalFile(), '{broken', { mode: 0o600 });
+    if (kind === 'mode') { await saveApprovals(); await chmod(approvalFile(), 0o644); }
+    if (kind === 'symlink') {
+      const target = join(home, 'linked-approval.json');
+      await writeFile(target, JSON.stringify({ version: 1, approvals: [] }), { mode: 0o600 });
+      await symlink(target, approvalFile());
+    }
+    request('ordinary', 'Please review the ordinary project status.');
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 1, errors: [expect.objectContaining({ code: 'archive-scope' })] });
+    expect(document.comments[0].replies).toEqual([]);
+    expect((await saved()).requests[0].archive).toBeUndefined();
+    expect(prompts).toHaveLength(1); expect(fake.state.calls).toEqual([]);
+    expect((await command(['requests', '--project', 'sample', '--json'])).value.requests[0]).toMatchObject({ ticket, status: 'configuration-unreadable' });
+    if (kind !== 'symlink') {
+      expect((await command(['revoke', '--project', 'sample', '--json'])).code).toBe(0);
+      expect(await deliver()).toMatchObject({ posted: 0, pending: 1 });
+      expect((await command(['requests', '--project', 'sample', '--json'])).value.requests[0].status).toBe('awaiting-approval');
+    }
+  });
+
+  it.each(['content', 'author', 'anchor', 'pm', 'route', 'intake'] as const)('rejects changed held %s before credential or provider work', async kind => {
+    const ticket = await hold();
+    if (kind === 'content') document.comments[0].headPost.content = '[UWA] A different task.';
+    if (kind === 'author') document.comments[0].headPost.author = { displayName: 'Someone else' };
+    if (kind === 'anchor') document.comments[0].anchorId = 'replacement-anchor';
+    if (kind === 'pm') {
+      const path = sessionPath(home, 'sample');
+      const pm = JSON.parse(await readFile(path, 'utf8')); pm.threadId = WORKER;
+      await writeFile(path, JSON.stringify(pm), { mode: 0o600 });
+    }
+    if (kind === 'route') document.tabs[1].tabProperties.tabId = 'replacement-tab';
+    if (kind === 'intake') await rm(join(home, 'native', 'archive-intake', 'sample.json'));
+    expect((await grant(ticket)).code).toBe(1);
+    expect((await deliver()).errors.length).toBeGreaterThan(0);
+    expect(document.comments[0].replies).toEqual([]);
+    expect(prompts).toEqual([]); expect(fake.state.calls).toEqual([]); expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes identical source text by stable tickets without selecting the other task', async () => {
+    await productionCredentials();
+    const first = await hold('[UWA] Explain the fixture sum.', 'identical-one');
+    const second = await hold('[UWA] Explain the fixture sum.', 'identical-two');
+    expect(second).not.toBe(first);
+    expect((await grant(second)).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 1 });
+    expect(document.comments[0].replies).toEqual([]);
+    expect(document.comments[1].replies).toHaveLength(1);
+    expect(writes()).toHaveLength(3);
+  });
+
+  it('revokes a queued grant without fallback, then permits a new explicit grant before any work', async () => {
+    await productionCredentials();
+    const ticket = await hold();
+    expect((await grant(ticket)).code).toBe(0);
+    const calls = fake.state.calls.length;
+    expect((await command(['revoke', '--project', 'sample', '--json'])).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 0, pending: 1 });
+    expect(fake.state.calls).toHaveLength(calls); expect(prompts).toEqual([]);
+    expect((await grant(ticket)).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(writes()).toHaveLength(3);
+  });
+
+  it.each(['archive', 'github', 'source', 'private'] as const)('delivers canonical private URLs with ordinary credential name %s', async name => {
+    await productionCredentials(name);
+    fake.state.repositories[0].nameWithOwner = 'example-org/private';
+    const ticket = await hold();
+    expect((await grant(ticket, { credentialName: name, repository: 'private' })).code).toBe(0);
+    pmReply = 'The archive source confirms the fixture sum is 5.';
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(document.comments[0].replies[0].content).toContain('Verified archive question: https://github.com/example-org/private/discussions/1');
+    expect(writes()).toHaveLength(3);
+    const later = await hold('[UWA] Reuse the fixture sum.', 'reuse');
+    expect((await grant(later, { credentialName: name, repository: 'private', readOnly: true })).code).toBe(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(writes()).toHaveLength(3);
+  });
+
+  it.each(['https://example.invalid/result', '[source](https://example.invalid)', 'Verified archive source: made up', 'Verified **archive** answer: made up'] as const)('refuses PM citation injection %s before answer/accept', async reply => {
+    await productionCredentials();
+    const ticket = await hold(); expect((await grant(ticket)).code).toBe(0);
+    pmReply = reply;
+    expect((await deliver()).errors).toContainEqual(expect.objectContaining({ code: 'archive-private-output' }));
+    expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk']);
+    expect(document.comments[0].replies[0].content).not.toContain(reply);
+  });
+
+  it('reports a read-only miss before writes accurately and exposes held write guidance without replay', async () => {
+    await productionCredentials();
+    const readOnly = await hold(); expect((await grant(readOnly, { readOnly: true })).code).toBe(0);
+    await deliver();
+    expect(document.comments[0].replies[0].content).toContain('before any GitHub write was attempted');
+    expect(document.comments[0].replies[0].content).not.toContain('uncertain archive write');
+    expect(writes()).toEqual([]);
+    const pending = await hold('[UWA] Explain the fixture sum.', 'lost');
+    expect((await grant(pending)).code).toBe(0);
+    fake.state.response = (call: any) => call.operationName === 'ArchiveAsk' ? { status: 503, body: { message: 'lost fixture reply' } } : undefined;
+    await deliver();
+    const listed = await command(['requests', '--project', 'sample', '--json']);
+    expect(listed.value.requests.find((r: any) => r.ticket === pending)).toMatchObject({ status: 'stopped', githubWrite: 'reserved-or-attempted' });
+    expect(listed.value.requests.find((r: any) => r.ticket === readOnly)).toMatchObject({ status: 'stopped', githubWrite: 'not-attempted' });
+    expect(document.comments[1].replies[0].content).toContain('reserved or attempted');
+    const count = writes().length;
+    expect((await grant(pending)).value.code).toBe('archive-ticket-unavailable');
+    await deliver(); expect(writes()).toHaveLength(count);
+  });
+
+  it.each(['title', 'question', 'constraints', 'evidenceRequired'] as const)('refuses notification markup in owner field %s before credential lookup', async field => {
+    const ticket = await hold();
+    const file = join(home, 'mention-projection.json');
+    await writeFile(file, JSON.stringify({ customerId: 'customer-a',
+      archive: { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive' },
+      query: 'fixture sum', question: { ...question, [field]: '&#64;example-person owner/repo#123' } }), { mode: 0o600 });
+    expect((await command(['authorize', '--project', 'sample', '--request', ticket, '--file', file, '--json'])).value.code).toBe('archive-private-output');
+    expect(fake.state.calls).toEqual([]); expect(prompts).toEqual([]); expect(document.comments[0].replies).toEqual([]);
   });
 });

@@ -5,7 +5,7 @@ import { belloxHome } from '../artifacts/record.js';
 import { readHub } from '../google/hub.js';
 import { readAllowedAuthors } from '../google/access.js';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
-import { archiveApproval, archiveFailure, readArchiveApprovals, sameArchive, sameProjectScope, writeArchiveApprovals, type ArchiveApproval } from './archiveApproval.js';
+import { archiveApproval, archiveFailure, archiveIntake, readArchiveApprovals, readArchiveIntake, sameArchive, sameProjectScope, writeArchiveApprovals, writeArchiveIntake, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
 import { assertArchiveProjection } from './archiveProjection.js';
 import { agentPost, allowedPost, anchors, array, authorBinding, openThread, postId, posts, publicText, record, string, tabs } from './deliveryGoogle.js';
@@ -15,28 +15,34 @@ import { NativeError, readSession, validateProjectId, workspace } from './store.
 
 export const ARCHIVE_AUTHORIZATION_HELP = `bellox archive: authorize the native Workspace journey
 
+  bellox archive enable --project PROJECT [--json]
   bellox archive requests --project PROJECT [--json]
-  bellox archive authorize --project PROJECT --file OWNER_PROJECTION.json [--json]
+  bellox archive authorize --project PROJECT --request TICKET --file OWNER_PROJECTION.json [--json]
   bellox archive revoke --project PROJECT [--json]
 
-Use bellox pm list for registered project IDs. requests reads the project's open,
-unconsumed human posts. Copy the exact sourceText into your own projection file.
-The file has only customerId, sourceText, archive (owner, repository, category,
-credentialName), query and optionally question (title, question, constraints,
-evidenceRequired). Omit question for read-only reuse. See docs/UWA.md.
+Use bellox pm list for registered project IDs. enable binds the existing project
+and original PM locally. It permits holding only: no archive or provider work.
+Then start an existing project's Workspace request with [UWA] followed by a space
+or newline. The watcher holds that exact source across cycles until authorization.
+Plain requests and projects without enable retain the ordinary journey.
 
-authorize resolves the source, original PM and workspace itself, checks the
-existing Google selection/credential, and pins the private repository and Q&A
-identities. It saves local authorization only: no provider turn, Workspace post,
-GitHub mutation, credential provisioning or account change. It never consumes or
-edits a delivery receipt. It holds the watch lock while binding the source.
-Already consumed or ambiguous text is refused; add a fresh Workspace request.
-revoke removes this project's local authorizations, retaining delivery receipts.
-The ordinary watcher is unchanged when no exact authorization exists.`;
+requests lists held tickets, source links, status and safe previews. Copy a local
+ticket into --request; never copy service IDs, raw source text or edit receipts.
+The owner's projection file contains only customerId, archive (owner, repository,
+category, credentialName), query and optionally question (title, question,
+constraints, evidenceRequired). Omit question for read-only reuse. See docs/UWA.md.
 
-const projection = archiveApproval.pick({ customerId: true, archive: true, query: true, question: true })
-  .extend({ sourceText: z.string().min(1).max(32000) }).strict();
-const usage = (): never => { throw new NativeError('usage', 'Use bellox archive requests|authorize|revoke --help.'); };
+authorize checks the saved exact source and original PM against live Workspace,
+uses the existing Google selection/credential, and pins private repository/Q&A
+identities. It writes only local authorization, never service content or receipts.
+The next scheduled watcher pass resumes the held task once. Keep the schedule on.
+revoke removes this project's grants; held tasks stay held. Changed sources and
+uncertain operations never replay. Use requests to inspect stopped tasks, and
+read-only search/show for existing questions; this command cannot repair or
+restart a task that has begun. Human acceptance remains in Workspace.`;
+
+const projection = archiveApproval.pick({ customerId: true, archive: true, query: true, question: true }).strict();
+const usage = (): never => { throw new NativeError('usage', 'Use bellox archive enable|requests|authorize|revoke --help.'); };
 export async function handleArchiveAuthorization(args: readonly string[], io: {
   home?: string; google?: Gwscli; fetch?: typeof globalThis.fetch;
   print?: (text: string) => void; error?: (text: string) => void;
@@ -45,15 +51,15 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
   try {
     let parsed;
     try { parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
-      project: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      project: { type: 'string' }, request: { type: 'string' }, file: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     } }); } catch { return usage(); }
     const { values, positionals, tokens } = parsed;
     const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
     if (new Set(options).size !== options.length || positionals.length !== 1
-      || !['requests', 'authorize', 'revoke'].includes(positionals[0]!)) return usage();
+      || !['enable', 'requests', 'authorize', 'revoke'].includes(positionals[0]!)) return usage();
     if (values.help) { print(values.json ? JSON.stringify({ help: ARCHIVE_AUTHORIZATION_HELP }) : ARCHIVE_AUTHORIZATION_HELP); return 0; }
     const action = positionals[0]!;
-    if (!values.project || (action === 'authorize' ? !values.file : values.file !== undefined)) return usage();
+    if (!values.project || (action === 'authorize' ? !values.file || !/^uwa-[0-9a-f-]{36}$/.test(values.request ?? '') : values.file !== undefined || values.request !== undefined)) return usage();
     validateProjectId(values.project);
     const projectId = values.project, home = io.home ?? belloxHome();
     let requested: z.infer<typeof projection> | undefined;
@@ -98,26 +104,57 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
           for (const post of posts(thread)) {
             if (!allowedPost(post, allowed.value.authors, allowed.value.ownerIdentity, allowed.value.owner) || agentPost(post)) continue;
             const content = string(post.content), commentId = string(thread.commentId), sourcePostId = postId(post);
-            if (!commentId || !content.trim() || Buffer.byteLength(content) > 32000 || state.requests.some(r => r.commentId === commentId && r.postId === sourcePostId)) continue;
+            if (!commentId || !content.trim() || Buffer.byteLength(content) > 32000) continue;
             sources.push({ commentId, postId: sourcePostId, tabId, anchorId, content, author: authorBinding(post, allowed.value.ownerIdentity) });
           }
         }
         return { pmThreadId: pm.threadId, path: pm.path, provider: pm.provider ?? 'codex', routeTabId: route.tabId, sources };
       }
       const current = await context();
-      if (action === 'requests') return { projectId, requests: current.sources.map(source => ({
-        sourceText: publicText(source.content) ? source.content : '[private text omitted; use your original Workspace text]',
-        sourceUrl: `https://docs.google.com/document/d/${encodeURIComponent(hub.id)}/edit?tab=${encodeURIComponent(source.tabId)}&disco=${encodeURIComponent(source.commentId)}`,
-      })) };
-      const matches = current.sources.filter(source => source.content === requested!.sourceText);
-      if (matches.length !== 1) return archiveFailure('archive-source-not-unique');
+      const binding = archiveIntake.parse({ hubId: hub.id, account: hub.account, projectId, pmThreadId: current.pmThreadId,
+        provider: current.provider, path: current.path, routeTabId: current.routeTabId });
+      const existingIntake = await readArchiveIntake(home, projectId);
+      if (action === 'enable') {
+        if ((existingIntake && JSON.stringify(existingIntake) !== JSON.stringify(binding))
+          || state.requests.some(r => r.projectId === projectId && r.archiveHold && JSON.stringify(r.archiveHold) !== JSON.stringify(binding))) return archiveFailure();
+        await writeArchiveIntake(home, binding);
+        return { projectId, enabled: true, marker: '[UWA]', permission: 'hold-only' };
+      }
+      const entries = state.requests.filter(r => r.projectId === projectId && (r.archiveHold || r.archive));
+      const exactSource = (r: typeof entries[number]) => current.sources.find(source => source.commentId === r.commentId
+        && source.postId === r.postId && source.content === r.content && source.author === r.author
+        && source.tabId === r.tabId && source.anchorId === r.anchorId);
+      if (action === 'requests') {
+        let approvals: ArchiveApproval[] = [], configuration = 'valid';
+        try { approvals = await readArchiveApprovals(home, projectId); } catch { configuration = 'unreadable'; }
+        return { projectId, configuration, requests: entries.map(r => ({
+          ticket: `uwa-${r.id}`,
+          preview: publicText(r.content) ? r.content.slice(0, 240) : '[private text omitted; open the Workspace source]',
+          sourceUrl: `https://docs.google.com/document/d/${encodeURIComponent(hub.id)}/edit?tab=${encodeURIComponent(r.tabId)}&disco=${encodeURIComponent(r.commentId)}`,
+          status: !exactSource(r) ? 'source-changed' : r.posted ? (r.accepted ? 'ready-for-human-review' : 'stopped') : r.archive || r.pending ? 'started-or-stopped'
+            : !existingIntake || JSON.stringify(existingIntake) !== JSON.stringify(r.archiveHold) ? 'scope-changed'
+              : configuration !== 'valid' ? 'configuration-unreadable'
+                : approvals.some(a => a.source.commentId === r.commentId && a.source.postId === r.postId) ? 'authorized' : 'awaiting-approval',
+          githubWrite: r.archive?.question || /archive-(?:ask|answer|accept)(?:$|:)/.test(r.pending ?? '') ? 'reserved-or-attempted' : 'not-attempted',
+          ...(r.pending ? { phase: r.pending } : {}),
+          ...(r.archive?.question ? { discussion: r.archive.question.url } : {}),
+        })) };
+      }
+      const selected = entries.find(r => `uwa-${r.id}` === values.request);
+      if (!selected?.archiveHold || selected.archive || selected.pending || selected.posted || selected.reply
+        || selected.plan || selected.brief || selected.decision || selected.workerStarted) return archiveFailure('archive-ticket-unavailable');
+      if (!existingIntake || JSON.stringify(selected.archiveHold) !== JSON.stringify(existingIntake)
+        || JSON.stringify(existingIntake) !== JSON.stringify(binding)) return archiveFailure();
+      const selectedSource = exactSource(selected);
+      if (!selectedSource) return archiveFailure('archive-source-changed');
       const selection = await archiveGoogleSelection(home, hub.account);
       const connection = { account: hub.account, credentialFolderId: selection.folder.id, archive: requested!.archive };
       const identity = await createNativeArchive(home, connection, { google, fetch: io.fetch }).identity();
       const latest = await context();
-      const source = latest.sources.find(candidate => JSON.stringify(candidate) === JSON.stringify(matches[0]));
+      const source = latest.sources.find(candidate => JSON.stringify(candidate) === JSON.stringify(selectedSource));
       if (!source || current.pmThreadId !== latest.pmThreadId || current.provider !== latest.provider || current.path !== latest.path || current.routeTabId !== latest.routeTabId) return archiveFailure();
       await archiveGoogleSelection(home, hub.account, connection.credentialFolderId);
+      if (JSON.stringify(await readArchiveIntake(home, projectId)) !== JSON.stringify(binding)) return archiveFailure();
       const approval = archiveApproval.parse({ id: randomUUID(), customerId: requested!.customerId,
         hubId: hub.id, projectId, ...connection, identity, source,
         pmThreadId: latest.pmThreadId, provider: latest.provider, path: latest.path, routeTabId: latest.routeTabId,
@@ -139,8 +176,8 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
     print(JSON.stringify(result)); return 0;
   } catch (error) {
     const code = error instanceof NativeError ? error.code : 'archive-authorization-failed';
-    const message = code === 'usage' ? 'Use bellox archive requests|authorize|revoke --help.'
-      : code === 'archive-source-not-unique' ? 'No unique unconsumed source text matches this project. Use archive requests, or add a fresh Workspace request. No receipt was edited.'
+    const message = code === 'usage' ? 'Use bellox archive enable|requests|authorize|revoke --help.'
+      : ['archive-ticket-unavailable', 'archive-source-changed'].includes(code) ? 'This ticket is changed, unavailable or already started. Use archive requests for its status. No task was replayed and no receipt was edited.'
         : code === 'archive-private-output' ? 'Remove private material, mentions and notification references from the approved archive fields. Nothing was published.'
         : 'Archive authorization could not be confirmed. Check the existing project, Google selection, credential and private Q&A repository. No archive content or delivery receipt was written.';
     (args.includes('--json') ? print : io.error ?? console.error)(args.includes('--json') ? JSON.stringify({ code, error: message }) : message);
