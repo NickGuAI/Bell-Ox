@@ -16,7 +16,7 @@ const TIMEOUT_MS = 120_000;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const HASH = /^[a-f0-9]{64}$/;
 type Route = 'happyherd' | 'codex' | 'claude' | 'ssh';
-type State = 'reserved' | 'creating' | 'created' | 'queued' | 'ready' | 'delivering' | 'delivered' | 'archiving' | 'archived' | 'accepted';
+type State = 'failed' | 'reserved' | 'creating' | 'created' | 'queued' | 'ready' | 'delivering' | 'delivered' | 'archiving' | 'archived' | 'accepted';
 interface Worker {
   schemaVersion: 1;
   remoteTargetId?: string;
@@ -32,6 +32,7 @@ interface Worker {
   messageId: string;
   state: State;
   reservedAt?: string;
+  failedAt?: string;
   deliveryStartedAt?: string;
   candidateSessionId?: string;
   sessionId?: string;
@@ -119,15 +120,18 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     || (value.pmProvider !== undefined && value.pmProvider !== 'codex' && value.pmProvider !== 'claude')
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
-    || [value.reservedAt, value.deliveryStartedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
+    || [value.reservedAt, value.deliveryStartedAt, value.failedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
     || (value.candidateSessionId !== undefined && !id(value.candidateSessionId))
     || !((value.via === 'codex' || value.via === 'claude' || value.via === 'ssh')
-      ? ['reserved', 'creating', 'ready', 'delivering', 'delivered', 'accepted']
+      ? ['reserved', 'creating', 'ready', 'delivering', 'delivered', 'accepted', ...(value.via === 'ssh' ? [] : ['failed'])]
       : ['reserved', 'creating', 'created', 'queued', 'delivering', 'delivered', 'archiving', 'archived']).includes(String(value.state))) {
     return fail('invalid-worker', 'The worker record is invalid or belongs to another task.');
   }
   const worker = value as unknown as Worker;
-  const known = !['reserved', 'creating'].includes(worker.state);
+  const known = !['reserved', 'creating', 'failed'].includes(worker.state);
+  if ((worker.state === 'failed') !== (worker.failedAt !== undefined)) {
+    return fail('invalid-worker', 'The worker failure record is incomplete.');
+  }
   if ((known && (!id(worker.sessionId) || ((worker.via ?? 'happyherd') === 'happyherd' && !id(worker.machineId))))
     || ((worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh')
       && (worker.provider !== (worker.via === 'claude' ? 'claude' : 'codex') || worker.machineId !== undefined
@@ -161,6 +165,9 @@ function createRecovery(task: Task, folder: string, worker: Worker) {
     return `${provider} execution is uncertain; no replacement will be created and no automatic redispatch is allowed. ${recoveryContext(task, folder, worker)} ${lockRecovery} Keep the reservation unchanged. Reconcile the one-shot native ${provider} thread and saved result manually before using a new task ID. Do not resume the PM or OldBlue as a worker. No fallback was attempted.`;
   }
   return `Creation is uncertain; no replacement will be created. ${recoveryContext(task, folder, worker)} ${lockRecovery} After all creating processes have stopped, locate candidate HappyHerd sessions at the saved PM workspace from the reservation time. Path and time are search hints only: inspect each exact candidate session ID and verify its project/task ownership against this reservation and the same PM. Never archive by path alone. Only after verifying ownership and explicit acceptance, run happyherd session archive VERIFIED_SESSION_ID --json with that exact verified ID, and verify its archive receipt. Keep the reservation unchanged. Use a new task ID only after reconciliation confirms the owned worker was accepted and archived, or conclusively confirms that no worker was created. If uncertain, stop for manual reconciliation.`;
+}
+function failedWorker(): never {
+  return fail('worker-failed', 'The read-only worker ended without a usable result. This task will not be restarted or delivered to the PM.');
 }
 function deliveryRecovery(task: Task, folder: string, worker: Worker) {
   if (worker.via === 'codex' || worker.via === 'claude' || worker.via === 'ssh') return `PM delivery is uncertain; do not resend the result. ${recoveryContext(task, folder, worker)} Delivery attempt time: ${worker.deliveryStartedAt ?? 'not recorded'}. ${lockRecovery} Verify receipt with the same PM without resending the result. Keep the reservation unchanged for manual reconciliation; no automatic acceptance or redispatch is authorized.`;
@@ -378,6 +385,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
         ...(target ? { remoteTargetId: input.target, remoteTarget: target } : {}) };
       await save(folder, worker);
     }
+    if (worker.state === 'failed') failedWorker();
     if (worker.state === 'creating') fail('create-uncertain', createRecovery(task, folder, worker));
     if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
     if (worker.state === 'reserved') {
@@ -397,19 +405,29 @@ async function startNativeWorker(input: Task & { brief: string; target?: string 
             agent: agentIdentity(target), brief: input.brief }, pm.path)
           : worker.via === 'claude'
             ? await (await import('./claude.js')).runClaudeWorker(nativeInput)
-            : await (await import('./codex.js')).runCodexTurn(nativeInput);
+            : await (await import('./codex.js')).runCodexWorker(nativeInput);
         if (id(receipt?.threadId)) { worker.candidateSessionId = receipt.threadId; await save(folder, worker); }
         const currentOldblue = await independentOldBlue(task.home);
         if (!id(receipt?.threadId) || isRoleThread(worker.provider, receipt.threadId, pm)
           || isRoleThread(worker.provider, receipt.threadId, oldblue)
-          || isRoleThread(worker.provider, receipt.threadId, currentOldblue) || !textValid(receipt.text)) {
+          || isRoleThread(worker.provider, receipt.threadId, currentOldblue)) {
           fail('invalid-response', 'The agent did not confirm a distinct worker thread and bounded result.');
+        }
+        if (!textValid(receipt.text)) {
+          fail(target ? 'invalid-response' : 'worker-failed', 'The worker did not return a bounded plain-text result.');
         }
         await saveFile(folder, 'result.txt', receipt.text);
         worker.sessionId = receipt.threadId; worker.resultDigest = digest(receipt.text); worker.state = 'ready';
         await save(folder, worker);
       } catch (error) {
         if (error instanceof RemotePreflightError) { worker.state = 'reserved'; await save(folder, worker); throw error; }
+        // Only a local read-only runner can confirm failure. SSH/HappyHerd may
+        // still be executing; persistence errors and identity mismatches stay uncertain.
+        if (!target && error instanceof NativeError && error.code === 'worker-failed') {
+          worker.state = 'failed'; worker.failedAt = new Date().toISOString();
+          await save(folder, worker);
+          failedWorker();
+        }
         const provider = worker.via === 'claude' ? 'claude' : 'codex';
         const unavailable = provider === 'claude'
           ? error instanceof NativeError && error.code === 'claude-unavailable'
@@ -454,6 +472,7 @@ async function finishWorker(input: FinishInput & { target?: string }, via: Route
     checkRoute(worker, via);
     if (via === 'ssh' && worker.remoteTargetId !== input.target) fail('owner-mismatch', 'Use the task’s original remote target.');
     await pmFor(task, worker);
+    if (worker.state === 'failed') failedWorker();
     const response = () => ({ projectId: task.projectId, taskId: task.taskId, sessionId: worker.sessionId!, status: worker.state, ...(worker.text === undefined ? {} : { text: worker.text }) });
     if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
     if (via !== 'happyherd' && worker.state === 'creating') fail('create-uncertain', createRecovery(task, folder, worker));

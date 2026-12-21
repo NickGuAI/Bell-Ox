@@ -57,7 +57,7 @@ beforeEach(async () => {
   calls = []; behavior = call => complete(call);
   vi.mocked(spawn).mockReset().mockImplementation((command, args) => {
     expect(command).toBe('codex');
-    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(() => true) });
     const call: Call = { args: args as string[], child, prompt: '' }; calls.push(call);
     child.stdin.on('data', chunk => { call.prompt += chunk.toString(); });
     child.stdin.on('finish', () => { void Promise.resolve().then(() => behavior(call)).catch(error => child.emit('error', error)); });
@@ -171,7 +171,7 @@ describe('direct read-only Codex worker', () => {
     input.projectId = 'missing'; await expect(start()).rejects.toMatchObject({ code: 'setup-required' }); expect(calls).toHaveLength(0);
   });
 
-  it.each(['missing', 'malformed', 'incomplete', 'nonzero', 'empty', 'oversize', 'binary'])('keeps uncertain execution reserved (%s)', async mode => {
+  it.each(['missing', 'malformed', 'incomplete', 'nonzero', 'empty', 'oversize', 'binary'])('persists definitive read-only execution failure (%s)', async mode => {
     behavior = call => {
       if (mode === 'missing') { call.child.emit('error', Object.assign(new Error('private diagnostic'), { code: 'ENOENT' })); return; }
       if (mode === 'malformed') call.child.stdout.write('private diagnostic\n');
@@ -180,13 +180,13 @@ describe('direct read-only Codex worker', () => {
       call.child.emit('close', mode === 'nonzero' ? 1 : 0, null);
     };
     const first = await rejection(start());
-    expect(first.code).toBe(mode === 'missing' ? 'codex-unavailable' : 'create-uncertain');
+    expect(first.code).toBe('worker-failed');
     for (const operation of [start, () => finish(), () => finish('accept')]) {
-      const error = await rejection(operation()); expect(error.code).toBe('create-uncertain');
+      const error = await rejection(operation()); expect(error.code).toBe('worker-failed');
       expect(error.message).not.toMatch(/happyherd session|private diagnostic/);
       expect(error.message).not.toContain(input.brief); expect(error.message).not.toContain(RESULT);
     }
-    expect(await record()).toMatchObject({ state: 'creating' }); expect(calls).toHaveLength(1);
+    expect(await record()).toMatchObject({ state: 'failed', failedAt: expect.any(String) }); expect(calls).toHaveLength(1);
   });
   it('keeps execution uncertain when the controller cannot publish the result', async () => {
     behavior = async call => { await mkdir(join(await folder(), 'result.txt')); complete(call); };
@@ -194,13 +194,43 @@ describe('direct read-only Codex worker', () => {
     expect(await record()).toMatchObject({ state: 'creating', candidateSessionId: WORKER });
     await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' }); expect(calls).toHaveLength(1);
   });
-  it('never reruns a timed out turn', async () => {
+  it('gives workers thirty minutes and durably fails without a PM turn or redispatch', async () => {
     vi.useFakeTimers(); behavior = () => {};
+    const pending = start(); const checked = expect(pending).rejects.toMatchObject({ code: 'worker-failed' });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(calls[0].child.kill).not.toHaveBeenCalled();
+    expect(await record()).toMatchObject({ state: 'creating' });
+    await vi.advanceTimersByTimeAsync(28 * 60_000); await checked;
+    expect(calls[0].child.kill).toHaveBeenCalledWith('SIGKILL');
+    for (const operation of [start, () => finish(), () => finish('accept')]) {
+      await expect(operation()).rejects.toMatchObject({ code: 'worker-failed' });
+    }
+    expect(await record()).toMatchObject({ state: 'failed', failedAt: expect.any(String) });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('keeps an unconfirmed process stop uncertain without redispatch', async () => {
+    vi.useFakeTimers();
+    behavior = call => { call.child.kill.mockReturnValue(false); };
     const pending = start(); const checked = expect(pending).rejects.toMatchObject({ code: 'create-uncertain' });
     await vi.waitFor(() => expect(calls).toHaveLength(1));
-    await vi.advanceTimersByTimeAsync(120_000); await checked;
-    expect(calls[0].child.kill).toHaveBeenCalledWith('SIGKILL');
-    await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' }); expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30 * 60_000); await checked;
+    expect(await record()).toMatchObject({ state: 'creating' });
+    await expect(start()).rejects.toMatchObject({ code: 'create-uncertain' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('checks the original PM and brief even for a failed task', async () => {
+    behavior = call => { call.child.emit('close', 1, null); };
+    await expect(start()).rejects.toMatchObject({ code: 'worker-failed' });
+    await expect(startCodexWorker({ ...input, brief: 'Changed' })).rejects.toMatchObject({ code: 'worker-mismatch' });
+    const pm = (await readSession(home, input.projectId))!;
+    await writeSession(home, { ...pm, threadId: WORKER });
+    for (const operation of [start, () => finish(), () => finish('accept')]) {
+      await expect(operation()).rejects.toMatchObject({ code: 'owner-mismatch' });
+    }
+    expect(calls).toHaveLength(1);
   });
 
   it('rejects concurrent start/result/accept and preserves stale locks', async () => {

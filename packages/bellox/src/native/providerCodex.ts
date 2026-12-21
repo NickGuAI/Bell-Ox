@@ -38,7 +38,7 @@ export const runCodexAppServerTurn: TurnRunner = async input => {
     let threadId: string | undefined;
     let turnId: string | undefined;
     let completed = false;
-    const messages = new Map<string, string>();
+    let lastAnswer: string | undefined;
     // Notifications can arrive before the turn/start acknowledgement.
     const earlyEvents: Array<{ method: string; params: Record<string, unknown> }> = [];
     const timer = setTimeout(() => fail('provider-timeout', 'Codex turn timed out. Inspect the saved thread before retrying; the turn may have run.'), 120_000);
@@ -81,7 +81,7 @@ export const runCodexAppServerTurn: TurnRunner = async input => {
           if (!identifier(params.item.id) || typeof params.item.text !== 'string') {
             fail('provider-protocol', 'Codex emitted an invalid reply.'); return;
           }
-          messages.set(params.item.id, params.item.text);
+          lastAnswer = params.item.text;
         }
       } else if (method === 'turn/completed') {
         if (!object(params.turn) || params.turn.status !== 'completed' || params.turn.error) {
@@ -173,7 +173,7 @@ export const runCodexAppServerTurn: TurnRunner = async input => {
       if (code !== 0 || signal) { fail('provider-unavailable', 'Codex app-server exited unsuccessfully.'); return; }
       consume(pending);
       if (settled) return;
-      const text = [...messages.values()].join('\n').trim();
+      const text = lastAnswer?.trim();
       if (!threadId || !completed || !text) { fail('provider-incomplete', 'Codex ended without a completed reply.'); return; }
       settled = true; clearTimeout(timer);
       resolve({ threadId, text });

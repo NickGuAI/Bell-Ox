@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import { NativeError } from './store.js';
 
 const TURN_TIMEOUT_MS = 120_000;
+const WORKER_TIMEOUT_MS = 30 * 60_000;
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 const NATIVE_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Native 0.179.0 reports these optional-host diagnostics before turn.started.
@@ -11,12 +13,23 @@ function record(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+type CodexTurnInput = { cwd: string; prompt: string; threadId?: string };
+type CodexTurnResult = { threadId: string; text: string };
+
 /** Run one native Codex turn. The caller owns persistence and per-thread serialization. */
-export async function runCodexTurn(input: {
-    cwd: string;
-    prompt: string;
-    threadId?: string;
-}): Promise<{ threadId: string; text: string }> {
+export async function runCodexTurn(input: CodexTurnInput): Promise<CodexTurnResult> {
+    return runTurn(input, false);
+}
+
+/** A separate finite budget for fresh, read-only workers; never resume a role. */
+export async function runCodexWorker(input: { cwd: string; prompt: string }): Promise<CodexTurnResult> {
+    if (!input || 'threadId' in input) {
+        throw new NativeError('usage', 'A native Codex worker must start a fresh session.');
+    }
+    return runTurn(input, true);
+}
+
+async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTurnResult> {
     if (typeof input.cwd !== 'string' || !input.cwd.trim() || input.cwd.includes('\0')
         || typeof input.prompt !== 'string' || !input.prompt.trim()
         || (input.threadId !== undefined && !NATIVE_THREAD_ID.test(input.threadId))) {
@@ -39,7 +52,7 @@ export async function runCodexTurn(input: {
                 stdio: ['pipe', 'pipe', 'pipe'],
             });
         } catch {
-            reject(new Error('Could not start native Codex.'));
+            reject(worker ? new NativeError('worker-failed', 'Could not start native Codex.') : new Error('Could not start native Codex.'));
             return;
         }
 
@@ -50,27 +63,40 @@ export async function runCodexTurn(input: {
         let threadId: string | undefined;
         let started = false;
         let completed = false;
-        const messages: string[] = [];
-        const timer = setTimeout(() => fail('Native Codex turn timed out.'), TURN_TIMEOUT_MS);
+        let lastAnswer: string | undefined;
+        const timer = setTimeout(() => fail('Native Codex turn timed out.'), worker ? WORKER_TIMEOUT_MS : TURN_TIMEOUT_MS);
+        const interrupted = () => fail('Native Codex turn was interrupted.');
+        process.once('SIGINT', interrupted);
+        process.once('SIGTERM', interrupted);
 
-        function fail(message: string) {
+        function cleanup() {
+            clearTimeout(timer);
+            process.removeListener('SIGINT', interrupted);
+            process.removeListener('SIGTERM', interrupted);
+        }
+
+        function fail(message: string, notStarted = false) {
             if (settled) return;
             settled = true;
-            clearTimeout(timer);
+            cleanup();
+            let stopped = closed || notStarted;
             if (!closed) {
                 // Kill the one-shot process group so a timed-out tool cannot linger.
                 try {
-                    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL');
-                    else child.kill('SIGKILL');
+                    if (process.platform !== 'win32' && child.pid) {
+                        process.kill(-child.pid, 'SIGKILL');
+                        stopped = true;
+                    } else stopped = child.kill('SIGKILL') || stopped;
                 } catch {
-                    child.kill('SIGKILL');
+                    // Killing only the parent cannot confirm that its tool group stopped.
+                    try { child.kill('SIGKILL'); } catch { /* Keep execution uncertain. */ }
                 }
             }
             child.stdin?.destroy();
             child.stdout?.destroy();
             child.stderr?.destroy();
             // Never include provider output, prompt, cwd, IDs, or underlying errors.
-            reject(new Error(message));
+            reject(worker && stopped ? new NativeError('worker-failed', message) : new Error(message));
         }
 
         function consume(line: string) {
@@ -123,7 +149,7 @@ export async function runCodexTurn(input: {
                         fail('Native Codex turn failed.');
                     } else if (event.type === 'item.completed' && event.item.type === 'agent_message') {
                         if (typeof event.item.text !== 'string') fail('Native Codex emitted malformed output.');
-                        else messages.push(event.item.text);
+                        else lastAnswer = event.item.text;
                     }
                     break;
                 case 'turn.completed':
@@ -142,7 +168,7 @@ export async function runCodexTurn(input: {
             return !settled;
         }
 
-        child.on('error', () => fail('Could not start native Codex.'));
+        child.on('error', (error: NodeJS.ErrnoException) => fail('Could not start native Codex.', !child.pid && ['ENOENT', 'EACCES'].includes(error.code ?? '')));
         child.stdin!.on('error', () => fail('Could not send input to native Codex.'));
         child.stdout!.on('error', () => fail('Could not read native Codex output.'));
         child.stderr!.on('error', () => fail('Could not read native Codex output.'));
@@ -170,15 +196,16 @@ export async function runCodexTurn(input: {
             }
             consume(pending);
             if (settled) return;
-            const text = messages.join('\n').trim();
+            const text = lastAnswer?.trim();
             if (!threadId || !completed || !text) {
                 fail('Native Codex turn was incomplete.');
                 return;
             }
             settled = true;
-            clearTimeout(timer);
+            cleanup();
             resolve({ threadId, text });
         });
-        child.stdin!.end(input.prompt);
+        try { child.stdin!.end(input.prompt); }
+        catch { fail('Could not send input to native Codex.'); }
     });
 }
