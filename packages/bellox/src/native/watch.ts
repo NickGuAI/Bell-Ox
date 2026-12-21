@@ -19,7 +19,9 @@ Projects comments reach native OldBlue, which creates a project tab and PM.
 Project comments and follow-ups reuse that PM, which answers directly or assigns
 a bounded worker, accepts the answer, and replies once in the original thread.
 Interrupted or uncertain actions remain recorded for reconciliation; they are
-never blindly retried. Scheduling preserves existing cron entries.`;
+never blindly retried. Scheduling preserves existing cron entries. The scheduled
+log keeps at most the last 64 KiB of a completed pass, replacing older diagnostics;
+delivery receipts are retained separately.`;
 
 /** Production setup installs recurrence and returns; it never dispatches a turn. */
 export async function ensureNativeWatch(home: string): Promise<void> {

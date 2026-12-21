@@ -6,6 +6,7 @@ import { NativeError } from './store.js';
 export type CronCommand = (args: readonly string[], input?: string) => Promise<{ code: number; stdout: string; stderr: string }>;
 const MAX_STDOUT = 1024 * 1024;
 const MAX_STDERR = 65536;
+const WATCH_LOG_BYTES = 65536;
 const command: CronCommand = (args, input) => new Promise((resolve, reject) => {
   // Do not discover crontab through a caller's PATH or inherit loader/shell hooks.
   const child = spawn('/usr/bin/crontab', [...args], {
@@ -80,8 +81,13 @@ function previousAssignment(prefix: string, key: 'HOME' | 'SHELL', fallback: str
   return prefix.split('\n').filter(line => pattern.test(line)).at(-1) ?? fallback;
 }
 
-function watchEntry(home: string, cli: string, executable: string, path: string, userHome: string): string {
-  return `* * * * * umask 077; cd ${quote(home)} && /usr/bin/env -i HOME=${quote(userHome)} PATH=${quote(path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json >> ${quote(`${home}/native/docs-watch.log`)} 2>&1`;
+function watchEntry(home: string, cli: string, executable: string, path: string, userHome: string, boundedLog = true): string {
+  // tail drains the entire stream without cutting off the watcher or retaining
+  // its full output in memory. Overwrite one bounded diagnostic per pass; the
+  // durable delivery receipts remain separate. Fixed paths work on Linux/macOS.
+  const log = quote(`${home}/native/docs-watch.log`);
+  const output = boundedLog ? ` 2>&1 | /usr/bin/tail -c ${WATCH_LOG_BYTES} > ${log}` : ` >> ${log} 2>&1`;
+  return `* * * * * umask 077; cd ${quote(home)} && /usr/bin/env -i HOME=${quote(userHome)} PATH=${quote(path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(executable)} ${quote(cli)} hub watch --once --json${output}`;
 }
 
 /** Recognize the complete generated command, not just its comment or a substring.
@@ -92,15 +98,18 @@ function ownedBlock(lines: string[], home: string, tag: string): boolean {
   if (lines.length !== 7 || lines[0] !== tag || lines[1] !== 'SHELL=/bin/sh' || lines[6] !== `${tag}:end`
     || !/^\s*HOME\s*=/.test(lines[4]!) || !/^\s*SHELL\s*=/.test(lines[5]!)) return false;
   const quoted = String.raw`'((?:[^'\r\n]|'"'"')*)'`;
-  const pattern = new RegExp(`^\\* \\* \\* \\* \\* umask 077; cd ${quoted} && /usr/bin/env -i HOME=${quoted} PATH=${quoted} SHELL=/bin/sh BELLOX_HOME_DIR=${quoted} ${quoted} ${quoted} hub watch --once --json >> ${quoted} 2>&1$`);
+  // Recognize the previous append-only form too, so setup upgrades that owned
+  // block in place without creating a second schedule.
+  const pattern = new RegExp(`^\\* \\* \\* \\* \\* umask 077; cd ${quoted} && /usr/bin/env -i HOME=${quoted} PATH=${quoted} SHELL=/bin/sh BELLOX_HOME_DIR=${quoted} ${quoted} ${quoted} hub watch --once --json(?: >> ${quoted} 2>&1| 2>&1 \\| /usr/bin/tail -c ${WATCH_LOG_BYTES} > ${quoted})$`);
   const match = pattern.exec(lines[3]!);
   if (!match) return false;
-  const [cwd, userHome, path, recordedHome, executable, cli, log] = match.slice(1).map(value => value.replace(/'"'"'/g, "'"));
+  const [cwd, userHome, path, recordedHome, executable, cli, oldLog, boundedLog] = match.slice(1).map(value => value?.replace(/'"'"'/g, "'"));
+  const log = boundedLog ?? oldLog;
   if (cwd !== home || recordedHome !== home || log !== `${home}/native/docs-watch.log`) return false;
   try {
     [userHome!, executable!, cli!].forEach(absolute);
     if (!path || path.split(':').some(component => !isAbsolute(component))) return false;
-    return lines[2] === cronHome(userHome!) && lines[3] === watchEntry(home, cli!, executable!, path, userHome!);
+    return lines[2] === cronHome(userHome!) && lines[3] === watchEntry(home, cli!, executable!, path, userHome!, boundedLog !== undefined);
   } catch { return false; }
 }
 

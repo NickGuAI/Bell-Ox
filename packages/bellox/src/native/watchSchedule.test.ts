@@ -147,7 +147,7 @@ describe('native watch first-use cron and job isolation', () => {
       `${lines.at(-1)}\n`,
       block.replace(' hub watch --once --json', ' hub watch --once --json; unrelated-command'),
       block.replace("BELLOX_HOME_DIR='/fixture/bellox'", "BELLOX_HOME_DIR='/fixture/foreign'"),
-      block.replace(' 2>&1\n', ' 2>&1\n0 0 * * * user-job\n'),
+      block.replace(lines[3], `${lines[3]}\n0 0 * * * user-job`),
       block.replace(lines[0], `  ${lines[0]}`),
       `${lines[3]}\n`,
     ]) {
