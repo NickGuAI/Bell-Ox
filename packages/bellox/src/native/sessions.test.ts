@@ -7,10 +7,12 @@ import { registerCodexDesktop } from './desktop.js';
 import { nativeSessionRunner } from './provider.js';
 import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 import { NativeError, readSession, writeSession } from './store.js';
+import { guardNativeLaunch } from './resource.js';
 
 vi.mock('./desktop.js', () => ({ registerCodexDesktop: vi.fn() }));
 vi.mock('./provider.js', () => ({ nativeSessionRunner: vi.fn() }));
 vi.mock('./roleMemory.js', () => ({ ensureNativeRoleMemory: vi.fn(), loadNativeRoleMemory: vi.fn() }));
+vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
 
 describe('persistent native roles', () => {
   let root: string;
@@ -21,6 +23,7 @@ describe('persistent native roles', () => {
   let memoryRevision: number;
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.mocked(guardNativeLaunch).mockReset().mockResolvedValue({ allowed: true } as Awaited<ReturnType<typeof guardNativeLaunch>>);
     root = await mkdtemp(join(tmpdir(), 'bellox-native-roles-'));
     home = join(root, 'bellox'); path = join(root, 'workspace'); await mkdir(path);
     let n = 0;
@@ -86,6 +89,131 @@ describe('persistent native roles', () => {
     expect(claude).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { expectedThreadId: 'another-thread' },
+    { expectedPath: '/another/workspace' },
+    { expectedProvider: 'claude' as const },
+  ])('rejects stale trusted binding %j before memory, admission or any runner', async expected => {
+    const result = await setupIndependent({ home, path, projectId: 'sample' });
+    const injected = vi.fn<TurnRunner>();
+    vi.mocked(guardNativeLaunch).mockClear();
+    vi.mocked(loadNativeRoleMemory).mockClear();
+    vi.mocked(nativeSessionRunner).mockClear();
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'result', ...expected }, injected))
+      .rejects.toMatchObject({ code: 'owner-mismatch' });
+    expect(injected).not.toHaveBeenCalled();
+    expect(nativeSessionRunner).not.toHaveBeenCalled();
+    expect(loadNativeRoleMemory).not.toHaveBeenCalled();
+    expect(guardNativeLaunch).not.toHaveBeenCalled();
+    expect(await readSession(home, 'sample')).toEqual(result.pm!.session);
+  });
+
+  it.each(['codex', 'claude'] as const)('delivers to the bound %s PM and keeps routing fields out of its input', async provider => {
+    const result = await setupIndependent({ home, path, projectId: 'sample', provider });
+    const prompt = '{"expectedThreadId":"other","expectedPath":"/other","expectedProvider":"wrong"}';
+    await sendIndependent({ home, projectId: 'sample', prompt, expectedThreadId: result.pm!.session.threadId,
+      expectedPath: path, expectedProvider: provider });
+    expect(provider === 'codex' ? codex : claude).toHaveBeenLastCalledWith({
+      cwd: path, threadId: result.pm!.session.threadId, prompt, context: 'Memory pm:sample revision 1',
+    });
+  });
+
+  it('treats an absent saved provider as Codex for a trusted delivery binding', async () => {
+    const result = await setupIndependent({ home, path, projectId: 'sample' });
+    const { provider: _provider, ...legacy } = result.pm!.session;
+    await writeSession(home, legacy);
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'result', expectedThreadId: legacy.threadId,
+      expectedPath: path, expectedProvider: 'claude' })).rejects.toMatchObject({ code: 'owner-mismatch' });
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'result', expectedThreadId: legacy.threadId,
+      expectedPath: path, expectedProvider: 'codex' })).resolves.toMatchObject({ threadId: legacy.threadId });
+  });
+
+  it('admits exactly once per creation, registration or resume, including on setup retry', async () => {
+    const events: string[] = [];
+    vi.mocked(guardNativeLaunch).mockImplementation(async actualHome => {
+      expect(actualHome).toBe(home); events.push('guard');
+      return { allowed: true } as Awaited<ReturnType<typeof guardNativeLaunch>>;
+    });
+    codex.mockImplementation(async input => { events.push(input.threadId ? 'resume' : 'create');
+      return { threadId: input.threadId ?? `session-${events.length}`, text: 'Ready' }; });
+    vi.mocked(registerCodexDesktop).mockImplementation(async session => {
+      events.push('desktop'); return { threadId: session.threadId, name: 'role', history: 'listed', desktopVerified: false };
+    });
+    await setupIndependent({ home, path, projectId: 'sample' });
+    expect(events).toEqual(['guard', 'create', 'guard', 'desktop', 'guard', 'create', 'guard', 'desktop']);
+    events.length = 0;
+    await setupIndependent({ home, path, projectId: 'sample' });
+    expect(events).toEqual(['guard', 'desktop', 'guard', 'desktop']);
+    events.length = 0;
+    await sendOldBlue({ home, prompt: 'Continue' });
+    await sendIndependent({ home, projectId: 'sample', prompt: 'Continue' });
+    expect(events).toEqual(['guard', 'resume', 'guard', 'resume']);
+  });
+
+  it.each(['codex', 'claude'] as const)('blocks %s creation before an injected runner and leaves no session', async provider => {
+    const run = vi.fn<TurnRunner>();
+    vi.mocked(guardNativeLaunch).mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'Busy host'));
+    await expect(setupIndependent({ home, provider }, run)).rejects.toMatchObject({ code: 'RESOURCE_LIMIT_EXCEEDED' });
+    expect(run).not.toHaveBeenCalled();
+    expect(await readSession(home)).toBeUndefined();
+    expect(registerCodexDesktop).not.toHaveBeenCalled();
+  });
+
+  it('admits a new PM separately after OldBlue and preserves OldBlue if it is denied', async () => {
+    const run = vi.fn<TurnRunner>(async () => ({ threadId: 'oldblue-only', text: 'Ready' }));
+    vi.mocked(guardNativeLaunch).mockResolvedValueOnce({ allowed: true } as Awaited<ReturnType<typeof guardNativeLaunch>>)
+      .mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'Busy host'));
+    await expect(setupIndependent({ home, path, projectId: 'sample' }, run)).rejects.toMatchObject({ code: 'RESOURCE_LIMIT_EXCEEDED' });
+    expect(run).toHaveBeenCalledOnce();
+    expect(await readSession(home)).toMatchObject({ threadId: 'oldblue-only' });
+    expect(await readSession(home, 'sample')).toBeUndefined();
+  });
+
+  it.each(['oldblue', 'pm'] as const)('rejects a denied %s resume and preserves the original record', async role => {
+    const result = await setupIndependent({ home, path, projectId: 'sample' });
+    const run = vi.fn<TurnRunner>();
+    const saved = role === 'pm' ? result.pm!.session : result.oldblue.session;
+    vi.mocked(guardNativeLaunch).mockRejectedValueOnce(new NativeError('resource-config', 'Invalid config'));
+    await expect(role === 'pm' ? sendIndependent({ home, projectId: 'sample', prompt: 'result' }, run)
+      : sendOldBlue({ home, prompt: 'result' }, run)).rejects.toMatchObject({ code: 'resource-config' });
+    expect(run).not.toHaveBeenCalled();
+    expect(await readSession(home, role === 'pm' ? 'sample' : undefined)).toEqual(saved);
+  });
+
+  it('does not hide denied desktop admission and retries using the saved identity', async () => {
+    vi.mocked(guardNativeLaunch).mockResolvedValueOnce({ allowed: true } as Awaited<ReturnType<typeof guardNativeLaunch>>)
+      .mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'Busy host'));
+    await expect(setupIndependent({ home })).rejects.toMatchObject({ code: 'RESOURCE_LIMIT_EXCEEDED' });
+    const saved = await readSession(home);
+    expect(saved).toBeDefined();
+    expect(registerCodexDesktop).not.toHaveBeenCalled();
+    const retry = await setupIndependent({ home });
+    expect(retry.oldblue.session).toEqual(saved);
+    expect(codex).toHaveBeenCalledOnce();
+    expect(registerCodexDesktop).toHaveBeenCalledOnce();
+  });
+
+  it('holds the PM lock through admission and releases it after a denied launch', async () => {
+    await setupIndependent({ home, path, projectId: 'sample' });
+    let entered!: () => void;
+    let deny!: (error: Error) => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    vi.mocked(guardNativeLaunch).mockImplementationOnce(() => { entered(); return new Promise((_resolve, reject) => { deny = reject; }); });
+    const first = sendIndependent({ home, projectId: 'sample', prompt: 'first' });
+    const rejected = expect(first).rejects.toMatchObject({ code: 'RESOURCE_LIMIT_EXCEEDED' });
+    await started;
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'second' })).rejects.toMatchObject({ code: 'busy' });
+    deny(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'Busy host')); await rejected;
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'retry' })).resolves.toMatchObject({ text: 'Ready' });
+  });
+
+  it.each(['provider-mismatch', 'desktop-thread-mismatch'])('does not mask %s as optional desktop metadata', async code => {
+    vi.mocked(registerCodexDesktop).mockRejectedValueOnce(new NativeError(code, 'Wrong binding'));
+    await expect(setupIndependent({ home })).rejects.toMatchObject({ code });
+    expect(await readSession(home)).toBeDefined();
+    expect(codex).toHaveBeenCalledOnce();
+  });
+
   it('keeps pre-provider-field records on Codex even when OldBlue is Claude', async () => {
     const first = await setupIndependent({ home, path, projectId: 'sample' });
     const { provider: _provider, ...legacy } = first.pm!.session;
@@ -102,15 +230,15 @@ describe('persistent native roles', () => {
     const first = await setupIndependent({ home, provider });
     const project = await setupIndependent({ home, path, projectId: 'sample' });
     const run = provider === 'codex' ? codex : claude;
-    expect(run.mock.calls[0][0].prompt).toContain('Memory oldblue:coordinator revision 1');
-    expect(run.mock.calls[1][0].prompt).toContain('Memory pm:sample revision 1');
+    expect(run.mock.calls[0][0].context).toContain('Memory oldblue:coordinator revision 1');
+    expect(run.mock.calls[1][0].context).toContain('Memory pm:sample revision 1');
     memoryRevision = 2;
     await expect(sendOldBlue({ home, prompt: 'coordinator message' })).resolves.toEqual({ threadId: first.oldblue.session.threadId, text: 'Ready' });
     expect(run).toHaveBeenLastCalledWith({ cwd: first.oldblue.session.path,
-      threadId: first.oldblue.session.threadId, prompt: 'Memory oldblue:coordinator revision 2\n\nCurrent user message:\ncoordinator message' });
+      threadId: first.oldblue.session.threadId, context: 'Memory oldblue:coordinator revision 2', prompt: 'coordinator message' });
     await sendIndependent({ home, projectId: 'sample', prompt: 'project message' });
     expect(run).toHaveBeenLastCalledWith({ cwd: path,
-      threadId: project.pm!.session.threadId, prompt: 'Memory pm:sample revision 2\n\nCurrent user message:\nproject message' });
+      threadId: project.pm!.session.threadId, context: 'Memory pm:sample revision 2', prompt: 'project message' });
   });
 
   it('keeps injected runners on creation and both sends without contacting real adapters', async () => {

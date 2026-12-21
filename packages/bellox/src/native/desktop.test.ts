@@ -39,6 +39,17 @@ describe('Codex desktop metadata', () => {
   function close() { child.emit('close', 0, null); }
   function initialized() { reply({ userAgent: 'synthetic' }); }
 
+  it('rejects a Claude binding before starting a Codex process', async () => {
+    await expect(registerCodexDesktop({ ...session, provider: 'claude' })).rejects.toMatchObject({ code: 'provider-mismatch' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid saved provider rather than assuming Codex', async () => {
+    await expect(registerCodexDesktop({ ...session, provider: 'unknown' } as unknown as NativeSession))
+      .rejects.toMatchObject({ code: 'invalid-record' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('names an existing thread, verifies it, and checks default history without creating a turn', async () => {
     const done = vi.fn();
     const result = registerCodexDesktop(session).then(done);

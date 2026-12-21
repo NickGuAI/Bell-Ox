@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { NativeError, type NativeSession } from './store.js';
+import { selectNativeProvider } from './claudeProvider.js';
 
 export interface DesktopRegistration {
   threadId: string;
@@ -20,9 +21,11 @@ const record = (value: unknown): value is Record<string, unknown> =>
 /** Name the existing thread through the provider API; never fork or edit its storage.
  * Uses the same ambient Codex authentication home as nativeSessionRunner. The caller must arrange
  * for that profile to be the one used by the desktop app.
+ * sessions.ts owns resource admission immediately before calling this transport.
  * Protocol: https://developers.openai.com/codex/app-server/
  */
 export const registerCodexDesktop: DesktopRegistrar = async session => {
+  selectNativeProvider('codex', session);
   const name = session.role === 'oldblue' ? 'OldBlue' : `PM: ${session.projectId}`;
   if (!/^[a-zA-Z0-9_-]{1,256}$/.test(session.threadId)
     || !isAbsolute(session.path) || /[\r\n\0]/.test(session.path)
