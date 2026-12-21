@@ -2,12 +2,13 @@
 // This is never real-account acceptance or default production behavior.
 // Preparation downloads npm dependencies; every runtime Node child inherits the
 // existing write/network guards. Only the installed product creates BellOx state.
+// BELLOX_TARBALL reuses an already packed absolute path without packing/building.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -277,13 +278,21 @@ async function cleanup() {
 }
 let failure;
 try {
+  let tarball = process.env.BELLOX_TARBALL;
+  if (tarball !== undefined) {
+    assert.ok(isAbsolute(tarball), 'BELLOX_TARBALL must be an absolute path');
+    assert.ok(statSync(tarball).isFile(), 'BELLOX_TARBALL must name a packed file');
+    console.log('[e2e] Reuse the supplied packed package');
+  } else {
+    const packed = JSON.parse(await run('Pack the built package', process.execPath,
+      [npmCli, 'pack', '--workspace', 'bellox', '--ignore-scripts', '--json', '--pack-destination', paths.artifacts],
+      { cwd: repository }));
+    assert.equal(packed.length, 1);
+    tarball = join(paths.artifacts, packed[0].filename);
+  }
   // This is preparation, like npm ci: npm lifecycle scripts run normally.
-  const packed = JSON.parse(await run('Pack the built package', process.execPath,
-    [npmCli, 'pack', '--workspace', 'bellox', '--ignore-scripts', '--json', '--pack-destination', paths.artifacts],
-    { cwd: repository }));
-  assert.equal(packed.length, 1);
   await run('Install packed bellox in a clean prefix (lifecycle scripts enabled)', process.execPath,
-    [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, join(paths.artifacts, packed[0].filename)],
+    [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball],
     { timeout: 300_000 });
   assert.ok(!existsSync(belloxHome), 'Installation must not initialize a BellOx home');
   assert.deepEqual(readdirSync(paths.home), process.platform === 'darwin' ? ['Library'] : []);
@@ -369,9 +378,9 @@ try {
     `/usr/bin/env -i ${fixtureKeys.map(key => `${key}=${quote(env[key])}`).join(' ')} `);
   const watchLog = join(belloxHome, 'native/docs-watch.log');
   const scheduledPass = async label => {
-    const before = existsSync(watchLog) ? readFileSync(watchLog, 'utf8').length : 0;
     await run(label, '/bin/sh', ['-c', guardedCommand]);
-    const result = JSON.parse(readFileSync(watchLog, 'utf8').slice(before).trim());
+    // Each scheduled pass replaces the bounded log with its latest result.
+    const result = JSON.parse(readFileSync(watchLog, 'utf8').trim());
     assert.deepEqual(result.errors, []);
     assert.equal(result.pending, 0);
     noLegacyState();
