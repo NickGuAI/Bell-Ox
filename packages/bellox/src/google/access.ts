@@ -208,7 +208,8 @@ export function planAccessSync(document: unknown, owner: unknown, seen: readonly
   const at = lastLineEnd - 1;
   const requests: object[] = [{ insertText: { text: '\n'.repeat(add.length), location: { index: at, tabId } } }];
   for (const [line, person] of [...add.entries()].reverse()) {
-    requests.push({ insertPerson: { personProperties: { email: person.email, name: person.name }, location: { index: at + line + 1, tabId } } });
+    // Keep the returned name for access checks, but only send the email to Docs.
+    requests.push({ insertPerson: { personProperties: { email: person.email }, location: { index: at + line + 1, tabId } } });
   }
   return { ok: true, value: { list, add, requests } };
 }

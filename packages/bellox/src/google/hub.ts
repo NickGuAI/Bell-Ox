@@ -271,7 +271,8 @@ async function fillTabs(google: Workspace, gwscli: Gwscli, documentId: string): 
     if (typeof emailAddress === 'string' && emailAddress && typeof name === 'string' && name.trim()) {
       requests.push(
         { deleteContentRange: { range: { startIndex: owner, endIndex: owner + OWNER.length, tabId: readme.id } } },
-        { insertPerson: { personProperties: { email: emailAddress, name: name.trim() }, location: { index: owner, tabId: readme.id } } },
+        // Docs resolves the display name; insertPerson accepts only the email.
+        { insertPerson: { personProperties: { email: emailAddress }, location: { index: owner, tabId: readme.id } } },
       );
     }
   }
