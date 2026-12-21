@@ -9,7 +9,7 @@ import {
 } from './apiSession';
 import { ApiMachineClient } from './apiMachine';
 import { decodeBase64, encodeBase64, getRandomBytes, encrypt, decrypt, libsodiumEncryptForPublicKey } from './encryption';
-import { PushNotificationClient } from './pushNotifications';
+import { createPushNotificationClient, type PushNotificationClient } from './pushNotifications';
 import { configuration } from '@/configuration';
 import chalk from 'chalk';
 import { Credentials } from '@/persistence';
@@ -25,11 +25,10 @@ export class ApiClient {
   }
 
   private readonly credential: Credentials;
-  private readonly pushClient: PushNotificationClient;
+  private pushClient?: PushNotificationClient;
 
   private constructor(credential: Credentials) {
     this.credential = credential
-    this.pushClient = new PushNotificationClient(credential.token, configuration.serverUrl)
   }
 
   /**
@@ -534,7 +533,7 @@ export class ApiClient {
   }
 
   push(): PushNotificationClient {
-    return this.pushClient;
+    return this.pushClient ??= createPushNotificationClient(this.credential.token, configuration.serverUrl);
   }
 
   /**
