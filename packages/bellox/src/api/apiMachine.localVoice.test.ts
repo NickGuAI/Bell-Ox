@@ -26,9 +26,17 @@ afterEach(() => {
 describe.each(['legacy', 'dataKey'] as const)('local voice RPC over %s machine encryption', (encryptionVariant) => {
     it('does not load or register voice in the default CLI', async () => {
         vi.stubEnv('BELLOX_LEGACY_VOICE_MODULE', undefined);
+        const happyHomeDir = join(tmpdir(), 'bellox-default-machine');
         const machine: Machine = {
             id: 'default-machine',
-            metadata: null,
+            metadata: {
+                host: 'default-host',
+                platform: process.platform,
+                happyCliVersion: 'test',
+                homeDir: happyHomeDir,
+                happyHomeDir,
+                happyLibDir: join(happyHomeDir, 'lib'),
+            },
             metadataVersion: 0,
             daemonState: null,
             daemonStateVersion: 0,

@@ -434,7 +434,7 @@ describe('explicit SSH worker selection', () => {
     ['--via', 'ssh', '--target', 'chosen', '--host', 'example.invalid'],
     ['--via', 'codex', '--target', 'chosen'],
     ['--via', 'ssh', '--target', 'chosen', '--provider', 'codex'],
-  ])('rejects missing or arbitrary remote selectors (%j)', async selection => {
+  ])('rejects missing or arbitrary remote selectors (%j)', async (...selection) => {
     const call = invoke(['worker', 'start', ...selection, '--project', 'p', '--task', 't', '--json']);
     expect(await call.done).toBe(2); expect(call.readStdin).not.toHaveBeenCalled();
     expect(remote.start).not.toHaveBeenCalled();
