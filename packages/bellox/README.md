@@ -35,7 +35,7 @@ bellox setup
  ├─ Google's Workspace CLI   installed if missing; its browser sign-in runs here, or yours is reused
  ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
  ├─ OldBlue                  one persistent session: Codex, or Claude Code with --provider claude
- ├─ Cowork                   a connector file for you to add and approve, when it applies
+ ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
  └─ crontab                  one entry that runs bellox hub watch --once every minute
 ```
 
@@ -112,7 +112,7 @@ bellox worker accept --via codex --project example --task task-001 --json
 ## Desktop apps
 
 - **Codex.** BellOx names the Codex threads `OldBlue` and `PM: <project>` through Codex's app server. Setup's JSON result shows whether Codex's default history listed OldBlue's thread. Whether the Codex desktop app shows these threads is not verified.
-- **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. When setup prepares the connector, it prints the file's location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
+- **Claude Cowork.** No documented way exists to add or approve a Cowork plugin unattended. Setup writes the plugin file, `cowork/bellox.plugin.zip` in the BellOx home, and prints its location. Add that file in Cowork and approve it yourself. Cowork then starts `bellox cowork serve`, which lists the PMs and sends a message to OldBlue or a PM on this machine only when you confirm it. It never creates a session.
 - **Claude Code** is the separate engine that `--provider claude` selects; it is not Cowork.
 
 ## Older service-backed commands

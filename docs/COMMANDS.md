@@ -314,8 +314,8 @@ bellox setup --help
 
 ```text
 bellox setup ─→ Google's Workspace CLI ─→ BellOx Drive folder ─→ Hub ─→ OldBlue ─→ Cowork file ─→ crontab entry
-               installed if missing;      found or created      filled   Codex or   when it        bellox hub watch
-               sign-in here or reused                            tabs     Claude     applies        --once, each minute
+               installed if missing;      found or created      filled   Codex or   to add and     bellox hub watch
+               sign-in here or reused                            tabs     Claude     approve        --once, each minute
 ```
 
 Bare `bellox setup` is the default, native setup. It needs no BellOx account,
@@ -323,8 +323,9 @@ server, daemon or second terminal, and running it again reuses everything it
 made. A saved Google account is never switched: `--account` must match it, and
 another signed-in account stops setup. `--credentials FILE` goes only to Google's
 CLI, as its OAuth client. `--provider` sets the engine of a new OldBlue; an
-existing OldBlue keeps its engine, and setup refuses a different one. A Cowork
-connector file is only prepared: you add it in Cowork and approve it yourself.
+existing OldBlue keeps its engine, and setup refuses a different one. The Cowork
+plugin file (`cowork/bellox.plugin.zip`) is only written: you add it in Cowork
+and approve it yourself.
 `--json` prints one result object. Implemented, untested; see
 [onboarding](ONBOARDING.md) for each step's limits.
 
