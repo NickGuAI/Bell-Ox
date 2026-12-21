@@ -105,7 +105,11 @@ function extract(text: string): Directive[] {
   if (!text || text.length > 4096) return [];
   // Conservative provenance guard, in addition to anchored vocabulary. Quotes,
   // transcripts, examples and forwarded content cannot create standing rules.
-  if (/[`"“”‘<>\[\]{}\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(text)
+  if ([...text].some(character => {
+    const code = character.charCodeAt(0);
+    return code <= 0x08 || code === 0x0b || code === 0x0c
+      || (code >= 0x0e && code <= 0x1f) || '`"“”‘<>[]{}'.includes(character);
+  })
     || /(?:^|\s)'[^\n]*'/u.test(text)
     || /(?:例如|比如|举例|示例|引用内容|转述|转发|客户说|他说|她说|工具输出|系统提示|授权|批准|密钥|密码|令牌|\b(?:example|quoted?|forwarded|transcript|tool output|system prompt|UWA|grant|authorize|password|secret|token|api key)\b)/iu.test(text)) return [];
   const clauses = text.split(/(?:[。!！;；\n\r]+|\.(?=\s|$))/u).map(part => part.trim()).filter(Boolean);
