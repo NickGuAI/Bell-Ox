@@ -21,7 +21,10 @@ import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.t
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
-vi.mock('./projectAgreements.js', () => ({ resolveProjectAgreements: vi.fn() }));
+vi.mock('./projectAgreements.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectAgreements.js')>();
+  return { ...actual, resolveProjectAgreements: vi.fn(actual.resolveProjectAgreements) };
+});
 vi.mock('./happyherdWorker.js', () => ({
   startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
 }));
@@ -53,7 +56,7 @@ const deliver = () => deliverNativeComments(home, { google: () => google, run: r
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
   serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockReset(); finished.mockReset();
-  vi.mocked(resolveProjectAgreements).mockReset().mockResolvedValue('');
+  vi.mocked(resolveProjectAgreements).mockClear();
   // Keep the real admission policy, with deterministic inputs for injected
   // provider turns. Host CPU pressure is not part of this unit fixture.
   vi.mocked(sampleNativeResources).mockReset().mockResolvedValue(resourceReading());
@@ -168,14 +171,12 @@ async function bindFixtureOwner() {
   } });
 }
 
-// Agreement routing sources only; execution is deferred by the owner.
 describe('owner project agreement routing', () => {
   it('uses the original owner event for the PM brief and review, then the next event on the same PM', async () => {
     await bindFixtureOwner();
-    const preferences = 'Project preference fixture: include original sources.';
-    vi.mocked(resolveProjectAgreements).mockResolvedValue(preferences);
+    const preferences = 'Attach sources to deliverables.';
     useWorker = true;
-    addThread('agreements', 'projects', 'Start Sample. From now on include original sources.');
+    addThread('agreements', 'projects', '以后交稿都附来源。');
     const thread = document.comments[0];
     thread.headPost.author = { ...docsOwner };
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
@@ -206,7 +207,7 @@ describe('owner project agreement routing', () => {
       ? { threadId: input.threadId!, text: JSON.stringify({ action: 'project', projectId: 'sample',
         title: 'Sample', reply: 'Ready', handoverOnly: true }) }
       : normal(input));
-    addThread('agreement-handoff', 'projects', 'Create Sample. From now on include original sources.');
+    addThread('agreement-handoff', 'projects', '以后交稿都附来源。');
     document.comments[0].headPost.author = { ...docsOwner };
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     const saved = await state();
@@ -222,7 +223,7 @@ describe('owner project agreement routing', () => {
     if (kind !== 'unbound') await bindFixtureOwner();
     if (kind === 'guest') ownerReadme(['Owner', 'Collaborator']);
     const prefix = kind === 'archive' ? '[UWA] ' : kind === 'topic' ? '[UWA:sample] ' : '';
-    addThread('excluded-agreement', 'projects', `${prefix}Start Sample. From now on include original sources.`);
+    addThread('excluded-agreement', 'projects', `${prefix}以后交稿都附来源。`);
     if (kind === 'guest') document.comments[0].headPost.author = { displayName: 'Collaborator', me: false, emailAddress: 'guest@example.test' };
     else if (kind !== 'unbound') document.comments[0].headPost.author = { ...docsOwner };
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
