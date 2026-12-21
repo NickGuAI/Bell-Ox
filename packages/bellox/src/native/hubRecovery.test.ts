@@ -87,8 +87,15 @@ describe('Hub recovery trusts only saved local execution identity', () => {
     const result = await recoverHubRoutes(home, saved, { tabs: [projectsTab(), project(),
       textTab('notes', 'Notes', 'Personal notes'), textTab('old', 'Old (old)', projectPage('old', 'Old'))] }, 'projects');
     expect(result.routes).toMatchObject([{ projectId: 'sample', threadId: pm.threadId }]);
-    expect(result.holds.map(hold => hold.tabId)).toEqual(['notes', 'old']);
-    expect(result.holds[1]!.projectIds).toEqual(['old']);
+    expect(result.holds.map(hold => hold.tabId)).toEqual(['old']);
+    expect(result.holds[0]!.projectIds).toEqual(['old']);
+  });
+  it('holds a formerly bound page even after its labels and route disappear', async () => {
+    const saved = state(), pm = await pmRecord(); origin(saved, pm);
+    saved.requests[0]!.tabId = 'sample-tab';
+    const result = await recoverHubRoutes(home, saved, { tabs: [projectsTab(), textTab('sample-tab', 'Notes', 'Renamed page')] }, 'projects');
+    expect(result.routes).toEqual([]);
+    expect(result.holds).toMatchObject([{ tabId: 'sample-tab', projectIds: ['sample'], message: expect.stringContaining('formerly bound') }]);
   });
 });
 
