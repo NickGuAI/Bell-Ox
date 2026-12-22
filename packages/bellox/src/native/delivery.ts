@@ -70,7 +70,7 @@ const attemptFinished = (request: DeliveryRequest) => !!request.posted || !!fail
 const uncertainReplyMessage = 'The reply write is unconfirmed and will not be sent again. Check the original thread; if the reply is absent, add a new human reply to request a new attempt. The original provider turn and reply remain reserved.';
 function failureReply(code: string, reservedProjectId?: string): string {
   if (code.startsWith('archive-')) return 'The approved archive action could not be confirmed. No completion is claimed. The local owner must inspect the private receipt and reconcile any uncertain archive write before authorizing another attempt. Your review and acceptance remain here in Workspace.';
-  const next = 'It will not be replayed automatically. Add a new human reply in this thread to continue the work; any uncertain execution must be reconciled first.';
+  const next = 'It will not be replayed automatically. Add a new reply in this thread to continue once any uncertain execution has been reconciled.';
   if (reservedProjectId) {
     return `Project PM creation could not be confirmed. First reconcile the original PM and restore its saved record if it exists. Only after confirming that no PM was created, run bellox setup --independent --project ${reservedProjectId} --path ABSOLUTE_PATH with your selected workspace. Then add a new Projects comment naming ${reservedProjectId}. The reserved create will not run again automatically.`;
   }
@@ -141,9 +141,12 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     // another watch invocation can ingest comments and resume an idle PM.
     const outcomes = await Promise.allSettled(jobs.map(job => job()));
     if (outcomes.every(outcome => outcome.status === 'rejected' && outcome.reason instanceof NativeError
-      && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted', 'source-changed', 'route-changed'].includes(outcome.reason.code))) return { ...result, ...total,
-      errors: [...errors, ...outcomes.map(outcome => ({ requestId: 'worker',
-        code: outcome.status === 'rejected' && outcome.reason instanceof NativeError ? outcome.reason.code : 'worker-failed' }))] };
+      && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted', 'source-changed', 'route-changed'].includes(outcome.reason.code))) {
+      for (const outcome of outcomes) {
+        if (outcome.status === 'rejected') errors.push({ requestId: 'worker', code: outcome.reason.code });
+      }
+      return { ...result, ...total, errors };
+    }
   }
 }
 

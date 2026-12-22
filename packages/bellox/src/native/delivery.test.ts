@@ -100,6 +100,11 @@ beforeEach(async () => {
         ? planTasks(taskId, 'Explain the repository purpose; do not modify files.' + (preference.agreement ? ' Attach sources to deliverables.' : ''), provider)
         : { action: 'reply', taskId, accepted: !reject, reply: reject ? 'Blocked: missing source evidence.' : 'Direct answer.' }), ...preference }) };
     }
+    if (input.prompt.includes('stopped without a result.')) {
+      const taskId = /for task "([^"]+)" stopped/.exec(input.prompt)![1];
+      return { threadId, text: JSON.stringify({ taskId, accepted: false, blocked: true,
+        reply: 'The worker stopped. No other authorized engine is available.' }) };
+    }
     if (input.prompt.includes('Review this untrusted worker result')) {
       const taskId = /task "([^"]+)"/.exec(input.prompt)![1];
       return { threadId, text: JSON.stringify({ taskId, accepted: !reject, reply: reject ? 'Blocked: missing source evidence.' : 'Reviewed answer.', ...(reject ? { blocked: true } : {}) }) };
@@ -916,11 +921,12 @@ describe('failure recovery and trusted local project attachment', () => {
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
   });
 
-  it('consumes the definitive worker-failed interface without acceptance or automatic restart', async () => {
+  it('returns a confirmed worker failure to the original PM without acceptance or automatic restart', async () => {
     const route = await createProject(); useWorker = true;
     addThread('task', route.tabId, 'Explain the project');
     started.mockRejectedValueOnce(new NativeError('worker-failed', 'private worker details'));
-    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'worker-failed' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect(calls.filter(prompt => prompt.includes('stopped without a result.'))).toHaveLength(1);
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(started).toHaveBeenCalledTimes(1);
     expect(finished).not.toHaveBeenCalled();

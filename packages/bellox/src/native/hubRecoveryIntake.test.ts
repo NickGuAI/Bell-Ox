@@ -50,7 +50,7 @@ beforeEach(async () => {
   doc = { tabs: [projectsTab()], comments: [] };
   run.mockClear(); start.mockClear(); finish.mockClear();
   google = { account: 'owner@example.test', call: vi.fn(async (service: string, operation: string, args: Raw = {}) => {
-    if (service === 'people') return { ok: true, value: { name: 'Owner' } };
+    if (service === 'people') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(doc) } };
     if (operation === 'add_comment_reply') {
       const thread = doc.comments.find((thread: Raw) => thread.commentId === args.commentId);

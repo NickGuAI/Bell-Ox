@@ -118,7 +118,7 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
               && r.threadId === pm.threadId && r.path === pm.path && (r.provider ?? 'codex') === (pm.provider ?? 'codex'));
           if (!openThread(thread) || !tabId || (tabId !== route.tabId && !inherited)) continue;
           for (const post of posts(thread)) {
-            if (!allowedPost(post, allowed.value.authors, allowed.value.ownerIdentity, allowed.value.owner) || agentPost(post)) continue;
+            if (!allowedPost(post, allowed.value) || agentPost(post)) continue;
             const content = string(post.content), commentId = string(thread.commentId), sourcePostId = postId(post);
             if (!commentId || !content.trim() || Buffer.byteLength(content) > 32000) continue;
             sources.push({ commentId, postId: sourcePostId, tabId, anchorId, content, author: authorBinding(post, allowed.value.ownerIdentity) });

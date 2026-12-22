@@ -154,7 +154,7 @@ beforeEach(async () => {
   factory = vi.fn(approval => createArchive({ ...fake.options, ...approval.archive, identity: approval.identity }));
   document = { tabs: [projectsTab(), textTab('sample-tab', 'Sample (sample)', 'Project: sample\n')], comments: [] };
   google = { account: 'owner@example.com', call: vi.fn(async (_service, operation, args: any = {}) => {
-    if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner', emailAddress: 'owner@example.test' } };
+    if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(document) } };
     if (operation === 'add_comment_reply') {
       const reply = post(`reply-${++workspaceWrites}`, args.replyContent);
