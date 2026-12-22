@@ -114,7 +114,7 @@ def checked_cleanup_paths(home, directory):
             raise CheckFailure(f"The cleanup seat is unavailable: {seat}.")
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            status = cleanup.main([str(seat_root), str(baseline), str(directory / (seat + "-backup"))])
+            status = cleanup.main([str(seat_root), str(baseline), str(directory / (seat + "-backup")), "--home", str(home)])
         if status:
             reason = output.getvalue().strip() or "no reason was returned"
             raise CheckFailure(f"Independent cleanup check failed ({seat}): {reason}")

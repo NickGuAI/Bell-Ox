@@ -374,14 +374,14 @@ async function refuseUnfinishedProviders(storage: string): Promise<void> {
 type RunInterruption = { code?: number; stopAgent?: () => void };
 
 /** Checkers finish even after a signal. Only the provider is interrupted; trusted
- * checks and any required restoration complete before the run lock is released. */
+ * checks and recovery reports complete before the run lock is released. */
 function watchReflectionSignals(): { state: RunInterruption; dispose: () => void } {
   const state: RunInterruption = {};
   const handlers = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(signal => {
     const handler = () => {
       if (state.code !== undefined) return;
       state.code = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal];
-      console.error(`Memory reflection interrupted by ${signal}; finishing checks and required restoration.`);
+      console.error(`Memory reflection interrupted by ${signal}; finishing checks and recovery reports.`);
       state.stopAgent?.();
     };
     process.on(signal, handler);
@@ -390,72 +390,55 @@ function watchReflectionSignals(): { state: RunInterruption; dispose: () => void
   return { state, dispose: () => { for (const { signal, handler } of handlers) process.off(signal, handler); } };
 }
 
-const RESTORABLE_MEMORY = ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md'] as const;
+const MEMORY_FILES = ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md'] as const;
 type MemoryParents = { path: string; dev: number; ino: number }[];
 
 async function memoryParents(home: string, seat: string): Promise<MemoryParents> {
   return Promise.all([home, join(home, 'commanders'), seat, join(seat, 'agentcontext'), join(seat, 'agentcontext', 'memory')].map(async path => {
     const info = await lstat(path);
-    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('A memory parent directory is not a real directory; restoration refused.');
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('A memory parent directory is not a real directory; inspection refused.');
     return { path, dev: info.dev, ino: info.ino };
   }));
 }
 
-/** Restore only verified private copies, never through an agent-created link. */
-async function restoreSeatMemory(parents: MemoryParents, baseline: string, backup: string, failedDir: string, candidatesOnly = false): Promise<void> {
-  const names = candidatesOnly ? [RESTORABLE_MEMORY[3]] : RESTORABLE_MEMORY;
+/** Report differences without writing live memory or following unsafe targets. */
+async function reportSeatChanges(label: string, parents: MemoryParents, baseline: string, backup: string, candidatesOnly = false): Promise<void> {
+  const names = candidatesOnly ? [MEMORY_FILES[3]] : MEMORY_FILES;
   const hashes: Record<string, string> = JSON.parse(await readFile(baseline, 'utf8'));
-  const copies = new Map<string, Buffer | null>();
-  for (const name of names) {
-    const expected = hashes[`agentcontext/memory/${name}`];
-    if (expected === undefined && name === RESTORABLE_MEMORY[3]) { copies.set(name, null); continue; }
-    const source = await open(join(backup, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      if (!(await source.stat()).isFile()) throw new Error(`Private backup is not a regular file: ${name}.`);
-      const data = await source.readFile();
-      if (typeof expected !== 'string' || createHash('sha256').update(data).digest('hex') !== expected) {
-        throw new Error(`Private backup failed its recorded hash: ${name}.`);
-      }
-      copies.set(name, data);
-    } finally { await source.close(); }
-  }
   const checkParents = async () => {
     for (const parent of parents) {
       const info = await lstat(parent.path);
       if (!info.isDirectory() || info.isSymbolicLink() || info.dev !== parent.dev || info.ino !== parent.ino) {
-        throw new Error('A memory parent directory changed; restoration refused.');
+        throw new Error('A memory parent directory changed or is a link; live file not inspected.');
       }
     }
   };
   const memory = parents.at(-1)!.path;
-  await checkParents();
-  await mkdir(failedDir, { recursive: true, mode: 0o700 });
-  // Keep the readable failed state too: recovery must not erase new text from
-  // an interrupted rewrite or a concurrent delivery while restoring the baseline.
+  console.error(`Manual recovery (${label}): live memory was not changed by the command. Baseline hashes: ${baseline}. Verify and compare the retained copies before any manual recovery.`);
   for (const name of names) {
-    let current;
-    try { current = await open(join(memory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue; throw error; }
+    const expected = hashes[`agentcontext/memory/${name}`];
+    let status: string;
     try {
-      if (!(await current.stat()).isFile()) throw new Error(`Current memory is not a regular file: ${name}.`);
-      const data = await current.readFile();
-      await writeFile(join(failedDir, name), data, { flag: 'wx', mode: 0o600 })
-        .catch(error => { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; });
-    } finally { await current.close(); }
-  }
-  for (const [name, data] of copies) {
-    await checkParents();
-    const target = join(memory, name);
-    if (data === null) {
-      await unlink(target).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; });
-      continue;
-    }
-    const temporary = join(memory, `.reflect-restore-${randomUUID()}`);
-    try {
-      await writeFile(temporary, data, { flag: 'wx', mode: 0o600 });
       await checkParents();
-      await rename(temporary, target);
-    } finally { await unlink(temporary).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }); }
+      const current = await open(join(memory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!(await current.stat()).isFile()) status = 'not a regular file; not read';
+        else {
+          const actual = createHash('sha256').update(await current.readFile()).digest('hex');
+          if (actual === expected) continue;
+          status = expected === undefined ? 'created after the baseline' : 'differs from the baseline';
+        }
+      } finally { await current.close(); }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        if (expected === undefined) continue;
+        status = 'absent or its parent is absent';
+      } else if (code === 'ELOOP') status = 'symbolic link; not followed';
+      else status = `unreadable or unsafe: ${(error as Error).message}`;
+    }
+    const copy = expected === undefined ? 'absent before this run; no baseline copy exists' : `baseline copy: ${join(backup, name)}`;
+    console.error(`Manual recovery (${label}/${name}): ${status}; ${copy}. Live file left untouched.`);
   }
 }
 
@@ -545,8 +528,7 @@ async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunc
       let providerStarted = false;
       let checksPassed = false;
       const checkFailures: string[] = [];
-      const restored: string[] = [];
-      const restorationFailures: string[] = [];
+      const recoveryReported: string[] = [];
       let providerRecord: ProviderRecord | undefined;
       let providerRecordPath: string | undefined;
       try {
@@ -580,7 +562,7 @@ async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunc
           return code;
         };
         const cleanupChecks = await Promise.all(seats.map(async seat => ({ label: seat.id, parents: await memoryParents(home, seat.directory),
-          args: [reflection.scripts.cleanupCheck, seat.directory, join(privateCleanup, `${seat.id}.json`), join(privateCleanup, `${seat.id}-backup`)] })));
+          args: [reflection.scripts.cleanupCheck, seat.directory, join(privateCleanup, `${seat.id}.json`), join(privateCleanup, `${seat.id}-backup`), '--home', home] })));
         const distill = [reflection.scripts.distillCheck, home, join(privateDir, 'distill-before')];
         for (const item of cleanupChecks) {
           if (interruption.code !== undefined) return result = interruption.code;
@@ -592,8 +574,8 @@ async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunc
         const paths = { home, run: agentDir, python: plan.python, ...reflection.scripts, seats, distillBefore: join(agentDir, 'distill-before') };
         const prompt = [
           'Maintain BellOx memory in one session. Read and follow commander-memory-cleanup, then commander-memory-distill, at the skill paths below.',
-          'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items. Follow the cleanup skill for the retired activity block; damaged or unmatched markers are ordinary text, never a reason to discard their contents.',
-          'Before editing each seat, run cleanupCheck with its directory, before and backup paths and --before. After cleanup, check without --before.',
+          'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items. Never edit or remove the retired activity block: only the native controller moves it to its local record. Damaged or unmatched markers are ordinary user text; preserve their contents. Never load that local record into the prompt or any backup.',
+          'Before editing each seat, run cleanupCheck with its directory, before and backup paths, --home home, and --before. After cleanup, check with --home home and without --before.',
           'After all seats pass, run distillCheck with home and distillBefore and --before. Distill repeated rules with the same condition and limit into candidates for owner review only, then check without --before. Do not delete the source rules.',
           'Never write to the Hub, UWA, archive, shared rules or another external service. Follow the skills’ approval and no-loss rules. Stop and report any failed check.',
           'Use the named Python with -B. Keep your backups. Report briefly as the skills require.',
@@ -623,29 +605,26 @@ async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunc
           await saveProviderRecord(providerRecordPath!, providerRecord);
         });
         let failed = false;
-        const restore = async (item: typeof cleanupChecks[number], candidatesOnly = false) => {
+        const report = async (item: typeof cleanupChecks[number], candidatesOnly = false) => {
           try {
-            await restoreSeatMemory(item.parents, item.args[2]!, item.args[3]!, join(privateDir, 'failed', item.label), candidatesOnly);
-            const label = candidatesOnly ? `${item.label} candidates` : item.label;
-            restored.push(label);
-            console.error(`Memory restored (${label}) from the command’s private backup.`);
+            await reportSeatChanges(item.label, item.parents, item.args[2]!, item.args[3]!, candidatesOnly);
+            recoveryReported.push(item.label);
           } catch (error) {
-            restorationFailures.push(item.label);
-            console.error(`Memory restoration failed (${item.label}): ${(error as Error).message} Private backups were retained.`);
+            console.error(`Manual recovery report unavailable (${item.label}): ${(error as Error).message} Live memory was left untouched. Retained baseline: ${item.args[2]}; backups: ${item.args[3]}.`);
           }
         };
         for (const item of cleanupChecks) {
           if (await check(item.label, item.args)) {
             failed = true;
             checkFailures.push(item.label);
-            await restore(item);
+            await report(item);
           }
         }
         if (await check('distill', [...distill, '--cleanup-baselines', privateCleanup])) {
           failed = true;
           checkFailures.push('distill');
           const oldblue = cleanupChecks.find(item => item.label === 'oldblue');
-          if (oldblue) await restore(oldblue, true);
+          if (oldblue && !recoveryReported.includes(oldblue.label)) await report(oldblue, true);
         }
         checksPassed = !failed;
         result = interruption.code ?? (agentCode || (failed ? 1 : 0));
@@ -658,7 +637,7 @@ async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunc
           catch (error) { console.error(`Reflection provider ownership could not be saved: ${(error as Error).message}. Its earlier record was retained.`); }
         }
         if (run) {
-          try { await writeFile(join(run, 'outcome.json'), JSON.stringify({ providerStarted, checksPassed, checkFailures, restored, restorationFailures, exitCode: result }) + '\n', { flag: 'wx', mode: 0o600 }); }
+          try { await writeFile(join(run, 'outcome.json'), JSON.stringify({ providerStarted, checksPassed, checkFailures, recoveryReported, exitCode: result }) + '\n', { flag: 'wx', mode: 0o600 }); }
           catch (error) { console.error(`Reflection outcome could not be saved: ${(error as Error).message}. Backups were retained.`); }
           console.log(`Reflection finished (exit ${result}). Backups: ${run}`);
         }
