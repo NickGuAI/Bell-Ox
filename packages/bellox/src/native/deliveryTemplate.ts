@@ -3,7 +3,7 @@ import { hubPageRequests } from '../google/hubRender.js';
 import { NativeError } from './store.js';
 
 /** Runtime values only; the shipped template owns all layout and styling. */
-export interface ProjectPageSource { url: string }
+export interface ProjectPageSource { url: string; pmDocUrl?: string }
 const invalid = (): never => { throw new NativeError('template-missing', 'The shipped project template is missing its runtime fields.'); };
 
 /** Keep source formatting across a runtime text substitution, in UTF-16 units. */
@@ -36,9 +36,10 @@ function lines(projectId: string, title: string, source?: ProjectPageSource): Hu
   const pm = rows.findIndex(line => line.text.startsWith('PM:'));
   if (pm < 0) return invalid();
   const pmLine = rows[pm]!;
-  // Native records do not create or bind a PM Doc. Keep the field honest;
-  // existing pages and their real PM Doc links are preserved by ensureTab.
-  rows[pm] = replace(pmLine, 0, pmLine.text.length, `PM: ${title} PM. PM Doc: None.`);
+  // A link is supplied only after the controller confirms the actual private Doc.
+  rows[pm] = source?.pmDocUrl
+    ? linked(pmLine, `PM: ${title} PM. PM Doc`, 'PM Doc', source.pmDocUrl)
+    : replace(pmLine, 0, pmLine.text.length, `PM: ${title} PM. PM Doc: Pending setup.`);
   // Public project ID is the existing recovery label, never a native thread ID.
   // Keep it beside the source's PM field, without another page definition.
   if (rows[pm + 1]?.text.startsWith('Project:')) {
