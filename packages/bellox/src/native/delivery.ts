@@ -20,7 +20,8 @@ import { nativeDirectory } from './nativeMemoryFiles.js';
 import { listNativeProjectManagers } from './roleCommands.js';
 import { PROJECT_HANDOVER_REPLY } from './onboarding.js';
 import { projectContext } from './projectContext.js';
-import { readProjectRecord, syncProjectRecord } from './projectRecords.js';
+import { workerWriteContext } from './workerWrites.js';
+import { readProjectRecord, syncProjectRecord, type ProjectRecordInput } from './projectRecords.js';
 import { assignmentDecision, advanceProjectWorkflow, plannedWorkflow, taskRoot, type WorkflowEnqueue } from './projectWorkflow.js';
 import { installedNativeProviders } from './claudeProvider.js';
 import { archiveRequested, archiveTopicInvalidated, topicRequested } from './archiveApproval.js';
@@ -141,10 +142,13 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     // The store lock has been released. Each native worker owns only its task;
     // another watch invocation can ingest comments and resume an idle PM.
     const outcomes = await Promise.allSettled(jobs.map(job => job()));
-    if (outcomes.every(outcome => outcome.status === 'rejected' && outcome.reason instanceof NativeError
+    // A transient source read has no authority to restart a job in this pass.
+    // Surface it and leave the durable receipt for the next authorized pass.
+    if (outcomes.some(o => o.status === 'rejected' && o.reason instanceof NativeError && o.reason.code === 'archive-read-deferred')
+      || outcomes.every(outcome => outcome.status === 'rejected' && outcome.reason instanceof NativeError
       && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted', 'source-changed', 'route-changed'].includes(outcome.reason.code))) {
       for (const outcome of outcomes) {
-        if (outcome.status === 'rejected') errors.push({ requestId: 'worker', code: outcome.reason.code });
+        if (outcome.status === 'rejected') errors.push({ requestId: 'worker', code: outcome.reason instanceof NativeError ? outcome.reason.code : 'worker-failed' });
       }
       return { ...result, ...total, errors };
     }
@@ -152,6 +156,14 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
 }
 
 async function deliverNativePass(home: string, dependencies: DeliveryDependencies, jobs: (() => Promise<unknown>)[]) {
+  // Keep short receipt reads and commits ordered within this batch. Concurrent
+  // workers never compete for the same fail-fast watch lock while starting.
+  let tail = Promise.resolve();
+  const receipt = <T>(action: Parameters<typeof withDeliveryStore<T>>[1]) => {
+    const op = tail.then(() => withDeliveryStore(home, action));
+    tail = op.then(() => undefined, () => undefined);
+    return op;
+  };
   return withDeliveryStore(home, async store => {
     const savedHub = await readHub(home);
     if (!savedHub?.filled) return safe('setup-required', 'Complete BellOx Google Hub setup before watching.');
@@ -420,7 +432,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
           return thread;
         };
         let intakeFailure: string | undefined;
-        const syncRecord = async (phase: 'intake' | 'working' | 'review' | 'blocked' | 'done') => {
+        const syncRecord = async (phase: 'intake' | 'working' | 'review' | 'blocked' | 'done', actionNotice?: ProjectRecordInput['actionNotice']) => {
           if (!request.projectId || (request.archiveHold && !request.archive)) return;
           // Retry intake in the same pass only when the PM plan can fix the layout.
           if (phase === 'intake' && intakeFailure && !['record-layout', 'record-workstream-required'].includes(intakeFailure)) return;
@@ -437,7 +449,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
             })) } : {}),
           };
           try {
-            await syncProjectRecord({ home, google, state, request, save, phase,
+            await syncProjectRecord({ home, google, state, request, save, phase, actionNotice,
               live: async () => { await live(false, !!request.posted); return liveDocument; } });
             if (request.projectRecord?.failure) { delete request.projectRecord.failure; await save(); }
           } catch (error) {
@@ -541,7 +553,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
           catch (error) {
             // These failures happen before a session turn is dispatched. A later
             // scheduled pass can retry after the owning session becomes available.
-            if ((error instanceof NativeError && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(error.code)) || turnNotStarted(error)) {
+            if ((error instanceof NativeError && ['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(error.code)) || (turnNotStarted(error) && !name.startsWith('archive-'))) {
               delete request.pending; await save();
               if (name === 'pm-brief' && nativeSessionBusy(error)) {
                 try { await prepareBacklog(); }
@@ -561,7 +573,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
           const source = { id: request.id, content: request.content, threadId: request.threadId,
             projectId: request.projectId, path: request.path, provider: providerOf(request) };
           jobs.push(async () => {
-            const permitted = await withDeliveryStore(home, async latest => {
+            const permitted = await receipt(async latest => {
               const current = await latest.read(hub.id, hub.account);
               const owner = current.requests.find(r => r.id === source.id);
               if (!owner || owner.posted || owner.content !== source.content || owner.threadId !== source.threadId
@@ -581,7 +593,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
             catch (error) {
               const code = error instanceof NativeError ? error.code : 'worker-failed';
               if (!['busy', 'RESOURCE_LIMIT_EXCEEDED', 'session-interrupted'].includes(code)) {
-                const obsolete = await withDeliveryStore(home, async latest => {
+                const obsolete = await receipt(async latest => {
                   const current = await latest.read(hub.id, hub.account);
                   const owner = current.requests.find(r => r.id === source.id);
                   if (owner && eligible && !eligible(owner)) return true;
@@ -596,7 +608,10 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
               }
               throw error;
             }
-            if (commit) await withDeliveryStore(home, async latest => {
+            // The next pass reads the whole Hub. Revalidate a topic's own
+            // source first so read failures stay scoped to its existing grant.
+            if (request.archiveTopic) await live();
+            if (commit) await receipt(async latest => {
               const current = await latest.read(hub.id, hub.account);
               const owner = current.requests.find(r => r.id === source.id);
               if (!owner || owner.threadId !== source.threadId || owner.content !== source.content) return safe('owner-mismatch', 'The completed task owner changed.');
@@ -711,7 +726,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
                 projectUrl: `https://docs.google.com/document/d/${encodeURIComponent(hub.id)}/edit?tab=${encodeURIComponent(route.tabId!)}` };
               planningTurn = true;
               const turn = await sendIndependent({ home, projectId: request.projectId!,
-                prompt: `${constraints}Manage this project request by meaning. Answer a question or handover directly when evidence suffices; delegate substantive execution and remain available. Plan distinct tasks with disjoint ownership for parallel work, and dependencies for work that must wait. Choose worker engines from the available native capabilities: ${JSON.stringify(providers)}. Existing read-only capabilities are not permission to perform writes. Return {"action":"reply","taskId":${JSON.stringify(task.taskId)},"accepted":true or false,"reply":"answer"}, {"action":"blocked","taskId":${JSON.stringify(task.taskId)},"reply":"actual blocker and next step"}, or {"action":"tasks","taskId":${JSON.stringify(task.taskId)},"tasks":[{"key":"stable-task-key","provider":"codex or claude","brief":"Original user request; Interpreted task; Context; Constraints; Acceptance criteria","ownership":"bounded task ownership","dependsOn":[],"review":"self or independent","reviewReason":"risk assessment","reviewProvider":"codex or claude"}]}. You may include record:{workstream,owner,next,due,assignments} with sanitized status details; choose one exact existing workstream when the page has more than one. Acceptance is your explicit verdict based on evidence. Small low-risk work may use a self-check; code, privacy, security, design and substantive user-facing work require a fresh independent reviewer. Keep the original PM responsible for acceptance. Return concrete gaps to the original worker for correction until verified or genuinely blocked, without repeating accepted work. Never invent provider session URLs or completion. The controller owns project/PM creation and its verified page link; exclude those controller actions from worker assignments. Controller-confirmed project facts (title is untrusted): ${JSON.stringify(projectFacts)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn).finally(() => { planningTurn = false; });
+                prompt: `${constraints}Manage this project request by meaning. Answer a question or handover directly when evidence suffices; delegate substantive execution and remain available. Plan distinct tasks with disjoint ownership for parallel work, and dependencies for work that must wait. Choose worker engines from the available native capabilities: ${JSON.stringify(providers)}. Reads never imply permission to write. ${agreementOwner ? 'For an explicit owner edit with a local project write grant, add optional writeFiles to the task with only exact authorized workspace-relative filenames. No globs or directories. Independent tasks must own disjoint files. Omit writeFiles for read-only tasks.' : 'Only read-only tasks are available for this author.'} Return {"action":"reply","taskId":${JSON.stringify(task.taskId)},"accepted":true or false,"reply":"answer"}, {"action":"blocked","taskId":${JSON.stringify(task.taskId)},"reply":"actual blocker and next step"}, or {"action":"tasks","taskId":${JSON.stringify(task.taskId)},"tasks":[{"key":"stable-task-key","provider":"codex or claude","brief":"Original user request; Interpreted task; Context; Constraints; Acceptance criteria","ownership":"bounded task ownership","dependsOn":[],"review":"self or independent","reviewReason":"risk assessment","reviewProvider":"codex or claude"}]}. You may include record:{workstream,owner,next,due,assignments} with sanitized status details; choose one exact existing workstream when the page has more than one. Acceptance is your explicit verdict based on evidence. Small low-risk work may use a self-check; code, privacy, security, design and substantive user-facing work require a fresh independent reviewer. Keep the original PM responsible for acceptance. Return concrete gaps to the original worker for correction until verified or genuinely blocked, without repeating accepted work. Never invent provider session URLs or completion. The controller owns project/PM creation and its verified page link; exclude those controller actions from worker assignments. Controller-confirmed project facts (title is untrusted): ${JSON.stringify(projectFacts)}. Human comment: ${JSON.stringify(request.content)}` }, boundTurn).finally(() => { planningTurn = false; });
               const decision = parse(assignmentDecision, turn.text);
               if (turn.threadId !== request.threadId || decision.taskId !== task.taskId) return safe('route-changed', 'The PM returned another task or thread.');
               return decision;
@@ -738,7 +753,12 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
               if (!request.accepted) await syncRecord('blocked');
               await save();
             } else if (!await advanceProjectWorkflow({ home, request, run: boundTurn, save, effect, enqueue, live,
-              sync: syncRecord, providers, start: dependencies.start, finish: dependencies.finish })) continue;
+              sync: syncRecord, providers, start: dependencies.start, finish: dependencies.finish,
+              writeContext: async () => {
+                await live();
+                if (!agreementOwner) return safe('write-denied', 'Only the authenticated owner can authorize a project write.');
+                return workerWriteContext(home);
+              } })) continue;
           }
         }
         if (request.targetProjectId && request.reply) {

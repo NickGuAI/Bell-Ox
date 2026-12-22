@@ -220,7 +220,9 @@ describe('default CLI delivery intake recovery', () => {
       await store.save(state);
     });
     addThread('new-task', 'sample-tab');
-    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    // This recovered local route has no managed Drive folder. A missing
+    // private record is visible, without preventing the original PM's reply.
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'record-binding' }] });
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0]![0]).toMatchObject({ cwd: home, threadId: 'saved-pm' });
     expect((await saved()).routes).toHaveLength(1);
