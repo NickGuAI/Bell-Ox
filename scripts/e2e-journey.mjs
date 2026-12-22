@@ -425,8 +425,12 @@ try {
   injectComments(ignored);
   assert.equal((await scheduledPass('Scheduled refusal pass')).processed, 0);
   const watchFile = join(belloxHome, 'native/docs-watch.json');
-  assert.deepEqual(readJson(watchFile).requests, []);
-  assert.deepEqual(readJson(watchFile).routes, []);
+  // A refusal may leave the initial store unmaterialized. It must never create a delivery.
+  if (existsSync(watchFile)) {
+    const refused = readJson(watchFile);
+    assert.deepEqual(refused.requests, []);
+    assert.deepEqual(refused.routes, []);
+  }
   assert.equal(turns().length, 1, 'Denied, impersonated, bot and unassigned posts cannot launch a task');
   assert.ok(!existsSync(join(belloxHome, 'native/pm-project-a.json')));
   assert.ok(readJson(documentFile).comments.every(thread => thread.replies.length === 0));
@@ -457,19 +461,25 @@ try {
   const page = pmTab.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
     .map(element => element.textRun?.content ?? '').join('');
   assert.deepEqual(page.split('\n').slice(0, 2), [
-    'PM: Project A PM. PM Doc',
+    'PM: Project A PM. PM Doc: Open project record',
     'Project: project-a',
   ]);
   const sourceKey = createHash('sha256').update(JSON.stringify([hubId, 'project-a', request.tabId, request.commentId, request.postId])).digest('hex').slice(0, 24);
   const expectedRecord = `Request ${sourceKey} · Owner: project-a-PM · Status: done · Next: Human review in the original thread · Assignments: docs-${request.id}-arithmetic: codex / accepted · Receipt: original thread`;
   assert.equal(request.projectRecord.phase, 'done');
   assert.equal(request.projectRecord.page.text, expectedRecord);
-  assert.equal(request.projectRecord.pm.text, expectedRecord);
+  assert.equal(request.projectRecord.pm, undefined);
   assert.equal(page.split('\n').filter(line => line === expectedRecord).length, 1);
   assert.ok(page.indexOf(expectedRecord) > page.indexOf('Completed\n'));
   const pmDocument = readJson(join(paths.google, 'document-fixture-pm.json'));
   const pmText = pmDocument.tabs[0].documentTab.body.content.flatMap(block => block.paragraph?.elements ?? []).map(element => element.textRun?.content ?? '').join('');
-  assert.ok(pmText.includes(expectedRecord));
+  assert.ok(!pmText.includes(sourceKey), 'The private Doc must not mirror page progress');
+  const action = 'Confirm the sum with the project owner.';
+  assert.deepEqual(request.projectRecord.notices, { [`docs-${request.id}-arithmetic.action.0`]: { text: action } });
+  assert.equal(pmText.split('\n').filter(line => line === action).length, 1);
+  const actionRun = pmDocument.tabs[0].documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
+    .find(element => element.textRun?.content === action);
+  assert.equal(actionRun?.textRun.textStyle.link.url, `${hubLink}?tab=${request.tabId}&disco=${request.commentId}`);
   assert.equal(route.pmRecord.documentId, 'fixture-pm');
   assert.ok(pmTab.documentTab.body.content[0].paragraph.elements.some(element => element.textRun?.textStyle?.link?.url === 'https://docs.google.com/document/d/fixture-pm/edit'));
   assert.deepEqual(page.trimEnd().split('\n').slice(2).filter(line => line !== expectedRecord), [
@@ -514,6 +524,8 @@ try {
   const finalPass = await scheduledPass('Repeated follow-up pass ignores both agent answers');
   assert.equal(finalPass.processed, 0); assert.equal(finalPass.posted, 0);
   assert.equal(turns().length, 8); assert.equal(replies().length, 3);
+  assert.deepEqual(readJson(join(paths.google, 'document-fixture-pm.json')), pmDocument,
+    'Retries and a direct answer must not duplicate the PM action or append routine status');
   for (const id of ignored.map(thread => thread.commentId)) {
     assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === id).replies.length, 0);
   }

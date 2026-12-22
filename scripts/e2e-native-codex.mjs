@@ -61,7 +61,8 @@ function answer(thread, prompt) {
     const resultLine = prompt.split('\n').find(line => line.startsWith('{"workerResult":'));
     assert.ok(resultLine, 'Review must include the actual structured worker evidence');
     assert.equal(JSON.parse(resultLine).workerResult, '2 + 3 = 5.');
-    kind = 'review'; result = JSON.stringify({ taskId, accepted: true, reply: '2 + 3 = 5.' });
+    kind = 'review'; result = JSON.stringify({ taskId, accepted: true, reply: '2 + 3 = 5.',
+      ...(prompt.includes('"pmAction"') ? { pmAction: 'Confirm the sum with the project owner.' } : {}) });
   } else if (prompt.includes('All listed task results')) {
     const taskId = taskFrom(prompt);
     assert.equal(thread.role, 'pm');

@@ -47,7 +47,7 @@ function applyPresentation(tab, request) {
   if (!chars.length) chars.push({ text: '\n', style: {}, paragraph: {} });
   assert.equal(chars.at(-1).text, '\n', 'Docs retains its final paragraph newline');
   const operation = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
-    ?? request.updateParagraphStyle ?? request.createParagraphBullets;
+    ?? request.updateParagraphStyle ?? request.createParagraphBullets ?? request.deleteParagraphBullets;
   assert.ok(operation, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
   const location = operation.location ?? operation.range;
   assert.equal(location.tabId, tab.tabProperties.tabId);
@@ -91,7 +91,7 @@ function applyPresentation(tab, request) {
         if (operation.paragraphStyle.namedStyleType) {
           assert.match(operation.paragraphStyle.namedStyleType, /^(NORMAL_TEXT|TITLE|SUBTITLE|HEADING_[1-6])$/);
         }
-      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_ALPHA_ROMAN',
+      } else if (request.createParagraphBullets) assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_ALPHA_ROMAN',
         'NUMBERED_DECIMAL_NESTED', 'NUMBERED_DECIMAL_ALPHA_ROMAN'].includes(operation.bulletPreset),
       'Unsupported bullet preset');
       const starts = [0, ...chars.flatMap((char, index) => char.text === '\n' && index + 1 < chars.length ? [index + 1] : [])];
@@ -106,6 +106,8 @@ function applyPresentation(tab, request) {
               else delete char.paragraph[key];
             }
           }
+        } else if (request.deleteParagraphBullets) {
+          for (const char of chars.slice(start, end)) delete char.bullet;
         } else {
           let depth = 0;
           while (chars[start + depth]?.text === '\t') depth++;
@@ -231,7 +233,7 @@ if (!existsSync(file)) {
         replies.push(...receipt.replies);
       } else {
         const edit = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
-          ?? request.updateParagraphStyle ?? request.createParagraphBullets;
+          ?? request.updateParagraphStyle ?? request.createParagraphBullets ?? request.deleteParagraphBullets;
         assert.ok(edit, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
         const tabId = (edit.location ?? edit.range).tabId;
         applyPresentation(tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === tabId), request);
