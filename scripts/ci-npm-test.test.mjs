@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hostedMac, onlyPortBusy } from './ci-npm-test.mjs';
+import { hostedMac, onlyPortBusy } from './ci-macos-retry.mjs';
 
 const message = (port) => `This operation is busy. Local lock guard 127.0.0.1:${port} is already in use. Do not change the guard port.`;
 const tap = (n, error) => `# Subtest: t${n}\nnot ok ${n} - t${n}\n  ---\n  failureType: 'testCodeFailure'\n  error: '${error}'\n  code: 'busy'\n  ...\n`;

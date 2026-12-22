@@ -38,7 +38,7 @@ jobs:
       - run: npm test
         if: ${{ matrix.os != 'macos-latest' }}
       # Hosted macOS runners can hold a lock guard's TCP port; retry once only then.
-      - run: node scripts/ci-npm-test.mjs
+      - run: node scripts/ci-macos-retry.mjs
         if: ${{ matrix.os == 'macos-latest' }}
       # Ubuntu/Node 20 builds and checks its package in the parallel job below.
       - run: npm run build
