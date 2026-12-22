@@ -25,12 +25,20 @@ function linked(line: HubLine, text: string, label: string, url: string): HubLin
 function lines(projectId: string, title: string, source?: ProjectPageSource): HubLine[] {
   const template = HUB_LAYOUT.find(page => page.title === 'template');
   if (!template) return invalid();
-  const rows = template.lines.map(line => ({ ...line }));
+  // Authoring directions belong to the reusable template, never to a real
+  // project's empty fields. Substitute whole paragraphs to keep their styles
+  // and list depths while avoiding fragments of the template's instructions.
+  const rows = template.lines.map(line => {
+    if (line.text === '<Workstream name>') return replace(line, 0, line.text.length, title);
+    if (/^<.*>$/.test(line.text)) return replace(line, 0, line.text.length, 'None.');
+    return { ...line };
+  });
   const pm = rows.findIndex(line => line.text.startsWith('PM:'));
   if (pm < 0) return invalid();
   const pmLine = rows[pm]!;
-  const docAt = pmLine.text.indexOf('PM Doc');
-  rows[pm] = replace(pmLine, 0, docAt < 0 ? pmLine.text.length : docAt, `PM: ${title} PM.${docAt < 0 ? '' : ' '}`);
+  // Native records do not create or bind a PM Doc. Keep the field honest;
+  // existing pages and their real PM Doc links are preserved by ensureTab.
+  rows[pm] = replace(pmLine, 0, pmLine.text.length, `PM: ${title} PM. PM Doc: None.`);
   // Public project ID is the existing recovery label, never a native thread ID.
   // Keep it beside the source's PM field, without another page definition.
   if (rows[pm + 1]?.text.startsWith('Project:')) {

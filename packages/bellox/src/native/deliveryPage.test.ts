@@ -31,7 +31,8 @@ describe('native project presentation', () => {
   it('keeps the actual template sections and work-item nesting, without the session placeholder', () => {
     const tab = filledPage();
     expect(pageText(tab).trimEnd()).toBe(projectPage('sample', project.title, source));
-    const headings = template.lines.filter(line => /^HEADING_/.test(String(line.paragraphStyle?.namedStyleType))).map(line => line.text);
+    const headings = template.lines.filter(line => /^HEADING_/.test(String(line.paragraphStyle?.namedStyleType)))
+      .map(line => line.text === '<Workstream name>' ? project.title : line.text);
     for (const heading of headings) expect(pageText(tab)).toContain(heading);
     const paragraphs = tab.documentTab.body.content;
     const review = paragraphs.findIndex((block: { paragraph: { elements: { textRun: { content: string } }[] } }) =>
@@ -42,7 +43,15 @@ describe('native project presentation', () => {
     expect(paragraphs[review].paragraph.paragraphStyle).toMatchObject(template.lines[sourceReview]!.paragraphStyle ?? {});
     expect(paragraphs[review].paragraph.elements[0].textRun.textStyle).toMatchObject(template.lines[sourceReview]!.textStyle ?? {});
     expect(projectReviewRequests(tab, source.url)).toEqual([]);
-    expect(pageText(tab)).not.toContain('session');
+    expect(pageText(tab)).toMatch(/^PM: Sample 🚀 PM\. PM Doc: None\.\nProject: sample\n/);
+    expect(pageText(tab)).toContain('Project Level Rules\nNone.\n');
+    expect(pageText(tab)).toContain('Message to post\nNone.\n');
+    expect(pageText(tab)).toContain('Workstreams\nSample 🚀\noutcome\nNone.\ncontext\nOriginal thread\ntodos\nNone.\n');
+    expect(pageText(tab)).toContain('In Flight\nNone.\nCompleted\nNone.\nNot started\nNone.');
+    expect(pageText(tab)).not.toMatch(/session|<[^>]*>|as a link/);
+    const actualLinks = paragraphs.flatMap((block: { paragraph: { elements: { textRun: { textStyle?: { link?: { url: string } } } }[] } }) =>
+      block.paragraph.elements.flatMap(element => element.textRun.textStyle?.link ? [element.textRun.textStyle.link.url] : []));
+    expect(actualLinks).toEqual([source.url, source.url]);
   });
 
   it('links the exact UTF-16 title range to the actual assigned tab under the list heading', () => {
