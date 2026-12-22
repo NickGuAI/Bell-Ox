@@ -9,7 +9,9 @@ const npmCli = process.env.npm_execpath;
 const memoryJobs = [
   'memory/memory-observer.py',
   'memory/commander-memory-cleanup/SKILL.md',
-  'memory/commander-memory-cleanup/scripts/memory-reflector.py',
+  'memory/commander-memory-cleanup/scripts/check_memory.py',
+  'memory/commander-memory-distill/SKILL.md',
+  'memory/commander-memory-distill/scripts/check_distill.py',
   'memory/systemops-preserve-ai-state/scripts/secret_patterns.py',
 ];
 // npm always packs README files.

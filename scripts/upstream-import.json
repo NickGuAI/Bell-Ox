@@ -364,19 +364,35 @@
       },
       {
         "path": "packages/bellox/memory/commander-memory-cleanup/SKILL.md",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/scripts/memory-reflector.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/bellox/memory/commander-memory-cleanup/scripts/check_memory.py",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_check_memory.py",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
         "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-distill/SKILL.md",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-distill/scripts/check_distill.py",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-distill/tests/test_check_distill.py",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+      },
+      {
+        "path": "packages/bellox/memory/commander-memory-distill/tests/test_skill_contract.py",
+        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
         "path": "packages/bellox/memory/memory-observer.py",
@@ -628,7 +644,7 @@
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
-        "reason": "New BellOx test of `bellox memory` with synthetic role folders and a fake Python (task point h)."
+        "reason": "Tests memory commands with synthetic seats, fake observer and provider processes, and real skill checkers."
       },
       {
         "path": "packages/bellox/src/commands/memory.ts",
@@ -744,7 +760,7 @@
       },
       {
         "path": "packages/bellox/src/memory/jobs.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "reason": "Runs the scoped observer or one skill-driven reflection agent, followed by mechanical checker reruns."
       },
       {
         "path": "packages/bellox/src/memory/observeScope.ts",
@@ -760,11 +776,11 @@
       },
       {
         "path": "packages/bellox/src/memory/roster.test.mjs",
-        "reason": "Checks the role roster and runs the unchanged memory reflector against the real bellox commander list --json."
+        "reason": "Checks the role roster through the real bellox commander list --json command."
       },
       {
         "path": "packages/bellox/src/memory/roster.ts",
-        "reason": "The role roster that the memory reflector reads through bellox commander list --json, read from the role folders."
+        "reason": "Local seat roster exposed through bellox commander list --json, read from the role folders."
       },
       {
         "path": "packages/bellox/src/native/archiveApproval.ts",

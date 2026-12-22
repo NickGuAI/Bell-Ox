@@ -1,8 +1,7 @@
-"""Secret formats the memory reflector refuses to publish or print.
+"""Secret formats the memory checkers reject.
 
-Written for BellOx from public token formats. The memory reflector loads
-``SECRET_PATTERNS`` from this file, at the path it expects beside its own
-skill folder.
+Written for BellOx from public token formats. Both memory checkers load
+``SECRET_PATTERNS`` from this bundled file beside their skill folders.
 """
 
 from __future__ import annotations

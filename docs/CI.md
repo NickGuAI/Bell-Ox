@@ -100,7 +100,7 @@ under `packages/*/src/` needs a row, and every path named must exist.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| h. Memory | `packages/bellox/src/memory/` | The memory observer and reflector for Codex and Claude Code, shipped in `packages/bellox/memory/`, pass their own tests with the oldest and the newest Python on Linux and macOS, and the package ships them without tests or Python caches; see [Memory jobs](#memory-jobs). A role folder has the shape the scripts and the session loader read and holds no persona; existing memory is kept and links are refused. `bellox commander list --json` prints the roster of role folders in the BellOx home, and the reflector reads its roster from that real command. `bellox memory` lists and shows each role's memory and runs the two jobs on the BellOx home. Native sessions load their own role's memory (row f). | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs`, `packages/bellox/src/memory/roster.test.mjs`, `packages/bellox/src/memory/jobs.test.mjs`, `packages/bellox/src/commands/memory.test.ts` |
+| h. Memory | `packages/bellox/src/memory/` | The observer and cleanup/distill checkers pass Python tests on Linux and macOS. Both skills stay within 450 words. Reflection starts exactly one Codex or Claude Code provider process for every run, then reruns the checkers; agent failure, missing evidence and failed checks return non-zero with reasons. Tests use synthetic seats and fake providers, never real memory. The package includes both skills and checkers, without the old launcher, tests or caches. Role folders and the local roster retain their layout; native sessions load only their own seat's memory (row f). | `packages/bellox/memory/tests/test_memory_observer.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_check_memory.py`, `packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py`, `packages/bellox/memory/commander-memory-distill/tests/test_check_distill.py`, `packages/bellox/test/memory-package.test.mjs`, `packages/bellox/src/memory/roles.test.mjs`, `packages/bellox/src/memory/roster.test.mjs`, `packages/bellox/src/memory/jobs.test.mjs`, `packages/bellox/src/commands/memory.test.ts` |
 
 ### i. Drive backup
 
@@ -382,33 +382,28 @@ admission behavior, not reservations for future worker peaks; see
 
 ## Memory jobs
 
-The memory observer and reflector are HappyHerd's Python scripts, shipped in
-`packages/bellox/memory/` with one addition, a Claude Code harness
-([MEMORY.md](MEMORY.md#the-engine)). A separate job runs their tests, HappyHerd's
-and the harness's, with the newest Python 3 and with the
-oldest Python each runner offers that the scripts support: 3.10 on
-`ubuntu-latest` (Ubuntu 26.04 offers nothing older) and 3.9 on `macos-latest`
-(the scripts import `zoneinfo`, new in 3.9). Windows is left out because the
-reflector stops its agents through POSIX process groups.
+The observer and two skill checkers ship in `packages/bellox/memory/`.
+The Python CI job runs observer, cleanup and distill tests on the newest
+Python 3 and the oldest supported version available on each runner: 3.10 on
+Linux and 3.9 on macOS. The memory commands still refuse Windows.
 
 | Step | What it proves |
 | --- | --- |
-| Observer tests (12) | The evidence window, the agent's instructions and its single `codex exec` call; with `--harness claude`, its single `claude --print` call in the private copy BellOx prepares, with sandbox and read- and write-block settings, no saved session, only allowlisted variables and a private temporary folder removed after the run; no agent when there are no role folders; a failed result (including a failed sign-in reported as success) raised with its reason; and a stand-in `claude` run through `main`. |
-| Reflector and skill tests (89) | Roster discovery, staging, validation, atomic publish with rollback, the audit, process-group cleanup, and the skill text's contract. For Claude Code: the agent command and its sandbox settings, the environment allowlist, the flag check, the capped JSON result read without printing, refused errors and timeouts, a private temporary folder beside the workspace, two seconds for exiting sandbox helpers before a leak while a member that stays is still one, the harness passed to every agent and the audit with staging under the resolved temporary folder, no model or effort forced unless `--model` names a model, and stand-in `claude` programs: a checked staged change is published, while a run that touched live memory or reported an error publishes nothing. |
-| `src/memory/jobs.test.mjs` in the Node checks | `bellox memory observe` and `reflect` run the shipped scripts with the BellOx home and, for the reflector, `bellox` as the roster command; their exit code comes back; the harness is the engine OldBlue was set up with, Codex or Claude Code, unless `BELLOX_MEMORY_HARNESS` overrides it; only Claude Code adds `--harness claude`, so Codex keeps its command line; a missing or old Python, a missing engine (named, before anything runs), Claude Code's missing `bwrap` or `socat` on Linux (named), an unsupported harness and Windows are refused with the reason. `observe --days N` dates are checked across a month end, summer time and a year end. On a Windows entry, the built `bellox memory observe` and `reflect` print that reason and exit 1, even given a wrong option. |
-| `test/memory-package.test.mjs` in the Node checks | The npm package contains the two scripts, the skill text and the secret patterns, and none of the tests. |
-| `src/memory/roles.test.mjs` in the Node checks | A role folder has the shape the memory jobs and the session loader read, and its role file names no Commander; existing memory is kept byte for byte; linked folders are refused; the data behind `bellox memory list` and `show`. On Linux and macOS it also runs the unchanged reflector's roster discovery on BellOx role folders. |
-| `src/memory/roster.test.mjs` in the Node checks | `bellox commander list --json` prints every valid role folder with canonical paths and leaves malformed ones out; the reflector reads its roster from that real command. |
-| `src/commands/memory.test.ts` in the Vitest suites | `bellox memory list` and `show` read the role folders, OldBlue first, and mark a file over the 64 KiB load limit; on Linux and macOS, `observe` and `reflect` run the shipped scripts through a fake Python, with this installation's `bellox` as the reflector's roster command, and return their exit code; both run on the engine saved for OldBlue, Codex or Claude Code, and a missing engine stops them with its name before Python starts; `observe` starts nothing without a saved role session and otherwise runs on a private copy holding that role alone, removed afterwards; on every system, both refuse when told the platform is Windows, with the reason in [MEMORY.md](MEMORY.md), before reading their arguments or starting Python; a Windows entry also checks this on its own platform; wrong arguments are refused before anything runs; the help names no Commander. |
+| Observer tests | Evidence windows, instructions, one provider per observation, sandbox settings, failure reporting and fixture-only Claude execution. |
+| Cleanup checker and skill tests | Backup integrity, unchanged protected files, L1 whole-line removal in order, bounded nonempty L2/L3, secret detection and the concise rule-retention contract. |
+| Distill checker and skill tests | Backup integrity, protected files, secret detection, mapping of removed seat lines and the concise shared-rule contract. |
+| `src/memory/jobs.test.mjs` | Harness choice, model validation, Python and provider prerequisites, the one-agent reflection plan, exit codes and Windows refusal. Observer date windows remain covered. |
+| `test/memory-package.test.mjs` | The package contains the observer, both skills, both checkers and secret patterns, without tests, caches or the deleted launcher. |
+| `src/memory/roles.test.mjs`, `src/memory/roster.test.mjs` | The role layout, preserved memory, refused links, and the real local roster command. |
+| `src/commands/memory.test.ts` | Listing and showing memory, scoped observer runs, engine selection and early refusal. Fake provider processes prove exactly one reflection agent for multiple seats on either engine, checker reruns, and non-zero failures. |
 
-The job sets `TMPDIR` to the runner's own temp folder. The test fixtures build
-paths from the temp folder, and the reflector rejects paths through a symbolic
-link; macOS's default temp folder is reached through one. Run the same tests
-locally from `packages/bellox/memory/`:
+These are offline checks, not live model quality evaluations. The Python job
+uses the runner's temporary folder. Run locally from `packages/bellox/memory/`:
 
 ```sh
 python3 -m unittest discover -s tests -p 'test_*.py'
-cd commander-memory-cleanup && python3 -m unittest discover -s tests -p 'test_*.py'
+python3 -m unittest discover -s commander-memory-cleanup/tests -p 'test_*.py'
+python3 -m unittest discover -s commander-memory-distill/tests -p 'test_*.py'
 ```
 
 ## Maintainer setup

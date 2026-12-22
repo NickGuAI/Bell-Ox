@@ -21,7 +21,7 @@ bellox                         bare: runs setup
 ├─ archive     search · ask · answer · accept · show · public · enable · preauthorize · requests · authorize · revoke
 ├─ artifact    publish · list · comments · reply · resolve               HTML previews on Vercel, with comments
 ├─ credentials list · run · add · remove                                 encrypted secrets; run injects them into a child environment
-└─ commander   list (hidden)                                             the role roster the memory reflector reads
+└─ commander   list (hidden)                                             the local role roster
 ```
 
 **Every command is native.** They run Codex or Claude Code sessions directly, with
@@ -108,7 +108,7 @@ and `bellox worker --help`.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Adapted (h): `bellox commander list --json`, hidden from the help. It lists the role folders of the BellOx home, read from local files, and the memory reflector reads its roster from it ([MEMORY.md](MEMORY.md)). |
+| `happyherd commander list` | List Commander definitions. | `happyherd commander list` | Adapted (h): `bellox commander list --json`, hidden from the help. It lists the role folders of the BellOx home, read from local files, and reflection uses the same local roster ([MEMORY.md](MEMORY.md)). |
 | `bellox oldblue status` | Say whether this BellOx home has a saved native OldBlue, without creating one or starting a provider. | `bellox oldblue status [--json]` | New (f): native, implemented, untested. Saved means recorded, not running. |
 | `bellox oldblue show` | Show the saved native OldBlue's record, without reading its workspace or conversation. | `bellox oldblue show [--json]` | New (f): native, implemented, untested. |
 | `bellox pm send` | Send a message from stdin (up to 1 MiB) to a Project's PM: resume its saved native session and print the answer. | `bellox pm send --project PROJECT_ID [--json] < message.txt` | New (f): native, implemented, untested. The PM keeps its saved engine; `--provider` is refused. A busy session returns `busy`. `--independent` is still accepted. |
@@ -137,7 +137,7 @@ ID is not exposed.
 | `bellox memory list` | List the memory of OldBlue and of each Project's manager, with the size of each memory file. | `bellox memory list [--json]` | New (h). |
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory, with the file paths. | `bellox memory show <oldblue\|project-id> [--json]` | New (h). |
 | `bellox memory observe` | For each role with a saved session, record the evidence of that session from the previous day in the role's observations. Only that session's transcripts are read, from a private copy; other sessions are never opened. The daily schedule that `bellox setup` installs runs it with `--days 3`. | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | New (h). Runs HappyHerd's observer script on OldBlue's engine, Codex or Claude Code. `--days N` covers the last N complete days, 1 to 14. |
-| `bellox memory reflect` | For every role, fold observations into working and long-term memory, check the result, publish it and audit it. The weekly schedule that `bellox setup` installs runs it. | `bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]` | New (h). Runs HappyHerd's reflector script on OldBlue's engine, Codex or Claude Code; it always takes every role. `--model` names a model of that engine. |
+| `bellox memory reflect` | One agent cleans every seat in turn, then distills repeated rules into shared rules. The command reruns the skill checkers after the agent exits. The weekly schedule runs it. | `bellox memory reflect [--model MODEL]` | New (h). Uses OldBlue's engine, Codex or Claude Code; `BELLOX_MEMORY_HARNESS` overrides it. `--model` names a model of that engine. Agent or checker failure exits non-zero with the reason. |
 | `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
 | `bellox drive ensure` | Find or create the managed BellOx folder. | `bellox drive ensure [--account EMAIL] [--json]` | Adapted (e): through gwscli ([GOOGLE.md](GOOGLE.md)). |
 | `bellox backup store` | Show or choose the backup destination; Drive remains the default. | `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | New (step 8): implemented with transfers, checked restore, retry and retention. GitHub must be private and uses a named credential in the existing Google credential store; selection pins its repository ID and default branch. `store drive` resumes Drive. [Selection and limits](BACKUP.md#choose-a-store). |

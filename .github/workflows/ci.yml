@@ -145,15 +145,20 @@ jobs:
       - name: Observer tests
         working-directory: packages/bellox/memory
         env:
-          # The fixtures build paths from the temp folder and the reflector rejects
+          # The fixtures build paths from the temp folder and the checkers reject
           # symbolic links; macOS's default temp folder is reached through one.
           TMPDIR: ${{ runner.temp }}
         run: python -m unittest discover -s tests -p 'test_*.py' -v
-      - name: Reflector and skill tests
+      - name: Cleanup checker and skill tests
         working-directory: packages/bellox/memory/commander-memory-cleanup
         env:
-          # The fixtures build paths from the temp folder and the reflector rejects
+          # The fixtures build paths from the temp folder and the checkers reject
           # symbolic links; macOS's default temp folder is reached through one.
+          TMPDIR: ${{ runner.temp }}
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Distill checker and skill tests
+        working-directory: packages/bellox/memory/commander-memory-distill
+        env:
           TMPDIR: ${{ runner.temp }}
         run: python -m unittest discover -s tests -p 'test_*.py' -v
 

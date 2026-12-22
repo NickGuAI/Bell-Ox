@@ -10,22 +10,16 @@
     {
       "source": "server/scripts/tests/test_memory_observer.py",
       "target": "packages/bellox/memory/tests/test_memory_observer.py"
+    }
+  ],
+  "adaptations": [
+    {
+      "target": "packages/bellox/memory/commander-memory-cleanup/",
+      "reason": "Replaces the former reflector launcher with a portable seat cleanup skill and a backup/check helper."
     },
     {
-      "source": ".dev/skills/commander-memory-cleanup/SKILL.md",
-      "target": "packages/bellox/memory/commander-memory-cleanup/SKILL.md"
-    },
-    {
-      "source": ".dev/skills/commander-memory-cleanup/scripts/memory-reflector.py",
-      "target": "packages/bellox/memory/commander-memory-cleanup/scripts/memory-reflector.py"
-    },
-    {
-      "source": ".dev/skills/commander-memory-cleanup/tests/test_memory_reflector.py",
-      "target": "packages/bellox/memory/commander-memory-cleanup/tests/test_memory_reflector.py"
-    },
-    {
-      "source": ".dev/skills/commander-memory-cleanup/tests/test_skill_contract.py",
-      "target": "packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py"
+      "target": "packages/bellox/memory/commander-memory-distill/",
+      "reason": "Adds a portable shared-rule distillation skill and a backup/mapping check helper."
     }
   ]
 }

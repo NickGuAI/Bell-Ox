@@ -56,31 +56,15 @@ test('the roster lists every valid role folder with canonical paths and leaves m
   assert.equal(roster.globalAgentsPath, join(root, 'AGENTS.md'));
 });
 
-const python = spawnSync('python3', ['-B', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)']);
-const reflector = fileURLToPath(new URL('../../memory/commander-memory-cleanup/scripts/memory-reflector.py', import.meta.url));
-
-test('the unchanged memory reflector reads its roster from the real bellox commander list --json', {
-  skip: (!posix || python.status !== 0) && 'the memory jobs need Python 3.9+ on Linux or macOS',
-}, async () => {
+test('bellox commander list prints the role roster without starting a provider', async () => {
   const root = home();
   await ensureRoleFolder(root, projectA);
   await ensureRoleFolder(root, oldBlue);
-  const code = [
-    'import importlib.util, json, sys',
-    'from pathlib import Path',
-    'spec = importlib.util.spec_from_file_location("memory_reflector", sys.argv[1])',
-    'module = importlib.util.module_from_spec(spec)',
-    'sys.modules[spec.name] = module',
-    'spec.loader.exec_module(module)',
-    'found = module.discover_commanders(json.loads(sys.argv[2]), Path(sys.argv[3]))',
-    'print(json.dumps([[item.commander_id, item.name, str(item.l2_file)] for item in found]))',
-  ].join('\n');
-  // The reflector sets HAPPYHERD_HOME_DIR for its child; bellox reads its own home from BELLOX_HOME_DIR.
-  const env = { ...process.env, BELLOX_HOME_DIR: root };
-  const result = spawnSync('python3', ['-B', '-c', code, reflector, JSON.stringify([process.execPath, bin]), root], { encoding: 'utf8', env });
+  const result = spawnSync(process.execPath, [bin, 'commander', 'list', '--json'], {
+    encoding: 'utf8', env: { ...process.env, BELLOX_HOME_DIR: root },
+  });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), [
-    ['oldblue', 'OldBlue', rolePaths(root, 'oldblue').working],
-    ['project-a', 'Project A PM', rolePaths(root, 'project-a').working],
+  assert.deepEqual(JSON.parse(result.stdout).commanders.map(role => [role.id, role.name]), [
+    ['oldblue', 'OldBlue'], ['project-a', 'Project A PM'],
   ]);
 });
