@@ -29,7 +29,7 @@ export const projectRecordBinding = z.object({
 }).strict();
 export const projectRecordReceipt = z.object({
   details: projectRecordDetails.optional(), phase: z.enum(['intake', 'working', 'review', 'blocked', 'done']).optional(),
-  awaitingWorkstream: z.boolean().optional(), stopped: z.boolean().optional(),
+  awaitingWorkstream: z.boolean().optional(), stopped: z.boolean().optional(), failure: z.string().max(80).optional(),
   page: rowReceipt.optional(), pm: rowReceipt.optional(),
 }).strict();
 type Binding = z.infer<typeof projectRecordBinding>;
