@@ -1,3 +1,4 @@
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findExecutable, memoryScripts, planMemoryJob, REFLECT_TIMEOUT_MS, runMemoryJob } from '@/memory/jobs';
+import { findExecutable, memoryScripts, planMemoryJob, REFLECT_TIMEOUT_MS, runMemoryJob, type MemoryJobPlan } from '@/memory/jobs';
 import { ensureRoleFolder } from '@/memory/roles';
 import { writeSession } from '@/native/store';
 import { handleMemoryCommand, MEMORY_USAGE } from './memory';
@@ -92,8 +93,8 @@ process.stdin.on('end', () => {
   const outcome = ${JSON.stringify(outcome)};
   if (outcome === 'agent-failure') process.exit(7);
   if (outcome === 'hang') {
-    const childCode = "const fs = require('node:fs'); process.on('SIGTERM', () => { fs.writeFileSync(process.argv[1], 'stopped'); process.exit(0); }); fs.writeFileSync(process.argv[2], 'ready'); setInterval(() => {}, 100);";
-    spawn(process.execPath, ['-e', childCode, path.join(paths.run, 'child-stopped'), path.join(paths.run, 'child-ready')], { stdio: 'inherit' });
+    const childCode = "const fs = require('node:fs'); process.on('SIGTERM', () => {}); fs.writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 100);";
+    spawn(process.execPath, ['-e', childCode, path.join(paths.run, 'child-ready')], { stdio: 'inherit' });
     setInterval(() => {}, 100);
     return;
   }
@@ -133,6 +134,54 @@ process.stdin.on('end', () => {
     const runs: ReflectRun[] = existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
     return runs;
   };
+}
+
+function validPid(pid: number): boolean {
+  return Number.isSafeInteger(pid) && pid > 1;
+}
+
+/** A zombie has exited but may await reaping by the container's init process. */
+function descendantStopped(pid: number): boolean {
+  if (!validPid(pid)) throw new Error('The fixture did not publish a valid descendant PID.');
+  const result = spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.signal || (result.status !== 0 && result.status !== 1) || result.stderr.trim()) {
+    throw new Error(`Could not inspect fixture process: ${result.stderr || result.signal || result.status}`);
+  }
+  const state = result.stdout.trim();
+  if (result.status === 1 && state === '') return true;
+  if (result.status !== 0 || !state) throw new Error('ps returned an unexpected fixture process state.');
+  return state.startsWith('Z');
+}
+
+async function descendantPid(run: ReflectRun): Promise<number> {
+  let pid = 0;
+  await vi.waitFor(() => {
+    pid = Number(readFileSync(path.join(run.paths.run, 'child-ready'), 'utf8'));
+    expect(validPid(pid)).toBe(true);
+  });
+  return pid;
+}
+
+/** Ensure an assertion failure also stops a provider that starts after cleanup begins. */
+function terminationRun(plan: MemoryJobPlan): { pending: Promise<number>; cleanup: () => Promise<void> } {
+  let provider: ChildProcess | undefined;
+  let cleaning = false;
+  const stop = () => {
+    if (provider?.pid === undefined) return;
+    if (!validPid(provider.pid)) throw new Error('The fixture provider has an invalid PID.');
+    try { process.kill(-provider.pid, 'SIGKILL'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+  };
+  const pending = runMemoryJob(plan, (command, args, options) => {
+    const child = spawn(command, args, options);
+    if (command === plan.reflection!.command) {
+      provider = child;
+      if (cleaning) stop();
+    }
+    return child;
+  });
+  return { pending, cleanup: async () => { cleaning = true; stop(); await pending; } };
 }
 
 /** A saved OldBlue and one transcript of its own session, in stand-in engine stores. */
@@ -364,15 +413,16 @@ describe('bellox memory', () => {
       const plan = planMemoryJob('reflect', {}, { belloxHome: home });
       expect(plan.reflection!.timeoutMs).toBe(REFLECT_TIMEOUT_MS);
       plan.reflection!.timeoutMs = 1200;
-      const pending = runMemoryJob(plan);
-      await vi.waitFor(() => expect(runs()).toHaveLength(1));
-      const run = runs()[0]!;
-      await vi.waitFor(() => expect(existsSync(path.join(run.paths.run, 'child-ready'))).toBe(true));
-      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
-      await expect(pending).resolves.toBe(124);
-      expect(readFileSync(path.join(run.paths.run, 'child-stopped'), 'utf8')).toBe('stopped');
-      expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
-      expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
+      const execution = terminationRun(plan);
+      try {
+        await vi.waitFor(() => expect(runs()).toHaveLength(1));
+        const pid = await descendantPid(runs()[0]!);
+        await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
+        await expect(execution.pending).resolves.toBe(124);
+        await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
+        expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
+        expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
+      } finally { await execution.cleanup(); }
     });
 
     it.each(['SIGINT', 'SIGTERM'] as const)('stops the process group on %s with --no-timeout', async signal => {
@@ -381,14 +431,15 @@ describe('bellox memory', () => {
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       const plan = planMemoryJob('reflect', { noTimeout: true }, { belloxHome: home });
       expect(plan.reflection!.timeoutMs).toBeNull();
-      const pending = runMemoryJob(plan);
-      await vi.waitFor(() => expect(runs()).toHaveLength(1));
-      const run = runs()[0]!;
-      await vi.waitFor(() => expect(existsSync(path.join(run.paths.run, 'child-ready'))).toBe(true));
-      process.emit(signal);
-      await expect(pending).resolves.toBe(signal === 'SIGINT' ? 130 : 143);
-      expect(existsSync(path.join(run.paths.run, 'child-stopped'))).toBe(true);
-      expect(errors.mock.calls.flat().join(' ')).toContain(`interrupted by ${signal}`);
+      const execution = terminationRun(plan);
+      try {
+        await vi.waitFor(() => expect(runs()).toHaveLength(1));
+        const pid = await descendantPid(runs()[0]!);
+        process.emit(signal);
+        await expect(execution.pending).resolves.toBe(signal === 'SIGINT' ? 130 : 143);
+        await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
+        expect(errors.mock.calls.flat().join(' ')).toContain(`interrupted by ${signal}`);
+      } finally { await execution.cleanup(); }
     });
 
     it('keeps harness override and --no-timeout, and rejects retired concurrency', async () => {
