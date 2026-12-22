@@ -9,7 +9,7 @@ Pull request / main push → hygiene scan of the change (Guard workflow, under a
 Pull request            → sync guard: tests and this file keep up with the code
 Pull request            → release dry run → pack once → install that tarball → SHA-256 checksum
 Version tag / manual    → same preparation → GitHub release (created, or kept if it exists)
-                                           → npm gets the release's own tarball (when token is set)
+                                           → npm gets the release's own tarball (token set, no opt-out)
 ```
 
 The native unit suite covers busy PM handoff in `pmBacklog.test.ts`, linked action notices in `projectRecords.test.ts`, and scoped file changes in `workerWrites.test.ts`. The Hub journey exercises the PM and worker path through the packed CLI.
@@ -585,7 +585,9 @@ reviewed. A green skeleton build is not a completed product release.
    lockfile, and merge the version change through a green, reviewed pull request.
 2. Tag that reviewed commit with `v` followed by the exact package version, then
    push the tag. For example, package version `0.1.0-next.1` requires tag
-   `v0.1.0-next.1`. Pushing the tag starts publication.
+   `v0.1.0-next.1`. To release only on GitHub, set the repository Actions variable
+   `RELEASE_GITHUB_ONLY_TAG` to the tag name before pushing. Only that tag push
+   skips the npm job. Manual runs ignore this variable.
 3. Alternatively, run the **Release** workflow manually. A dry run can use a
    branch or a matching version tag. To publish, select the existing matching
    version tag and disable `dry_run`. A branch cannot be published through manual
@@ -612,10 +614,10 @@ also stop before those external effects. No npm secret is needed for these check
 
 ## Publish an existing release to npm
 
-A release made while `NPM_TOKEN` was unset exists only on GitHub. To publish the
-same version to npm later:
+If `NPM_TOKEN` was missing or the tag push skipped npm, you can publish later
+from the same GitHub release.
 
-1. Add the `NPM_TOKEN` secret.
+1. Add the `NPM_TOKEN` secret if it is missing.
 2. Run the **Release** workflow manually on that release's tag, with `dry_run` off.
 
 The run repeats the preparation checks, finds the existing GitHub release and
