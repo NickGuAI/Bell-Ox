@@ -136,11 +136,19 @@ class CheckDistillTests(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("candidates file was removed", output)
 
-    def test_candidate_can_be_processed_without_losing_wording_or_sources(self):
-        self.candidates.write_text(self.original_candidates.replace("## 待批阅", "## 已处理").replace("- [ ]", "- [x]"))
+    def test_candidate_can_move_sections_without_losing_wording_sources_or_tick_state(self):
+        self.candidates.write_text(self.original_candidates.replace("## 待批阅", "## 已处理"))
         self.assertEqual(self.run_checker()[0], 0)
         self.candidates.write_text(self.candidates.read_text().replace("use original evidence", "use any evidence"))
         self.assertEqual(self.run_checker()[0], 1)
+
+    def test_candidate_tick_state_cannot_change(self):
+        self.candidates.write_text(self.original_candidates.replace("- [ ]", "- [x]"))
+        self.assertEqual(self.run_checker()[0], 1)
+        fresh = self.root / "ticked-candidates"
+        self.assertEqual(self.run_checker("--before", before=fresh)[0], 0)
+        self.candidates.write_text(self.original_candidates)
+        self.assertEqual(self.run_checker(before=fresh)[0], 1)
 
     def test_candidate_source_line_and_duplicate_count_cannot_be_lost(self):
         self.candidates.write_text(self.original_candidates + "  Source: project-a, 2-long-term-memory.md\n")

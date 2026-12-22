@@ -14,6 +14,10 @@ MEMORY = Path("agentcontext/memory")
 WRITABLE = ("0-observations.jsonl", "1-working-memory.md", "2-long-term-memory.md", "RULE_CANDIDATES.md")
 ACTIVITY_BEGIN = b"<!-- bellox:project-activity:v1 -->"
 ACTIVITY_END = b"<!-- /bellox:project-activity:v1 -->"
+ACTIVITY_ENTRY = re.compile((r"(?P<visible>- \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z — Project "
+                             r"`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`: (?:project created; )?"
+                             r"(?:worker result|PM response) delivered to the original thread\.) "
+                             r"<!-- activity:[a-f0-9]{64} -->").encode("utf-8"))
 UWA_INDEX = re.compile(rb"^- UWA #[1-9][0-9]* \| ")
 
 
@@ -44,7 +48,7 @@ def read_bytes(path, label):
 
 
 def candidate_lines(data):
-    """Keep proposal content when a candidate moves or its checkbox is ticked."""
+    """Keep proposal wording and the exact approval tick when a candidate moves."""
     headings = {text.encode("utf-8") for text in
                 ("pending", "processed", "待批阅", "已处理", "rule candidates", "hub global rules candidates")}
     retained = []
@@ -53,15 +57,49 @@ def candidate_lines(data):
             continue
         if line.lstrip().startswith(b"#") and line.lstrip().lstrip(b"#").strip().lower() in headings:
             continue
-        retained.append(re.sub(rb"^(\s*-\s*\[)[ xX](\])", rb"\1 \2", line))
+        retained.append(line)
     return collections.Counter(retained)
 
 
-def activity_blocks(data):
-    blocks = re.findall(re.escape(ACTIVITY_BEGIN) + rb".*?" + re.escape(ACTIVITY_END), data, re.DOTALL)
-    if data.count(ACTIVITY_BEGIN) != len(blocks) or data.count(ACTIVITY_END) != len(blocks):
-        raise CheckFailure("The managed activity block is unreadable or damaged.")
-    return blocks
+def activity_block(data):
+    """Return one ordered retired block, absence, or damaged ordinary text."""
+    begin, end = data.find(ACTIVITY_BEGIN), data.find(ACTIVITY_END)
+    if begin == end == -1:
+        return None
+    if data.count(ACTIVITY_BEGIN) != 1 or data.count(ACTIVITY_END) != 1 or end < begin:
+        return "damaged"
+    return begin, end + len(ACTIVITY_END), data[begin + len(ACTIVITY_BEGIN):end]
+
+
+def check_activity(before, after):
+    original = activity_block(before)
+    if original is None or original == "damaged":
+        return  # Pre-existing damaged markers are ordinary memory text.
+    current = activity_block(after)
+    if current == "damaged":
+        raise CheckFailure("The retired activity block was partially changed.")
+    start, end, body = original
+    if current is None:
+        outside = b" ".join((before[:start] + before[end:]).split())
+        remaining = b" ".join(after.split())
+        body_lines = {b" ".join(line.split()) for line in body.splitlines() if line.strip()}
+        for line in body.splitlines():
+            entry = ACTIVITY_ENTRY.fullmatch(line)
+            if entry:
+                body_lines.add(b" ".join(entry.group("visible").split()))
+        activity_ids = set(re.findall(rb"<!-- activity:([a-f0-9]{64}) -->", body))
+        if any(remaining.count(text) > outside.count(text) for text in body_lines | activity_ids):
+            raise CheckFailure("The retired activity block was only partly removed.")
+        return
+    current_body = current[2]
+    if current_body == body:
+        return
+    # Old delivery writers can append native entries while reflection is running.
+    if current_body.startswith(body) and body.endswith(b"\n"):
+        additions = current_body[len(body):].splitlines(keepends=True)
+        if additions and all(line.endswith(b"\n") and ACTIVITY_ENTRY.fullmatch(line.rstrip(b"\r\n")) for line in additions):
+            return
+    raise CheckFailure("The retired activity block changed instead of retaining or appending its entries.")
 
 
 def main(argv=None):
@@ -111,6 +149,8 @@ def main(argv=None):
             with args.before_hashes.open("x", encoding="utf-8") as output:
                 output.write(encoded)
             print(encoded)
+            if activity_block(originals[WRITABLE[1]]) == "damaged":
+                print("NOTE: retired activity block: damaged; treat as ordinary text.", file=sys.stderr)
             return 0
         protected_before = {key: value for key, value in before.items() if Path(key) not in allowed}
         if hashes != protected_before:
@@ -132,10 +172,16 @@ def main(argv=None):
             data = read_bytes(path, name)
             current[name] = data
             if name in WRITABLE[1:3]:
-                if len(data) > 65536 or (not data.strip() and originals[name].strip()):
-                    raise CheckFailure("Size: " + name + " exceeds 65536 bytes or emptied previously nonempty memory.")
-                if name == WRITABLE[1] and activity_blocks(data) != activity_blocks(originals[name]):
-                    raise CheckFailure("The managed activity block changed.")
+                ceiling = max(65536, len(originals[name]))
+                emptied = not data.strip() and originals[name].strip()
+                if name == WRITABLE[1] and emptied:
+                    block = activity_block(originals[name])
+                    if isinstance(block, tuple) and not (originals[name][:block[0]] + originals[name][block[1]:]).strip():
+                        emptied = False  # Removing the sole retired block may leave L2 empty.
+                if len(data) > ceiling or emptied:
+                    raise CheckFailure("Size: " + name + " exceeds its baseline-aware ceiling or emptied previously nonempty memory.")
+                if name == WRITABLE[1]:
+                    check_activity(originals[name], data)
             try:
                 text = data.decode("utf-8")
                 if "\0" in text:
