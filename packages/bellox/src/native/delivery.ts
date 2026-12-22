@@ -13,7 +13,7 @@ import { NativeError, readSession, recordNativeOutcome, workspace } from './stor
 import { projectPlan, withDeliveryStore, type DeliveryRequest, type DeliveryRoute } from './deliveryStore.js';
 import { resolveProjectAgreements } from './projectAgreements.js';
 
-import { record, array, string, tabs, allowedPost, agentPost, posts, postId, author, authorBinding, accountAuthor, openThread, anchors, publicText, type Raw } from './deliveryGoogle.js';
+import { record, array, string, tabs, projectTabs, projectsTabs, allowedPost, agentPost, posts, postId, author, authorBinding, accountAuthor, openThread, anchors, publicText, type Raw } from './deliveryGoogle.js';
 import { projectPage, projectPageRequests } from './deliveryTemplate.js';
 import { nativeDirectory } from './nativeMemoryFiles.js';
 import { listNativeProjectManagers } from './roleCommands.js';
@@ -181,7 +181,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     };
     const document = await readDocument();
     const locations = anchors(document);
-    const projects = [...tabs(document.tabs)].filter(tab => record(tab.tabProperties).title === 'Projects');
+    const projects = projectsTabs(document);
     const projectsId = projects.length === 1 ? string(record(projects[0]!.tabProperties).tabId) : '';
     const threads = array(document.comments);
     const oldblue = await readSession(home);
@@ -196,7 +196,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
     }
     for (const route of recovered.routes) {
       const existing = state.routes.find(candidate => candidate.projectId === route.projectId);
-      if (existing) { Object.assign(existing, route); delete existing.tabCreating; }
+      if (existing) { Object.assign(existing, route); delete existing.tabCreating; delete existing.tabCreatingParentId; }
       else state.routes.push(route);
     }
     if (recovered.routes.length) await save();
@@ -205,8 +205,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       const tabId = locations.get(string(thread.anchorId));
       if (!tabId) continue; // Never guess detached or ambiguous anchors.
       const route = state.routes.find(r => r.tabId === tabId);
-      const tab = [...tabs(document.tabs)].find(candidate => record(candidate.tabProperties).tabId === tabId);
-      if (['README', 'Global Rules'].includes(string(record(tab?.tabProperties).title))) continue;
+      if (tabId !== projectsId && ![...projectTabs(document)].some(tab => record(tab.tabProperties).tabId === tabId)) continue;
       if (tabId !== projectsId && !route && !recovered.holds.some(hold => hold.tabId === tabId)) continue;
       // Snapshot before intake: dedup receipts created below must not make
       // later posts in the same unknown thread eligible for dispatch.
@@ -355,6 +354,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           if (!thread || !openThread(thread) || !post || at !== request.tabId || post.content !== request.content
             || !allowedPost(post, allowed.authors, allowed.ownerIdentity, allowed.owner) || agentPost(post)
             || (request.anchorId && thread.anchorId !== request.anchorId) || (request.author && authorBinding(post, ownerIdentity) !== request.author)) return safe('source-changed', 'The original comment is no longer open, unchanged, anchored and authorized.');
+          if (at !== projectsId && ![...projectTabs(doc)].some(tab => record(tab.tabProperties).tabId === at)) return safe('route-changed', 'Structural Hub pages cannot receive project work.');
           if (noticeOnly) {
             await validateNativeArchiveOwner(home, request, post, ownerIdentity);
             const grant = request.archiveTopic!.grant!;
@@ -364,7 +364,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
               || !state.routes.some(route => route.projectId === grant.projectId && route.tabId === grant.routeTabId)) return safe('archive-binding-changed', 'The original topic destination changed.');
           } else await validateNativeArchiveTopic(home, request, post, ownerIdentity);
           if (!request.projectId || request.projectsSource) {
-            const shared = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).title === 'Projects');
+            const shared = projectsTabs(doc);
             if (shared.length !== 1 || record(shared[0]!.tabProperties).tabId !== request.tabId) return safe('route-changed', 'The Projects tab changed.');
           }
           if (request.projectId) {
@@ -373,7 +373,8 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
               || (request.path && request.path !== route.path)) return safe('route-changed', 'The project route changed.');
             const pm = await readSession(home, request.projectId);
             if (!pm || !sameBinding(pm, route) || pm.path !== route.path) return safe('route-changed', 'The saved project PM changed.');
-            if (!route.tabId || [...tabs(doc.tabs)].filter(t => record(t.tabProperties).tabId === route.tabId).length !== 1) {
+            if (!route.tabId || [...tabs(doc.tabs)].filter(t => record(t.tabProperties).tabId === route.tabId).length !== 1
+              || ![...projectTabs(doc)].some(t => record(t.tabProperties).tabId === route.tabId)) {
               if (request.archiveTopic) return deferArchiveRead();
               return safe('route-changed', 'The project page is missing or ambiguous.');
             }
@@ -698,6 +699,7 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
           || candidate.plan.title.trim().toLowerCase() === route.title.trim().toLowerCase()));
       if (!origin) return safe('page-source-missing', 'The original Projects thread is missing from the delivery receipt.');
       const source = { url: projectThreadLink(hubId, origin.tabId, origin.commentId) };
+      const expectedContent = projectPage(route.projectId, route.title, source);
       const read = readDocument;
       const revision = (doc: Raw) => {
         const id = string(doc.revisionId);
@@ -715,35 +717,50 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       const title = `${route.title} (${route.projectId})`;
       let doc = await read();
       let tab: Raw | undefined;
-      if (route.tabId) tab = [...tabs(doc.tabs)].find(t => record(t.tabProperties).tabId === route.tabId);
-      else {
+      if (route.tabId) {
+        const matches = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).tabId === route.tabId);
+        if (matches.length !== 1 || ![...projectTabs(doc)].includes(matches[0]!)) return safe('tab-conflict', 'The saved project tab is missing, ambiguous or structural.');
+        tab = matches[0];
+      } else {
         const candidates = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).title === title);
+        if (candidates.some(t => ![...projectTabs(doc)].includes(t))) return safe('tab-conflict', 'A structural page contains a conflicting project title.');
+        if (route.tabCreatingParentId && candidates.some(t => !array(projectsTabs(doc).find(parent => record(parent.tabProperties).tabId === route.tabCreatingParentId)?.childTabs).includes(t))) return safe('tab-conflict', 'The pending project tab has a different parent.');
         if (candidates.length > 1 || (candidates.length && (!recovering || !route.tabCreating))) return safe('tab-conflict', 'The project tab title already exists without this route.');
         tab = candidates[0];
         if (!tab) {
           if (recovering && route.tabCreating) return safe('tab-uncertain', 'A tab creation may be in flight. It will not be repeated.');
           revision(doc);
-          route.tabCreating = true; await save();
+          const shared = projectsTabs(doc);
+          if (shared.length !== 1) return safe('projects-conflict', 'The Hub must have one Projects tab.');
+          // A template child identifies the shipped nested layout. Legacy hubs
+          // keep top-level creation, and existing project tabs are never moved.
+          const nested = array(shared[0]!.childTabs).some(child => string(record(child.tabProperties).title).trim() === 'template');
+          const parentTabId = nested ? string(record(shared[0]!.tabProperties).tabId) : undefined;
+          if (nested && !parentTabId) return safe('projects-conflict', 'The Projects tab has no ID.');
+          route.tabCreating = true;
+          if (parentTabId) route.tabCreatingParentId = parentTabId;
+          await save();
           // Let Docs assign the tab ID; tabProperties.tabId is output-only on add.
-          await update(doc, [{ addDocumentTab: { tabProperties: { title } } }]);
+          await update(doc, [{ addDocumentTab: { tabProperties: { title, ...(parentTabId ? { parentTabId } : {}) } } }]);
           doc = await read();
           const created = [...tabs(doc.tabs)].filter(t => record(t.tabProperties).title === title);
-          if (created.length !== 1) return safe('tab-unconfirmed', 'Google has not confirmed one project tab.');
+          if (created.length !== 1 || ![...projectTabs(doc)].includes(created[0]!)
+            || (parentTabId && !array(projectsTabs(doc).find(parent => record(parent.tabProperties).tabId === parentTabId)?.childTabs).includes(created[0]!))) return safe('tab-unconfirmed', 'Google has not confirmed one project tab in its intended parent.');
           tab = created[0];
         }
         route.tabId = string(record(tab!.tabProperties).tabId);
         if (!route.tabId) return safe('tab-unconfirmed', 'The project tab has no ID.');
-        delete route.tabCreating; await save();
+        delete route.tabCreating; delete route.tabCreatingParentId; await save();
       }
       if (!tab) return safe('tab-missing', 'The saved project tab disappeared; it was not recreated.');
-      const header = `PM: ${route.title} PM.\nProject: ${route.projectId}\n`;
       const content = pageText(tab);
-      if (!content.startsWith(header) && !content.startsWith(`Project: ${route.projectId}\n`)) {
+      const header = /^(?:PM: [^\n]+\n)?Project: ([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})(?:\n|$)/.exec(content);
+      if (header?.[1] !== route.projectId) {
         if (!emptyProjectPage(tab)) return safe('tab-conflict', 'The project tab contains other content.');
         await update(doc, projectPageRequests(route.projectId, route.title, route.tabId!, source));
         doc = await read();
         tab = [...tabs(doc.tabs)].find(t => record(t.tabProperties).tabId === route.tabId);
-        if (!tab || pageText(tab).trimEnd() !== projectPage(route.projectId, route.title, source)) return safe('tab-unconfirmed', 'The project page has not been confirmed.');
+        if (!tab || pageText(tab).trimEnd() !== expectedContent) return safe('tab-unconfirmed', 'The project page has not been confirmed.');
       }
       // Existing pages and rows are preserved. Links serve as durable receipts,
       // so a lost response is reconciled before another presentation write.

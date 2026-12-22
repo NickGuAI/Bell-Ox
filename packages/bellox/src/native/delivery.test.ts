@@ -18,6 +18,7 @@ import { NativeError, sessionPath } from './store.js';
 import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import { handleNativeWatch } from './watch.js';
 import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.testSupport.js';
+import { tabs } from './deliveryGoogle.js';
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
@@ -38,7 +39,7 @@ const post = (id: string, content: string, author = owner) => ({ postId: id, con
 const resourceReading = (cpu = 10): ResourceReading => ({ status: 'ok', sampledAt: '2026-01-01T00:00:00Z',
   cpu: { busyPercent: cpu, sampleWindowMs: 250 }, memory: { usedBytes: 20, totalBytes: 100 } });
 function addThread(id: string, tabId: string, content: string, author = owner) {
-  document.tabs.find((t: Raw) => t.tabProperties.tabId === tabId).documentTab.commentAnchors[`anchor-${id}`] = {};
+  ([...tabs(document.tabs)].find(t => (t.tabProperties as Raw).tabId === tabId) as Raw).documentTab.commentAnchors[`anchor-${id}`] = {};
   document.comments.push({ commentId: id, anchorId: `anchor-${id}`, status: 'OPEN', headPost: post(`p-${id}`, content, author), replies: [] });
 }
 const state = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
@@ -85,9 +86,15 @@ beforeEach(async () => {
       if (args.writeControl && JSON.parse(args.writeControl).requiredRevisionId !== document.revisionId) return { ok: false, error: { kind: 'failed', message: 'Revision changed' } };
       for (const encoded of args.requests) {
         const r = JSON.parse(encoded);
-        if (r.addDocumentTab) document.tabs.push({ tabProperties: { ...r.addDocumentTab.tabProperties, tabId: `generated-${++serial}` }, documentTab: { commentAnchors: {}, body: { content: [] } } });
+        if (r.addDocumentTab) {
+          const properties = r.addDocumentTab.tabProperties;
+          const parent = properties.parentTabId ? [...tabs(document.tabs)].find(t => (t.tabProperties as Raw).tabId === properties.parentTabId) as Raw | undefined : undefined;
+          if (properties.parentTabId && !parent) throw new Error('Missing parent tab');
+          const destination = parent ? (parent.childTabs ??= []) : document.tabs;
+          destination.push({ tabProperties: { ...properties, tabId: `generated-${++serial}` }, documentTab: { commentAnchors: {}, body: { content: [] } } });
+        }
         const edit = r.insertText ?? r.deleteContentRange ?? r.updateTextStyle ?? r.updateParagraphStyle ?? r.createParagraphBullets;
-        if (edit) applyPresentationRequest(document.tabs.find((t: Raw) => t.tabProperties.tabId === (edit.location ?? edit.range).tabId), r);
+        if (edit) applyPresentationRequest([...tabs(document.tabs)].find(t => (t.tabProperties as Raw).tabId === (edit.location ?? edit.range).tabId)!, r);
       }
       document.revisionId += '-next';
       return { ok: true, value: {} };
@@ -968,7 +975,7 @@ describe('failure recovery and trusted local project attachment', () => {
         calls.push(input.prompt);
         // Obtain the page from the synthetic Google document after creation,
         // never from an invented provider URL or a native session binding.
-        const tab = document.tabs.find((tab: Raw) => tab.tabProperties.title === 'Sample (sample)');
+        const tab = [...tabs(document.tabs)].find(tab => (tab.tabProperties as Raw).title === 'Sample (sample)') as Raw | undefined;
         pageUrl = tab && `https://docs.google.com/document/d/hub-test/edit?tab=${encodeURIComponent(tab.tabProperties.tabId)}`;
         const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
         return { threadId: input.threadId!, text: JSON.stringify({ action: 'worker', taskId,

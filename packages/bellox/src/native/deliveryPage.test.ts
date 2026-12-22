@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { HUB_LAYOUT } from '../google/hubTemplate.js';
 import { describe, expect, it } from 'vitest';
 import { projectPage, projectPageRequests } from './deliveryTemplate.js';
 import { assertPageLabels, emptyProjectPage, pageText, projectsOverviewRequests, projectReviewRequests, projectTabLink, projectThreadLink } from './deliveryPage.js';
@@ -6,6 +6,7 @@ import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.t
 
 const source = { url: projectThreadLink('hub-test', 'projects', 'comment-test') };
 const project = { tabId: 'assigned-tab', title: 'Sample 🚀' };
+const template = HUB_LAYOUT.find(page => page.title === 'template')!;
 function filledPage() {
   const tab = textTab(project.tabId, project.title, '\n');
   for (const request of projectPageRequests('sample', project.title, project.tabId, source)) applyPresentationRequest(tab, request);
@@ -16,25 +17,30 @@ describe('native project presentation', () => {
   it('uses the approved Docs presets for numbered workstreams and bulleted page sections', () => {
     const requests = projectPageRequests('sample', project.title, project.tabId, source);
     const lists = requests.filter(request => 'createParagraphBullets' in request);
-    expect(lists).toMatchObject([
-      { createParagraphBullets: { range: { tabId: project.tabId }, bulletPreset: 'NUMBERED_DECIMAL_NESTED' } },
-      ...Array.from({ length: 3 }, () => ({
-        createParagraphBullets: { range: { tabId: project.tabId }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' },
-      })),
-    ]);
+    const groups: string[] = [];
+    let previous: string | undefined;
+    for (const line of template.lines) {
+      if (line.bulletPreset && line.bulletPreset !== previous) groups.push(line.bulletPreset);
+      previous = line.bulletPreset;
+    }
+    expect(lists).toMatchObject(groups.reverse().map(bulletPreset => ({
+      createParagraphBullets: { range: { tabId: project.tabId }, bulletPreset },
+    })));
   });
 
   it('keeps the actual template sections and work-item nesting, without the session placeholder', () => {
-    const template = readFileSync(new URL('../../../../hub/template/4-project-page.md', import.meta.url), 'utf8');
     const tab = filledPage();
     expect(pageText(tab).trimEnd()).toBe(projectPage('sample', project.title, source));
-    const headings = [...template.matchAll(/^#{3,4} (.+)$/gm)].map(match => match[1]);
+    const headings = template.lines.filter(line => /^HEADING_/.test(String(line.paragraphStyle?.namedStyleType))).map(line => line.text);
     for (const heading of headings) expect(pageText(tab)).toContain(heading);
     const paragraphs = tab.documentTab.body.content;
     const review = paragraphs.findIndex((block: { paragraph: { elements: { textRun: { content: string } }[] } }) =>
       block.paragraph.elements.map(element => element.textRun.content).join('') === 'Review\n');
-    expect(paragraphs[review].paragraph.bullet.nestingLevel).toBe(1);
-    expect(paragraphs[review + 1].paragraph.bullet.nestingLevel).toBe(2);
+    const sourceReview = template.lines.findIndex(line => line.text.trim() === 'Review');
+    expect(paragraphs[review].paragraph.bullet.nestingLevel).toBe(template.lines[sourceReview]!.depth);
+    expect(paragraphs[review + 1].paragraph.bullet.nestingLevel).toBe(template.lines[sourceReview + 1]!.depth);
+    expect(paragraphs[review].paragraph.paragraphStyle).toMatchObject(template.lines[sourceReview]!.paragraphStyle ?? {});
+    expect(paragraphs[review].paragraph.elements[0].textRun.textStyle).toMatchObject(template.lines[sourceReview]!.textStyle ?? {});
     expect(projectReviewRequests(tab, source.url)).toEqual([]);
     expect(pageText(tab)).not.toContain('session');
   });

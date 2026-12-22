@@ -16,7 +16,7 @@ const plan = z.discriminatedUnion('action', [
   z.object({ action: z.literal('reply'), reply: text }).strict(),
 ]);
 export const projectPlan = plan;
-const route = z.object({ projectId: id, title: text, tabId: id.optional(), tabCreating: z.boolean().optional(), provider, threadId: text, path: text }).strict();
+const route = z.object({ projectId: id, title: text, tabId: id.optional(), tabCreating: z.boolean().optional(), tabCreatingParentId: id.optional(), provider, threadId: text, path: text }).strict();
 const request = z.object({
   id: z.string().uuid(), commentId: text, postId: text, tabId: text, content: text,
   projectId: id.optional(), targetProjectId: id.optional(), projectsSource: z.boolean().optional(),

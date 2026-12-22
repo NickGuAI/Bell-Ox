@@ -8,7 +8,7 @@ import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { archiveApproval, archiveFailure, archiveIntake, archiveRequested, archiveTopicInvalidated, archiveTopic, archiveTopicName, readArchiveApprovals, readArchiveIntake, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, writeArchiveApprovals, writeArchiveIntake, writeArchiveTopic, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
 import { assertArchiveProjection } from './archiveProjection.js';
-import { agentPost, allowedPost, anchors, array, authorBinding, openThread, postId, posts, publicText, record, string, tabs } from './deliveryGoogle.js';
+import { agentPost, allowedPost, anchors, array, authorBinding, openThread, postId, posts, publicText, projectTabs, projectsTabs, record, string, tabs } from './deliveryGoogle.js';
 import { withDeliveryStore } from './deliveryStore.js';
 import { readNativeFile } from './nativeMemoryFiles.js';
 import { NativeError, readSession, validateProjectId, workspace } from './store.js';
@@ -107,8 +107,9 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
         const comments = doc.comments ?? raw.commentThreads;
         if (!Array.isArray(doc.tabs) || !Array.isArray(comments)) return archiveFailure();
         const pages = [...tabs(doc.tabs)], at = anchors(doc);
-        if (pages.filter(page => record(page.tabProperties).tabId === route.tabId).length !== 1) return archiveFailure('archive-binding-changed');
-        const projects = pages.filter(page => record(page.tabProperties).title === 'Projects');
+        if (pages.filter(page => record(page.tabProperties).tabId === route.tabId).length !== 1
+          || ![...projectTabs(doc)].some(page => record(page.tabProperties).tabId === route.tabId)) return archiveFailure('archive-binding-changed');
+        const projects = projectsTabs(doc);
         const sources: ArchiveApproval['source'][] = [];
         for (const thread of array(comments)) {
           const anchorId = string(thread.anchorId), tabId = at.get(anchorId);
