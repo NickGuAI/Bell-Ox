@@ -279,7 +279,10 @@ try {
     [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball],
     { timeout: 300_000 });
   assert.ok(!existsSync(oxbellHome), 'Installation must not initialize a OxBell home');
-  assert.deepEqual(readdirSync(paths.home), process.platform === 'darwin' ? ['Library'] : []);
+  // macOS npm may or may not create ~/Library during installation; nothing else is allowed.
+  const homeAfterInstall = readdirSync(paths.home);
+  if (process.platform === 'darwin' && homeAfterInstall.length > 0) assert.deepEqual(homeAfterInstall, ['Library']);
+  else assert.deepEqual(homeAfterInstall, []);
   const installed = join(paths.prefix, 'lib/node_modules/oxbell');
   assert.ok(realpathSync(join(paths.prefix, 'bin/oxbell')).startsWith(`${installed}/`));
   // Native setup must work without an account, enrollment or listening service.

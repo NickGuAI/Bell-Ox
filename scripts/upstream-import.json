@@ -4,54 +4,6 @@
   "commit": "dc23a567f14af0d3bca765f29104b3738ba6f206",
   "mappings": [
     {
-      "source": "server/packages/happyherd-cli/.gitattributes",
-      "target": "packages/oxbell/.gitattributes"
-    },
-    {
-      "source": "server/packages/happyherd-cli/.gitignore",
-      "target": "packages/oxbell/.gitignore"
-    },
-    {
-      "source": "server/packages/happyherd-cli/.npmignore",
-      "target": "packages/oxbell/.npmignore"
-    },
-    {
-      "source": "server/packages/happyherd-cli/bin",
-      "target": "packages/oxbell/bin"
-    },
-    {
-      "source": "server/packages/happyherd-cli/native",
-      "target": "packages/oxbell/native"
-    },
-    {
-      "source": "server/packages/happyherd-cli/package.json",
-      "target": "packages/oxbell/package.json"
-    },
-    {
-      "source": "server/packages/happyherd-cli/scripts",
-      "target": "packages/oxbell/scripts"
-    },
-    {
-      "source": "server/packages/happyherd-cli/skills",
-      "target": "packages/oxbell/skills"
-    },
-    {
-      "source": "server/packages/happyherd-cli/src",
-      "target": "packages/oxbell/src"
-    },
-    {
-      "source": "server/packages/happyherd-cli/tools",
-      "target": "packages/oxbell/tools"
-    },
-    {
-      "source": "server/packages/happyherd-cli/tsconfig.json",
-      "target": "packages/oxbell/tsconfig.json"
-    },
-    {
-      "source": "server/packages/happyherd-cli/vitest.config.ts",
-      "target": "packages/oxbell/vitest.config.ts"
-    },
-    {
       "source": "server/packages/happyherd-control-agent/bin",
       "target": "packages/happyherd-control-agent/bin"
     },
@@ -142,6 +94,54 @@
     {
       "source": "server/packages/happyherd-wire/vitest.config.ts",
       "target": "packages/happyherd-wire/vitest.config.ts"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.gitattributes",
+      "target": "packages/oxbell/.gitattributes"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.gitignore",
+      "target": "packages/oxbell/.gitignore"
+    },
+    {
+      "source": "server/packages/happyherd-cli/.npmignore",
+      "target": "packages/oxbell/.npmignore"
+    },
+    {
+      "source": "server/packages/happyherd-cli/bin",
+      "target": "packages/oxbell/bin"
+    },
+    {
+      "source": "server/packages/happyherd-cli/native",
+      "target": "packages/oxbell/native"
+    },
+    {
+      "source": "server/packages/happyherd-cli/package.json",
+      "target": "packages/oxbell/package.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/scripts",
+      "target": "packages/oxbell/scripts"
+    },
+    {
+      "source": "server/packages/happyherd-cli/skills",
+      "target": "packages/oxbell/skills"
+    },
+    {
+      "source": "server/packages/happyherd-cli/src",
+      "target": "packages/oxbell/src"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tools",
+      "target": "packages/oxbell/tools"
+    },
+    {
+      "source": "server/packages/happyherd-cli/tsconfig.json",
+      "target": "packages/oxbell/tsconfig.json"
+    },
+    {
+      "source": "server/packages/happyherd-cli/vitest.config.ts",
+      "target": "packages/oxbell/vitest.config.ts"
     },
     {
       "source": "server/patches/fix-pglite-prisma-bytes.cjs",
@@ -527,6 +527,10 @@
         "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
+        "path": "packages/oxbell/src/artifacts/record.test.ts",
+        "reason": "Prove the OxBell home is ~/.oxbell or OXBELL_HOME_DIR only, and that earlier BellOx data is left untouched."
+      },
+      {
         "path": "packages/oxbell/src/artifacts/record.ts",
         "reason": "Existing OxBell module or memory helper retained from main."
       },
@@ -863,6 +867,14 @@
         "reason": "Refuses private material, mentions and notification references in native archive projections and evidence."
       },
       {
+        "path": "packages/oxbell/src/native/archiveSetup.test.ts",
+        "reason": "Prove archive setup reuses saved consent, refuses malformed settings, uses only the official hidden-input login and creates no credential when declined."
+      },
+      {
+        "path": "packages/oxbell/src/native/archiveSetup.ts",
+        "reason": "OxBell-owned optional archive setup: validates private scope and the chosen credential, and keeps declined memory local."
+      },
+      {
         "path": "packages/oxbell/src/native/authGoogle.test.ts",
         "reason": "Offline tests of native Google Workspace CLI installation and sign-in with fake commands."
       },
@@ -981,6 +993,14 @@
       {
         "path": "packages/oxbell/src/native/desktop.ts",
         "reason": "Native default path: names native Codex threads through the Codex app server and reports history listing without claiming desktop visibility."
+      },
+      {
+        "path": "packages/oxbell/src/native/guidedSetup.test.ts",
+        "reason": "Prove guided setup keeps a saved signed-in provider, allows stopping before install, never accepts a failed login and runs login without a shell."
+      },
+      {
+        "path": "packages/oxbell/src/native/guidedSetup.ts",
+        "reason": "OxBell-owned guided engine setup: installs the chosen engine only after consent and verifies sign-in after its official login."
       },
       {
         "path": "packages/oxbell/src/native/happyherdWorker.test.ts",
@@ -1308,6 +1328,22 @@
   },
   "removedPaths": [
     {
+      "path": "packages/happyherd-control-agent",
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+    },
+    {
+      "path": "packages/happyherd-server",
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+    },
+    {
+      "path": "packages/happyherd-server-self-host",
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+    },
+    {
+      "path": "packages/happyherd-wire",
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+    },
+    {
       "path": "packages/oxbell/bin",
       "reason": "The imported launcher and the MCP bridges of the removed agent runners. OxBell's own bin/oxbell.mjs remains, listed as changed."
     },
@@ -1490,22 +1526,6 @@
     {
       "path": "packages/oxbell/tools",
       "reason": "ripgrep, difftastic and capability-helper archives that only the removed agent runners unpacked."
-    },
-    {
-      "path": "packages/happyherd-control-agent",
-      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
-    },
-    {
-      "path": "packages/happyherd-server",
-      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
-    },
-    {
-      "path": "packages/happyherd-server-self-host",
-      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
-    },
-    {
-      "path": "packages/happyherd-wire",
-      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
     },
     {
       "path": "patches",
