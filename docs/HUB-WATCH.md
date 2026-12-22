@@ -11,9 +11,9 @@ cron, every minute → bellox hub watch --once → read the Hub and its comments
 and posts their accepted answers. It runs the sessions directly in Codex or
 Claude Code; no BellOx server, daemon or long-running process is involved.
 
-The [packaged journey](CI.md) for `0.0.0-next.2` covers comment delivery with
+The earlier [packaged journey](CI.md) for `0.0.0-next.2` covered comment delivery with
 simulated services. Live setup and desktop integration remain unconfirmed
-for this version. Use Node.js 24. Linux requires Node.js 20.8 or later.
+for v0.0.1. Use Node.js 24. Linux requires Node.js 20.8 or later.
 macOS supports Node.js 20 or later.
 
 ## Schedule

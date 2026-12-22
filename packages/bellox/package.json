@@ -1,7 +1,7 @@
 {
   "name": "bellox",
-  "version": "0.0.0-next.2",
-  "description": "BellOx command line tool (pre-release)",
+  "version": "0.0.1",
+  "description": "BellOx command line tool",
   "license": "MIT",
   "type": "module",
   "homepage": "https://github.com/NickGuAI/Bell-Ox",

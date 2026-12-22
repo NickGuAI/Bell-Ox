@@ -14,13 +14,13 @@ Version tag / manual    → same preparation → GitHub release (created, or kep
 
 The native unit suite covers busy PM handoff in `pmBacklog.test.ts`, linked action notices in `projectRecords.test.ts`, and scoped file changes in `workerWrites.test.ts`. The Hub journey exercises the PM and worker path through the packed CLI.
 
-The `bellox` pre-release package contains the native default path
+The `bellox` package contains the native default path
 (`packages/bellox/src/native/`) and the BellOx modules listed below. It carries
 no HappyHerd runtime: no sync server, daemon, agent runners or their commands.
 The private root package manages the one workspace, `packages/bellox`, and is
 never published.
 
-[0.0.0-next.2](https://github.com/NickGuAI/Bell-Ox/actions/runs/50938368132) packages the shared HH Hub and project template.
+The earlier [0.0.0-next.2](https://github.com/NickGuAI/Bell-Ox/actions/runs/50938368132) release packaged the shared HH Hub and project template.
 The [install-to-reply journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) uses simulated services.
 Two Google Docs rendered with the shared template matched its text and list
 depths. Full live setup, comment delivery and desktop behavior on this
@@ -166,7 +166,7 @@ retention, command handlers and restore limits, including the retention setting,
 
 Use a maintained Node.js release and its bundled npm. Development tooling needs
 Node 20.19+, Node 22.13+, or Node 24+. Node 24 is recommended for this
-preview. The native CLI requires Node 20.8+ on Linux; macOS supports
+release. The native CLI requires Node 20.8+ on Linux; macOS supports
 Node 20+. Start from a fresh clone:
 
 ```sh

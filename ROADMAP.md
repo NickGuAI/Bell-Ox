@@ -2,9 +2,9 @@
 
 ## Current delivery
 
-BellOx is the open-source edition of OldBlue and HH Hub. Install the [0.0.0-next.2 developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) from [npm](https://www.npmjs.com/package/bellox/v/0.0.0-next.2) or GitHub. [Setup](README.md#install) creates the Hub in Google Drive and returns its link.
+BellOx is the open-source edition of OldBlue and HH Hub. Install [v0.0.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.1) from GitHub. [Setup](README.md#install) creates the Hub in Google Drive and returns its link.
 
-The [public template link](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) in the release notes lets you copy the blank Hub. README, Post Office and Projects are the three top-level tabs. Projects holds Global Rules, the template and each project's page.
+The [public template link](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) in the earlier preview's release notes lets you copy the blank Hub. README, Post Office and Projects are the three top-level tabs. Projects holds Global Rules, the template and each project's page.
 
 | Path | In this source revision | Evidence boundary |
 | --- | --- | --- |

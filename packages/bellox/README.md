@@ -15,7 +15,7 @@ project manager (PM) per Project and short-lived workers as sessions of the
 Codex or Claude Code command line tool on your machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
 no BellOx account, server, daemon, private source Doc or HappyHerd runtime.
 
-The [developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) ships the shared Hub template. You can also copy the blank Hub from the release notes.
+BellOx [v0.0.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.1) ships the shared Hub template. You can also copy the blank Hub from the [earlier preview's release notes](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2).
 
 Use Node.js 24 (recommended). Linux requires Node.js 20.8 or later; macOS
 supports Node.js 20 or later. You need cron for the Hub check, and Codex or
@@ -25,10 +25,10 @@ Claude Code for OldBlue and the PMs even when Codex is installed. PMs choose wor
 
 ## First run
 
-Install the preview from npm. If you have already installed this version, go straight to setup.
+Install v0.0.1 from GitHub Releases. If you have already installed this version, go straight to setup.
 
 ```sh
-npm install --global bellox@0.0.0-next.2
+npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.1/bellox-0.0.1.tgz
 bellox setup
 ```
 

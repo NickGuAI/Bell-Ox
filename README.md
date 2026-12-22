@@ -10,21 +10,21 @@ BellOx is the open-source edition of OldBlue and HH Hub: a super agent, project 
 
 ## Install
 
-Use Node.js 24 on macOS or Linux. Install [BellOx 0.0.0-next.2](https://www.npmjs.com/package/bellox/v/0.0.0-next.2) from npm.
+Use Node.js 24 on macOS or Linux. Install [BellOx v0.0.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.1) from GitHub Releases.
 
 ```sh
-npm install --global bellox@0.0.0-next.2
+npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.1/bellox-0.0.1.tgz
 ```
 
-The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) includes a link to copy the blank Hub. Setup creates a Hub for you, so you can skip the manual copy.
+The [earlier preview's release notes](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) include a link to copy the blank Hub. Setup creates a Hub for you, so you can skip the manual copy.
 
 <details>
-<summary>Install the same preview from GitHub or build from source</summary>
+<summary>Install from npm when published, or build from source</summary>
 
-From GitHub Releases
+From npm, if v0.0.1 has also been published there
 
 ```sh
-npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.0-next.2/bellox-0.0.0-next.2.tgz
+npm install --global bellox@0.0.1
 ```
 
 From a clean checkout at the repository root
@@ -32,7 +32,7 @@ From a clean checkout at the repository root
 ```sh
 npm ci
 npm pack --workspace bellox
-npm install --global --foreground-scripts ./bellox-0.0.0-next.2.tgz
+npm install --global --foreground-scripts ./bellox-0.0.1.tgz
 ```
 
 </details>
@@ -67,7 +67,7 @@ BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or
 
 ## Status
 
-The [developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) uses the same [HH Hub template](hub/README.md) for setup and new project pages. Existing Hubs keep their layout.
+BellOx [v0.0.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.1) uses the same [HH Hub template](hub/README.md) for setup and new project pages. Existing Hubs keep their layout.
 
 The template was rendered in Google Docs. The [packaged journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) used simulated services. The [roadmap](ROADMAP.md#current-delivery) distinguishes that evidence from the earlier Mac trials and lists the remaining live work.
 

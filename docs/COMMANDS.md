@@ -1,6 +1,6 @@
 # BellOx commands
 
-This reference covers the commands in BellOx `0.0.0-next.2` and the
+This reference covers the commands in BellOx `0.0.1` and the
 HappyHerd commands that stay separate. See the
 [installation guide](../README.md#install) and [roadmap](../ROADMAP.md).
 
