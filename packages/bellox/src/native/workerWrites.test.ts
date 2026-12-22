@@ -6,6 +6,8 @@ import { writeSession } from './store.js';
 import { setWorkerWrites, workerWriteContext, snapshotWorkerFiles, applyWorkerProposal, writeFilesSchema } from './workerWrites.js';
 import { startCodexWorker, startClaudeWorker, reviseCodexWorker, reviseClaudeWorker } from './happyherdWorker.js';
 const engine = vi.hoisted(() => ({ run: vi.fn(), resume: vi.fn() }));
+// Worker fixtures use deterministic capacity. Resource tests exercise the host thresholds.
+vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => undefined) }));
 vi.mock('./codex.js', () => ({ runCodexWorker: engine.run, resumeCodexWorker: engine.resume }));
 vi.mock('./claude.js', () => ({ runClaudeWorker: engine.run, resumeClaudeWorker: engine.resume }));
 vi.mock('../google/hub.js', () => ({ readHub: async () => ({ id: 'fixture-hub', account: 'owner@example.test', filled: true }) }));
