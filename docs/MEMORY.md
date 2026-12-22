@@ -6,6 +6,26 @@ OldBlue and each Project's project manager keep a memory between sessions. The f
 
 **Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine, with either engine (task point f).
 
+## What loads on each turn
+
+| Data | How the manager uses it |
+|---|---|
+| L1 observations | Look up the original evidence on demand. |
+| L2 working memory | Load current project rules and topic pointers. |
+| L3 long-term memory | Load durable lessons and the conditions where they apply. |
+| Private topic pages | Read the relevant, verified page copy for the manager's authorized label. See [private archive](UWA.md). |
+| Delivery state | Use the local project record. Delivery receipts are stored separately in `native/outcomes/`. |
+
+After a confirmed reply, BellOx records the outcome once. A retry can finish a
+pending receipt without dispatching another worker or sending another reply.
+
+When a manager has a complete, recognizable activity block from an earlier
+installation, BellOx first saves its exact bytes in a private local record
+under `native/retired-activity/<roleId>.md`. It moves the block out of L2 only
+when the preserved bytes match. A damaged block, an ambiguous entry or a
+conflicting destination stays in place. The record remains local and outside
+the topic archive. Other user notes stay intact.
+
 ## Project preferences
 
 On a Project tab, start a comment with a direct instruction. BellOx checks the owner and the saved manager, then updates the preference before the manager answers or prepares a worker brief. There is no approval step and no need to wait for the next memory job.
