@@ -624,7 +624,7 @@
       },
       {
         "path": "packages/bellox/src/commands/hub.ts",
-        "reason": "bellox hub ensure and show: copy the Hub template into the BellOx Drive folder once, through the Google adapter, and print the recorded Hub's link; bellox setup runs the same ensure."
+        "reason": "bellox hub ensure and show: provision the shared native Hub layout in the BellOx Drive folder and print the recorded Hub's link; bellox setup runs the same ensure, preserving existing Hubs."
       },
       {
         "path": "packages/bellox/src/commands/memory.test.ts",
@@ -684,15 +684,19 @@
       },
       {
         "path": "packages/bellox/src/google/hub.test.mjs",
-        "reason": "Tests the Hub copy against a fake gwscli in a temporary BellOx home, with no Google call: one copy kept on later runs, a Hub already in the folder, two Hubs, a damaged record, a Hub in the trash, and a copy finished after it stopped part-way. Verify copied Hub templates carry the reply-marker rule alongside exact source parity."
+        "reason": "Offline Hub fixtures cover native hierarchy, shared layout styles and UTF-16 spans, nested bullets, authenticated owner chips, reuse, ambiguous discovery, damaged records, trash and interrupted provisioning."
       },
       {
         "path": "packages/bellox/src/google/hub.ts",
-        "reason": "Copies the Hub template into the BellOx Drive folder once, at setup, through the Google adapter over gwscli as the checked account, and records the Hub in the BellOx home so later runs reuse it and never copy it again."
+        "reason": "Provisions an empty native Doc from the shared Hub layout through the checked Google account, with real child tabs, revision-guarded recovery and owner-email binding; recorded and complete legacy Hubs are reused."
+      },
+      {
+        "path": "packages/bellox/src/google/hubRender.ts",
+        "reason": "Pure native Docs renderer for shared Hub lines in empty tabs, preserving paragraph and text styles, links and UTF-16 spans after nested bullet tabs are consumed; owner binding stays with provisioning."
       },
       {
         "path": "packages/bellox/src/google/hubTemplate.ts",
-        "reason": "The Hub template's first three tabs, as hub/template/1-3 hold them, carried in the CLI because the package ships without that folder; hub.test.mjs checks that both stay the same. Keep the shipped Hub README and Global Rules in sync with the leading agent-marker convention."
+        "reason": "Shared sanitized native Hub layout shipped in the CLI: README, Post Office and Projects at the top level, Global Rules within Projects, and template as a child of Projects, with an unbound owner placeholder."
       },
       {
         "path": "packages/bellox/src/google/managedFolder.test.mjs",
