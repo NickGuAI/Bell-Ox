@@ -106,18 +106,25 @@ export async function writeSession(home: string, record: NativeSession): Promise
   await queueNativeMemoryBackup(home);
 }
 
-/** Report an interrupted attempt once; its receipt does not gate new commands. */
-export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>): Promise<T> {
+/** Report an interrupted attempt once; its receipt does not gate new commands.
+ * Snapshot-based maintenance and other controllers must see unchanged memory.
+ * Only ordinary native session callers opt into retirement at this boundary.
+ */
+export async function withSessionLock<T>(home: string, projectId: string | undefined, action: () => Promise<T>,
+  options: { retireMemory?: boolean } = {}): Promise<T> {
+  const retireMemory = options.retireMemory === true;
   const file = `${sessionPath(home, projectId)}.lock`;
   await ensureFolder(home);
   await nativeRegular(file).catch(error => { if (!missingNativeFile(error)) throw error; });
   return withNativeLock(file, { protectInterrupted: true }, async () => {
-    // Migrate only a verified, existing session owner, under this same lock.
-    // Retirement never acquires another session lock or blocks ordinary usage.
-    try {
-      const session = await readSession(home, projectId);
-      if (session && await retireNativeRoleMemory(home, session)) await queueNativeMemoryBackup(home);
-    } catch { /* The action retains its own session validation and error contract. */ }
+    if (retireMemory) {
+      // Migrate only a verified, existing session owner, under this same lock.
+      // Retirement never acquires another session lock or blocks ordinary usage.
+      try {
+        const session = await readSession(home, projectId);
+        if (session && await retireNativeRoleMemory(home, session)) await queueNativeMemoryBackup(home);
+      } catch { /* The action retains its own session validation and error contract. */ }
+    }
     return action();
   });
 }

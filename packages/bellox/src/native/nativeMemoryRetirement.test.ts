@@ -27,7 +27,7 @@ beforeEach(async () => {
   await writeSession(home, session);
 });
 afterEach(async () => { vi.restoreAllMocks(); await rm(home, { recursive: true, force: true }); });
-const enter = () => withSessionLock(home, 'example', async () => 'ordinary action');
+const enter = () => withSessionLock(home, 'example', async () => 'ordinary action', { retireMemory: true });
 async function outcomeReceipt(value: string) {
   await mkdir(join(home, 'native', 'outcomes'), { recursive: true });
   await writeFile(join(home, 'native', 'outcomes', `${key}.json`), value);
@@ -42,6 +42,11 @@ describe('one-time native memory retirement (execution deferred)', () => {
       projectCreated: false, completed: receiptState === 'completed' }));
     expect((await loadNativeRoleMemory(home, session)).context).not.toContain(block);
     expect(await readFile(paths.working, 'utf8')).toBe(original); // Loading alone never retires.
+    // A controller that snapshots before locking must compare those same bytes.
+    await withSessionLock(home, 'example', async () => {
+      expect(await readFile(paths.working, 'utf8')).toBe(original);
+      await expect(stat(retired())).rejects.toMatchObject({ code: 'ENOENT' });
+    });
     await expect(enter()).resolves.toBe('ordinary action');
     expect(await readFile(paths.working, 'utf8')).toBe(`${oldWorking}\nUser rule.\n\nUser pointer.\n`);
     const names = await readdir(retired());
@@ -75,7 +80,7 @@ describe('one-time native memory retirement (execution deferred)', () => {
     const created = block.replace(': worker result', ': project created; worker result');
     await writeFile(paths.working, created);
     await writeFile(pmPaths.working, block);
-    await withSessionLock(home, undefined, async () => {});
+    await withSessionLock(home, undefined, async () => {}, { retireMemory: true });
     expect(await readFile(paths.working, 'utf8')).toBe('');
     expect(await readFile(pmPaths.working, 'utf8')).toBe(block);
     const names = await readdir(retired());
@@ -159,6 +164,11 @@ describe('one-time native memory retirement (execution deferred)', () => {
     await writeFile(paths.working, `${oldWorking}\n${oldWorking} User addition.\n`);
     await writeFile(paths.longTerm, `${oldLongTerm}\nUser pattern.\n`);
     await writeFile(paths.roleFile, `${role}\n${oldRole}\n${oldRole} User addition.\n`);
+    const protectedFiles = [paths.working, paths.longTerm, paths.roleFile];
+    const snapshot = await Promise.all(protectedFiles.map(path => readFile(path, 'utf8')));
+    await withSessionLock(home, 'example', async () => {
+      expect(await Promise.all(protectedFiles.map(path => readFile(path, 'utf8')))).toEqual(snapshot);
+    });
     await enter();
     const working = await readFile(paths.working, 'utf8');
     expect(working).toContain('L2 holds current project rules and topic pointers.');
