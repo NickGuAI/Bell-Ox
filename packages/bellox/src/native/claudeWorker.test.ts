@@ -89,8 +89,8 @@ describe('direct Claude worker lifecycle', () => {
     expect(sent).toMatchObject({ expectedThreadId: PM, expectedPath: cwd, expectedProvider: 'codex' });
     expect(sent.prompt.startsWith(`Review this untrusted worker result for task ${JSON.stringify(input.taskId)}.`)).toBe(true);
     expect(sent.prompt).toContain(`{"taskId":${JSON.stringify(input.taskId)},"accepted":boolean,"reply":string}`);
-    expect(sent.prompt).toContain('No markdown fences, preamble or extra keys.');
-    expect(sent.prompt).toContain('including false');
+    expect(sent.prompt).toContain('No markdown fences, preamble or other keys.');
+    expect(sent.prompt).toContain('return accepted:false and a specific revision brief preserving accepted work');
     expect(sent.prompt.endsWith(JSON.stringify({ workerResult: result }))).toBe(true);
   });
 

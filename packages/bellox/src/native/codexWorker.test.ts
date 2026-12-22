@@ -72,11 +72,11 @@ afterEach(async () => {
 });
 
 describe('direct read-only Codex worker', () => {
-  it('keeps ordinary Docs result/accept behavior and does not expose the raw result', async () => {
+  it('returns the saved Docs result to its controller and keeps explicit acceptance', async () => {
     await start();
     const review = await finishCodexWorker({ ...input, action: 'result', reviewChannel: 'docs' });
     expect(review.status).toBe('delivered');
-    expect(review.workerResult).toBeUndefined();
+    expect(review.workerResult).toBe(RESULT);
     expect((await finish('result')).text).toBe(review.text);
     expect((await finish('accept')).status).toBe('accepted');
   });
