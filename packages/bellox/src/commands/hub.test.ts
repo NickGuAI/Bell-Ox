@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { HUB_LAYOUT } from '../google/hubTemplate.js';
 
 const cli = fileURLToPath(new URL('../../bin/bellox.mjs', import.meta.url));
 const fake = fileURLToPath(new URL('../google/testing/fake-gwscli.mjs', import.meta.url));
@@ -16,7 +17,23 @@ const tab = (tabId: string, title: string, content: string) => ({
   tabProperties: { tabId, title },
   documentTab: { body: { content: [{ sectionBreak: {} }, { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
 });
-const read = (...tabs: unknown[]) => ({ stdout: { content: { documentId: 'hub-fixture', tabs } } });
+let revision = 0;
+const read = (...tabs: unknown[]) => ({ stdout: { content: { documentId: 'hub-fixture', revisionId: `fixture-revision-${revision++}`, tabs } } });
+const ids: Record<string, string> = { README: 't.0', 'Post Office': 't.1', Projects: 't.2', template: 't.3' };
+const roots = HUB_LAYOUT.filter(page => !page.parent);
+const empty = (page: (typeof HUB_LAYOUT)[number]) => tab(ids[page.title], page.title, '\n');
+const filled = (page: (typeof HUB_LAYOUT)[number]) => {
+  let at = 1;
+  return { tabProperties: { tabId: ids[page.title], title: page.title }, documentTab: { body: { content: page.lines.map(line => {
+    const owner = line.text === '{{OWNER}}';
+    const block = { startIndex: at, paragraph: { elements: owner ? [
+      { startIndex: at, person: { personProperties: { email: 'owner@example.com', name: 'Owner' } } },
+      { startIndex: at + 1, textRun: { content: '\n' } },
+    ] : [{ startIndex: at, textRun: { content: line.text + '\n' } }] } };
+    at += owner ? 2 : line.text.length + 1;
+    return block;
+  }) } } };
+};
 let directory: string;
 let home: string;
 let bin: string;
@@ -42,7 +59,9 @@ beforeEach(async () => {
     'drive search_files': { stdout: { files: [] } },
     'drive create_file': { stdout: file },
     'drive get_file_metadata': { stdout: file },
-    'docs read_doc': [read(tab('t.0', 'Tab 1', '{{OWNER}}\n')), read(tab('t.0', 'README', 'Owner\n'), tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n'))],
+    'docs read_doc': [read(tab('t.0', 'Tab 1', '\n')), read(empty(HUB_LAYOUT[0])), read(...roots.map(empty)),
+      read(...roots.map(page => ({ ...empty(page), childTabs: HUB_LAYOUT.filter(child => child.parent === page.title).map(empty) }))),
+      read(...roots.map(page => ({ ...filled(page), childTabs: HUB_LAYOUT.filter(child => child.parent === page.title).map(filled) })))],
     'docs update_doc': { stdout: { replies: [] } },
   }));
 });
@@ -95,13 +114,13 @@ describe('bellox hub', () => {
     const second = bellox('ensure');
     expect(second.status, second.stderr).toBe(0);
     expect(second.stdout).toBe(`BellOx Hub: ${link} (kept as it is)\nAccount: ${owner}\n`);
-    expect(await googleCalls()).toEqual(['drive search_files', 'drive create_file', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc', 'drive get_file_metadata']);
+    expect(await googleCalls()).toEqual(['drive search_files', 'drive create_file', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'docs update_doc', 'docs read_doc', 'drive get_file_metadata']);
 
     // show reads the record only: no Google call.
     expect(bellox('show', '--json')).toMatchObject({ status: 0 });
     expect(bellox('show', '--json').json()).toEqual({ id: 'hub-fixture', account: owner, link, filled: true });
     expect(bellox('show').stdout).toBe(`BellOx Hub\n${link}\nAccount: ${owner}\n`);
-    expect(await googleCalls()).toHaveLength(7);
+    expect(await googleCalls()).toHaveLength(12);
   }, 60_000);
 
   it('shows an unfinished copy as not ready, and stops at a damaged record without copying', async () => {

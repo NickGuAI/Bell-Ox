@@ -45,8 +45,9 @@ Usage:
   bellox hub show [--json]
 
 ensure copies the Hub template into the BellOx Drive folder when there is no
-Hub yet: one Google Doc named "${HUB_TITLE}" with the tabs README, Projects and
-Global Rules. It records the Hub in the BellOx home, so it never copies the
+Hub yet: one Google Doc named "${HUB_TITLE}" with README, Post Office and
+Projects, plus template under Projects. Global Rules live within Projects.
+It records the Hub in the BellOx home, so it never copies the
 template twice: a recorded Hub, or the one Hub already in the folder, is kept
 as it is, and two are listed without picking one. It needs the BellOx Drive
 folder (bellox drive ensure --account EMAIL); bellox setup makes the same

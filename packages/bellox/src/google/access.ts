@@ -121,7 +121,7 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
       }
     } else if (bullet) {
       const value = text.replace(/^[-*]\s+/, '').trim();
-      if (value) names.add(value === OWNER ? name : value);
+      if (value && value !== OWNER) names.add(value);
     } else {
       continue;
     }
@@ -140,7 +140,7 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
  * returns it, and the owner's display name: the rules of the former Python
  * watcher's allowed_authors. The list under the README's "Who may trigger agents":
  * the names on its bulleted lines and the people mentioned on its lines, with
- * {{OWNER}} read as the owner. No README tab or no list: only the owner. An
+ * an unbound {{OWNER}} granting no access. No README tab or no list: only the owner. An
  * empty list: nobody.
  */
 export function allowedAuthors(document: unknown, owner: unknown): AccessResult<AllowedAuthors> {
