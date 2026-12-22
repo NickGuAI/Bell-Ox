@@ -4,7 +4,7 @@ import { nativeMemoryRoleId } from '../native/roleMemory.js';
 import { withSessionLock } from '../native/store.js';
 import { writeNativeFile } from '../native/nativeMemoryFiles.js';
 import { rolePaths } from './roles.js';
-import { LAYERS, memoryOptIn, noSecrets, snapshot, topicError, type MemorySnapshot } from './topics.js';
+import { LAYERS, memoryOptIn, noSecretsInMemory, snapshot, topicError, type MemorySnapshot } from './topics.js';
 
 export interface MemoryWriteIO {
   beforeReplace?: () => Promise<void>;
@@ -14,7 +14,7 @@ export interface MemoryWriteIO {
 export async function replaceMemory(home: string, before: MemorySnapshot[], after: MemorySnapshot[], io: MemoryWriteIO = {}): Promise<void> {
   if (before.length !== after.length || new Set(before.map(memory => memory.id)).size !== before.length
     || before.some((memory, i) => memory.id !== after[i]?.id)) throw topicError('memory-plan-invalid', 'Memory replacement owners do not match.');
-  for (const memory of after) for (const layer of LAYERS) noSecrets(memory[layer]);
+  for (const memory of after) for (const layer of LAYERS) noSecretsInMemory(memory[layer]);
   const owners = new Map<string, string>();
   for (const role of await listNativeProjectManagers(home)) owners.set(nativeMemoryRoleId(role.projectId!), role.projectId!);
   const opt = await memoryOptIn(home, true);

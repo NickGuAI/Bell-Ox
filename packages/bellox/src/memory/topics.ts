@@ -87,8 +87,8 @@ export async function verifiedPagePoints(home: string, repository: string, page:
       let journal = journals.get(run!);
       if (!journal) {
         const bytes = await readNativeFile(join(home, 'native', 'memory-archive', `${run}.json`), 4 * 1024 * 1024);
-        checkText(bytes);
-        journal = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+        journal = JSON.parse(memoryText(bytes)) as Record<string, unknown>;
+        noSecretsInMemoryEvidence(journal);
         journals.set(run!, journal);
       }
       if (journal.operation !== 'archive' || journal.state !== 'complete' || journal.run !== run || journal.repository !== repository
@@ -130,6 +130,38 @@ export function noSecrets(value: string): void {
   try { checkText(Buffer.from(value)); }
   catch { throw topicError('memory-secret', 'Memory maintenance refused possible secrets or invalid text. No selected content was sent.'); }
 }
+/** Preserved activity is local-only. Every offered or generated field still
+ * passes the ordinary secret check before it can leave this machine.
+ */
+export function noSecretsInMemory(text: string): void {
+  const protectedLines = managedMemoryLines(text);
+  noSecrets(sourceLines(text).filter((_, i) => !protectedLines.has(i + 1)).join(''));
+}
+/** Only raw snapshot fields may contain untouched, excluded activity bytes.
+ * Topics, mappings, source proof and every other journal field remain checked.
+ */
+export function noSecretsInMemoryEvidence(value: unknown): void {
+  const snapshotForCheck = (input: unknown): unknown => {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const memory = input as Record<string, unknown>;
+    if (typeof memory.id !== 'string' || LAYERS.some(layer => typeof memory[layer] !== 'string')) return input;
+    return { ...memory, ...Object.fromEntries(LAYERS.map(layer => {
+      const text = memory[layer] as string, protectedLines = managedMemoryLines(text);
+      return [layer, sourceLines(text).filter((_, i) => !protectedLines.has(i + 1)).join('')];
+    })) };
+  };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) { noSecrets(JSON.stringify(value) ?? ''); return; }
+  const checked = { ...value } as Record<string, unknown>;
+  for (const key of ['original', 'replacement']) if (key in checked) {
+    checked[key] = Array.isArray(checked[key]) ? (checked[key] as unknown[]).map(snapshotForCheck) : snapshotForCheck(checked[key]);
+  }
+  noSecrets(JSON.stringify(checked));
+}
+function memoryText(bytes: Buffer): string {
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text).equals(bytes) || text.includes('\0')) throw topicError('memory-secret', 'Memory contains invalid text. Nothing was sent.');
+  return text;
+}
 export function parsePlan(text: string): unknown {
   if (Buffer.byteLength(text) > 512 * 1024) throw invalidPlan();
   noSecrets(text);
@@ -159,8 +191,8 @@ export async function snapshot(home: string, id: string): Promise<MemorySnapshot
   const result: MemorySnapshot = { id, working: '', longTerm: '' };
   for (const layer of LAYERS) {
     const bytes = await readNativeFile(paths[layer], MEMORY_LIMIT);
-    try { checkText(bytes); } catch { throw topicError('memory-secret', 'Memory contains possible secrets or invalid text. Nothing was sent.'); }
-    result[layer] = bytes.toString('utf8');
+    result[layer] = memoryText(bytes);
+    noSecretsInMemory(result[layer]);
   }
   return result;
 }
@@ -198,55 +230,77 @@ export async function askAgent(home: string, skill: 'memory-archive' | 'uwa-clea
   return parsePlan((await run({ cwd: home, prompt, fieldsOnly: true })).text);
 }
 export const memoryLinePrefix = (text: string): string => Array.from(text.trimEnd()).slice(0, 40).join('');
-export function managedMemoryLines(text: string): Set<number> {
+function managedMemoryRanges(text: string): { protectedLines: Set<number>; prefixEnd: number } {
   const lines = sourceLines(text), protectedLines = new Set<number>();
-  let inside = false, seen = false;
+  const openings: number[] = [];
+  let prefixEnd = 0;
+  const protect = (start: number, end: number) => { for (let n = start; n <= end; n++) protectedLines.add(n); };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (line.includes('<!-- bellox:project-activity:v1 -->')) {
-      if (inside || seen) throw topicError('memory-managed-block-invalid', 'The managed activity block is malformed. Memory was kept.');
-      inside = true; seen = true;
-    }
-    if (inside || line.includes('## Project activity (managed by BellOx)')) protectedLines.add(i + 1);
-    if (line.includes('<!-- /bellox:project-activity:v1 -->')) {
-      if (!inside) throw topicError('memory-managed-block-invalid', 'The managed activity block is malformed. Memory was kept.');
-      inside = false;
+    for (const marker of line.matchAll(/<!-- (\/?)bellox:project-activity:v1 -->/g)) {
+      if (!marker[1]) openings.push(i + 1);
+      else {
+        const start = openings.pop();
+        if (start === undefined) { protect(1, i + 1); prefixEnd = i + 1; }
+        else protect(start, i + 1);
+      }
     }
   }
-  if (inside) throw topicError('memory-managed-block-invalid', 'The managed activity block is incomplete. Memory was kept.');
-  return protectedLines;
+  for (const start of openings) protect(start, lines.length);
+  for (let i = 0; i < lines.length; i++) {
+    if (!protectedLines.has(i + 1) && lines[i]!.includes('Project activity (managed by BellOx)')) {
+      let end = i + 1;
+      while (end < lines.length && !/^\s{0,3}#{1,6}\s/.test(lines[end]!)) end++;
+      protect(i + 1, end);
+    }
+  }
+  return { protectedLines, prefixEnd };
+}
+/** Damaged, repeated and edited activity stays opaque; safe outside lines remain usable. */
+export function managedMemoryLines(text: string): Set<number> { return managedMemoryRanges(text).protectedLines; }
+/** New indexes cannot precede an orphan closing marker: that prefix is opaque. */
+export function memoryIndexSpace(text: string): number {
+  const { prefixEnd } = managedMemoryRanges(text);
+  return Math.max(0, MEMORY_LOAD_LIMIT_BYTES - Buffer.byteLength(sourceLines(text).slice(0, prefixEnd).join('')));
 }
 export function sourceLines(text: string): string[] { return text.match(/[^\n]*\n|[^\n]+$/g) ?? []; }
 export function indexLine(page: number, title: string, summary: string): string { return `- UWA #${page} | ${title} | covers: ${summary}\n`; }
 export const INDEX = /^- UWA #([1-9]\d*) \| ([^\r\n|]+) \| covers: ([^\r\n]+)\r?\n?$/;
 /** Keep the complete index in the loader window, without editing protected text. */
-export function organizeMemoryIndexes(text: string): string {
-  const lines = sourceLines(text), protectedLines = managedMemoryLines(text);
-  const indexes: string[] = [], rest: string[] = [];
+export function organizeMemoryIndexes(text: string, addedIndexes = ''): string {
+  const lines = sourceLines(text), { protectedLines, prefixEnd } = managedMemoryRanges(text);
+  const indexes = sourceLines(addedIndexes), before: string[] = [], rest: string[] = [];
+  if (indexes.some(line => !INDEX.test(line)) || managedMemoryLines(addedIndexes).size) throw invalidPlan();
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
     if (INDEX.test(line) && !protectedLines.has(i + 1)) indexes.push(line);
     else {
       if (line.includes('UWA #') && !INDEX.test(line) && !protectedLines.has(i + 1)) throw invalidPlan();
-      rest.push(line);
+      (i + 1 <= prefixEnd ? before : rest).push(line);
     }
   }
   const prefix = indexes.map(line => line.endsWith('\n') ? line : `${line}\n`).join('');
-  const remainder = rest.join('');
-  const result = indexes.length ? `${prefix}${remainder && !/^\r?\n/.test(remainder) ? '\n' : ''}${remainder}` : text;
-  let end = 0;
+  const leading = before.join(''), remainder = rest.join('');
+  const result = indexes.length ? `${leading}${leading && !leading.endsWith('\n') ? '\n' : ''}${prefix}${remainder && !/^\r?\n/.test(remainder) ? '\n' : ''}${remainder}` : text;
+  const resultProtected = managedMemoryLines(result);
+  let end = 0, n = 0;
   for (const line of sourceLines(result)) {
+    n++;
     end += Buffer.byteLength(line);
-    if (INDEX.test(line) && end > MEMORY_LOAD_LIMIT_BYTES) throw topicError('memory-index-too-large', 'The complete topic index does not fit the loaded first 64 KiB. No memory or archive page was changed.');
+    if (!resultProtected.has(n) && INDEX.test(line) && end > MEMORY_LOAD_LIMIT_BYTES) throw topicError('memory-index-too-large', 'The complete topic index does not fit the loaded first 64 KiB. No memory or archive page was changed.');
   }
   if (Buffer.byteLength(result) > MEMORY_LIMIT) throw invalidPlan();
   return result;
 }
 export function referencedPages(memories: MemorySnapshot[]): Set<number> {
   const result = new Set<number>();
-  for (const memory of memories) for (const layer of LAYERS) for (const line of sourceLines(memory[layer])) {
-    const found = INDEX.exec(line); if (found) result.add(Number(found[1]));
-    else if (line.includes('UWA #')) throw invalidPlan();
+  for (const memory of memories) for (const layer of LAYERS) {
+    const protectedLines = managedMemoryLines(memory[layer]);
+    for (const [i, line] of sourceLines(memory[layer]).entries()) {
+      if (protectedLines.has(i + 1)) continue;
+      const found = INDEX.exec(line); if (found) result.add(Number(found[1]));
+      else if (line.includes('UWA #')) throw invalidPlan();
+    }
   }
   return result;
 }

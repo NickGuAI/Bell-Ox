@@ -6,7 +6,7 @@ import type { ArchiveDiscussion } from '../archive/index.js';
 import { withNativeLock } from '../native/lock.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
 import { recordOwnedPage, recordPointProof } from './evidence.js';
-import { noSecrets, topicError, verifiedPagePoints } from './topics.js';
+import { noSecretsInMemoryEvidence, topicError, verifiedPagePoints } from './topics.js';
 
 export const JOURNAL_LIMIT = 8 * 1024 * 1024;
 export function checkJournalSize(value: unknown, reserve = 2048): void {
@@ -93,7 +93,8 @@ export async function maintenance<T>(home: string, action: (journal: Journal, ru
     const run = randomUUID(), path = join(root, `${run}.json`);
     let started = false, changed = false, last: unknown;
     const journal = (async (value: unknown) => {
-      const text = `${JSON.stringify(value)}\n`; noSecrets(text);
+      noSecretsInMemoryEvidence(value);
+      const text = `${JSON.stringify(value)}\n`;
       if (Buffer.byteLength(text) > JOURNAL_LIMIT) throw topicError('memory-plan-too-large', 'The maintenance journal exceeds its safe size limit.');
       await writeNativeFile(path, text); last = value;
       if (!started) { await writeNativeFile(current, JSON.stringify({ state: 'pending', run })); started = true; }

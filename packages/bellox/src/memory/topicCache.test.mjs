@@ -7,7 +7,7 @@ import { createArchive } from '../../dist/archive/index.js';
 import { fakeGitHub } from '../archive/fake-github.mjs';
 import { ensureNativeRoleMemory, loadNativeRoleMemory, nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
 import { nativeSessionRunner } from '../../dist/native/provider.js';
-import { refreshIndexedTopicCache, removeTopicCache, topicCachePath, TOPIC_CACHE_MAX_AGE_MS, validateTopicCache, writeTopicCache } from '../../dist/memory/topicCache.js';
+import { indexedTopicNumbers, refreshIndexedTopicCache, removeTopicCache, topicCachePath, TOPIC_CACHE_MAX_AGE_MS, validateTopicCache, writeTopicCache } from '../../dist/memory/topicCache.js';
 
 const repository = 'example-org/archive-a';
 const pageInput = { title: 'Fixture retry settings', body: '<!-- bellox-memory-topic -->\nRetry the fixture three times.', labels: ['pm/example'] };
@@ -169,4 +169,32 @@ if (path.basename(process.argv[1]) === 'claude') {
       assert.equal(result.text, 'The archived retry count is three.');
     }
   } finally { if (original === undefined) delete process.env.PATH; else process.env.PATH = original; }
+});
+
+
+test('complete and damaged activity-block pointers never cause cache access or block an exterior index', async t => {
+  const f = await fixture(t);
+  const open = '<!-- bellox:project-activity:v1 -->\n', close = '<!-- /bellox:project-activity:v1 -->\n';
+  const old = index('99999999999999999') + 'Old activity fixture text.\n';
+  const variants = [
+    open + old + close + index(1),
+    index(1) + open + old,
+    old + close + index(1),
+    open + open + old + close + close + index(1),
+  ];
+  for (const working of variants) {
+    assert.deepEqual(indexedTopicNumbers({ working, longTerm: '' }), [1]);
+    const seen = [];
+    await removeTopicCache(f.home, f.paths.id, 1);
+    await refreshIndexedTopicCache(f.home, f.paths.id, 'pm/example', { working, longTerm: '' }, {
+      archive: { ...f.archive, show: async number => { seen.push(number); return f.archive.show(number); } },
+    });
+    assert.deepEqual(seen, [1]);
+  }
+  for (const working of [open + old + close, open + old, old + close, open + open + old + close]) {
+    assert.deepEqual(indexedTopicNumbers({ working, longTerm: '' }), []);
+    const io = {};
+    Object.defineProperty(io, 'archive', { get() { return assert.fail('protected pointer opened archive'); } });
+    await refreshIndexedTopicCache(join(f.root, 'absent'), f.paths.id, 'pm/example', { working, longTerm: '' }, io);
+  }
 });

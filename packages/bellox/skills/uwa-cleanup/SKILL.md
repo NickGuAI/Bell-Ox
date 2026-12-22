@@ -18,6 +18,12 @@ Use only supplied page numbers. A page may appear in only one action.
 Reference flags cover every seat; private index text is not supplied.
 Only pages created by this home or indexed by its seats are supplied. Never
 retire another home's unindexed page just because its label is shared.
+Controller activity blocks are excluded, including incomplete, edited and
+repeated blocks. Index-looking text inside them is not an archive reference.
+Legacy pages containing such activity in their title or body are skipped.
+Do not copy, merge, retire or relabel those pages; continue with supplied pages.
+Pages whose indexes cannot safely fit after a damaged leading activity block
+are also excluded until that local block is repaired by its owner.
 An ordinary merge requires exactly the same knowledge label on every source
 and target. Never merge one Project into another or into `global`.
 Label repair may only restore or preserve a page's proven existing scope;

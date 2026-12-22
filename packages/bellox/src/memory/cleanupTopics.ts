@@ -3,8 +3,9 @@ import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } f
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { validateTopicCache, writeTopicCache, removeTopicCache } from './topicCache.js';
-import { allSnapshots, askAgent, checkJournalSize, INDEX, indexLine, invalidPlan, LAYERS, maintenance, MEMORY_LIMIT, memoryOptIn, noSecrets,
-  organizeMemoryIndexes, ownedPageNumbers, recordOwnedPage, recordRetiredPage, replaceMemory, record,
+import { MEMORY_LOAD_LIMIT_BYTES } from './roles.js';
+import { allSnapshots, askAgent, checkJournalSize, INDEX, indexLine, invalidPlan, LAYERS, maintenance, managedMemoryLines, MEMORY_LIMIT, memoryOptIn, noSecrets,
+  memoryIndexSpace, noSecretsInMemory, organizeMemoryIndexes, ownedPageNumbers, recordOwnedPage, recordRetiredPage, replaceMemory, record,
   referencedPages, shortText, sourceLines, TOPIC_MARKER, topicClient, topicError, unchanged, verifiedPagePoints,
   type MemorySnapshot, type TopicIO } from './topics.js';
 
@@ -74,6 +75,23 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
   return maintenance(home, async (journal, run) => {
     const memories = await allSnapshots(home);
     const references = referencedPages(memories);
+    const immutableReferences = new Set<number>();
+    for (const memory of memories) for (const layer of LAYERS) {
+      const text = memory[layer], available = memoryIndexSpace(text);
+      if (available === MEMORY_LOAD_LIMIT_BYTES) continue;
+      const protectedLines = managedMemoryLines(text), numbers = new Set<number>();
+      let maximumBytes = 2;
+      for (const [i, line] of sourceLines(text).entries()) {
+        if (protectedLines.has(i + 1)) continue;
+        const match = INDEX.exec(line);
+        if (!match) continue;
+        numbers.add(Number(match[1]));
+        maximumBytes += Buffer.byteLength(indexLine(Number.MAX_SAFE_INTEGER, 'x'.repeat(256), match[3]!)) + 512;
+      }
+      // A damaged prefix must not turn ordinary cleanup into a held run.
+      // Reserve enough room for every possible replacement before planning.
+      if (maximumBytes > available) for (const number of numbers) immutableReferences.add(number);
+    }
     const archive = await topicClient(home, io, opt);
     await archive.identity();
     const owned = await ownedPageNumbers(home, opt.repository);
@@ -90,6 +108,10 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
         if (references.has(page.number)) retiredIndexes.set(page.number, page);
         return;
       }
+      if (immutableReferences.has(page.number)) return;
+      // Legacy pages may contain controller activity. Do not expose or rewrite
+      // any active page with such content, including a marker in its title.
+      if (managedMemoryLines(page.title).size || managedMemoryLines(page.body).size) return;
       if (!owned.has(page.number) && !references.has(page.number)) return;
       const labels = managedLabels(page);
       if (labels.length > 1 || labels.some(label => !opt.labels.includes(label))) return;
@@ -145,7 +167,9 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
     });
     const retire: Retirement[] = (raw.retire as unknown[]).map(value => {
       const item = record(value, ['page', 'reason']), page = pageNumber(item.page); reserve(page);
-      return { page, reason: shortText(item.reason, 500) };
+      const reason = shortText(item.reason, 500);
+      if (managedMemoryLines(reason).size) throw invalidPlan();
+      return { page, reason };
     });
     const labels: Labels[] = (raw.labels as unknown[]).map(value => {
       const item = record(value, ['page', 'labels']), page = pageNumber(item.page); reserve(page);
@@ -177,6 +201,16 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
     }
     // Validate every planned local replacement and cache destination before
     // journaling or issuing even the first label mutation.
+    const organizeReplacement = (text: string, target: ArchiveDiscussion | null) => {
+      try { return organizeMemoryIndexes(text); }
+      catch (error) {
+        // Withdrawing a retired pointer adds no index. A damaged prefix must
+        // not force unrelated, already oversized indexes to move or disappear.
+        if (target === null && memoryIndexSpace(text) < MEMORY_LOAD_LIMIT_BYTES
+          && (error as { code?: string }).code === 'memory-index-too-large') return text;
+        throw error;
+      }
+    };
     const preview = memories.map(memory => ({ ...memory }));
     const previewEdits: { role: string; file: string; line: number; before: string; after: string; page: number | null }[] = [];
     const previewIndexes = async (sources: number[], target: ArchiveDiscussion | null, reason: string) => {
@@ -185,20 +219,21 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
         if (page && canonicalTopicBody(`${RETIRED_MARKER}\nRetired: ${reason}\n\n${page.body}`).length > 64000) throw invalidPlan();
       }
       for (const memory of preview) {
-        const hasReference = LAYERS.some(layer => sourceLines(memory[layer]).some(line => {
-          const match = INDEX.exec(line); return !!match && (sources.includes(Number(match[1])) || target?.number === Number(match[1]));
-        }));
+        const references = referencedPages([memory]);
+        const hasReference = sources.some(number => references.has(number)) || (target !== null && references.has(target.number));
         if (target && hasReference) await validateTopicCache(home, memory.id, opt.repository, target);
         for (const layer of LAYERS) {
+          const protectedLines = managedMemoryLines(memory[layer]);
           const replaced = sourceLines(memory[layer]).map((line, i) => {
+            if (protectedLines.has(i + 1)) return line;
             const match = INDEX.exec(line);
             if (!match || !sources.includes(Number(match[1]))) return line;
             const after = target ? indexLine(target.number, target.title, match[3]!) : `- Archive reference withdrawn: page ${match[1]}; ${reason}.\n`;
             previewEdits.push({ role: memory.id, file: layer, line: i + 1, before: line, after, page: target?.number ?? null });
             return after;
           }).join('');
-          memory[layer] = replaced === memory[layer] ? replaced : organizeMemoryIndexes(replaced);
-          noSecrets(memory[layer]);
+          memory[layer] = replaced === memory[layer] ? replaced : organizeReplacement(replaced, target);
+          noSecretsInMemory(memory[layer]);
           if (Buffer.byteLength(memory[layer]) > MEMORY_LIMIT) throw invalidPlan();
         }
       }
@@ -240,7 +275,9 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
       }
       const replacement = current.map(memory => ({ ...memory }));
       for (const memory of replacement) for (const layer of LAYERS) {
+        const protectedLines = managedMemoryLines(memory[layer]);
         const text = sourceLines(memory[layer]).map((line, i) => {
+          if (protectedLines.has(i + 1)) return line;
           const match = INDEX.exec(line);
           if (!match || !from.includes(Number(match[1]))) return line;
           const after = target ? indexLine(target.number, target.title, match[3]!)
@@ -248,7 +285,7 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
           edits.push({ role: memory.id, file: layer, line: i + 1, before: line, after, page: target?.number ?? null });
           return after;
         }).join('');
-        if (text !== memory[layer]) { noSecrets(text); memory[layer] = organizeMemoryIndexes(text); }
+        if (text !== memory[layer]) { noSecretsInMemory(text); memory[layer] = organizeReplacement(text, target); }
       }
       if (target) for (const memory of replacement) if (referencedPages([memory]).has(target.number)) {
         await writeTopicCache(home, memory.id, opt.repository, target);

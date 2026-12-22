@@ -8,7 +8,7 @@ import { createArchive } from '../../dist/archive/index.js';
 import { archiveMemory, archiveScheduledMemory } from '../../dist/memory/archiveTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
 import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
-import { archivePoint, allSnapshots, inspectMemoryRun, clearMemoryRun, organizeMemoryIndexes, recordRetiredPage, recordPointProof, ownedPageNumbers, SHAREABLE_MARKER, verifiedPagePoints, memoryLinePrefix } from '../../dist/memory/topics.js';
+import { archivePoint, allSnapshots, inspectMemoryRun, clearMemoryRun, organizeMemoryIndexes, recordRetiredPage, recordPointProof, ownedPageNumbers, SHAREABLE_MARKER, verifiedPagePoints, memoryLinePrefix, managedMemoryLines, memoryIndexSpace, referencedPages, sourceLines, noSecretsInMemoryEvidence } from '../../dist/memory/topics.js';
 
 const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
   googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
@@ -367,13 +367,158 @@ test('all managed activity lines including markers and heading are unselectable'
   for (let n = 1; n <= 4; n++) {
     f.io.agent = async prompt => {
       const input = JSON.parse(prompt.split('\n').at(-1));
-      return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n, prefix: input.lines.working.find(line => line.n === n).prefix }] }] });
+      assert.deepEqual(input.lines.working, []);
+      return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n, prefix: memoryLinePrefix(sourceLines(text)[n - 1]) }] }] });
     };
     await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
     assert.equal(await readFile(f.paths.working, 'utf8'), text);
   }
   assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
   assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+});
+test('complete, damaged and edited activity stays local while safe outside lines archive', async t => {
+  const open = '<!-- bellox:project-activity:v1 -->\r\n', close = '<!-- /bellox:project-activity:v1 -->\r\n';
+  const heading = '## Project activity (managed by BellOx)\r\n';
+  const sentinel = 'Edited activity sentinel. password=activity-fixture-only\r\n- UWA #900 | Protected fixture | covers: Opaque history\r\nUWA #not-an-index\r\n';
+  const safeBefore = 'Safe detail before: three retries.\r\n', safeAfter = 'Safe detail after: stop on refusal.\r\n';
+  const cases = {
+    complete: `${safeBefore}${open}${heading}${sentinel}${close}${safeAfter}`,
+    orphanOpening: `${safeBefore}${open}${heading}${sentinel}`,
+    orphanClosing: `${sentinel}${close}${safeAfter}`,
+    nestedRepeated: `${safeBefore}${open}${open}${heading}${sentinel}${close}${close}${safeAfter}`,
+    orphanRepeated: `${safeBefore}${open}${open}${sentinel}${close}`,
+    repeatedClosing: `${sentinel}${close}Opaque between closers.\r\n${close}${safeAfter}`,
+    editedEntries: `${safeBefore}${open}Edited heading without its usual form.\r\n${sentinel}${close}${safeAfter}`,
+    oldHeadingOnly: `${safeBefore}${heading}${sentinel}## Safe notes\r\n${safeAfter}`,
+    noBlock: `${safeBefore}${safeAfter}`,
+  };
+  for (const [name, text] of Object.entries(cases)) await t.test(name, async subtest => {
+    const f = await fixture(subtest);
+    await writeFile(f.paths.working, text);
+    await writeFile(f.paths.longTerm, 'Keep the repeated rule.\n');
+    const protectedNumbers = managedMemoryLines(text);
+    const protectedText = sourceLines(text).filter((_, i) => protectedNumbers.has(i + 1)).join('');
+    let offered;
+    f.io.agent = async prompt => {
+      const input = JSON.parse(prompt.split('\n').at(-1));
+      assert.equal(prompt.includes('activity-fixture-only'), false);
+      assert.equal(prompt.includes('Edited activity sentinel.'), false);
+      assert.equal(prompt.includes('<!-- bellox:project-activity:v1 -->'), false);
+      assert.equal(prompt.includes('<!-- /bellox:project-activity:v1 -->'), false);
+      assert.deepEqual(input.lines.working, sourceLines(text).flatMap((line, i) => protectedNumbers.has(i + 1) ? [] : [{ n: i + 1, text: line, prefix: memoryLinePrefix(line) }]));
+      offered = input.lines.working.filter(line => line.text.startsWith('Safe detail '));
+      assert.ok(offered.length > 0);
+      return JSON.stringify({ topics: [{ ...plan.topics[0], lines: offered.map(line => ({ file: 'working', n: line.n, prefix: line.prefix })) }] });
+    };
+    const result = await archiveMemory(f.home, 'example', f.io);
+    assert.equal(result.removedLines, offered.length);
+    assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+    const current = await readFile(f.paths.working, 'utf8');
+    const currentProtected = managedMemoryLines(current);
+    assert.equal(sourceLines(current).filter((_, i) => currentProtected.has(i + 1)).join(''), protectedText);
+    assert.deepEqual([...referencedPages([{ id: 'example', working: current, longTerm: '' }])], [1]);
+    assert.equal(organizeMemoryIndexes(current), current);
+    const page = await f.archive.show(1);
+    assert.equal(page.body.includes('activity-fixture-only'), false);
+    assert.equal(page.body.includes('Edited activity sentinel.'), false);
+    assert.equal(page.body.includes('UWA #900'), false);
+    assert.ok(offered.every(line => page.body.includes(line.text.trimEnd())));
+    assert.equal(JSON.stringify(f.fake.state.calls).includes('activity-fixture-only'), false);
+    const journal = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+    assert.equal(journal.original.working, text);
+    assert.deepEqual(journal.mapping.map(point => point.text), offered.map(line => line.text));
+    const proofFolder = join(f.home, 'native', 'memory-archive', 'proofs');
+    for (const file of await readdir(proofFolder)) await rm(join(proofFolder, file));
+    assert.equal((await verifiedPagePoints(f.home, config.memory.repository, page)).points.length, offered.length);
+  });
+});
+test('orphan-close activity preserves indexes outside its range across another archive pass', async t => {
+  const f = await fixture(t);
+  const protectedText = 'Opaque activity. password=activity-fixture-only\r\n- UWA #900 | Opaque | covers: Opaque\r\n<!-- /bellox:project-activity:v1 -->\r\n';
+  await writeFile(f.paths.working, `${protectedText}Detail round 1.\n`);
+  await writeFile(f.paths.longTerm, 'Keep the repeated rule.\n');
+  for (let round = 1; round <= 2; round++) {
+    if (round === 2) await writeFile(f.paths.working, `${await readFile(f.paths.working, 'utf8')}Detail round 2.\n`);
+    f.io.agent = async prompt => {
+      const input = JSON.parse(prompt.split('\n').at(-1));
+      assert.equal(prompt.includes('activity-fixture-only'), false);
+      const chosen = input.lines.working.find(line => line.text === `Detail round ${round}.\n`);
+      return JSON.stringify({ topics: [{ title: `Round ${round}`, summary: 'Safe details', label: 'pm/example', lines: [{ file: 'working', n: chosen.n, prefix: chosen.prefix }] }] });
+    };
+    await archiveMemory(f.home, 'example', f.io);
+    const working = await readFile(f.paths.working, 'utf8');
+    assert.ok(working.startsWith(protectedText));
+    assert.deepEqual([...referencedPages([{ id: 'example', working, longTerm: '' }])].sort(), Array.from({ length: round }, (_, i) => i + 1));
+    assert.equal(organizeMemoryIndexes(working), working);
+  }
+});
+test('protected fake indexes beyond 64 KiB do not count or fail the index window', async t => {
+  const f = await fixture(t);
+  const block = `<!-- bellox:project-activity:v1 -->\n${'Opaque activity. '.repeat(5000)}\n- UWA #900 | Protected | covers: Opaque\n<!-- /bellox:project-activity:v1 -->\n`;
+  await writeFile(f.paths.working, `${block}Safe detail after: exactly three.\n`);
+  await writeFile(f.paths.longTerm, 'Keep the repeated rule.\n');
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.equal(input.lines.working.length, 1);
+    const chosen = input.lines.working[0];
+    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n: chosen.n, prefix: chosen.prefix }] }] });
+  };
+  await archiveMemory(f.home, 'example', f.io);
+  const working = await readFile(f.paths.working, 'utf8');
+  assert.ok(working.startsWith('- UWA #1 |'));
+  assert.ok(working.includes(block));
+  assert.deepEqual([...referencedPages([{ id: 'example', working, longTerm: '' }])], [1]);
+});
+test('a protected orphan-close prefix beyond the load window skips its layer and continues L3', async t => {
+  const f = await fixture(t);
+  const block = `${'Opaque activity. '.repeat(5000)}\npassword=activity-fixture-only\n- UWA #900 | Protected | covers: Opaque\n<!-- /bellox:project-activity:v1 -->\n`;
+  const working = `${block}Safe but unindexable detail.\n`;
+  await writeFile(f.paths.working, working);
+  assert.equal(memoryIndexSpace(working), 0);
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.deepEqual(input.lines.working, []);
+    assert.equal(prompt.includes('Safe but unindexable detail.'), false);
+    assert.equal(prompt.includes('activity-fixture-only'), false);
+    const chosen = input.lines.longTerm[0];
+    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'longTerm', n: chosen.n, prefix: chosen.prefix }] }] });
+  };
+  const result = await archiveMemory(f.home, 'example', f.io);
+  assert.equal(result.removedLines, 1);
+  assert.equal(await readFile(f.paths.working, 'utf8'), working);
+  assert.match(await readFile(f.paths.longTerm, 'utf8'), /^- UWA #1 /);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+});
+test('a near-full orphan-close prefix skips oversized topic indexes before writes and continues other topics', async t => {
+  const f = await fixture(t);
+  const working = `${'Opaque '.repeat(9320)}\n<!-- /bellox:project-activity:v1 -->\nSafe detail outside.\n`;
+  await writeFile(f.paths.working, working);
+  assert.ok(memoryIndexSpace(working) > 0 && memoryIndexSpace(working) < 500);
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    const chosenWorking = input.lines.working[0], chosenLongTerm = input.lines.longTerm[0];
+    return JSON.stringify({ topics: [
+      { title: 'x'.repeat(250), summary: 'y'.repeat(400), label: 'pm/example', lines: [{ file: 'working', n: chosenWorking.n, prefix: chosenWorking.prefix }] },
+      { ...plan.topics[0], lines: [{ file: 'longTerm', n: chosenLongTerm.n, prefix: chosenLongTerm.prefix }] },
+    ] });
+  };
+  const result = await archiveMemory(f.home, 'example', f.io);
+  assert.equal(result.pages, 1);
+  assert.equal(result.removedLines, 1);
+  assert.equal(await readFile(f.paths.working, 'utf8'), working);
+  assert.match(await readFile(f.paths.longTerm, 'utf8'), /^- UWA #1 /);
+  const journal = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+  assert.equal(journal.topics.length, 1);
+  assert.deepEqual(journal.mapping.map(point => point.file), ['longTerm']);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+});
+test('local evidence masking never exempts selected topic, mapping or proof text', () => {
+  const text = '<!-- bellox:project-activity:v1 -->\npassword=activity-fixture-only\n<!-- /bellox:project-activity:v1 -->\n';
+  const original = { id: 'example', working: text, longTerm: 'Safe details.\n' };
+  assert.doesNotThrow(() => noSecretsInMemoryEvidence({ original, replacement: [original] }));
+  for (const extra of [{ topics: [{ body: text }] }, { mapping: [{ text }] }, { points: [{ text }] }]) {
+    assert.throws(() => noSecretsInMemoryEvidence({ original, ...extra }), { code: 'memory-secret' });
+  }
 });
 test('indexes stay within the loaded first 64 KiB and accompany removals in both layers', async t => {
   const f = await fixture(t);

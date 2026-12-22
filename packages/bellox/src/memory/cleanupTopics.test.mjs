@@ -9,7 +9,7 @@ import { archiveMemory } from '../../dist/memory/archiveTopics.js';
 import { cleanupMemory } from '../../dist/memory/cleanupTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
 import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
-import { clearMemoryRun, inspectMemoryRun, recordOwnedPage, verifiedPagePoints } from '../../dist/memory/topics.js';
+import { clearMemoryRun, inspectMemoryRun, recordOwnedPage, referencedPages, verifiedPagePoints } from '../../dist/memory/topics.js';
 import { writeTopicCache } from '../../dist/memory/topicCache.js';
 import { SHAREABLE_MARKER, TOPIC_MARKER, indexLine } from '../../dist/memory/topics.js';
 
@@ -631,4 +631,165 @@ test('retirement rejects altered readback even when the original source text rem
   const pending = await inspectMemoryRun(f.home);
   assert.equal(pending.state, 'pending');
   assert.doesNotMatch(await readFile(f.paths.working, 'utf8'), /UWA #2/);
+});
+
+const activityOpen = '<!-- bellox:project-activity:v1 -->\n';
+const activityClose = '<!-- /bellox:project-activity:v1 -->\n';
+const activityHeading = '## Project activity (managed by BellOx)\n';
+function protectedActivityCases() {
+  const content = `ACTIVITY_SENTINEL\n${indexLine(2, 'Activity pointer', 'Leave unchanged')}${indexLine(999, 'Activity-only pointer', 'Never fetch')}fixture token: ${'sk-' + 'x'.repeat(40)}\n`;
+  const full = activityOpen + activityHeading + content + activityClose;
+  return [
+    { name: 'complete', block: full, after: false },
+    { name: 'orphan-open', block: activityOpen + activityHeading + content, after: false },
+    { name: 'orphan-close', block: content + activityClose, after: true },
+    { name: 'repeated', block: full + '\n' + full, after: false },
+    { name: 'edited', block: activityOpen + activityHeading + 'User edited this managed text.\n' + content + activityClose, after: false },
+    { name: 'damaged-close', block: activityOpen + activityHeading + content + '<!-- /bellox:project-activity:v1 --\n', after: false },
+    { name: 'heading-only', block: activityHeading + content, after: true, boundary: '## Ordinary memory\n' },
+  ];
+}
+
+test('cleanup ignores complete, damaged, repeated and edited activity pointers while updating safe exterior indexes', async t => {
+  for (const variant of protectedActivityCases()) {
+    const f = await fixture(t);
+    const ordinary = await readFile(f.paths.working, 'utf8');
+    await writeFile(f.paths.working, variant.after ? variant.block + (variant.boundary ?? '') + ordinary : ordinary + variant.block);
+    const untouchedRole = await ensureRoleFolder(f.home, { id: 'activity-only', name: 'Saved role', role: 'Project manager', workspace: f.home });
+    await writeFile(untouchedRole.working, variant.block);
+    f.io.agent = async prompt => {
+      assert.doesNotMatch(prompt, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token/);
+      return JSON.stringify({ merges: [{ target: 1, sources: [2] }], retire: [], labels: [] });
+    };
+    f.io.archive = { ...f.archive, show: async number => {
+      assert.notEqual(number, 999, variant.name);
+      return f.archive.show(number);
+    } };
+    const result = await cleanupMemory(f.home, f.io);
+    assert.equal(result.merged, 1, variant.name);
+    const text = await readFile(f.paths.working, 'utf8');
+    assert.ok(text.includes(variant.block), variant.name);
+    assert.match(text, /UWA #1 \| Retry settings \| covers: Refusal/, variant.name);
+    assert.equal(await readFile(untouchedRole.working, 'utf8'), variant.block, variant.name);
+    await assert.rejects(readFile(join(untouchedRole.root, 'agentcontext', 'uwa', 'page-1.md')), { code: 'ENOENT' });
+    for (const page of f.fake.state.repositories[0].discussions) assert.doesNotMatch(page.body, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token/);
+    const current = JSON.parse(await readFile(join(f.home, 'native', 'memory-archive', 'current.json'), 'utf8'));
+    assert.equal(current.state, 'complete', variant.name);
+    const visible = referencedPages([{ id: 'example', working: text, longTerm: await readFile(f.paths.longTerm, 'utf8') }]);
+    assert.equal(visible.has(1), true, variant.name);
+    assert.equal(visible.has(2), false, variant.name);
+    assert.equal(visible.has(999), false, variant.name);
+    assert.match(await readFile(join(f.paths.root, 'agentcontext', 'uwa', 'page-1.md'), 'utf8'), /Exception: stop on refusal/);
+    f.io.agent = async prompt => {
+      assert.doesNotMatch(prompt, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token/);
+      return JSON.stringify({ merges: [], retire: [], labels: [] });
+    };
+    assert.equal((await cleanupMemory(f.home, f.io)).state, 'unchanged', variant.name);
+    assert.ok((await readFile(f.paths.working, 'utf8')).includes(variant.block), variant.name);
+  }
+});
+
+test('legacy pages containing managed activity in bodies or titles are skipped while safe pages still merge', async t => {
+  for (const variant of [...protectedActivityCases(), { name: 'title', block: 'Legacy ordinary content', title: 'Project activity (managed by BellOx)' }]) {
+    const f = await fixture(t);
+    const page = await f.archive.createPage({ title: 'Legacy page', body: 'Legacy ordinary content', labels: ['pm/example'] });
+    const stored = f.fake.state.repositories[0].discussions[page.number - 1];
+    stored.body = variant.block;
+    if (variant.title) stored.title = variant.title;
+    await recordOwnedPage(f.home, 'example-org/archive-a', await f.archive.show(page.number));
+    await writeFile(f.paths.longTerm, indexLine(page.number, 'Legacy reference', 'Do not copy activity'));
+    f.io.agent = async prompt => {
+      assert.doesNotMatch(prompt, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token|Legacy ordinary content/);
+      const evidence = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1));
+      assert.deepEqual(evidence.pages.map(item => item.number).sort(), [1, 2]);
+      return JSON.stringify({ merges: [{ target: 1, sources: [2] }], retire: [], labels: [] });
+    };
+    await cleanupMemory(f.home, f.io);
+    const after = await f.archive.show(page.number);
+    assert.equal(after.body, variant.block, variant.name);
+    assert.equal(after.title, variant.title ?? 'Legacy page', variant.name);
+    assert.equal(after.closed, false, variant.name);
+    assert.deepEqual(after.labels, ['pm/example'], variant.name);
+    assert.match(await readFile(f.paths.longTerm, 'utf8'), new RegExp(`UWA #${page.number}`));
+    assert.doesNotMatch((await f.archive.show(1)).body, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token|Legacy ordinary content/);
+  }
+});
+
+test('a damaged leading activity prefix that leaves insufficient index room is skipped while other pages are cleaned', async t => {
+  for (const bytes of [64 * 1024 + 100, 64 * 1024 - 200]) {
+    const f = await fixture(t);
+    const block = `${'x'.repeat(bytes)}\n${activityClose}`;
+    const original = block + indexLine(2, 'Keep source', 'Exterior reference');
+    await writeFile(f.paths.working, original);
+    const other = await readFile(f.other.longTerm, 'utf8');
+    const independent = await f.archive.createPage({ title: 'Independent topic', body: 'Safe ordinary knowledge', labels: ['pm/example'] });
+    await recordOwnedPage(f.home, 'example-org/archive-a', independent);
+    f.io.agent = async prompt => {
+      const evidence = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1));
+      assert.deepEqual(evidence.pages.map(page => page.number), [independent.number]);
+      return JSON.stringify({ merges: [], retire: [{ page: independent.number, reason: 'No current index' }], labels: [] });
+    };
+    const result = await cleanupMemory(f.home, f.io);
+    assert.equal(result.retired, 1);
+    assert.equal(await readFile(f.paths.working, 'utf8'), original);
+    assert.equal(await readFile(f.other.longTerm, 'utf8'), other);
+    assert.equal((await f.archive.show(2)).closed, false);
+    assert.equal((await f.archive.show(independent.number)).closed, true);
+    assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+  }
+});
+
+test('already-retired activity-bearing pages lose only ordinary exterior indexes without exposing their body', async t => {
+  const f = await fixture(t);
+  const block = protectedActivityCases()[0].block;
+  const original = await readFile(f.paths.working, 'utf8');
+  await writeFile(f.paths.working, original + block);
+  const remote = f.fake.state.repositories[0].discussions[1];
+  remote.body = block; remote.closed = true;
+  f.io.agent = async prompt => {
+    assert.doesNotMatch(prompt, /ACTIVITY_SENTINEL|Activity-only pointer|fixture token/);
+    return JSON.stringify({ merges: [], retire: [], labels: [] });
+  };
+  const before = f.fake.state.calls.length;
+  await cleanupMemory(f.home, f.io);
+  const memory = { id: 'example', working: await readFile(f.paths.working, 'utf8'), longTerm: await readFile(f.paths.longTerm, 'utf8') };
+  assert.ok(memory.working.includes(block));
+  assert.equal(referencedPages([memory]).has(2), false);
+  assert.doesNotMatch(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
+  assert.equal(remote.body, block);
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+});
+
+test('oversized damaged prefixes still withdraw retired exterior pointers without moving other live indexes', async t => {
+  const f = await fixture(t);
+  const block = `${'x'.repeat(64 * 1024 + 100)}\n${activityClose}`;
+  const live = indexLine(1, 'Live topic', 'Keep this exact line');
+  const retired = indexLine(2, 'Old topic', 'Withdraw this pointer');
+  const separator = 'Ordinary text stays between these lines.\n';
+  await writeFile(f.paths.working, block + live + separator + retired);
+  f.fake.state.repositories[0].discussions[1].closed = true;
+  f.io.agent = async () => { throw new Error('No editable active pages should reach the provider'); };
+  const before = f.fake.state.calls.length;
+  const result = await cleanupMemory(f.home, f.io);
+  assert.equal(result.retired, 1);
+  assert.equal(await readFile(f.paths.working, 'utf8'), block + live + separator + '- Archive reference withdrawn: page 2; topic is retired.\n');
+  assert.doesNotMatch(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  assert.equal((await f.archive.show(1)).closed, false);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+});
+
+
+test('generated retirement reasons cannot turn ordinary indexes into a protected activity prefix', async t => {
+  const f = await fixture(t);
+  const before = await Promise.all([f.paths.working, f.paths.longTerm, f.other.longTerm].map(path => readFile(path, 'utf8')));
+  const calls = f.fake.state.calls.length;
+  for (const reason of [activityOpen.trim(), activityClose.trim(), activityHeading.trim()]) {
+    f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: 2, reason }], labels: [] });
+    await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-invalid' });
+    assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  }
+  assert.deepEqual(await Promise.all([f.paths.working, f.paths.longTerm, f.other.longTerm].map(path => readFile(path, 'utf8'))), before);
+  assert.equal(f.fake.state.calls.slice(calls).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  assert.equal((await f.archive.show(2)).closed, false);
 });
