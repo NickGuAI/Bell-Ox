@@ -34,7 +34,10 @@ Use only the supplied seat label. Project seats always use their own `pm/<projec
 label, even when global is allowed in configuration. Only the coordinator seat
 archives directly to `global`. Cleanup owns verified cross-project promotion. Use short titles
 and descriptions. Do not put private paths or secrets into titles or summaries.
+Return at most 30 topics. Use a unique single-line title (up to 256 characters)
+and a single-line summary (up to 500 characters). Omit vertical bars from both.
 Each topic body must fit 16,000 characters after adding source tags and point metadata.
+Leave excess details in place for a later pass.
 
 A nonempty source point may end with the exact marker `<!-- uwa:shareable-beyond-project -->`.
 The marker must be the final content on that line, after the substantive point.
