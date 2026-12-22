@@ -4,8 +4,6 @@
 
 ![Original rubric. BellOx used 36,592 tokens per answer against 218,396 with full history. Pass@3 rose from 24 to 25 questions.](beam-memory.svg)
 
-[中文结果图 · PNG](beam-128k-zh.png)
-
 ## How project memory works
 
 1. **Organize the project.** Before seeing the questions or grading keys, a project manager reads the conversation. It writes decisions to the project document, records durable facts in memory, and indexes topics in the [archive](UWA.md).
