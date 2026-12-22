@@ -105,7 +105,7 @@ async function ensureOldBlue(home: string, provider?: NativeProvider, run?: Turn
     await mkdir(path, { recursive: true, mode: 0o700 });
     const session = await create(home, await workspace(path), selected, run);
     return { session, created: true, desktop: await desktopStatus(home, session, desktop) };
-  });
+  }, { retireMemory: true });
 }
 
 /** With --project, provider selects only that PM. Otherwise it selects OldBlue.
@@ -135,7 +135,7 @@ export async function setupIndependent(input: { home: string; projectId?: string
     assertDistinct(pm, oldblue.session);
     await ensureNativeRoleMemory(input.home, pm);
     return { oldblue, pm: { session: pm, created: !saved, desktop: await desktopStatus(input.home, pm, desktop) }, cowork: COWORK_DESKTOP_SUPPORT };
-  });
+  }, { retireMemory: true });
 }
 
 async function send(home: string, prompt: string, projectId: string | undefined, run?: TurnRunner, expected: ExpectedNativeOwner = {}) {
@@ -158,7 +158,7 @@ async function send(home: string, prompt: string, projectId: string | undefined,
     checkResult(result, session.threadId);
     await writeSession(home, { ...session, updatedAt: new Date().toISOString() });
     return { threadId: session.threadId, text: result.text };
-  });
+  }, { retireMemory: true });
 }
 
 export async function sendIndependent(input: { home: string; projectId: string; prompt: string } & ExpectedNativeOwner, run?: TurnRunner) {

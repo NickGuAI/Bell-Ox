@@ -1,10 +1,12 @@
 /** The observer uses its Python script; reflection is one agent following the
  * cleanup and distill skills, followed by their mechanical checks. */
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path';
-import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, unlink } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { listRoleMemory } from './roles.js';
+import { withNativeLock } from '../native/lock.js';
 import { fileURLToPath } from 'node:url';
 
 export type MemoryJob = 'observe' | 'reflect';
@@ -315,7 +317,129 @@ async function pruneReflectionRuns(root: string): Promise<void> {
   const runs = (await readdir(root, { withFileTypes: true }))
     .filter(entry => entry.isDirectory() && /^run-\d{8}T\d{9}Z-/.test(entry.name))
     .map(entry => entry.name).sort().reverse();
-  for (const name of runs.slice(REFLECT_RUNS_TO_KEEP)) await rm(join(root, name), { recursive: true });
+  const completed: string[] = [];
+  for (const name of runs) {
+    try {
+      const outcome = JSON.parse(await readFile(join(root, name, 'outcome.json'), 'utf8'));
+      const provider = JSON.parse(await readFile(join(root, name, 'private', 'provider.json'), 'utf8'));
+      if (outcome.providerStarted === true && outcome.checksPassed === true && provider.state === 'finished') completed.push(name);
+    } catch { /* Missing or unreadable outcomes retain interrupted runs. */ }
+  }
+  for (const name of completed.slice(REFLECT_RUNS_TO_KEEP)) await rm(join(root, name), { recursive: true });
+}
+
+type ProviderRecord = { version: 1; state: 'starting' | 'running' | 'finished'; startedAt: string; pid?: number };
+
+async function saveProviderRecord(path: string, record: ProviderRecord): Promise<void> {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, JSON.stringify(record) + '\n', { flag: 'wx', mode: 0o600 });
+    await rename(temporary, path);
+  } finally { await unlink(temporary).catch(error => { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }); }
+}
+
+/** Absence is the only proof accepted here; live, reused and unknown groups are
+ * never killed during takeover. The owner may inspect an uncertain record. */
+function providerGroupGone(pid: number): boolean {
+  if (!Number.isSafeInteger(pid) || pid <= 1) return false;
+  try { process.kill(-pid, 0); return false; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'ESRCH'; }
+}
+
+async function refuseUnfinishedProviders(storage: string): Promise<void> {
+  for (const entry of await readdir(storage, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^run-\d{8}T\d{9}Z-/.test(entry.name)) continue;
+    const file = join(storage, entry.name, 'private', 'provider.json');
+    let value: Partial<ProviderRecord>;
+    try {
+      const info = await lstat(file);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 4096) throw new Error('Invalid record.');
+      value = JSON.parse(await readFile(file, 'utf8'));
+      if (!value || value.version !== 1 || typeof value.startedAt !== 'string'
+        || !['starting', 'running', 'finished'].includes(value.state ?? '')
+        || (value.pid !== undefined && (!Number.isSafeInteger(value.pid) || value.pid <= 1))) throw new Error('Invalid record.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw new MemoryJobError('reflect-busy', `A previous reflection has an unreadable provider record. Verify that its provider stopped before retrying. Backups: ${join(storage, entry.name)}`);
+    }
+    if (value.state === 'finished') continue;
+    if (value.state === 'running' && value.pid !== undefined && providerGroupGone(value.pid)) {
+      await saveProviderRecord(file, { ...value, state: 'finished' } as ProviderRecord);
+      continue;
+    }
+    throw new MemoryJobError('reflect-busy', `A previous reflection ${value.pid ? `may still own process group ${value.pid}` : 'has an uncertain provider start'}. Its record and backups were kept. Verify that its provider stopped before retrying. Backups: ${join(storage, entry.name)}`);
+  }
+}
+
+type RunInterruption = { code?: number; stopAgent?: () => void };
+
+/** Checkers finish even after a signal. Only the provider is interrupted; trusted
+ * checks and recovery reports complete before the run lock is released. */
+function watchReflectionSignals(): { state: RunInterruption; dispose: () => void } {
+  const state: RunInterruption = {};
+  const handlers = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map(signal => {
+    const handler = () => {
+      if (state.code !== undefined) return;
+      state.code = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal];
+      console.error(`Memory reflection interrupted by ${signal}; finishing checks and recovery reports.`);
+      state.stopAgent?.();
+    };
+    process.on(signal, handler);
+    return { signal, handler };
+  });
+  return { state, dispose: () => { for (const { signal, handler } of handlers) process.off(signal, handler); } };
+}
+
+const MEMORY_FILES = ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md'] as const;
+type MemoryParents = { path: string; dev: number; ino: number }[];
+
+async function memoryParents(home: string, seat: string): Promise<MemoryParents> {
+  return Promise.all([home, join(home, 'commanders'), seat, join(seat, 'agentcontext'), join(seat, 'agentcontext', 'memory')].map(async path => {
+    const info = await lstat(path);
+    if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('A memory parent directory is not a real directory; inspection refused.');
+    return { path, dev: info.dev, ino: info.ino };
+  }));
+}
+
+/** Report differences without writing live memory or following unsafe targets. */
+async function reportSeatChanges(label: string, parents: MemoryParents, baseline: string, backup: string, candidatesOnly = false): Promise<void> {
+  const names = candidatesOnly ? [MEMORY_FILES[3]] : MEMORY_FILES;
+  const hashes: Record<string, string> = JSON.parse(await readFile(baseline, 'utf8'));
+  const checkParents = async () => {
+    for (const parent of parents) {
+      const info = await lstat(parent.path);
+      if (!info.isDirectory() || info.isSymbolicLink() || info.dev !== parent.dev || info.ino !== parent.ino) {
+        throw new Error('A memory parent directory changed or is a link; live file not inspected.');
+      }
+    }
+  };
+  const memory = parents.at(-1)!.path;
+  console.error(`Manual recovery (${label}): live memory was not changed by the command. Baseline hashes: ${baseline}. Verify and compare the retained copies before any manual recovery.`);
+  for (const name of names) {
+    const expected = hashes[`agentcontext/memory/${name}`];
+    let status: string;
+    try {
+      await checkParents();
+      const current = await open(join(memory, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        if (!(await current.stat()).isFile()) status = 'not a regular file; not read';
+        else {
+          const actual = createHash('sha256').update(await current.readFile()).digest('hex');
+          if (actual === expected) continue;
+          status = expected === undefined ? 'created after the baseline' : 'differs from the baseline';
+        }
+      } finally { await current.close(); }
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT') {
+        if (expected === undefined) continue;
+        status = 'absent or its parent is absent';
+      } else if (code === 'ELOOP') status = 'symbolic link; not followed';
+      else status = `unreadable or unsafe: ${(error as Error).message}`;
+    }
+    const copy = expected === undefined ? 'absent before this run; no baseline copy exists' : `baseline copy: ${join(backup, name)}`;
+    console.error(`Manual recovery (${label}/${name}): ${status}; ${copy}. Live file left untouched.`);
+  }
 }
 
 /** Stop the entire detached process group, including subprocesses of the provider. */
@@ -325,7 +449,7 @@ function stopGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error(`Memory agent stop failed: ${(error as Error).message}`); }
 }
 
-function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, prompt: string, spawnFunction: SpawnFunction): Promise<number> {
+function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, prompt: string, spawnFunction: SpawnFunction, interruption: RunInterruption, onStarted: (pid: number) => Promise<void>): Promise<number> {
   return new Promise(resolve => {
     let child: ChildProcess;
     try {
@@ -341,6 +465,8 @@ function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, p
     let settled = false;
     let timeout: NodeJS.Timeout | undefined;
     let force: NodeJS.Timeout | undefined;
+    let started = Promise.resolve();
+    let recordFailed = false;
     const stop = (reason: string, code: number) => {
       if (stopped !== undefined) return;
       stopped = code;
@@ -348,22 +474,26 @@ function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, p
       stopGroup(child, 'SIGTERM');
       force = setTimeout(() => stopGroup(child, 'SIGKILL'), 2000);
     };
-    const interrupt = () => stop('interrupted by SIGINT', 130);
-    const terminate = () => stop('interrupted by SIGTERM', 143);
-    process.on('SIGINT', interrupt);
-    process.on('SIGTERM', terminate);
+    interruption.stopAgent = () => stop('interrupted', interruption.code ?? 1);
+    if (interruption.code !== undefined) interruption.stopAgent();
     if (plan.reflection!.timeoutMs !== null) timeout = setTimeout(() => stop('time limit reached', 124), plan.reflection!.timeoutMs);
     const finish = (code: number) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
       clearTimeout(force);
-      process.off('SIGINT', interrupt);
-      process.off('SIGTERM', terminate);
+      interruption.stopAgent = undefined;
       if (stopped !== undefined) stopGroup(child, 'SIGKILL');
-      resolve(stopped ?? code);
+      void started.then(() => resolve(recordFailed ? 1 : (stopped ?? code)));
     };
     child.once('error', error => { console.error(`Memory agent failed: ${error.message}`); finish(1); });
+    child.once('spawn', () => {
+      started = onStarted(child.pid!).catch(error => {
+        recordFailed = true;
+        console.error(`Memory provider record failed: ${(error as Error).message}`);
+        if (!settled) stop('provider ownership could not be saved', 1);
+      });
+    });
     child.once('close', (code, signal) => {
       if (stopped === undefined && code !== 0) console.error(`Memory agent failed: ${signal ? `signal ${signal}` : `exit ${code ?? 'unknown'}`}.`);
       finish(code ?? 1);
@@ -375,85 +505,149 @@ function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, p
 
 /** One provider process; cleanup and candidate decisions stay in its skills. */
 async function runReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunction): Promise<number> {
+  const signals = watchReflectionSignals();
+  try {
+    const result = await runLockedReflection(plan, spawnFunction, signals.state);
+    return signals.state.code ?? result;
+  } finally { signals.dispose(); }
+}
+
+async function runLockedReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunction, interruption: RunInterruption): Promise<number> {
   const reflection = plan.reflection!;
   let home: string;
   try { home = await realpath(reflection.home); }
   catch { throw new MemoryJobError('reflect-storage', 'The BellOx home could not be opened for reflection.'); }
   const storage = await reflectionStorage(home);
   const lockPath = join(storage, 'lock');
-  let lock;
-  try { lock = await open(lockPath, 'wx', 0o600); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new MemoryJobError('reflect-busy', 'Another reflection holds this home’s run lock. If an earlier command was killed, verify that its provider has stopped before removing the lock beside the home.');
-    throw new MemoryJobError('reflect-storage', 'The reflection run lock could not be created.');
-  }
-  let run: string | undefined;
-  let result = 1;
   try {
-    const stamp = new Date().toISOString().replace(/[-:.]/g, '');
-    try { run = await mkdtemp(join(storage, `run-${stamp}-`)); }
-    catch { throw new MemoryJobError('reflect-storage', 'The reflection run directory could not be created.'); }
-    console.log(`Reflection started. Backups: ${run}`);
-    const privateDir = join(run, 'private');
-    const privateCleanup = join(privateDir, 'cleanup');
-    const agentDir = join(run, 'agent');
-    try {
-      await mkdir(privateCleanup, { recursive: true, mode: 0o700 });
-      await mkdir(join(agentDir, 'cleanup'), { recursive: true, mode: 0o700 });
-    } catch { throw new MemoryJobError('reflect-storage', 'The reflection backup and agent directories could not be created.'); }
-    const seats = (await listRoleMemory(home)).map(role => ({
-      id: role.id, directory: dirname(role.roleFile),
-      before: join(agentDir, 'cleanup', `${role.id}.json`), backup: join(agentDir, 'cleanup', `${role.id}-backup`),
-    }));
-    const check = async (label: string, args: string[], before = false): Promise<number> => {
-      const code = await new Promise<number>(resolve => {
-        const child = spawnFunction(plan.python, ['-B', ...args, ...(before ? ['--before'] : [])], {
-          env: { ...plan.env, BELLOX_HOME_DIR: home }, stdio: ['ignore', before ? 'ignore' : 'inherit', 'inherit'],
+    return await withNativeLock(lockPath, { busyCode: 'reflect-busy',
+      busyMessage: 'Another reflection holds this home’s run lock, or the previous owner cannot be identified safely. The lock was kept unchanged.' }, async () => {
+      await refuseUnfinishedProviders(storage);
+      let run: string | undefined;
+      let result = 1;
+      let providerStarted = false;
+      let checksPassed = false;
+      const checkFailures: string[] = [];
+      const recoveryReported: string[] = [];
+      let providerRecord: ProviderRecord | undefined;
+      let providerRecordPath: string | undefined;
+      try {
+        const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+        try { run = await mkdtemp(join(storage, `run-${stamp}-`)); }
+        catch { throw new MemoryJobError('reflect-storage', 'The reflection run directory could not be created.'); }
+        console.log(`Reflection started. Backups: ${run}`);
+        const privateDir = join(run, 'private');
+        const privateCleanup = join(privateDir, 'cleanup');
+        const agentDir = join(run, 'agent');
+        try {
+          await mkdir(privateCleanup, { recursive: true, mode: 0o700 });
+          await mkdir(join(agentDir, 'cleanup'), { recursive: true, mode: 0o700 });
+        } catch { throw new MemoryJobError('reflect-storage', 'The reflection backup and agent directories could not be created.'); }
+        const seats = (await listRoleMemory(home)).map(role => ({
+          id: role.id, directory: dirname(role.roleFile),
+          before: join(agentDir, 'cleanup', `${role.id}.json`), backup: join(agentDir, 'cleanup', `${role.id}-backup`),
+        }));
+        const check = async (label: string, args: string[], before = false): Promise<number> => {
+          const code = await new Promise<number>(resolve => {
+            let child: ChildProcess;
+            try {
+              child = spawnFunction(plan.python, ['-B', ...args, ...(before ? ['--before'] : [])], {
+                env: { ...plan.env, BELLOX_HOME_DIR: home }, detached: true, stdio: ['ignore', before ? 'ignore' : 'inherit', 'inherit'],
+              });
+            } catch (error) { console.error(`Memory check failed (${label}): ${(error as Error).message}`); resolve(1); return; }
+            child.once('error', error => { console.error(`Memory check failed (${label}): ${error.message}`); resolve(1); });
+            child.once('close', code => resolve(code ?? 1));
+          });
+          if (code !== 0) console.error(`Memory ${before ? 'backup' : 'check'} failed (${label}): exit ${code}.`);
+          return code;
+        };
+        const cleanupChecks = await Promise.all(seats.map(async seat => ({ label: seat.id, parents: await memoryParents(home, seat.directory),
+          args: [reflection.scripts.cleanupCheck, seat.directory, join(privateCleanup, `${seat.id}.json`), join(privateCleanup, `${seat.id}-backup`), '--home', home] })));
+        const distill = [reflection.scripts.distillCheck, home, join(privateDir, 'distill-before')];
+        for (const item of cleanupChecks) {
+          if (interruption.code !== undefined) return result = interruption.code;
+          if (await check(item.label, item.args, true)) { checkFailures.push(item.label); return 1; }
+        }
+        if (interruption.code !== undefined) return result = interruption.code;
+        if (await check('distill', distill, true)) { checkFailures.push('distill'); return 1; }
+        if (interruption.code !== undefined) return result = interruption.code;
+        const paths = { home, run: agentDir, python: plan.python, ...reflection.scripts, seats, distillBefore: join(agentDir, 'distill-before') };
+        const prompt = [
+          'Maintain BellOx memory in one session. Read and follow commander-memory-cleanup, then commander-memory-distill, at the skill paths below.',
+          'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items. Never edit or remove the retired activity block: only the native controller moves it to its local record. Damaged or unmatched markers are ordinary user text; preserve their contents. Never load that local record into the prompt or any backup.',
+          'Before editing each seat, run cleanupCheck with its directory, before and backup paths, --home home, and --before. After cleanup, check with --home home and without --before.',
+          'After all seats pass, run distillCheck with home and distillBefore and --before. Distill repeated rules with the same condition and limit into candidates for owner review only, then check without --before. Do not delete the source rules.',
+          'Never write to the Hub, UWA, archive, shared rules or another external service. Follow the skills’ approval and no-loss rules. Stop and report any failed check.',
+          'Use the named Python with -B. Keep your backups. Report briefly as the skills require.',
+          JSON.stringify(paths),
+        ].join('\n');
+        const args = reflection.harness === 'codex'
+          ? ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+            '--sandbox', 'workspace-write', '-c', 'approval_policy="never"',
+            '-c', 'sandbox_workspace_write.network_access=false',
+            '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true',
+            '--add-dir', agentDir, '-C', home, ...plan.args, '-']
+          : ['--print', '--no-session-persistence', '--permission-mode', 'dontAsk',
+            '--tools', 'Read,Glob,Grep,Edit,Write,Bash', '--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash',
+            '--add-dir', agentDir, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
+            '--settings', JSON.stringify({ autoMemoryEnabled: false, disableAllHooks: true,
+              permissions: { blockWritesOutsideWorkingDirectories: true },
+              sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
+                filesystem: { allowWrite: [home, agentDir] }, network: { allowedDomains: [], strictAllowlist: true } } }),
+            '--disable-slash-commands', '--no-chrome', ...plan.args];
+        providerRecordPath = join(privateDir, 'provider.json');
+        providerRecord = { version: 1, state: 'starting', startedAt: new Date().toISOString() };
+        await saveProviderRecord(providerRecordPath, providerRecord);
+        if (interruption.code !== undefined) return result = interruption.code;
+        const agentCode = await runReflectionAgent(plan, args, home, prompt, spawnFunction, interruption, async pid => {
+          providerStarted = true;
+          providerRecord = { ...providerRecord!, state: 'running', pid };
+          await saveProviderRecord(providerRecordPath!, providerRecord);
         });
-        child.once('error', error => { console.error(`Memory check failed (${label}): ${error.message}`); resolve(1); });
-        child.once('close', code => resolve(code ?? 1));
-      });
-      if (code !== 0) console.error(`Memory ${before ? 'backup' : 'check'} failed (${label}): exit ${code}.`);
-      return code;
-    };
-    const cleanupChecks = seats.map(seat => ({ label: seat.id, args: [reflection.scripts.cleanupCheck, seat.directory,
-      join(privateCleanup, `${seat.id}.json`), join(privateCleanup, `${seat.id}-backup`)] }));
-    const distill = [reflection.scripts.distillCheck, home, join(privateDir, 'distill-before')];
-    for (const item of cleanupChecks) if (await check(item.label, item.args, true)) return 1;
-    if (await check('distill', distill, true)) return 1;
-    const paths = { home, run: agentDir, python: plan.python, ...reflection.scripts, seats, distillBefore: join(agentDir, 'distill-before') };
-    const prompt = [
-      'Maintain BellOx memory in one session. Read and follow commander-memory-cleanup, then commander-memory-distill, at the skill paths below.',
-      'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items. Preserve BellOx managed activity blocks.',
-      'Before editing each seat, run cleanupCheck with its directory, before and backup paths and --before. After cleanup, check without --before.',
-      'After all seats pass, run distillCheck with home and distillBefore and --before. Distill repeated rules with the same condition and limit into candidates for owner review only, then check without --before. Do not delete the source rules.',
-      'Never write to the Hub, UWA, archive, shared rules or another external service. Follow the skills’ approval and no-loss rules. Stop and report any failed check.',
-      'Use the named Python with -B. Keep your backups. Report briefly as the skills require.',
-      JSON.stringify(paths),
-    ].join('\n');
-    const args = reflection.harness === 'codex'
-      ? ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
-        '--sandbox', 'workspace-write', '-c', 'approval_policy="never"',
-        '-c', 'sandbox_workspace_write.network_access=false',
-        '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true',
-        '--add-dir', agentDir, '-C', home, ...plan.args, '-']
-      : ['--print', '--no-session-persistence', '--permission-mode', 'dontAsk',
-        '--tools', 'Read,Glob,Grep,Edit,Write,Bash', '--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash',
-        '--add-dir', agentDir, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
-        '--settings', JSON.stringify({ autoMemoryEnabled: false, disableAllHooks: true,
-          permissions: { blockWritesOutsideWorkingDirectories: true },
-          sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
-            filesystem: { allowWrite: [home, agentDir] }, network: { allowedDomains: [], strictAllowlist: true } } }),
-        '--disable-slash-commands', '--no-chrome', ...plan.args];
-    const agentCode = await runReflectionAgent(plan, args, home, prompt, spawnFunction);
-    let failed = false;
-    for (const item of cleanupChecks) if (await check(item.label, item.args)) failed = true;
-    if (await check('distill', [...distill, '--cleanup-baselines', privateCleanup])) failed = true;
-    result = agentCode || (failed ? 1 : 0);
-    return result;
-  } finally {
-    if (run) console.log(`Reflection finished (exit ${result}). Backups: ${run}`);
-    try { await pruneReflectionRuns(storage); }
-    finally { await lock.close(); await unlink(lockPath); }
+        let failed = false;
+        const report = async (item: typeof cleanupChecks[number], candidatesOnly = false) => {
+          try {
+            await reportSeatChanges(item.label, item.parents, item.args[2]!, item.args[3]!, candidatesOnly);
+            recoveryReported.push(item.label);
+          } catch (error) {
+            console.error(`Manual recovery report unavailable (${item.label}): ${(error as Error).message} Live memory was left untouched. Retained baseline: ${item.args[2]}; backups: ${item.args[3]}.`);
+          }
+        };
+        for (const item of cleanupChecks) {
+          if (await check(item.label, item.args)) {
+            failed = true;
+            checkFailures.push(item.label);
+            await report(item);
+          }
+        }
+        if (await check('distill', [...distill, '--cleanup-baselines', privateCleanup])) {
+          failed = true;
+          checkFailures.push('distill');
+          const oldblue = cleanupChecks.find(item => item.label === 'oldblue');
+          if (oldblue && !recoveryReported.includes(oldblue.label)) await report(oldblue, true);
+        }
+        checksPassed = !failed;
+        result = interruption.code ?? (agentCode || (failed ? 1 : 0));
+        return result;
+      } finally {
+        result = interruption.code ?? result;
+        if (providerRecordPath && providerRecord) {
+          if (!providerStarted || (providerRecord.pid !== undefined && providerGroupGone(providerRecord.pid))) providerRecord.state = 'finished';
+          try { await saveProviderRecord(providerRecordPath, providerRecord); }
+          catch (error) { console.error(`Reflection provider ownership could not be saved: ${(error as Error).message}. Its earlier record was retained.`); }
+        }
+        if (run) {
+          try { await writeFile(join(run, 'outcome.json'), JSON.stringify({ providerStarted, checksPassed, checkFailures, recoveryReported, exitCode: result }) + '\n', { flag: 'wx', mode: 0o600 }); }
+          catch (error) { console.error(`Reflection outcome could not be saved: ${(error as Error).message}. Backups were retained.`); }
+          console.log(`Reflection finished (exit ${result}). Backups: ${run}`);
+        }
+        try { await pruneReflectionRuns(storage); }
+        catch (error) { console.error(`Older reflection backups were retained: ${(error as Error).message}`); }
+      }
+    });
+  } catch (error) {
+    if (error instanceof MemoryJobError) throw error;
+    if ((error as { code?: string }).code === 'reflect-busy') throw new MemoryJobError('reflect-busy', (error as Error).message);
+    throw new MemoryJobError('reflect-storage', `Reflection could not complete: ${(error as Error).message}`);
   }
 }

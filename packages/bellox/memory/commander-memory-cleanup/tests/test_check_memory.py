@@ -18,7 +18,8 @@ class CheckMemoryTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.seat = self.root / "seat"
+        self.home = self.root / "home"
+        self.seat = self.home / "commanders/oldblue"
         self.memory = self.seat / "agentcontext/memory"
         self.memory.mkdir(parents=True)
         self.contents = {
@@ -48,14 +49,21 @@ class CheckMemoryTests(unittest.TestCase):
         self.backup = self.root / (label + "-backup")
         return self.run_checker("--before")
 
-    def run_checker(self, *args, baseline=None, backup=None):
+    def run_checker(self, *args, baseline=None, backup=None, home=None):
         output = io.StringIO()
         with mock.patch.object(checker, "__file__", str(self.script)), \
                 mock.patch.object(Path, "home", return_value=self.root), \
                 contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
             status = checker.main([str(self.seat), str(baseline or self.baseline),
-                                   str(backup or self.backup), *map(str, args)])
+                                   str(backup or self.backup), *map(str, args),
+                                   *(["--home", str(home)] if home is not None else [])])
         return status, output.getvalue()
+
+    def write_retirement_record(self, block):
+        record = self.home / "native/retired-activity" / (self.seat.name + ".md")
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_bytes(block)
+        return record
 
     def test_pass_and_no_memory_writes(self):
         status, output = self.run_checker()
@@ -81,6 +89,22 @@ class CheckMemoryTests(unittest.TestCase):
             (self.memory / name).write_bytes(b"")
         self.assertEqual(self.take_baseline("empty-tiers")[0], 0)
         self.assertEqual(self.run_checker()[0], 0)
+
+    def test_existing_oversize_memory_may_stay_or_shrink_but_not_grow(self):
+        for name in checker.WRITABLE[1:3]:
+            with self.subTest(name=name):
+                path = self.memory / name
+                original = b"# Preserved detail\n" + b"x" * 70000
+                path.write_bytes(original)
+                self.assertEqual(self.take_baseline("oversize-" + name)[0], 0)
+                self.assertEqual(self.run_checker()[0], 0)
+                path.write_bytes(original[:-1])
+                self.assertEqual(self.run_checker()[0], 0)
+                path.write_bytes(original + b"x")
+                status, output = self.run_checker()
+                self.assertEqual(status, 1)
+                self.assertIn("Size:", output)
+                path.write_bytes(original)
 
     def test_size_limit_is_in_bytes_and_inclusive(self):
         path = self.memory / "1-working-memory.md"
@@ -187,7 +211,7 @@ class CheckMemoryTests(unittest.TestCase):
         self.assertEqual(self.run_checker()[0], 0)
         self.assertEqual(self.take_baseline("with-candidates")[0], 0)
         self.assertEqual((self.backup / path.name).read_bytes(), original)
-        path.write_bytes(original.replace("## 待批阅".encode("utf-8"), b"## Processed").replace(b"- [ ]", b"- [x]"))
+        path.write_bytes(original.replace("## 待批阅".encode("utf-8"), b"## Processed"))
         self.assertEqual(self.run_checker()[0], 0)
         for content in (b"", b"# Revised proposal\n", original.replace(b"exact limits", b"general advice"),
                         original.replace(b"  Keep the second pending proposal.\n", b"")):
@@ -200,6 +224,22 @@ class CheckMemoryTests(unittest.TestCase):
         status, output = self.run_checker()
         self.assertEqual(status, 1)
         self.assertIn("Unreadable file: RULE_CANDIDATES.md", output)
+
+    def test_existing_candidate_tick_states_cannot_change(self):
+        path = self.memory / "RULE_CANDIDATES.md"
+        for index, original_tick in enumerate((b" ", b"x", b"X")):
+            original = b"# Rule candidates\n## Pending\n- [" + original_tick + b"] Keep this proposal.\n"
+            path.write_bytes(original)
+            self.assertEqual(self.take_baseline("tick-" + str(index))[0], 0)
+            self.assertEqual(self.run_checker()[0], 0)
+            for changed_tick in (b" ", b"x", b"X"):
+                if changed_tick == original_tick:
+                    continue
+                with self.subTest(original_tick=original_tick, changed_tick=changed_tick):
+                    path.write_bytes(original.replace(b"[" + original_tick + b"]", b"[" + changed_tick + b"]"))
+                    status, output = self.run_checker()
+                    self.assertEqual(status, 1)
+                    self.assertIn("existing candidate", output)
 
     def test_candidate_wording_in_headings_cannot_disappear(self):
         path = self.memory / "RULE_CANDIDATES.md"
@@ -243,21 +283,162 @@ class CheckMemoryTests(unittest.TestCase):
         working.write_bytes(original + second)
         self.assertEqual(self.run_checker()[0], 0)
 
-    def test_managed_activity_block_must_stay_exact(self):
+    @staticmethod
+    def activity_entry(key):
+        return ("- 2026-01-01T00:00:00.000Z — Project `fixture`: PM response delivered to the original thread. "
+                "<!-- activity:" + key * 64 + " -->\n").encode("utf-8")
+
+    def test_retired_activity_block_may_stay_or_receive_native_entries(self):
         path = self.memory / "1-working-memory.md"
+        entry = self.activity_entry("a")
         block = (checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n"
-                 b"- Fixture delivery record.\n" + checker.ACTIVITY_END)
+                 + entry + checker.ACTIVITY_END)
         original = b"# Current rules\n" + block + b"\n"
         path.write_bytes(original)
         self.assertEqual(self.take_baseline("activity")[0], 0)
-        path.write_bytes(b"# Revised rules outside the block\n" + block + b"\n")
-        self.assertEqual(self.run_checker()[0], 0)
-        for changed in (original.replace(block, b""), original.replace(b"Fixture delivery", b"Changed delivery"),
-                        original.replace(checker.ACTIVITY_END, b""), original + block):
-            path.write_bytes(changed)
-            status, output = self.run_checker()
-            self.assertEqual(status, 1)
-            self.assertIn("managed activity block", output)
+        for changed in (original, b"# Revised rules outside the block\n" + block + b"\n",
+                        original.replace(checker.ACTIVITY_END, self.activity_entry("b") + checker.ACTIVITY_END)):
+            with self.subTest(change_size=len(changed)):
+                path.write_bytes(changed)
+                self.assertEqual(self.run_checker()[0], 0)
+        partial_changes = (
+            original.replace(block, b""),
+            original.replace(entry, entry.replace(b"response", b"answer")),
+            original.replace(checker.ACTIVITY_END, b""),
+            original + block,
+            original.replace(checker.ACTIVITY_BEGIN, b"").replace(checker.ACTIVITY_END, b""),
+            b"# Current rules\n" + entry,
+            b"# Current rules\n  " + entry,
+            b"# Current rules\n  ## Project activity (managed by BellOx)\n",
+            b"# Current rules\n## Project activity\n  (managed by BellOx)\n",
+            b"# Current rules\n" + entry.replace(b" ", b"\n  "),
+            b"# Current rules\n" + b"a" * 64 + b"\n",
+            b"# Current rules\n" + entry.replace(b"PM response", b"Reworded response"),
+            b"# Current rules\n" + entry.rsplit(b" <!-- activity:", 1)[0] + b"\n",
+            original.replace(checker.ACTIVITY_END, b"- An arbitrary note.\n" + checker.ACTIVITY_END),
+            original.replace(entry, self.activity_entry("b") + entry),
+            original.replace(checker.ACTIVITY_END, self.activity_entry("b").rstrip(b"\n") + checker.ACTIVITY_END),
+        )
+        for changed in partial_changes:
+            with self.subTest(change_size=len(changed)):
+                path.write_bytes(changed)
+                status, output = self.run_checker()
+                self.assertEqual(status, 1)
+                self.assertIn("retired activity block", output)
+
+    def test_native_retirement_of_the_only_block_may_leave_l2_empty(self):
+        block = (checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n"
+                 + self.activity_entry("a") + checker.ACTIVITY_END)
+        working = self.memory / "1-working-memory.md"
+        working.write_bytes(block)
+        self.assertEqual(self.take_baseline("only-retired-block")[0], 0)
+        working.write_bytes(b"")
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        self.write_retirement_record(block)
+        self.assertEqual(self.run_checker(home=self.home)[0], 0)
+        working.write_bytes(b" \n")
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        working.write_bytes(b"# A rule must survive\n" + block + b"\n")
+        self.assertEqual(self.take_baseline("rule-and-retired-block")[0], 0)
+        working.write_bytes(b"")
+        self.assertIn("Size:", self.run_checker()[1])
+        working.write_bytes(b"# A rule must survive\n" + block + b"\n")
+        long_term = self.memory / "2-long-term-memory.md"
+        long_term.write_bytes(block)
+        self.assertEqual(self.take_baseline("l3-block-has-no-exception")[0], 0)
+        long_term.write_bytes(b"")
+        self.assertIn("Size:", self.run_checker()[1])
+
+    def test_native_retirement_preserves_exact_surrounding_l2_bytes(self):
+        path = self.memory / "1-working-memory.md"
+        entry = self.activity_entry("a")
+        outside = b"# Current rules\n" + entry
+        block = checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n" + entry + checker.ACTIVITY_END
+        path.write_bytes(outside + block + b"\n")
+        self.assertEqual(self.take_baseline("activity-duplicate-outside")[0], 0)
+        self.write_retirement_record(block)
+        path.write_bytes(outside + b"\n")
+        self.assertEqual(self.run_checker(home=self.home)[0], 0)
+        path.write_bytes(outside)
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        path.write_bytes(outside + entry)
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+
+    def test_retirement_requires_the_exact_fixed_local_record(self):
+        path = self.memory / "1-working-memory.md"
+        block = (checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n"
+                 + self.activity_entry("a") + checker.ACTIVITY_END)
+        original = b"# Rules\n" + block + b"\n"
+        path.write_bytes(original)
+        self.assertEqual(self.take_baseline("retirement-record")[0], 0)
+        path.write_bytes(original.replace(block, b""))
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        (self.root / "retired-copy.md").write_bytes(block)
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        record = self.write_retirement_record(block + b"\n")
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        record.write_bytes(block.replace(b"PM response", b"worker result"))
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        record.write_bytes(block)
+        self.assertEqual(self.run_checker()[0], 1)
+        self.assertEqual(self.run_checker(home=self.root)[0], 1)
+        self.assertEqual(self.run_checker(home=self.home)[0], 0)
+
+    def test_retirement_record_and_ancestors_cannot_be_links(self):
+        path = self.memory / "1-working-memory.md"
+        block = (checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n"
+                 + self.activity_entry("a") + checker.ACTIVITY_END)
+        path.write_bytes(block)
+        self.assertEqual(self.take_baseline("linked-retirement-record")[0], 0)
+        path.write_bytes(b"")
+        record = self.write_retirement_record(block)
+        target = self.root / "record-target.md"
+        target.write_bytes(block)
+        record.unlink()
+        record.symlink_to(target)
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        record.unlink()
+        record.mkdir()
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+        record.rmdir()
+        record.write_bytes(block)
+        native = self.home / "native"
+        actual = self.home / "native-real"
+        native.rename(actual)
+        native.symlink_to(actual, target_is_directory=True)
+        self.assertEqual(self.run_checker(home=self.home)[0], 1)
+
+    def test_retirement_record_is_scoped_to_native_role_ids(self):
+        block = (checker.ACTIVITY_BEGIN + b"\n## Project activity (managed by BellOx)\n"
+                 + self.activity_entry("a") + checker.ACTIVITY_END)
+        for index, (name, expected) in enumerate((("pm-" + "a" * 64, 0),
+                                                 ("pm-" + "A" * 64, 1), ("project-a", 1))):
+            destination = self.home / "commanders" / name
+            self.seat.rename(destination)
+            self.seat = destination
+            self.memory = self.seat / "agentcontext/memory"
+            working = self.memory / "1-working-memory.md"
+            working.write_bytes(block)
+            self.assertEqual(self.take_baseline("native-role-" + str(index))[0], 0)
+            self.write_retirement_record(block)
+            working.write_bytes(b"")
+            self.assertEqual(self.run_checker(home=self.home)[0], expected)
+
+    def test_damaged_activity_markers_are_reported_before_and_treated_as_ordinary_text(self):
+        path = self.memory / "1-working-memory.md"
+        damaged = (checker.ACTIVITY_BEGIN, checker.ACTIVITY_END,
+                   checker.ACTIVITY_BEGIN + checker.ACTIVITY_BEGIN + checker.ACTIVITY_END,
+                   checker.ACTIVITY_END + checker.ACTIVITY_BEGIN,
+                   checker.ACTIVITY_BEGIN + b"\nHand-edited knowledge.\n" + checker.ACTIVITY_END)
+        for index, markers in enumerate(damaged):
+            with self.subTest(index=index):
+                path.write_bytes(b"# Current rules\n" + markers + b"\nOrdinary text.\n")
+                status, output = self.take_baseline("damaged-activity-" + str(index))
+                self.assertEqual(status, 0)
+                self.assertIn("NOTE: retired activity block: damaged; treat as ordinary text.", output)
+                self.assertEqual(self.run_checker()[0], 0)
+                path.write_bytes(b"# Current rules\nOrdinary text updated.\n")
+                self.assertEqual(self.run_checker()[0], 0)
 
     def test_failure_reasons_distinguish_missing_baseline_and_invalid_text(self):
         self.assertIn("No baseline", self.run_checker(baseline=self.root / "missing.json")[1])

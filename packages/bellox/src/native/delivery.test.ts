@@ -14,7 +14,7 @@ import type { ResourceReading } from '../resourceGuard/index.js';
 import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
-import { NativeError, sessionPath } from './store.js';
+import { NativeError, sessionPath, withSessionLock } from './store.js';
 import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
 import { handleNativeWatch } from './watch.js';
 import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.testSupport.js';
@@ -1098,6 +1098,41 @@ describe('watched role memory and normalized reply receipts', () => {
     expect(inputs.some(input => input.prompt.includes('Coordinate this Projects comment'))).toBe(true);
     expect(inputs.some(input => input.prompt.includes('Answer directly if you can'))).toBe(true);
     for (const input of inputs) expect(input.context).toContain('## Native BellOx handover');
+  });
+
+  it('repairs an outcome delayed by the PM lock without another turn or reply', async () => {
+    const route = await createProject();
+    addThread('busy-outcome', route.tabId, 'Explain the next step');
+    let release!: () => void, acquired!: () => void;
+    const held = new Promise<void>(resolve => { acquired = resolve; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    let lock: Promise<void> | undefined;
+    const original = google.call;
+    google.call = vi.fn<Gwscli['call']>(async (...args) => {
+      const result = await original(...args);
+      if (args[1] === 'add_comment_reply') {
+        lock = withSessionLock(home, route.projectId, async () => { acquired(); await released; });
+        await Promise.race([held, lock]);
+      }
+      return result;
+    });
+    try {
+      expect(await deliver()).toMatchObject({ posted: 1, errors: [{ code: 'outcome-record-failed' }] });
+      const pending = (await state()).requests.at(-1);
+      expect(pending.posted).toBeTruthy();
+      expect(pending.outcomeRecorded).toBeUndefined();
+    } finally {
+      release();
+      await lock;
+      google.call = original;
+    }
+    const turns = calls.length;
+    const thread = document.comments.find((item: Raw) => item.commentId === 'busy-outcome');
+    expect(thread.replies).toHaveLength(1);
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect((await state()).requests.at(-1).outcomeRecorded).toBe(true);
+    expect(calls).toHaveLength(turns);
+    expect(thread.replies).toHaveLength(1);
   });
 
   it.each([false, true])('confirms a normalized answer with a saved/lost receipt (lost=%s) without another write', async lost => {

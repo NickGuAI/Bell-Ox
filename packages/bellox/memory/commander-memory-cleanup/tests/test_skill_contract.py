@@ -28,8 +28,11 @@ class SkillContractTests(unittest.TestCase):
         for phrase in ("**Rules:**", "**Task flow (items):**", "**Details that still have value:**",
                        "word for word", "archive is unauthorized", "UWA write is unclear", "original text",
                        "never remove, merge or reword", "only bare", "status counts and task IDs",
-                       "older than 90 days", "including the markers", "Previously empty files may stay empty",
-                       "Only Hub Global Rules candidates", "agentcontext/memory/"):
+                       "older than 90 days", "never edit or remove it", "Previously empty files may stay empty",
+                       "Only Hub Global Rules candidates", "agentcontext/memory/", "every tick unchanged",
+                       "oversized files may stay but", "never grow", "Never force shrinkage",
+                       "Retired activity block", "Native entries may append", "native controller moves it",
+                       "Keep damaged/ambiguous marker text unchanged", "--home HOME"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, text)
 

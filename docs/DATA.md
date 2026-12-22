@@ -31,7 +31,10 @@ Memory opt-in names one repository and its allowed labels. Removing it stops new
 archive, cleanup and cache-refresh access; existing remote pages, local page copies
 and private maintenance journals remain. Journals include copies of seat memory;
 the newest ten are retained, with only archived-point proof kept separately.
-See [UWA.md](UWA.md) for recovery and cache behavior.
+A manager with existing page indexes needs the matching authorization
+for each turn. Removing the memory setting blocks those turns. A cache
+older than 24 hours also needs a successful refresh. See [UWA.md](UWA.md)
+for recovery and cache behavior.
 
 Archive commands always print their diagnostics locally, and their JSON output
 stays one document, even with the old remote-logging variables set. Nothing in

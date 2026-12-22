@@ -1048,7 +1048,11 @@
       },
       {
         "path": "packages/bellox/src/native/nativeMemoryOutcome.test.ts",
-        "reason": "Offline tests that native role memory records only safe activity metadata in the right role, keeps user notes and retries without duplicates."
+        "reason": "Offline checks that delivery receipts stay outside curated Markdown, protect user notes and finish a retry without duplicating delivery."
+      },
+      {
+        "path": "packages/bellox/src/native/nativeMemoryRetirement.test.ts",
+        "reason": "Offline regression cases for lossless retirement of legacy activity, file ownership and recovery."
       },
       {
         "path": "packages/bellox/src/native/nativeMemoryStore.test.ts",
@@ -1156,7 +1160,7 @@
       },
       {
         "path": "packages/bellox/src/native/store.ts",
-        "reason": "Native default path: validated private session records and locks under the BellOx home."
+        "reason": "Native default path: private session records, locks and deduplication receipts under the BellOx home."
       },
       {
         "path": "packages/bellox/src/native/watch.test.ts",

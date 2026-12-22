@@ -1,10 +1,41 @@
 # Memory
 
-OldBlue and the managers of the default path keep their own role memory. It is loaded into each of their turns, `bellox setup` schedules the two memory jobs that build it, and the Hub check backs it up: see [Onboarding](ONBOARDING.md), steps 8 and 14.
+OldBlue and each project manager have separate working and long-term
+memory. BellOx loads the manager's own notes at the start of each turn.
+The daily observer collects evidence. The weekly reflection job runs one
+agent on OldBlue's configured engine (Codex or Claude Code) to clean up
+each manager's notes and identify repeated rules.
 
-OldBlue and each Project's project manager keep a memory between sessions. The files and observer follow HappyHerd's layout. A seat is OldBlue or the manager of one Project. Reflection starts one agent on OldBlue's engine, Codex or Claude Code, to follow the cleanup and distillation skills for every seat. Back to the [roadmap](../ROADMAP.md) (task point h).
+`bellox setup` installs the [schedule](#the-schedule). The Hub check backs
+up the approved files. See [Onboarding](ONBOARDING.md) and the
+[roadmap](../ROADMAP.md).
 
-**Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine, with either engine (task point f).
+## What loads on each turn
+
+| Data | How the manager uses it |
+|---|---|
+| L1 observations | Look up the original evidence on demand. |
+| L2 working memory | Load current project rules and topic pointers. |
+| L3 long-term memory | Load durable lessons and the conditions where they apply. |
+| Private topic pages | Read the relevant, verified page copy for the manager's authorized label. See [private archive](UWA.md). |
+| Delivery state | Use the local project record. Delivery receipts are stored separately in `native/outcomes/`. |
+
+After a confirmed reply, BellOx records the outcome once. A retry can finish a
+pending receipt without dispatching another worker or sending another reply.
+These machine-local flags track completion, worker use and project creation.
+A restore on a different machine uses the original Hub reply and its marker
+to reconcile the delivery. The local receipts stay on the original machine.
+
+When a manager has a complete, recognizable activity block from an earlier
+installation, BellOx first saves its exact bytes in a private local record
+under `native/retired-activity/<roleId>.md`. It moves the block out of L2 only
+when the preserved bytes match. A damaged block, an ambiguous entry or a
+conflicting destination stays in place. The record remains local and outside
+the topic archive. Other user notes stay intact.
+
+## Memory evaluation
+
+[BEAM-128K pilot](BEAM.md) · 17/40 full-credit answers, 66.6% mean across ten abilities. The run used two isolated managers and a private archive. It measured the context size before and after archiving and the cost of reading topic pages. It did not test system scheduling.
 
 ## Project preferences
 
@@ -182,8 +213,10 @@ strict sandbox and blocks writes outside the home and agent run folder.
 Both engines can read files their account can access; Claude's enforcement
 depends on its installed version. Reflection writes no UWA page or Hub rule.
 Keep its output and retained backups private. The checkers detect mechanical
-violations; they do not establish semantic rule retention or provide automatic
-rollback. Fake-process tests do not prove live model behavior.
+violations; they do not establish semantic rule retention. Failed checks retain
+the original private baselines and report differences for manual recovery;
+they never overwrite live memory. Fake-process tests do not prove live model
+behavior.
 
 The observer still works on a private copy for each saved session, with its
 existing sandbox and transcript scope described below.
@@ -234,14 +267,35 @@ agent exits → checks against command baselines → unlock → exit status
 - A rule leaves only when it no longer applies, its owner states it (leave a
   pointer), or another rule absorbs it with the same condition and limit.
   Uncertain rules stay. The 64 KiB limit is a ceiling, never a size target.
+  A file already above that ceiling may stay the same size or shrink, but may
+  not grow. Cleanup must not delete text merely to fit the ceiling.
 - Every UWA index line stays byte for byte, without merging or rewording.
-  The managed activity block between BellOx's HTML markers also stays intact.
+  The agent never edits and never removes the retired activity block. Only the
+  native controller moves it to a local record. Unchanged blocks and native
+  entries appended at the end pass; partial edits fail. Damaged, hand-edited or
+  ambiguous blocks, including unmatched or repeated markers, are detected
+  before the agent starts and kept as ordinary user text, without a preflight
+  error. A pass never deletes user content to make a check pass.
   Cleanup removes only whole L1 lines: low-tier lines older than 90 days, or
   lines already merged into a rule. It never edits the role file.
+- Whole-block disappearance passes only with a matching local record at
+  `native/retired-activity/<roleId>.md` under the private BellOx home.
+  `<roleId>` is exactly the seat directory name: `oldblue` or `pm-` followed by
+  64 lowercase hexadecimal characters. There is one record per native seat.
+  The file must be regular, with no link anywhere on its path. Its raw UTF-8
+  bytes must equal the baseline block from the first opening-marker byte
+  through the last closing-marker byte, with no trailing LF or wrapper.
+  L2 bytes before and after the removed block must be unchanged. A missing,
+  different or linked record fails the check. The command passes the home with
+  `--home HOME`; the checker reads the local record only for this comparison,
+  never into a prompt or run backup. The local record belongs in neither Drive
+  backup nor UWA. The native controller owns migration and preserves L2 when
+  a record already exists with different bytes.
 - Distillation finds rules stated by at least two seats with the same condition
   and limit. It writes each repeat once with source seats and exact lines to
   `commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under `## 待批阅`,
-  and to the run report. It changes no seat memory, shared file or page.
+  and to the run report. It changes no seat memory, shared file or page, and
+  never changes an existing candidate's tick state.
 - Only these Hub **Global Rules** candidates need the owner's approval on the
   Hub. A local checkbox alone cannot approve a Hub rule. After the owner puts
   the same rule on the Hub, a later cleanup may replace seat copies with a
@@ -252,19 +306,29 @@ agent exits → checks against command baselines → unlock → exit status
   folders and absent from its instructions. The agent takes separate backups
   before each cleanup and its strict candidates-only distill check.
 - Post-run cleanup checks use the command's baselines for protected files,
-  ordered L1 removal, size, secrets, UWA indexes, managed blocks and candidates.
+  ordered L1 removal, size, secrets, UWA indexes, retired blocks and candidates.
   Previously empty L2/L3 files may stay empty. The command's distill check
   validates the combined pass: only independently checked cleanup memory
   changes and candidates are allowed under `commanders/**`. The agent's strict
   distill check permits only OldBlue's candidates file. Native state, logs and
   the backup queue are outside that protected tree.
-- A second reflection on the same home refuses while one runs. After 18,000
-  seconds, or when BellOx receives SIGINT or SIGTERM, the provider process group
-  is stopped and the command fails with the reason. `--no-timeout` lifts only
-  the time limit. This lock does not serialize deliveries or other memory jobs.
+- A second reflection on the same home refuses while one runs. The lock records
+  its owner's process ID and start time; the next run can reclaim a dead owner's
+  lock once the prior provider group is gone. A still-running group or an
+  uncertain prior launch stops a new run. Uncertain or malformed owner records
+  are kept and refused.
+  After 18,000 seconds, or on SIGINT, SIGTERM or SIGHUP, the provider process
+  group is stopped and the command fails with the reason. Signal handling also
+  covers baseline creation and final checks. `--no-timeout` lifts only the time
+  limit. This lock does not serialize deliveries or other memory jobs.
 - Backups live beside the resolved home in `<home>.memory-reflect/`; the newest
-  five runs are retained. The path is printed at start and finish. Failures name
-  the seat/check and cause; no automatic repair or rollback is performed.
+  five runs that started an agent and passed their checks are retained, along
+  with every failed-check or incomplete run. The path is printed at start and
+  finish. After a failed check the command never writes, replaces or deletes
+  live L1, L2, L3 or candidates, so concurrent user edits survive. It names the
+  differing files for each failed seat and the original private baseline and
+  backup paths for manual recovery. Missing, linked or unreadable files are
+  reported. The failed run and its baseline remain; no automatic restore runs.
 
 ## Commands
 

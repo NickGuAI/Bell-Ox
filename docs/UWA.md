@@ -103,7 +103,13 @@ The controller refreshes missing, changed or 24-hour-stale copies before a turn,
 using only that seat's own Project label or `global`. An unavailable, retired or
 unauthorized page stops that turn; stale content is not silently reused. No
 additional provider or seat-side command/network permission is required. Read
-the page before answering from its details; the index is only a pointer.
+the page before answering from its details. The index is only a pointer.
+
+If a manager refreshes its cache while the weekly agent is working, the
+protected files can change during the pass. Reflection then stops and keeps
+its recovery record. When a seat is busy during archive replacement, the
+journal can remain held after pages are created. Inspect that run before
+taking further action. Never recreate a page to clear an uncertain result.
 
 The packaged `memory-archive` skill guides one agent session. Code copies the
 selected source lines into pages, checks for secrets and verifies page content
@@ -216,6 +222,14 @@ global `archive.json` settings and role-memory advice do not enable it. Offline
 regressions are not installed-product acceptance against live Google/GitHub.
 The release containing the controller must be installed and independently accepted
 before claiming that production journey works.
+
+### Installed memory pilot
+
+The [BEAM-128K run](BEAM.md) used a real private GitHub Discussions repository
+for memory topics. The installed archive module wrote 49 pages under two
+project labels. The installed loader and verified page cache supplied evidence
+for 40 questions. Customer Q&A submission, review and reuse through Workspace
+are a separate workflow.
 
 ## One customer, one private repository
 

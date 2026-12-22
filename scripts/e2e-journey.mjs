@@ -4,6 +4,7 @@
 // existing write/network guards. Only the installed product creates BellOx state.
 // BELLOX_TARBALL reuses an already packed absolute path without packing/building.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -509,25 +510,31 @@ try {
   const roleFolders = readdirSync(join(belloxHome, 'commanders'));
   assert.equal(roleFolders.length, 2);
   const pmRole = roleFolders.find(name => name !== 'oldblue');
-  // Native delivery appends safe outcome metadata to the managed L2 block;
-  // the on-demand L1 observer does not run during this scheduled journey.
-  const memories = new Map(), activityKeys = new Map();
+  // Repeated deliveries keep their machine receipts; L2/L3 contain no activity.
+  // The on-demand L1 observer does not run during this scheduled journey.
+  const receiptFolder = join(belloxHome, 'native/outcomes');
+  const expectedReceipts = followed.requests.map(item => {
+    assert.equal(item.outcomeRecorded, true);
+    const key = createHash('sha256').update(JSON.stringify(['native-outcome-v1', item.projectId, item.id])).digest('hex');
+    const file = join(receiptFolder, `${key}.json`);
+    privateFile(file);
+    assert.deepEqual(readJson(file), { version: 1, worker: !!item.workerStarted,
+      projectCreated: !!item.projectReady, completed: true });
+    return `${key}.json`;
+  });
+  assert.deepEqual(readdirSync(receiptFolder).sort(), expectedReceipts.sort(), 'Repeated passes must not duplicate outcome receipts');
+  const memories = new Map();
   for (const role of ['oldblue', pmRole]) {
-    const memoryRelative = `commanders/${role}/agentcontext/memory/1-working-memory.md`;
-    const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
-    assert.ok(memory.trim(), 'Accepted native outcomes must have durable role memory');
-    privateFile(join(belloxHome, memoryRelative));
-    const activity = /<!-- bellox:project-activity:v1 -->\n## Project activity \(managed by BellOx\)\n([\s\S]*?)\n<!-- \/bellox:project-activity:v1 -->/.exec(memory);
-    assert.ok(activity, `${role} must record a managed activity block`);
-    const outcomes = [...activity[1].matchAll(/^- [^\n]+ — Project `project-a`: (.+) <!-- activity:([a-f0-9]{64}) -->$/gm)];
-    const expected = ['project created; worker result delivered to the original thread.'];
-    if (role === pmRole) expected.push('PM response delivered to the original thread.');
-    assert.equal(activity[1].split('\n').length, expected.length, 'Repeated passes must not duplicate memory activity');
-    assert.deepEqual(outcomes.map(match => match[1]), expected);
-    activityKeys.set(role, outcomes.map(match => match[2]));
-    memories.set(memoryRelative, memory);
+    for (const tier of ['1-working-memory.md', '2-long-term-memory.md']) {
+      const memoryRelative = `commanders/${role}/agentcontext/memory/${tier}`;
+      const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
+      assert.ok(memory.trim(), 'Each native role must retain its curated memory');
+      privateFile(join(belloxHome, memoryRelative));
+      assert.ok(!memory.includes('<!-- bellox:project-activity:v1 -->'), 'Delivery activity must stay outside L2/L3');
+      memories.set(memoryRelative, memory);
+    }
+    assert.equal(readFileSync(join(belloxHome, `commanders/${role}/agentcontext/memory/0-observations.jsonl`), 'utf8'), '');
   }
-  assert.equal(activityKeys.get('oldblue')[0], activityKeys.get(pmRole)[0], 'Both roles must record the same accepted project outcome');
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const backup = JSON.parse(await cli(['backup', 'now', '--json']));
   assert.equal(backup.queued, true); assert.equal(backup.uploaded, false);

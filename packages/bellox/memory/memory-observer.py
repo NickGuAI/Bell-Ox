@@ -24,7 +24,7 @@ CODEX_SESSIONS = str(OPERATOR_HOME / ".codex" / "sessions" / "**" / "*.jsonl")
 NEW_YORK = ZoneInfo("America/New_York")
 MAX_WINDOW_DAYS = 14
 HARNESS_LABELS = {"codex": "Codex", "claude": "Claude Code"}
-# Claude Code runs with only these variables, like the reflector's agents: no
+# Claude Code runs with only these variables, like the weekly reflection session: no
 # parent-session, provider or HappyHerd state leaks into the agent.
 CLAUDE_ENV_ALLOWLIST = frozenset(
     {
@@ -304,7 +304,7 @@ non-material micro-steps, raw tool output, token/cost chatter, repeated status
 updates, secrets, credentials, and unnecessary personal data. Suppress exact
 rerun duplicates and repeated turns inside the same partition, but do not
 suppress an observation because its meaning already appears in L2, L3, a rule,
-or a guide. Retention, semantic merging, and promotion belong to the Reflector.
+or a guide. Retention, semantic merging, and promotion belong to the weekly cleanup skill.
 A predecessor-system implementation fact is not a HappyHerd observation merely
 because it was important when recorded.
 A true no-activity/no-material-task window may be zero-write, but a substantive
@@ -335,7 +335,7 @@ Append exactly one JSON object per line with exactly these fields:
 Use `high` for durable constraints, methods, or major decisions; `medium` for
 important current state and tradeoffs; and `low` for material daily task flow,
 completed deliverables, specific debug outcomes, and short-lived context that
-the weekly Reflector may later expire. Every ref must resolve to real source
+the weekly cleanup skill may later expire. Every ref must resolve to real source
 evidence inspected in this run.
 
 Do not create candidate JSONL, extracted-message files, stats files, cursors,
@@ -357,7 +357,7 @@ def codex_command(codex_binary: str = "codex") -> list[str]:
     # session copies and L1 (HAPPYHERD_WORKSPACE_ROOT), on Codex's default
     # model and effort for the account. Writes stay there:
     # /tmp and $TMPDIR are not writable, and user configuration and rules
-    # (tool servers among them) are ignored, as for the reflector's agents.
+    # (tool servers among them) are ignored, as for the weekly reflection session.
     return [
         codex_binary,
         "exec",
