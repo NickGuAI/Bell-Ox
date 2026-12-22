@@ -223,7 +223,13 @@ describe('bellox memory', () => {
     await expect(handleMemoryCommand([])).resolves.toBe(0);
     expect(output).toEqual([MEMORY_USAGE, MEMORY_USAGE]);
     expect(MEMORY_USAGE).not.toMatch(/commander/i);
-    for (const command of ['list', 'show', 'observe', 'reflect']) expect(MEMORY_USAGE).toContain(`bellox memory ${command}`);
+    for (const command of ['list', 'show', 'observe', 'reflect', 'archive', 'cleanup']) expect(MEMORY_USAGE).toContain(`bellox memory ${command}`);
+  });
+
+  it('refuses archive without owner opt-in and skips an unconfigured scheduled cleanup', async () => {
+    await expect(handleMemoryCommand(['archive', 'project-a'])).rejects.toMatchObject({ code: 'setup-required' });
+    await expect(handleMemoryCommand(['cleanup', '--scheduled', '--json'])).resolves.toBe(0);
+    expect(JSON.parse(output.pop()!)).toMatchObject({ state: 'disabled' });
   });
 
   it('lists each role with its memory sizes, OldBlue first', async () => {

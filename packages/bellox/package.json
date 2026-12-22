@@ -19,6 +19,8 @@
   "files": [
     "dist",
     "bin",
+    "skills/memory-archive/SKILL.md",
+    "skills/uwa-cleanup/SKILL.md",
     "memory/memory-observer.py",
     "memory/commander-memory-cleanup/SKILL.md",
     "memory/commander-memory-cleanup/scripts",

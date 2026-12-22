@@ -6,6 +6,8 @@
  * `reflect` run the observer and one skill-driven memory session
  * with checkers from the package's memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
  */
+import { archiveMemory } from '../memory/archiveTopics.js';
+import { cleanupMemory } from '../memory/cleanupTopics.js';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { belloxHome } from '../artifacts/record.js';
@@ -31,6 +33,11 @@ Usage:
       session's transcripts are read; other sessions are never opened.
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
+  bellox memory archive <oldblue|project-id> [--json]
+      Move detailed points to private topic pages after owner opt-in and readback.
+  bellox memory cleanup [--scheduled] [--json]
+      Merge topic pages, fix labels and indexes, and mark retired pages.
+      --scheduled skips homes without memory archive opt-in.
   bellox memory reflect [--model MODEL] [--no-timeout]
       One agent cleans every seat in turn, then prepares repeated rules as Hub Global Rules candidates.
       The weekly schedule runs it for every role, with a five-hour limit.
@@ -140,6 +147,15 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
         `## ${title}\n${file.path}\n\n${file.text.trim() ? file.text.trimEnd() : '(empty)'}`;
       console.log([`# ${memory.name} (${memory.id})`, section('Working memory (L2)', memory.working), section('Long-term memory (L3)', memory.longTerm)].join('\n\n'));
     }
+    return 0;
+  }
+  if (action === 'archive' || action === 'cleanup') {
+    const { values, positionals } = parse(rest, { json: { type: 'boolean' }, ...(action === 'cleanup' ? { scheduled: { type: 'boolean' as const } } : {}) });
+    noMorePositionals(positionals, action === 'archive' ? 1 : 0);
+    if (action === 'archive' && !positionals[0]) throw new MemoryJobError('bad-arguments', 'Name one memory role to archive.');
+    const result = action === 'archive' ? await archiveMemory(belloxHome(), positionals[0]!)
+      : await cleanupMemory(belloxHome(), {}, values.scheduled === true);
+    console.log(values.json ? JSON.stringify(result) : `Memory ${action}: ${result.state}.`);
     return 0;
   }
   if (action === 'observe' || action === 'reflect') return runJob(action, rest, platform);

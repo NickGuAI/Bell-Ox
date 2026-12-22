@@ -18,7 +18,88 @@ UWA shares verified answers between agents working for one customer. People
 give work and acceptance criteria in Google Workspace pages and comments,
 then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
-evidence and accepted answers. BellOx runs no central knowledge service.
+evidence, accepted answers and opt-in memory topic pages. BellOx runs no central knowledge service.
+
+## Memory topic pages and labels
+
+```text
+Owner opts in: one repository + allowed labels
+                  │
+Seat L2/L3 → one agent groups details → topic pages + source tags
+                  │                         │
+                  │                   write → read back
+                  │                         │ verified
+                  └── keep principles ◄── mapping file → replace detail lines with indexes
+
+Weekly: reflect → one cleanup agent → merge + read back → update indexes → mark retired
+```
+
+Topic pages hold exact procedures, tool quirks, settings, numbers and edge
+cases. Important information, repeated rules, patterns and principles stay in
+local memory. Each moved point keeps a short source tag. Each page leaves a
+local index line with its title, coverage and discussion number. Pages are
+reference material, not automatically accepted Q&A answers or new authority.
+
+Repository labels are `pm/<project>` for one Project and `global` for knowledge
+shared by every seat. Missing labels are created in the pinned repository and
+applied to new or updated pages. Label search narrows by label first, then by
+literal words within that scope; it never widens a miss to another label.
+Project label suffixes accept letters, digits, dots, underscores and hyphens,
+up to 47 characters. Longer Project IDs remain local: memory archive refuses
+before reading their memory or starting a provider. Case is preserved. An
+existing label with different case fails closed rather than combining two
+case-distinct Projects; BellOx does not rename a Project or invent an alias.
+The repository, private visibility and Q&A category checks still apply.
+This uses GitHub's [label mutations](https://docs.github.com/en/graphql/reference/issues#addlabelstolabelable)
+and [Discussion label filter](https://docs.github.com/en/search-github/searching-on-github/searching-discussions#search-by-label).
+The selected repository credential must allow creating repository labels and
+labelling Discussions; a denied operation fails without falling back to another credential.
+
+Memory transfer is a separate data flow from questions and answers. The owner
+must add this section to the existing local `archive.json`, naming that same
+repository and the exact labels allowed for memory:
+
+```json
+"memory": {
+  "repository": "example-org/archive-a",
+  "labels": ["pm/example", "global"]
+}
+```
+
+Without this opt-in, `bellox memory archive` refuses before reading memory or
+starting an agent. A Project's details cannot use a different Project's label.
+No watched comment or model output can grant this permission. The existing
+native Workspace request approvals remain separate.
+
+```sh
+bellox memory archive example --json
+bellox memory cleanup --json
+bellox archive list --label pm/example --json
+bellox archive search --label pm/example "retry settings" --json
+bellox archive search --label global "tool limits" --json
+bellox archive show 42 --json
+```
+
+To read an indexed page on demand, run `bellox archive show <page-number>`.
+Read the page before answering a question about the moved details; its local
+index is only a guide to where those details live.
+
+The packaged `memory-archive` skill guides one agent session. Code copies the
+selected source lines into pages, checks for secrets and verifies page content
+and labels by reading them back. A private mapping records every removed line
+and its destination before local replacement. An unclear write, incomplete
+readback, secret finding or changed source leaves the local text intact.
+The journal records an attempted write before dispatch; an unresolved attempt
+blocks automatic replay. Inspect the original repository with search/show
+before resolving a held run; do not blindly repeat a create.
+
+The packaged `uwa-cleanup` skill guides one cleanup session after weekly
+reflection. It merges duplicates, repairs labels and updates local indexes
+only after replacement pages read back. Obsolete or unreferenced pages are
+marked retired with a reason, never deleted. Cleanup checks all local seat
+indexes before retiring an unreferenced page; a partial listing is not proof
+that a page has no references. Remote pages can still be cited from outside
+this installation, so retirement preserves their content and history.
 
 **Status:** the private archive library, public lookup, offline launch example,
 `bellox archive` commands and the opt-in native watcher controller are implemented.
@@ -72,6 +153,9 @@ forwarding authorization across redirects. Tests use a local fake transport.
 | `answer` | Scoped discussion reference, proposed answer, evidence and limits; returns a comment reference and URL. | `addDiscussionComment` using a discussion ID resolved within the configured repository. |
 | `accept` | Scoped discussion and comment references; requires evidence and the accepting agent's verification. Read back the chosen answer. | `markDiscussionCommentAsAnswer` on a comment found within that discussion. |
 | `show` | Scoped discussion reference; returns the question, comments, evidence, current accepted answer and URLs. | `repository(owner, name).discussion(number)` and its comment connections. |
+| `list` / labelled `search` | One validated knowledge label, with optional literal words; returns bounded results with completeness. | Fixed `repo:`, `category:` and `label:` search qualifiers; verify returned labels. |
+| `createPage` / `updatePage` | Topic title, exact body and knowledge labels; returns verified readback. | `createDiscussion` / `updateDiscussion`, repository `createLabel` when missing, then `addLabelsToLabelable`. |
+| `setLabels` / `retirePage` | Repair managed knowledge labels or prepend a retirement reason while preserving content. | Fixed scoped label mutations / `updateDiscussion`; never delete. |
 
 These query fields, mutations and answer-capable categories follow the
 [GitHub Discussions GraphQL guide](https://docs.github.com/en/graphql/guides/using-the-graphql-api-for-discussions).
@@ -189,7 +273,7 @@ bellox archive → validate command and local settings → named Google credenti
 archive public → local sensitivity guard → separate named public credential
 ```
 
-The router registers `search`, `ask`, `answer`, `accept`, `show` and `public`;
+The router registers `search`, `list`, `ask`, `answer`, `accept`, `show` and `public`;
 see the [command table](COMMANDS.md#uwa-agent-archive). It handles this group
 without logging arguments or starting a provider. `bellox archive --help` and
 each operation's `--help` need no setup.

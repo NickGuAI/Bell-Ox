@@ -136,6 +136,8 @@ ID is not exposed.
 | --- | --- | --- | --- |
 | `bellox memory list` | List the memory of OldBlue and of each Project's manager, with the size of each memory file. | `bellox memory list [--json]` | New (h). |
 | `bellox memory show` | Show what OldBlue or a project manager remembers: working and long-term memory, with the file paths. | `bellox memory show <oldblue\|project-id> [--json]` | New (h). |
+| `bellox memory archive` | Move detailed knowledge into labelled topic pages; keep local principles and indexes after verified readback and a complete mapping. | `bellox memory archive <oldblue\|project-id> [--json]` | Opt-in memory flow (o), one agent session; see [UWA](UWA.md#memory-topic-pages-and-labels). |
+| `bellox memory cleanup` | Merge duplicate memory pages, repair labels and indexes, and mark retired pages without deleting them. | `bellox memory cleanup [--scheduled] [--json]` | One agent session after weekly reflect; scheduled use skips when no memory opt-in exists. |
 | `bellox memory observe` | For each role with a saved session, record the evidence of that session from the previous day in the role's observations. Only that session's transcripts are read, from a private copy; other sessions are never opened. The daily schedule that `bellox setup` installs runs it with `--days 3`. | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | New (h). Runs HappyHerd's observer script on OldBlue's engine, Codex or Claude Code. `--days N` covers the last N complete days, 1 to 14. |
 | `bellox memory reflect` | One agent cleans every seat, preserving valuable details and UWA indexes, then writes repeated rules as Hub Global Rules candidates in OldBlue’s `RULE_CANDIDATES.md`. The command checks against its own prior baselines. The weekly schedule runs it. | `bellox memory reflect [--model MODEL] [--no-timeout]` | New (h). Uses OldBlue's engine, Codex or Claude Code; `BELLOX_MEMORY_HARNESS` overrides it. `--model` names a model of that engine. One run per home; 18,000-second time limit unless `--no-timeout`. Agent, timeout or checker failure exits non-zero with the reason. |
 | `bellox drive show` | Show the recorded Drive folder without calling Google. | `bellox drive show [--json]` | Adapted (e): always the BellOx folder. |
@@ -168,7 +170,8 @@ Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox archive search` | Search the configured private Q&A archive; preserve incomplete results and accepted-answer evidence. | `bellox archive search "plain terms" [--json]` | New (o), registered. |
+| `bellox archive search` | Narrow by label, then search literal terms in the configured private archive; preserve incomplete results and accepted-answer evidence. | `bellox archive search [--label pm/PROJECT\|global] "plain terms" [--json]` | New (o), registered. |
+| `bellox archive list` | List pages within one label in the pinned repository/category. | `bellox archive list --label pm/PROJECT\|global [--json]` | New (o), incomplete results remain explicit. |
 | `bellox archive ask` | Create a question with constraints and required evidence. | `bellox archive ask --file PATH [--json]` | New (o), registered. |
 | `bellox archive answer` | Post an evidence-bearing answer in the configured repository. | `bellox archive answer <discussion> --file PATH [--json]` | New (o), registered. |
 | `bellox archive accept` | Mark the answer only with explicit verification, then read back accepted state. | `bellox archive accept <discussion> <comment-id> --file PATH [--json]` | New (o), registered. |

@@ -13,14 +13,20 @@ export const MEMORY_JOBS = {
   reflect: { schedule: '30 16 * * 1', when: 'on Mondays at 16:30', command: 'memory reflect', log: 'memory-reflect.log' },
 } as const;
 
-export const MEMORY_SCHEDULE_SUMMARY = `observe ${MEMORY_JOBS.observe.when}, reflect ${MEMORY_JOBS.reflect.when} (this machine's time)`;
+export const MEMORY_SCHEDULE_SUMMARY = `observe ${MEMORY_JOBS.observe.when}, reflect then archive cleanup ${MEMORY_JOBS.reflect.when} (this machine's time)`;
 type MemoryJobName = keyof typeof MEMORY_JOBS;
 type Launch = Pick<CronLaunch, 'cli' | 'executable' | 'path' | 'userHome'>;
 
-function memoryJob(job: MemoryJobName, home: string, launch: Launch): string {
+function memoryJob(job: MemoryJobName, home: string, launch: Launch, legacy = false): string {
   // The same clean environment and bounded private log as the Hub check.
   const { schedule, command, log } = MEMORY_JOBS[job];
-  return `${schedule} umask 077; cd ${quote(home)} && /usr/bin/env -i HOME=${quote(launch.userHome)} PATH=${quote(launch.path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(launch.executable)} ${quote(launch.cli)} ${command} 2>&1 | /usr/bin/tail -c ${CRON_LOG_BYTES} > ${quote(`${home}/native/${log}`)}`;
+  const run = `/usr/bin/env -i HOME=${quote(launch.userHome)} PATH=${quote(launch.path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(launch.executable)} ${quote(launch.cli)}`;
+  // Group before piping: testing the pipeline would test tail's exit status,
+  // and could start cleanup even when reflection failed.
+  const commands = job === 'reflect' && !legacy
+    ? `{ ${run} ${command} && ${run} memory cleanup --scheduled; }`
+    : `${run} ${command}`;
+  return `${schedule} umask 077; cd ${quote(home)} && ${commands} 2>&1 | /usr/bin/tail -c ${CRON_LOG_BYTES} > ${quote(`${home}/native/${log}`)}`;
 }
 
 const QUOTED = String.raw`'((?:[^'\r\n]|'"'"')*)'`;
@@ -42,7 +48,7 @@ function ownedMemoryBlock(lines: readonly string[], home: string, tag: string): 
     // Re-rendering both jobs from one set of values checks the folder, the
     // home, the logs and that the two jobs start the same installation.
     return lines[2] === cronHome(userHome!) && lines[3] === memoryJob('observe', home, launch)
-      && lines[4] === memoryJob('reflect', home, launch);
+      && (lines[4] === memoryJob('reflect', home, launch) || lines[4] === memoryJob('reflect', home, launch, true));
   } catch { return false; }
 }
 
@@ -62,7 +68,7 @@ export async function scheduleNativeMemory(home: string, options: CronOptions = 
     tag, userHome: launch.userHome,
     jobs: [memoryJob('observe', home, launch), memoryJob('reflect', home, launch)],
     owned: lines => ownedMemoryBlock(lines, home, tag),
-    untagged: line => line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && / memory (?:observe|reflect)(?:\s|$)/.test(line),
+    untagged: line => line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && / memory (?:observe|reflect|cleanup)(?:\s|$)/.test(line),
     names: { block: 'memory cron block', job: 'memory job' },
   }, launch.run);
   return { scheduled: true, reused, scheduler: 'cron', observe: MEMORY_JOBS.observe.schedule, reflect: MEMORY_JOBS.reflect.schedule };

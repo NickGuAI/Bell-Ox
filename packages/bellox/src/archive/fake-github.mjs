@@ -7,7 +7,7 @@ import { documents } from '../../dist/archive/documents.js';
 export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 100 } = {}) {
   const repositories = ['a', 'b'].map((suffix) => ({
     id: `fixture-repo-${suffix}`, nameWithOwner: `example-org/archive-${suffix}`, isPrivate: true, visibility: 'PRIVATE',
-    default_branch: 'main', files: new Map(), categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
+    default_branch: 'main', files: new Map(), labels: [], categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
   }));
   const state = { repositories, calls: [], unexpected: [], response: undefined, transform: undefined, count: 0 };
   const scope = (repo, discussion) => ({ id: discussion.id, number: discussion.number, url: discussion.url,
@@ -17,6 +17,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     isAnswer: discussion.answerId === entry.id, discussion: scope(repo, discussion) });
   const allComments = (discussion) => discussion.comments.flatMap((entry) => [entry, ...entry.replies]);
   const summary = (repo, discussion) => ({ ...scope(repo, discussion), title: discussion.title, body: discussion.body,
+    labels: { nodes: discussion.labelIds.map((id) => repo.labels.find((label) => label.id === id)), pageInfo: { hasNextPage: false, endCursor: null } },
     answer: discussion.answerId ? comment(repo, discussion, allComments(discussion).find((entry) => entry.id === discussion.answerId)) : null });
   const paginate = (values, first, after, edges = false) => {
     assert.ok(Number.isInteger(first) && first >= 1 && first <= 100);
@@ -32,7 +33,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
   function seed(repo, { title = 'Fixture sum', body = 'What is 2 plus 3?', categoryId = repo.categories[0].id } = {}) {
     const number = repo.discussions.length + 1;
     const discussion = { id: `fixture-discussion-${++state.count}`, number,
-      url: `https://github.com/${repo.nameWithOwner}/discussions/${number}`, title, body, categoryId, comments: [], answerId: null };
+      url: `https://github.com/${repo.nameWithOwner}/discussions/${number}`, title, body, categoryId, labelIds: [], comments: [], answerId: null };
     repo.discussions.push(discussion);
     return discussion;
   }
@@ -70,19 +71,58 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
         comments: paginate(discussion.comments.map((entry) => ({ ...comment(repo, discussion, entry),
           replies: paginate(entry.replies.map((reply) => comment(repo, discussion, reply)), vars.first, vars.replyAfter) })), vars.first, vars.after, true) } : null } } };
     }
+    if (operationName === 'ArchiveLabel') {
+      keys(vars, ['owner', 'name', 'label']);
+      const repo = repositories.find((item) => item.nameWithOwner === `${vars.owner}/${vars.name}`);
+      if (!allowed(repo)) return denied();
+      const { id, nameWithOwner, isPrivate, visibility } = repo;
+      const fields = { id, nameWithOwner, isPrivate, visibility };
+      const label = repo.labels.find((item) => item.name.toLowerCase() === vars.label.toLowerCase());
+      return { data: { repository: { ...fields, label: label ? { ...label, repository: fields } : null } } };
+    }
     if (operationName === 'ArchiveSearch') {
       keys(vars, ['query', 'first', 'after']);
-      const match = /^repo:([^ ]+) category:"([^"]+)" ([\p{L}\p{N} ]+)$/u.exec(vars.query);
+      const match = /^repo:([^ ]+) category:"([^"]+)"(?: label:"(global|pm\/[A-Za-z0-9._-]+)")?(?: ([\p{L}\p{N} ]+))?$/u.exec(vars.query);
       assert.ok(match);
       const repo = repositories.find((item) => item.nameWithOwner === match[1]);
       if (!allowed(repo)) return denied();
       const category = repo.categories.find((item) => item.name === match[2]);
-      const terms = match[3].toLowerCase().split(/ +/);
+      const terms = (match[4] ?? '').toLowerCase().split(/ +/);
       const values = repo.discussions.filter((item) => item.categoryId === category?.id
+        && (!match[3] || item.labelIds.some((id) => repo.labels.find((label) => label.id === id)?.name.toLowerCase() === match[3].toLowerCase()))
         && terms.every((term) => `${item.title} ${item.body}`.toLowerCase().includes(term))).map((item) => summary(repo, item));
       return { data: { search: { discussionCount: values.length, ...paginate(values, vars.first, vars.after) } } };
     }
     keys(vars, ['input']);
+    if (operationName === 'ArchiveCreateLabel') {
+      keys(vars.input, ['repositoryId', 'name', 'color']);
+      assert.match(vars.input.color, /^[a-f0-9]{6}$/);
+      const repo = repositories.find((item) => item.id === vars.input.repositoryId);
+      if (!allowed(repo)) return denied();
+      if (repo.labels.some((item) => item.name.toLowerCase() === vars.input.name.toLowerCase())) return { errors: [{ message: 'Fixture label already exists' }] };
+      const label = { id: `fixture-label-${++state.count}`, name: vars.input.name };
+      repo.labels.push(label);
+      const { id, nameWithOwner, isPrivate, visibility } = repo;
+      return { data: { createLabel: { label: { ...label, repository: { id, nameWithOwner, isPrivate, visibility } } } } };
+    }
+    if (operationName === 'ArchiveAddLabels' || operationName === 'ArchiveRemoveLabels') {
+      keys(vars.input, ['labelableId', 'labelIds']);
+      const repo = repositories.find((item) => item.discussions.some((discussion) => discussion.id === vars.input.labelableId));
+      if (!allowed(repo)) return denied();
+      assert.ok(vars.input.labelIds.every((id) => repo.labels.some((label) => label.id === id)));
+      const discussion = repo.discussions.find((item) => item.id === vars.input.labelableId);
+      if (operationName === 'ArchiveAddLabels') discussion.labelIds = [...new Set([...discussion.labelIds, ...vars.input.labelIds])];
+      else discussion.labelIds = discussion.labelIds.filter((id) => !vars.input.labelIds.includes(id));
+      return { data: { [operationName === 'ArchiveAddLabels' ? 'addLabelsToLabelable' : 'removeLabelsFromLabelable']: { labelable: summary(repo, discussion) } } };
+    }
+    if (operationName === 'ArchiveUpdate') {
+      keys(vars.input, ['discussionId', 'title', 'body']);
+      const repo = repositories.find((item) => item.discussions.some((discussion) => discussion.id === vars.input.discussionId));
+      if (!allowed(repo)) return denied();
+      const discussion = repo.discussions.find((item) => item.id === vars.input.discussionId);
+      discussion.title = vars.input.title; discussion.body = vars.input.body;
+      return { data: { updateDiscussion: { discussion: summary(repo, discussion) } } };
+    }
     if (operationName === 'ArchiveAsk') {
       keys(vars.input, ['repositoryId', 'categoryId', 'title', 'body']);
       const repo = repositories.find((item) => item.id === vars.input.repositoryId);

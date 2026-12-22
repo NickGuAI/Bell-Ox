@@ -423,6 +423,14 @@
         "reason": "BellOx npm package, launcher, build, installation or test integration."
       },
       {
+        "path": "packages/bellox/skills/memory-archive/SKILL.md",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
+        "path": "packages/bellox/skills/uwa-cleanup/SKILL.md",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
         "path": "packages/bellox/src/archive/command.test.mjs",
         "reason": "Offline UWA command tests over real archive clients and fake GraphQL/Google services, including input, setup, verification and credential separation."
       },
@@ -461,6 +469,10 @@
       {
         "path": "packages/bellox/src/archive/index.ts",
         "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build. Native PM verification can pin the exact reviewed evidence before mark-answer. Exposes read-only identity discovery and checks pinned repository/category IDs across native resumes."
+      },
+      {
+        "path": "packages/bellox/src/archive/labels.test.mjs",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
         "path": "packages/bellox/src/archive/public-guard.test.mjs",
@@ -751,6 +763,22 @@
         "reason": "Existing BellOx module or memory helper retained from main."
       },
       {
+        "path": "packages/bellox/src/memory/archiveTopics.test.mjs",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
+        "path": "packages/bellox/src/memory/archiveTopics.ts",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
+        "path": "packages/bellox/src/memory/cleanupTopics.test.mjs",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
+        "path": "packages/bellox/src/memory/cleanupTopics.ts",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
         "path": "packages/bellox/src/memory/index.ts",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
@@ -781,6 +809,10 @@
       {
         "path": "packages/bellox/src/memory/roster.ts",
         "reason": "Local seat roster exposed through bellox commander list --json, read from the role folders."
+      },
+      {
+        "path": "packages/bellox/src/memory/topics.ts",
+        "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
         "path": "packages/bellox/src/native/archiveApproval.ts",

@@ -7,14 +7,15 @@ import { belloxHome } from '../artifacts/record.js';
 import { CredentialError, createCredentialStore, validateCredentialName } from '../credentials/store.js';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { fileStore, type FolderStore } from '../google/managedFolder.js';
-import { ArchiveError, createArchive, type AnswerEvidence, type ArchiveComment, type ArchiveDiscussion, type ArchiveThread } from './index.js';
+import { ArchiveError, createArchive, type AnswerEvidence, type ArchiveComment, type ArchiveDiscussion, type ArchiveThread, validateArchiveLabel } from './index.js';
 import { createPublicLookup, PublicLookupError, type PublicDiscussion } from './public.js';
 import { createPublicQueryGuard, PublicQueryError } from './public-guard.js';
 
 export const ARCHIVE_HELP = `bellox archive - questions and verified answers in your private GitHub archive
 
 Usage:
-  bellox archive search <terms> [--json]
+  bellox archive search [--label pm/PROJECT|global] <terms> [--json]
+  bellox archive list --label pm/PROJECT|global [--json]
   bellox archive show <discussion> [--json]
   bellox archive ask --file <path|-> [--json]
   bellox archive answer <discussion> --file <path|-> [--json]
@@ -60,9 +61,10 @@ class CommandError extends Error {
 }
 const usage = () => new CommandError('usage');
 type Credentials = Pick<ReturnType<typeof createCredentialStore>, 'withValues'>;
-interface Config {
+export interface ArchiveConfig {
   owner?: string; repository?: string; category?: string; credentialName?: string; googleAccount?: string;
   public?: { credentialName?: string; privateTerms: string[] };
+  memory?: { repository: string; labels: string[] };
 }
 export interface ArchiveCommandIO {
   home?: string;
@@ -106,9 +108,9 @@ async function jsonFile(path: string, max: number, code: 'input' | 'invalid-conf
   } finally { await file?.close(); }
 }
 
-async function config(home: string): Promise<Config> {
+export async function readArchiveConfig(home: string): Promise<ArchiveConfig> {
   const value = object(await jsonFile(join(home, 'archive.json'), 32768, 'invalid-config', 'setup-required'),
-    ['owner', 'repository', 'category', 'credentialName', 'googleAccount', 'public'], 'invalid-config');
+    ['owner', 'repository', 'category', 'credentialName', 'googleAccount', 'public', 'memory'], 'invalid-config');
   const patterns = {
     owner: /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/,
     repository: /^[A-Za-z0-9_.-]{1,100}$/,
@@ -128,7 +130,41 @@ async function config(home: string): Promise<Config> {
     if (pub.credentialName && typeof value.credentialName === 'string' &&
       (pub.credentialName as string).toLowerCase() === value.credentialName.toLowerCase()) throw new CommandError('invalid-config');
   }
-  return value as Config;
+  if (value.memory !== undefined) validateMemoryConfig(value.memory, `${value.owner}/${value.repository}`);
+  return value as ArchiveConfig;
+}
+
+/** Validate the owner's opt-in without reading credentials or making any service call. */
+export function validateMemoryConfig(value: unknown, repository: string): NonNullable<ArchiveConfig['memory']> {
+  const item = object(value, ['repository', 'labels'], 'invalid-config');
+  if (typeof item.repository !== 'string' || item.repository.toLowerCase() !== repository.toLowerCase() ||
+    !Array.isArray(item.labels) || item.labels.length < 1 || item.labels.length > 100) throw new CommandError('invalid-config');
+  let labels: string[];
+  try { labels = item.labels.map(validateArchiveLabel); } catch { throw new CommandError('invalid-config'); }
+  if (new Set(labels).size !== labels.length) throw new CommandError('invalid-config');
+  return { repository: item.repository, labels };
+}
+
+/** Lazy credential construction for the separately authorized memory flow. */
+export async function configuredArchive(home: string, io: ArchiveCommandIO = {}, expectedMemory?: NonNullable<ArchiveConfig['memory']>): Promise<ReturnType<typeof createArchive>> {
+  const settings = await readArchiveConfig(home);
+  if (expectedMemory && (!settings.memory || settings.memory.repository.toLowerCase() !== expectedMemory.repository.toLowerCase() ||
+    JSON.stringify([...settings.memory.labels].sort()) !== JSON.stringify([...expectedMemory.labels].sort()))) throw new CommandError('invalid-config');
+  if (!settings.owner || !settings.repository || !settings.category || !settings.credentialName || !settings.googleAccount) throw new CommandError('setup-required');
+  let store = io.credentials;
+  const credentials: Credentials = { async withValues(mapping, use) {
+    if ([...mapping.values()].some((name) => name !== settings.credentialName)) throw new CredentialError('invalid-env');
+    if (!store) {
+      const keyPath = join(home, 'credentials.key');
+      try { await lstat(keyPath); } catch { throw new CommandError('setup-required'); }
+      const gwscli = io.gwscli ?? createGwscli({ account: settings.googleAccount, env: io.env });
+      if (gwscli.account?.toLowerCase() !== settings.googleAccount!.toLowerCase()) throw new CredentialError('google-failed');
+      store = createCredentialStore({ gwscli, folderStore: io.folderStore ?? fileStore(join(home, 'google', 'drive-folder.json')), keyPath });
+    }
+    return store.withValues(mapping, use);
+  } };
+  return createArchive({ owner: settings.owner, repository: settings.repository, category: settings.category,
+    credentialName: settings.credentialName, credentials, fetch: io.fetch });
 }
 
 async function payload(path: string, stdin: Readable): Promise<Record<string, unknown>> {
@@ -161,7 +197,7 @@ function fields(value: Record<string, unknown>, lengths: Record<string, number>,
 function parse(args: readonly string[]) {
   try {
     const parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
-      json: { type: 'boolean' }, file: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+      label: { type: 'string' }, json: { type: 'boolean' }, file: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     } });
     const names = parsed.tokens.filter((token) => token.kind === 'option').map((token) => token.name);
     if (new Set(names).size !== names.length || parsed.tokens.some((token) => token.kind === 'option-terminator')) throw usage();
@@ -205,16 +241,18 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
   try {
     const { values, positionals } = parse(args);
     const [action, term, commentId] = positionals;
-    const actions = ['search', 'show', 'ask', 'answer', 'accept', 'public'];
+    const actions = ['search', 'list', 'show', 'ask', 'answer', 'accept', 'public'];
     if (!action || action === 'help' || values.help) {
-      if (positionals.length > 1 || (action && action !== 'help' && !actions.includes(action)) || values.file !== undefined) throw usage();
+      if (positionals.length > 1 || (action && action !== 'help' && !actions.includes(action)) || values.file !== undefined || values.label !== undefined) throw usage();
       print(json ? JSON.stringify({ help: ARCHIVE_HELP }) : ARCHIVE_HELP);
       return 0;
     }
     const writes = ['ask', 'answer', 'accept'].includes(action);
-    const count = action === 'ask' ? 1 : action === 'accept' ? 3 : 2;
+    const count = ['ask', 'list'].includes(action) ? 1 : action === 'accept' ? 3 : 2;
     if (!actions.includes(action) || positionals.length !== count ||
       (writes ? !values.file?.trim() : values.file !== undefined) || positionals.some((part) => !part.trim())) throw usage();
+    if ((values.label !== undefined && !['search', 'list'].includes(action)) || (action === 'list' && values.label === undefined)) throw usage();
+    if (values.label !== undefined) { try { validateArchiveLabel(values.label); } catch { throw usage(); } }
     const ref = ['show', 'answer', 'accept'].includes(action) ? reference(term!) : undefined;
     if (action === 'accept' && !/^[A-Za-z0-9_=-]{1,256}$/.test(commentId!)) throw usage();
 
@@ -233,7 +271,7 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
     }
 
     const home = io.home ?? belloxHome(io.env);
-    const settings = await config(home);
+    const settings = await readArchiveConfig(home);
     const publicSearch = action === 'public';
     // Public refusal happens even before constructing the Google adapter or opening its key.
     if (publicSearch && settings.public) createPublicQueryGuard(settings.public.privateTerms)(term);
@@ -280,8 +318,8 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
     } else {
       const archive = createArchive({ owner: settings.owner!, repository: settings.repository!, category: settings.category!,
         credentialName: name, credentials, fetch: io.fetch });
-      if (action === 'search') {
-        const found = await archive.search(term!);
+      if (action === 'search' || action === 'list') {
+        const found = action === 'list' ? await archive.list(values.label!) : await archive.search(term!, { label: values.label });
         result = found;
         text = [found.items.map((item) => [discussionText(item), ...(item.answer ? [commentText(item.answer)] : [])].join('\n\n')).join('\n\n') || 'No archive discussions found.',
           `Complete: ${found.complete ? 'yes' : 'no; results are partial, so absence is not confirmed'}`].join('\n');

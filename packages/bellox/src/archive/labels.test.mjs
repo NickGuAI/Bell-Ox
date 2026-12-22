@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createArchive } from '../../dist/archive/index.js';
+import { fakeGitHub } from './fake-github.mjs';
+
+const page = { title: 'Fixture build procedure', body: '- Run the fixture check. [L3:4]', labels: ['pm/example'] };
+const rejects = (promise, code) => assert.rejects(promise, (error) => error.code === code && !error.message.includes('FOREIGN_PRIVATE'));
+
+test('topic creation creates missing labels in the pinned repository, applies them and reads back', async (t) => {
+  const fake = await fakeGitHub(t, { token: 'fixture-token-a' });
+  const archive = createArchive(fake.options);
+  const created = await archive.createPage(page);
+  assert.equal(created.body, page.body);
+  assert.deepEqual(created.labels, page.labels);
+  assert.deepEqual(fake.state.repositories[0].labels.map((label) => label.name), page.labels);
+  assert.deepEqual(fake.state.repositories[1].labels, []);
+  assert.equal(fake.state.calls.filter((call) => call.operationName === 'ArchiveCreateLabel').length, 1);
+  assert.equal(fake.state.calls.at(-1).operationName, 'ArchiveShow');
+  await archive.createPage({ ...page, title: 'Fixture second procedure' });
+  assert.equal(fake.state.calls.filter((call) => call.operationName === 'ArchiveCreateLabel').length, 1);
+});
+
+test('label search filters before words; label listing paginates and never widens an empty result', async (t) => {
+  const fake = await fakeGitHub(t, { pageSize: 1 });
+  const archive = createArchive(fake.options);
+  const first = await archive.createPage(page);
+  await archive.createPage({ ...page, title: 'Fixture other procedure' });
+  await archive.createPage({ ...page, labels: ['global'] });
+  const matches = await archive.search('build', { label: 'pm/example' });
+  assert.deepEqual(matches.items.map((item) => item.number), [first.number]);
+  assert.equal(matches.complete, true);
+  assert.equal((await archive.list('pm/example')).items.length, 2);
+  const start = fake.state.calls.length;
+  assert.deepEqual(await archive.search('absent', { label: 'pm/example' }), { items: [], complete: true });
+  const queries = fake.state.calls.slice(start).filter((call) => call.operationName === 'ArchiveSearch');
+  assert.equal(queries.length, 1);
+  assert.match(queries[0].variables.query, /^repo:example-org\/archive-a category:"Q&A" label:"pm\/example" absent$/);
+  const bounded = createArchive({ ...fake.options, limits: { maxPages: 1 } });
+  assert.equal((await bounded.list('pm/example')).complete, false);
+});
+
+test('updates repair knowledge labels, preserve unrelated labels, and retirement retains page content', async (t) => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  const repo = fake.state.repositories[0];
+  repo.labels.push({ id: 'fixture-label-other', name: 'reviewed' }, { id: 'fixture-label-unrelated', name: 'global-tools' });
+  repo.discussions[0].labelIds.push('fixture-label-other', 'fixture-label-unrelated');
+  const updated = await archive.updatePage(1, { ...page, body: 'Updated fixture detail. [L3:5]', labels: ['global'] });
+  assert.deepEqual(updated.labels.sort(), ['global', 'global-tools', 'reviewed']);
+  assert.equal(updated.body, 'Updated fixture detail. [L3:5]');
+  const relabelled = await archive.setLabels(1, ['pm/example']);
+  assert.deepEqual(relabelled.labels.sort(), ['global-tools', 'pm/example', 'reviewed']);
+  const retired = await archive.retirePage(1, 'Merged into page 2.');
+  assert.ok(retired.body.startsWith('<!-- bellox-uwa-retired -->'));
+  assert.ok(retired.body.endsWith(updated.body));
+  assert.equal(repo.discussions.length, 1);
+  assert.equal(fake.state.calls.some((call) => /delete/i.test(call.operationName)), false);
+});
+
+test('invalid labels, topic fields and foreign references fail before credentials or network', async (t) => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  for (const label of ['pm/', `pm/${'x'.repeat(48)}`, 'global OR repo:other', 'pm/example"', 'other', '', 'pm/example/child']) {
+    await rejects(archive.search('fixture', { label }), 'invalid-input');
+    await rejects(archive.list(label), 'invalid-input');
+    await rejects(archive.createPage({ ...page, labels: [label] }), 'invalid-input');
+  }
+  for (const labels of [[], ['global', 'global'], ['global', 1]]) await rejects(archive.setLabels(1, labels), 'invalid-input');
+  await rejects(archive.createPage({ ...page, repository: 'archive-b' }), 'invalid-input');
+  const foreign = 'https://github.com/example-org/archive-b/discussions/1';
+  await rejects(archive.updatePage(foreign, page), 'scope');
+  await rejects(archive.setLabels(foreign, ['global']), 'scope');
+  await rejects(archive.retirePage(foreign, 'No longer true.'), 'scope');
+  assert.equal(fake.state.calls.length, 0);
+});
+
+test('foreign label and mutation responses fail closed, including label-filter search results', async (t) => {
+  for (const operation of ['ArchiveCreateLabel', 'ArchiveAddLabels', 'ArchiveUpdate', 'ArchiveSearch']) {
+    const fake = await fakeGitHub(t);
+    const archive = createArchive(fake.options);
+    if (operation !== 'ArchiveCreateLabel') await archive.createPage(page);
+    fake.state.transform = (data, request) => {
+      if (request.operationName !== operation) return;
+      const foreign = { id: 'fixture-repo-b', nameWithOwner: 'example-org/archive-b', isPrivate: true, visibility: 'PRIVATE' };
+      if (operation === 'ArchiveCreateLabel') data.data.createLabel.label.repository = foreign;
+      else if (operation === 'ArchiveAddLabels') data.data.addLabelsToLabelable.labelable.repository = foreign;
+      else if (operation === 'ArchiveUpdate') data.data.updateDiscussion.discussion.repository = foreign;
+      else data.data.search.nodes[0].labels.nodes = [];
+    };
+    if (operation === 'ArchiveCreateLabel') await rejects(archive.createPage(page), 'scope');
+    else if (operation === 'ArchiveAddLabels') await rejects(archive.setLabels(1, ['global']), 'scope');
+    else if (operation === 'ArchiveUpdate') await rejects(archive.updatePage(1, page), 'scope');
+    else await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
+  }
+});
+
+test('unclear label or page writes are never retried; readback mismatches do not report success', async (t) => {
+  for (const operation of ['ArchiveAsk', 'ArchiveCreateLabel', 'ArchiveAddLabels', 'ArchiveUpdate']) {
+    const fake = await fakeGitHub(t);
+    const archive = createArchive(fake.options);
+    if (operation === 'ArchiveUpdate') await archive.createPage(page);
+    fake.state.response = (request) => request.operationName === operation ? { disconnect: true } : {};
+    const before = fake.state.calls.length;
+    await rejects(operation === 'ArchiveUpdate' ? archive.updatePage(1, page) : archive.createPage(page), 'request');
+    assert.equal(fake.state.calls.slice(before).filter((call) => call.operationName === operation).length, 1);
+  }
+  const fake = await fakeGitHub(t);
+  fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveShow') data.data.repository.discussion.body = 'Unexpected concurrent edit.';
+  };
+  await rejects(createArchive(fake.options).createPage(page), 'response');
+});
+
+test('incomplete label data cannot authorize label replacement', async (t) => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveShow') data.data.repository.discussion.labels.pageInfo.hasNextPage = true;
+  };
+  const before = fake.state.calls.length;
+  await rejects(archive.setLabels(1, ['global']), 'limit');
+  assert.equal(fake.state.calls.slice(before).some((call) => ['ArchiveAddLabels', 'ArchiveRemoveLabels'].includes(call.operationName)), false);
+});
+
+
+test('mixed-case project labels work; case collisions fail before page writes', async (t) => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  const created = await archive.createPage({ ...page, labels: ['pm/Example'] });
+  assert.deepEqual(created.labels, ['pm/Example']);
+  assert.equal((await archive.search('fixture', { label: 'pm/Example' })).items.length, 1);
+  const before = fake.state.calls.length;
+  await rejects(archive.createPage({ ...page, labels: ['pm/example'] }), 'scope');
+  await rejects(archive.updatePage(created.number, { ...page, labels: ['pm/example'] }), 'scope');
+  await rejects(archive.setLabels(created.number, ['pm/example']), 'scope');
+  assert.equal(fake.state.calls.slice(before).some((call) => ['ArchiveAsk', 'ArchiveUpdate', 'ArchiveAddLabels', 'ArchiveCreateLabel'].includes(call.operationName)), false);
+  await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
+  assert.equal(fake.state.repositories[0].discussions.length, 1);
+  assert.deepEqual(fake.state.repositories[0].labels.map((label) => label.name), ['pm/Example']);
+});
+
+test('labels fit the fifty-character repository limit; oversized IDs fail before access', async (t) => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  const tooLong = `pm/${'X'.repeat(48)}`;
+  await rejects(archive.createPage({ ...page, labels: [tooLong] }), 'invalid-input');
+  await rejects(archive.search('fixture', { label: tooLong }), 'invalid-input');
+  await rejects(archive.list(tooLong), 'invalid-input');
+  assert.equal(fake.state.calls.length, 0);
+  const longest = `pm/${'X'.repeat(47)}`;
+  assert.deepEqual((await archive.createPage({ ...page, labels: [longest] })).labels, [longest]);
+});

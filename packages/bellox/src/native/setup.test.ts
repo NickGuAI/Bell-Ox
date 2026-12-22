@@ -328,7 +328,7 @@ describe('plain native setup', () => {
     }
     expect(await handleNativeSetup(args, io)).toBe(0);
     if (json) expect(JSON.parse(print.mock.calls[1][0])).toMatchObject({ memory: { scheduled: true } });
-    else expect(print.mock.calls[1][0]).toContain("Memory jobs scheduled: observe daily at 12:30, reflect on Mondays at 16:30 (this machine's time).");
+    else expect(print.mock.calls[1][0]).toContain("Memory jobs scheduled: observe daily at 12:30, reflect then archive cleanup on Mondays at 16:30 (this machine's time).");
     expect(error).toHaveBeenCalledTimes(json ? 0 : 1);
   });
 

@@ -13,12 +13,25 @@ export type DiscussionRef = number | string | { owner: string; repository: strin
 export interface ArchiveComment { id: string; url: string; body: string; isAnswer: boolean; evidence?: AnswerEvidence; parentId?: string }
 export interface ArchiveDiscussion {
   id: string; number: number; url: string; title: string; body: string;
-  answer: ArchiveComment | null; reusable: boolean;
+  answer: ArchiveComment | null; reusable: boolean; labels?: string[];
 }
 export interface ArchiveThread extends ArchiveDiscussion { comments: ArchiveComment[] }
 export type ArchiveIdentity = { repositoryId: string; categoryId: string };
 export interface ArchiveOptions extends GitHubRepositoryOptions { category: string; identity?: ArchiveIdentity }
+export interface ArchivePageInput { title: string; body: string; labels: string[] }
 type Scope = ArchiveIdentity;
+
+/** Knowledge labels have a deliberately small alphabet, separate from search syntax. */
+export function validateArchiveLabel(value: unknown): string {
+  if (typeof value !== 'string' || !/^(?:global|pm\/[A-Za-z0-9][A-Za-z0-9._-]{0,46})$/.test(value)) throw new ArchiveError('invalid-input');
+  return value;
+}
+function knowledgeLabels(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 20) throw new ArchiveError('invalid-input');
+  const labels = value.map(validateArchiveLabel);
+  if (new Set(labels).size !== labels.length) throw new ArchiveError('invalid-input');
+  return labels;
+}
 
 function object(value: unknown): ObjectValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ArchiveError('response');
@@ -133,18 +146,29 @@ export function createArchive(options: ArchiveOptions) {
     const body = text(item.body);
     return { id: id(item.id), url, body, isAnswer: item.isAnswer, evidence: parseEvidence(body) };
   }
+  function labelEntries(value: unknown): { id: string; name: string }[] {
+    const conn = object(object(value).labels);
+    const page = object(conn.pageInfo);
+    if (page.hasNextPage !== false) throw new ArchiveError('limit');
+    if (!Array.isArray(conn.nodes) || conn.nodes.length > 100) throw new ArchiveError('response');
+    const labels = conn.nodes.map((value) => { const item = object(value); return { id: id(item.id), name: text(item.name, 100) }; });
+    if (new Set(labels.map((label) => label.id)).size !== labels.length || new Set(labels.map((label) => label.name)).size !== labels.length) throw new ArchiveError('response');
+    return labels;
+  }
   function summary(value: unknown, scope: Scope, expected?: number): ArchiveDiscussion {
     const item = checkDiscussion(value, scope, expected);
     const answer = item.answer === null ? null : comment(item.answer, scope, item);
     if (answer && !answer.isAnswer) throw new ArchiveError('response');
     return { id: id(item.id), number: integer(item.number), url: text(item.url), title: text(item.title), body: text(item.body),
-      answer, reusable: Boolean(answer?.evidence) };
+      answer, reusable: Boolean(answer?.evidence), labels: labelEntries(item).map((label) => label.name) };
   }
   async function readPage(n: number, scope: Scope, work: Budget, after: string | null, replyAfter: string | null = null, first = limits.pageSize) {
     const data = await request('ArchiveShow', { owner, name: repository, number: n, first, after, replyAfter }, work);
     const repo = checkRepository(data.repository, scope.repositoryId);
     if (repo.discussion === null) throw new ArchiveError('not-found');
-    return checkDiscussion(repo.discussion, scope, n);
+    const discussion = checkDiscussion(repo.discussion, scope, n);
+    labelEntries(discussion);
+    return discussion;
   }
   async function read(n: number, scope: Scope, work: Budget): Promise<ArchiveThread> {
     const comments: ArchiveComment[] = [];
@@ -160,7 +184,7 @@ export function createArchive(options: ArchiveOptions) {
     for (let page = 0; page < limits.maxPages; page++) {
       const item = await readPage(n, scope, work, after);
       const current = summary(item, scope, n);
-      if (initial && (current.id !== initial.id || current.answer?.id !== initial.answer?.id || current.answer?.body !== initial.answer?.body)) throw new ArchiveError('response');
+      if (initial && (current.id !== initial.id || current.title !== initial.title || current.body !== initial.body || JSON.stringify(current.labels) !== JSON.stringify(initial.labels) || current.answer?.id !== initial.answer?.id || current.answer?.body !== initial.answer?.body)) throw new ArchiveError('response');
       initial ??= current;
       const conn = connection(item.comments, 'edges');
       let previous = after;
@@ -180,7 +204,7 @@ export function createArchive(options: ArchiveOptions) {
           const reread = await readPage(n, scope, work, previous, replies.next, 1);
           if (reread.id !== item.id) throw new ArchiveError('scope');
           const snapshot = summary(reread, scope, n);
-          if (snapshot.answer?.id !== initial.answer?.id || snapshot.answer?.body !== initial.answer?.body) throw new ArchiveError('response');
+          if (snapshot.title !== initial.title || snapshot.body !== initial.body || JSON.stringify(snapshot.labels) !== JSON.stringify(initial.labels) || snapshot.answer?.id !== initial.answer?.id || snapshot.answer?.body !== initial.answer?.body) throw new ArchiveError('response');
           const parents = connection(reread.comments, 'edges').entries;
           if (parents.length !== 1) throw new ArchiveError('response');
           const nextParent = object(object(parents[0]).node);
@@ -201,16 +225,15 @@ export function createArchive(options: ArchiveOptions) {
     throw new ArchiveError('limit');
   }
 
-  return {
-    /** Read-only identity discovery for trusted local setup; names alone are not a resume binding. */
-    async identity(): Promise<ArchiveIdentity> { return { ...await resolve(budget()) }; },
-    async search(terms: string): Promise<{ items: ArchiveDiscussion[]; complete: boolean }> {
-      const plain = input(terms, 500).normalize('NFKC').trim();
+  async function search(terms: string, filter: { label?: string } = {}): Promise<{ items: ArchiveDiscussion[]; complete: boolean }> {
+      if (!filter || Object.keys(filter).some((key) => key !== 'label')) throw new ArchiveError('invalid-input');
+      const label = filter.label === undefined ? undefined : validateArchiveLabel(filter.label);
+      const plain = label && terms === '' ? '' : input(terms, 500).normalize('NFKC').trim();
       // A small literal vocabulary excludes qualifiers, quoting, operators and encoded syntax.
-      if (!/^[\p{L}\p{N} ]+$/u.test(plain) || /\b(?:AND|OR|NOT)\b/i.test(plain)) throw new ArchiveError('invalid-input');
+      if ((plain !== '' && !/^[\p{L}\p{N} ]+$/u.test(plain)) || /\b(?:AND|OR|NOT)\b/i.test(plain)) throw new ArchiveError('invalid-input');
       const work = budget();
       const scope = await resolve(work);
-      const query = `repo:${owner}/${repository} category:"${category}" ${plain}`;
+      const query = `repo:${owner}/${repository} category:"${category}"${label ? ` label:"${label}"` : ''}${plain ? ` ${plain}` : ''}`;
       const items: ArchiveDiscussion[] = [];
       const seen = new Set<string>();
       let after: string | null = null;
@@ -225,6 +248,7 @@ export function createArchive(options: ArchiveOptions) {
         const conn = connection(search);
         for (const raw of conn.entries) {
           const item = summary(raw, scope);
+          if (label && !item.labels?.includes(label)) throw new ArchiveError('scope');
           if (items.some((existing) => existing.id === item.id)) throw new ArchiveError('response');
           items.push(item);
         }
@@ -233,7 +257,70 @@ export function createArchive(options: ArchiveOptions) {
         seen.add(conn.next); after = conn.next;
       }
       return { items, complete: false };
-    },
+  }
+  function checkedPage(value: ArchivePageInput): ArchivePageInput {
+    if (!value || Object.keys(value).some((key) => !['title', 'body', 'labels'].includes(key))) throw new ArchiveError('invalid-input');
+    return { title: input(value.title, 256), body: input(value.body, 60000), labels: knowledgeLabels(value.labels) };
+  }
+  function checkedLabel(value: unknown, name: string, scope: Scope) {
+    const label = object(value);
+    checkRepository(label.repository, scope.repositoryId);
+    if (label.name !== name) throw new ArchiveError('scope');
+    return id(label.id);
+  }
+  async function findLabel(name: string, scope: Scope, work: Budget): Promise<string | null> {
+    const data = await request('ArchiveLabel', { owner, name: repository, label: name }, work);
+    const repo = checkRepository(data.repository, scope.repositoryId);
+    return repo.label === null ? null : checkedLabel(repo.label, name, scope);
+  }
+  async function ensureLabel(name: string, scope: Scope, work: Budget): Promise<string> {
+    const existing = await findLabel(name, scope, work);
+    if (existing) return existing;
+    const data = await request('ArchiveCreateLabel', { input: { repositoryId: scope.repositoryId, name, color: '1d76db' } }, work);
+    const created = checkedLabel(object(data.createLabel).label, name, scope);
+    if (await findLabel(name, scope, work) !== created) throw new ArchiveError('response');
+    return created;
+  }
+  async function resolveLabels(labels: string[], scope: Scope, work: Budget): Promise<string[]> {
+    const ids: string[] = [];
+    for (const label of labels) ids.push(await ensureLabel(label, scope, work));
+    return ids;
+  }
+  async function applyLabels(before: ObjectValue, labels: string[], scope: Scope, work: Budget, prepared?: string[]): Promise<ArchiveThread> {
+    const existingLabels = labelEntries(before);
+    const labelIds = prepared ?? await resolveLabels(labels, scope, work);
+    const n = integer(before.number);
+    const checkChanged = (value: unknown) => {
+      const changed = summary(value, scope, n);
+      if (changed.id !== before.id) throw new ArchiveError('scope');
+      return changed;
+    };
+    const added = await request('ArchiveAddLabels', { input: { labelableId: before.id, labelIds } }, work);
+    const afterAdd = checkChanged(object(added.addLabelsToLabelable).labelable);
+    if (!labels.every((label) => afterAdd.labels?.includes(label))) throw new ArchiveError('response');
+    // Correct only knowledge labels; unrelated repository labels remain untouched.
+    const obsolete = existingLabels.filter((label) => /^(?:global$|pm\/)/.test(label.name) && !labels.includes(label.name));
+    if (obsolete.length) {
+      const removed = await request('ArchiveRemoveLabels', { input: { labelableId: before.id, labelIds: obsolete.map((label) => label.id) } }, work);
+      checkChanged(object(removed.removeLabelsFromLabelable).labelable);
+    }
+    const after = await read(n, scope, work);
+    if (after.id !== before.id || !labels.every((label) => after.labels?.includes(label)) ||
+      after.labels?.some((label) => /^(?:global$|pm\/)/.test(label) && !labels.includes(label))) throw new ArchiveError('response');
+    return after;
+  }
+  async function update(n: number, before: ObjectValue, title: string, body: string, scope: Scope, work: Budget) {
+    const data = await request('ArchiveUpdate', { input: { discussionId: before.id, title, body } }, work);
+    const changed = summary(object(data.updateDiscussion).discussion, scope, n);
+    if (changed.id !== before.id || changed.title !== title || changed.body !== body) throw new ArchiveError('response');
+    return changed;
+  }
+
+  return {
+    /** Read-only identity discovery for trusted local setup; names alone are not a resume binding. */
+    async identity(): Promise<ArchiveIdentity> { return { ...await resolve(budget()) }; },
+    search,
+    async list(label: string) { return search('', { label: validateArchiveLabel(label) }); },
     async ask(question: { title: string; question: string; constraints: string; evidenceRequired: string }): Promise<ArchiveDiscussion> {
       if (!question || Object.keys(question).some((key) => !['title', 'question', 'constraints', 'evidenceRequired'].includes(key))) throw new ArchiveError('invalid-input');
       const title = input(question.title, 256);
@@ -242,6 +329,50 @@ export function createArchive(options: ArchiveOptions) {
       const scope = await resolve(work);
       const data = await request('ArchiveAsk', { input: { repositoryId: scope.repositoryId, categoryId: scope.categoryId, title, body } }, work);
       return summary(object(data.createDiscussion).discussion, scope);
+    },
+    async createPage(value: ArchivePageInput): Promise<ArchiveThread> {
+      const page = checkedPage(value);
+      const work = budget();
+      const scope = await resolve(work);
+      const labelIds = await resolveLabels(page.labels, scope, work);
+      const data = await request('ArchiveAsk', { input: { repositoryId: scope.repositoryId, categoryId: scope.categoryId, title: page.title, body: page.body } }, work);
+      const created = checkDiscussion(object(data.createDiscussion).discussion, scope);
+      const after = await applyLabels(created, page.labels, scope, work, labelIds);
+      if (after.title !== page.title || after.body !== page.body) throw new ArchiveError('response');
+      return after;
+    },
+    async updatePage(ref: DiscussionRef, value: ArchivePageInput): Promise<ArchiveThread> {
+      const n = number(ref);
+      const page = checkedPage(value);
+      const work = budget();
+      const scope = await resolve(work);
+      const before = await readPage(n, scope, work, null);
+      const labelIds = await resolveLabels(page.labels, scope, work);
+      await update(n, before, page.title, page.body, scope, work);
+      const after = await applyLabels(before, page.labels, scope, work, labelIds);
+      if (after.title !== page.title || after.body !== page.body) throw new ArchiveError('response');
+      return after;
+    },
+    async setLabels(ref: DiscussionRef, value: string[]): Promise<ArchiveThread> {
+      const n = number(ref);
+      const labels = knowledgeLabels(value);
+      const work = budget();
+      const scope = await resolve(work);
+      return applyLabels(await readPage(n, scope, work, null), labels, scope, work);
+    },
+    async retirePage(ref: DiscussionRef, reason: string): Promise<ArchiveThread> {
+      const n = number(ref);
+      const why = input(reason, 2000);
+      const work = budget();
+      const scope = await resolve(work);
+      const before = await readPage(n, scope, work, null);
+      const title = text(before.title, 256);
+      const body = `<!-- bellox-uwa-retired -->\nRetired: ${why}\n\n${text(before.body)}`;
+      if (body.length > 64000) throw new ArchiveError('invalid-input');
+      await update(n, before, title, body, scope, work);
+      const after = await read(n, scope, work);
+      if (after.id !== before.id || after.title !== title || after.body !== body) throw new ArchiveError('response');
+      return after;
     },
     async answer(ref: DiscussionRef, value: AnswerEvidence): Promise<ArchiveComment> {
       const n = number(ref);

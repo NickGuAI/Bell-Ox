@@ -65,6 +65,21 @@ describe('native role memory (owner deferred execution)', () => {
     expect(loaded.context).not.toContain('L1 remains on demand.');
   });
 
+  it('keeps on-demand archive guidance with a valid memory opt-in and refuses a foreign repository', async () => {
+    await ensureNativeRoleMemory(home, scope);
+    const settings = { owner: 'example', repository: 'knowledge', category: 'Answers',
+      credentialName: 'archive-fixture', googleAccount: 'fixture@example.test',
+      memory: { repository: 'example/knowledge', labels: ['pm/example', 'global'] } };
+    await writeFile(join(home, 'archive.json'), JSON.stringify(settings));
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.context).toContain('bellox archive search --label pm/<project>');
+    expect(loaded.context).toContain('bellox archive show <page-number>');
+    expect(loaded.context).not.toContain('archive-fixture');
+    settings.memory.repository = 'example/other';
+    await writeFile(join(home, 'archive.json'), JSON.stringify(settings));
+    expect((await loadNativeRoleMemory(home, scope)).context).not.toContain('bellox archive search --label');
+  });
+
   it('loads changed Markdown on the next turn without overwriting it during setup', async () => {
     const paths = await ensureNativeRoleMemory(home, scope);
     await writeFile(paths.working, 'First decision');
