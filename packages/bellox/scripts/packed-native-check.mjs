@@ -4,7 +4,7 @@
 // the isolated installation for inspection. This check never launches a provider.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,8 +50,13 @@ try {
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
   assert.ok(!existsSync(join(installed, 'dist', staleModule)), 'Stale output must not ship');
   // No HappyHerd runtime: no server, legacy bundle, tool archives or install-time unpacking.
-  for (const path of ['vendor/server', 'dist/index.mjs', 'dist/lib.mjs', 'tools', 'native', 'hub', 'skills']) {
+  for (const path of ['vendor/server', 'dist/index.mjs', 'dist/lib.mjs', 'tools', 'native', 'hub']) {
     assert.ok(!existsSync(join(installed, path)), `The package must not contain ${path}`);
+  }
+  assert.deepEqual(readdirSync(join(installed, 'skills')).sort(), ['memory-archive', 'uwa-cleanup']);
+  for (const skill of ['memory-archive', 'uwa-cleanup']) {
+    assert.deepEqual(readdirSync(join(installed, 'skills', skill)), ['SKILL.md']);
+    assert.match(readFileSync(join(installed, 'skills', skill, 'SKILL.md'), 'utf8'), new RegExp(`name: ${skill}`));
   }
   for (const dependency of ['prisma', '@prisma/client', '@prisma/engines', '@electric-sql/pglite', 'ioredis', 'elevenlabs',
     'fastify', 'socket.io-client', '@anthropic-ai/claude-agent-sdk', '@lydell/node-pty']) {

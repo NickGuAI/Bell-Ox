@@ -8,11 +8,13 @@ import { nativeSessionRunner } from './provider.js';
 import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 import { NativeError, readSession, sessionPath, writeSession } from './store.js';
 import { guardNativeLaunch } from './resource.js';
+import { refreshIndexedTopicCache } from '../memory/topicCache.js';
 
 vi.mock('./desktop.js', () => ({ registerCodexDesktop: vi.fn() }));
 vi.mock('./provider.js', () => ({ nativeSessionRunner: vi.fn() }));
 vi.mock('./roleMemory.js', () => ({ ensureNativeRoleMemory: vi.fn(), loadNativeRoleMemory: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
+vi.mock('../memory/topicCache.js', () => ({ refreshIndexedTopicCache: vi.fn() }));
 
 describe('persistent native roles', () => {
   let root: string;
@@ -24,6 +26,7 @@ describe('persistent native roles', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(guardNativeLaunch).mockReset().mockResolvedValue({ allowed: true } as Awaited<ReturnType<typeof guardNativeLaunch>>);
+    vi.mocked(refreshIndexedTopicCache).mockReset().mockResolvedValue(undefined);
     root = await mkdtemp(join(tmpdir(), 'bellox-native-roles-'));
     home = join(root, 'bellox'); path = join(root, 'workspace'); await mkdir(path);
     let n = 0;
@@ -37,9 +40,24 @@ describe('persistent native roles', () => {
     memoryRevision = 1;
     vi.mocked(loadNativeRoleMemory).mockImplementation(async (_home, session) => ({
       context: `Memory ${session.role}:${session.projectId ?? 'coordinator'} revision ${memoryRevision}`,
+      roleId: session.projectId ?? 'oldblue', working: { text: '' }, longTerm: { text: '' },
     } as Awaited<ReturnType<typeof loadNativeRoleMemory>>));
   });
   afterEach(async () => { await rm(root, { recursive: true, force: true }); });
+
+  it.each(['codex', 'claude'] as const)('refreshes indexed page copies before a %s turn and refuses a failed refresh', async provider => {
+    const setup = await setupIndependent({ home, path, projectId: 'sample', provider });
+    const runner = provider === 'codex' ? codex : claude;
+    const before = runner.mock.calls.length;
+    vi.mocked(refreshIndexedTopicCache).mockImplementation(async () => {
+      expect(runner.mock.calls).toHaveLength(before);
+      throw new NativeError('memory-topic-unavailable', 'The indexed page is unavailable.');
+    });
+    await expect(sendIndependent({ home, projectId: 'sample', prompt: 'Read the indexed retry details.' }))
+      .rejects.toMatchObject({ code: 'memory-topic-unavailable' });
+    expect(runner.mock.calls).toHaveLength(before);
+    expect((await readSession(home, 'sample'))?.threadId).toBe(setup.pm!.session.threadId);
+  });
 
   it('defaults to Codex, persists selection, and reuses both identities on setup retry', async () => {
     const first = await setupIndependent({ home, path, projectId: 'sample' });

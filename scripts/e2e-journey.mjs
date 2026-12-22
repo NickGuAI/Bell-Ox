@@ -368,7 +368,7 @@ try {
   assert.equal(cronLines[memoryStart + 7], `${memoryTag}:end`);
   const memoryJobs = cronLines.slice(memoryStart + 3, memoryStart + 5);
   assert.match(memoryJobs[0], /^30 12 \* \* \* .* memory observe --days 3 2>&1 /);
-  assert.match(memoryJobs[1], /^30 16 \* \* 1 .* memory reflect 2>&1 /);
+  assert.match(memoryJobs[1], /^30 16 \* \* 1 .* memory reflect && .* memory archive --scheduled && .* memory cleanup --scheduled; } 2>&1 /);
   for (const job of memoryJobs) {
     assert.ok(job.includes(`${quote(join(paths.prefix, 'bin/bellox'))} memory `), 'The memory jobs must use the installed CLI');
     assert.ok(job.includes(`BELLOX_HOME_DIR='${belloxHome}'`));

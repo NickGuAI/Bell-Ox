@@ -3,7 +3,8 @@ const repository = 'id nameWithOwner isPrivate visibility';
 const category = 'id name isAnswerable';
 const scope = `id number url repository { ${repository} } category { ${category} }`;
 const comment = `id url body isAnswer discussion { ${scope} }`;
-const discussion = `${scope} title body answer { ${comment} }`;
+const labels = 'labels(first: 100) { nodes { id name } pageInfo { hasNextPage endCursor } }';
+const discussion = `${scope} title body closed ${labels} answer { ${comment} }`;
 const page = 'pageInfo { hasNextPage endCursor }';
 
 export const documents = {
@@ -31,6 +32,26 @@ export const documents = {
   }`,
   ArchiveAsk: `mutation ArchiveAsk($input: CreateDiscussionInput!) {
     createDiscussion(input: $input) { discussion { ${discussion} } }
+  }`,
+  ArchiveLabel: `query ArchiveLabel($owner: String!, $name: String!, $label: String!) {
+    repository(owner: $owner, name: $name) { ${repository}
+      label(name: $label) { id name repository { ${repository} } }
+    }
+  }`,
+  ArchiveCreateLabel: `mutation ArchiveCreateLabel($input: CreateLabelInput!) {
+    createLabel(input: $input) { label { id name repository { ${repository} } } }
+  }`,
+  ArchiveAddLabels: `mutation ArchiveAddLabels($input: AddLabelsToLabelableInput!) {
+    addLabelsToLabelable(input: $input) { labelable { ... on Discussion { ${discussion} } } }
+  }`,
+  ArchiveRemoveLabels: `mutation ArchiveRemoveLabels($input: RemoveLabelsFromLabelableInput!) {
+    removeLabelsFromLabelable(input: $input) { labelable { ... on Discussion { ${discussion} } } }
+  }`,
+  ArchiveUpdate: `mutation ArchiveUpdate($input: UpdateDiscussionInput!) {
+    updateDiscussion(input: $input) { discussion { ${discussion} } }
+  }`,
+  ArchiveClose: `mutation ArchiveClose($input: CloseDiscussionInput!) {
+    closeDiscussion(input: $input) { discussion { ${discussion} } }
   }`,
   ArchiveAnswer: `mutation ArchiveAnswer($input: AddDiscussionCommentInput!) {
     addDiscussionComment(input: $input) { comment { ${comment} } }

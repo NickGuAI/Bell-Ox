@@ -6,6 +6,9 @@
  * `reflect` run the observer and one skill-driven memory session
  * with checkers from the package's memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
  */
+import { archiveMemory, archiveScheduledMemory } from '../memory/archiveTopics.js';
+import { cleanupMemory } from '../memory/cleanupTopics.js';
+import { inspectMemoryRun, clearMemoryRun, type TopicIO } from '../memory/topics.js';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { belloxHome } from '../artifacts/record.js';
@@ -31,6 +34,18 @@ Usage:
       session's transcripts are read; other sessions are never opened.
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
+  bellox memory archive <oldblue|project-id> [--json]
+  bellox memory archive --scheduled [--json]
+      Move detailed points to private topic pages after owner opt-in and readback.
+      --scheduled visits only already-existing seats with an allowed label.
+  bellox memory archive inspect [--json]
+      Inspect a held run without reading or replaying remote pages.
+  bellox memory archive clear --reviewed-run RUN_ID [--json]
+      Acknowledge the exact run after reviewing its pages and local files.
+      Clears the hold only; it never replays writes or edits memory.
+  bellox memory cleanup [--scheduled] [--json]
+      Merge topic pages, fix labels and indexes, and mark retired pages.
+      --scheduled skips homes without memory archive opt-in.
   bellox memory reflect [--model MODEL] [--no-timeout]
       One agent cleans every seat in turn, then prepares repeated rules as Hub Global Rules candidates.
       The weekly schedule runs it for every role, with a five-hour limit.
@@ -111,8 +126,9 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
 }
 
 /** Runs one `bellox memory` command; resolves with the exit code. `platform` is this system's unless a test names one. */
-export async function handleMemoryCommand(args: string[], platform: NodeJS.Platform = process.platform): Promise<number> {
+export async function handleMemoryCommand(args: string[], platform: NodeJS.Platform = process.platform, io: TopicIO = {}): Promise<number> {
   const [action, ...rest] = args;
+  const home = io.home ?? belloxHome();
   if (action === undefined || action === 'help' || action === '--help' || action === '-h' || rest.includes('--help') || rest.includes('-h')) {
     console.log(MEMORY_USAGE);
     return 0;
@@ -120,7 +136,7 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
   if (action === 'list') {
     const { values, positionals } = parse(rest, { json: { type: 'boolean' } });
     noMorePositionals(positionals, 0);
-    const roles = await listRoleMemory(belloxHome());
+    const roles = await listRoleMemory(home);
     console.log(values.json ? JSON.stringify({ roles }, null, 2) : listText(roles));
     return 0;
   }
@@ -129,7 +145,6 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
     noMorePositionals(positionals, 1);
     const id = positionals[0];
     if (id === undefined) throw new MemoryJobError('bad-arguments', 'Name the role: `bellox memory show oldblue`, or a Project ID.');
-    const home = belloxHome();
     const native = values.legacy ? undefined : await readNativeRole(home, id === 'oldblue' ? undefined : id);
     const roleId = native ? nativeMemoryRoleId(native.role === 'pm' ? native.projectId! : undefined) : id;
     const memory = await readRoleMemory(home, roleId);
@@ -140,6 +155,24 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
         `## ${title}\n${file.path}\n\n${file.text.trim() ? file.text.trimEnd() : '(empty)'}`;
       console.log([`# ${memory.name} (${memory.id})`, section('Working memory (L2)', memory.working), section('Long-term memory (L3)', memory.longTerm)].join('\n\n'));
     }
+    return 0;
+  }
+  if (action === 'archive' && ['inspect', 'clear'].includes(rest[0] ?? '')) {
+    const command = rest[0]!;
+    const { values, positionals } = parse(rest.slice(1), { json: { type: 'boolean' }, ...(command === 'clear' ? { 'reviewed-run': { type: 'string' as const } } : {}) });
+    noMorePositionals(positionals, 0);
+    if (command === 'clear' && typeof values['reviewed-run'] !== 'string') throw new MemoryJobError('bad-arguments', 'Supply --reviewed-run from memory archive inspect after reviewing that run.');
+    const result = command === 'inspect' ? await inspectMemoryRun(home) : await clearMemoryRun(home, values['reviewed-run'] as string);
+    console.log(JSON.stringify(result));
+    return 0;
+  }
+  if (action === 'archive' || action === 'cleanup') {
+    const { values, positionals } = parse(rest, { json: { type: 'boolean' }, scheduled: { type: 'boolean' } });
+    noMorePositionals(positionals, action === 'archive' && !values.scheduled ? 1 : 0);
+    if (action === 'archive' && !values.scheduled && !positionals[0]) throw new MemoryJobError('bad-arguments', 'Name one memory role to archive.');
+    const result = action === 'archive' ? values.scheduled ? await archiveScheduledMemory(home, io) : await archiveMemory(home, positionals[0]!, io)
+      : await cleanupMemory(home, io, values.scheduled === true);
+    console.log(values.json ? JSON.stringify(result) : `Memory ${action}: ${result.state}.`);
     return 0;
   }
   if (action === 'observe' || action === 'reflect') return runJob(action, rest, platform);

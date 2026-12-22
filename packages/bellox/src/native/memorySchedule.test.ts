@@ -40,7 +40,7 @@ describe('memory jobs schedule', () => {
       'SHELL=/bin/sh',
       'HOME="/fixture/user"',
       `30 12 * * * umask 077; cd '/fixture/bellox' && ${launch} memory observe --days 3 2>&1 | /usr/bin/tail -c 65536 > '/fixture/bellox/native/memory-observe.log'`,
-      `30 16 * * 1 umask 077; cd '/fixture/bellox' && ${launch} memory reflect 2>&1 | /usr/bin/tail -c 65536 > '/fixture/bellox/native/memory-reflect.log'`,
+      `30 16 * * 1 umask 077; cd '/fixture/bellox' && { ${launch} memory reflect && ${launch} memory archive --scheduled && ${launch} memory cleanup --scheduled; } 2>&1 | /usr/bin/tail -c 65536 > '/fixture/bellox/native/memory-reflect.log'`,
       'HOME="/fixture/os-home"',
       'SHELL=/bin/sh',
       `${tag()}:end`,
@@ -67,6 +67,27 @@ describe('memory jobs schedule', () => {
     expect(cron.text()).toBe(both);
     expect(both.split('\n').filter(line => line === tag())).toHaveLength(1);
     expect(both.split('\n').filter(line => line.includes(' memory observe '))).toHaveLength(1);
+  });
+
+  it('preserves recognized legacy weekly blocks without silently upgrading and refuses edits', async () => {
+    const seed = table('17 4 * * * before-job\n');
+    await scheduleNativeMemory(home, { ...options, command: seed.command });
+    const launch = "/usr/bin/env -i HOME='/fixture/user' PATH='/usr/local/bin:/usr/bin:/bin' SHELL=/bin/sh BELLOX_HOME_DIR='/fixture/bellox' '/bin/node' '/apps/Bell Ox/'\"'\"'cli.mjs'";
+    const current = blockOf(seed.text())[4]!;
+    const legacy = `30 16 * * 1 umask 077; cd '/fixture/bellox' && ${launch} memory reflect 2>&1 | /usr/bin/tail -c 65536 > '/fixture/bellox/native/memory-reflect.log'`;
+    const cron = table(seed.text().replace(current, legacy));
+    const original = cron.text();
+    await expect(scheduleNativeMemory(home, { ...options, command: cron.command })).rejects.toMatchObject({ code: 'scheduler-upgrade-required' });
+    expect(cron.text()).toBe(original);
+    expect(cron.writes()).toBe(0);
+    const cleanupOnly = table(seed.text().replace(` && ${launch} memory archive --scheduled`, ''));
+    const prior = cleanupOnly.text();
+    await expect(scheduleNativeMemory(home, { ...options, command: cleanupOnly.command })).rejects.toMatchObject({ code: 'scheduler-upgrade-required' });
+    expect(cleanupOnly.text()).toBe(prior);
+    expect(cleanupOnly.writes()).toBe(0);
+    const edited = table(seed.text().replace(current, legacy.replace(' memory reflect ', ' memory reflect --no-timeout ')));
+    await expect(scheduleNativeMemory(home, { ...options, command: edited.command })).rejects.toMatchObject({ code: 'scheduler-mismatch' });
+    expect(edited.writes()).toBe(0);
   });
 
   it.each([
@@ -101,7 +122,8 @@ describe('memory jobs schedule', () => {
       lines.slice(0, -1).join('\n') + '\n',
       lines.slice(1).join('\n') + '\n',
       block.replace('30 12 * * *', '0 3 * * *'),
-      block.replace(' memory reflect 2>&1', ' memory reflect --max-concurrency 3 2>&1'),
+      block.replace(' memory reflect &&', ' memory reflect --max-concurrency 3 &&'),
+      block.replace(' memory cleanup --scheduled;', ' memory cleanup --scheduled; unrelated-command;'),
       block.replace(' memory observe --days 3', ' memory observe --days 3; unrelated-command'),
       block.replace("cd '/fixture/bellox' && /usr/bin/env -i HOME='/fixture/user' PATH='/usr/local/bin:/usr/bin:/bin' SHELL=/bin/sh BELLOX_HOME_DIR='/fixture/bellox' '/bin/node'",
         "cd '/fixture/bellox' && /usr/bin/env -i HOME='/fixture/user' PATH='/usr/local/bin:/usr/bin:/bin' SHELL=/bin/sh BELLOX_HOME_DIR='/fixture/bellox' '/other/node'"),
@@ -131,6 +153,24 @@ describe('memory jobs schedule', () => {
 });
 
 describe('the generated memory job lines', () => {
+  it.skipIf(process.platform === 'win32')('runs archive then cleanup only after each preceding step succeeds', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-memory-order-')));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const selected = join(root, 'bellox');
+    mkdirSync(join(selected, 'native'), { recursive: true });
+    const node = join(root, 'node');
+    const cron = table('');
+    await scheduleNativeMemory(selected, { ...options, executable: node, cli: '/opt/bellox/bin/bellox.mjs', userHome: root, path: '/usr/bin:/bin', command: cron.command });
+    const line = blockOf(cron.text(), selected)[4]!.slice(MEMORY_JOBS.reflect.schedule.length + 1);
+    for (const failed of ['none', 'reflect', 'archive']) {
+      writeFileSync(join(root, 'order'), '');
+      writeFileSync(node, `#!/bin/sh\nprintf '%s\\n' "$3" >> '${root}/order'\nif [ "$3" = ${failed} ]; then exit 9; fi\n`);
+      chmodSync(node, 0o755);
+      execFileSync('/bin/sh', ['-c', line], { env: { PATH: '/usr/bin:/bin' } });
+      expect(readFileSync(join(root, 'order'), 'utf8')).toBe(failed === 'reflect' ? 'reflect\n' : failed === 'archive' ? 'reflect\narchive\n' : 'reflect\narchive\ncleanup\n');
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('start BellOx in the home with only four variables and keep a private log', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-memory-cron-')));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -148,13 +188,13 @@ describe('the generated memory job lines', () => {
       expect(lines[index]!.startsWith(`${schedule} `)).toBe(true);
       execFileSync('/bin/sh', ['-c', lines[index]!.slice(schedule.length + 1)], { cwd: '/', env: { PATH: '/usr/bin:/bin', SECRET_SENTINEL: 'not-inherited' } });
       expect(readFileSync(join(root, 'argv'), 'utf8').trim().split('\n'))
-        .toEqual([selected, '/opt/bellox/bin/bellox.mjs', ...MEMORY_JOBS[job].command.split(' ')]);
+        .toEqual([selected, '/opt/bellox/bin/bellox.mjs', ...(job === 'reflect' ? ['memory', 'cleanup', '--scheduled'] : MEMORY_JOBS[job].command.split(' '))]);
       // Only the four set variables, plus what the stand-in's own shell adds.
       const shellOwn = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
       expect(readFileSync(join(root, 'env'), 'utf8').trim().split('\n').filter(line => !shellOwn.has(line.split('=')[0]!)))
         .toEqual([`BELLOX_HOME_DIR=${selected}`, `HOME=${root}`, 'PATH=/usr/bin:/bin', 'SHELL=/bin/sh']);
       const log = join(selected, 'native', MEMORY_JOBS[job].log);
-      expect(readFileSync(log, 'utf8')).toBe('run output\n');
+      expect(readFileSync(log, 'utf8')).toBe('run output\n'.repeat(job === 'reflect' ? 3 : 1));
       expect(statSync(log).mode & 0o777).toBe(0o600);
     }
   });

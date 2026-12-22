@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -20,7 +20,7 @@ const stdin = (value) => Readable.from([typeof value === 'string' || Buffer.isBu
 const writeCalls = (fake) => fake.state.calls.filter((call) => ['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept'].includes(call.operationName));
 
 async function homeFor(t, config = settings) {
-  const home = await mkdtemp(join(tmpdir(), 'bellox-archive-command-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-archive-command-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   if (config !== null) await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   return home;
@@ -330,4 +330,57 @@ test('public credential selection works through the real Google store and never 
   assert.equal(fake.state.calls.length, 1);
   assert.equal(JSON.stringify(google.state).includes('fixture-public-read-token'), false);
   assert.deepEqual(await store.list(), ['archive-token', 'public-read-token']);
+});
+
+test('label search and listing use the pinned client; optional memory opt-in validates locally', async (t) => {
+  const fake = await fakeGitHub(t);
+  const { createArchive } = await import('../../dist/archive/index.js');
+  await createArchive(fake.options).createPage({ title: 'Fixture procedure', body: 'Fixture details.', labels: ['pm/example'] });
+  const home = await homeFor(t, { ...settings, memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } });
+  const io = { home, credentials: fake.credentials, fetch: fake.fetch };
+  const found = await run(['search', '--label', 'pm/example', 'procedure', '--json'], io);
+  assert.equal(found.code, 0); assert.equal(found.data.items.length, 1);
+  const listed = await run(['list', '--label', 'global', '--json'], io);
+  assert.equal(listed.code, 0); assert.deepEqual(listed.data, { items: [], complete: true });
+  for (const args of [['list'], ['list', '--label', 'other'], ['show', '1', '--label', 'global'], ['search', 'fixture', '--label', 'pm/example', '--label', 'global']]) {
+    failure(await run([...args, '--json'], io), 'usage', 2);
+  }
+  for (const memory of [{ repository: 'example-org/archive-b', labels: ['global'] }, { repository: 'example-org/archive-a', labels: [] }, { repository: 'example-org/archive-a', labels: ['global', 'global'] }, { repository: 'example-org/archive-a', labels: ['other'] }]) {
+    await writeFile(join(home, 'archive.json'), JSON.stringify({ ...settings, memory }));
+    const before = fake.state.calls.length;
+    failure(await run(['search', 'fixture', '--json'], io), 'invalid-config');
+    assert.equal(fake.state.calls.length, before);
+  }
+});
+
+test('memory client refuses a changed opt-in before constructing credentials', async (t) => {
+  const { configuredArchive } = await import('../../dist/archive/command.js');
+  const opt = { repository: 'example-org/archive-a', labels: ['global', 'pm/example'] };
+  const home = await homeFor(t, { ...settings, memory: opt });
+  let reads = 0;
+  const io = {};
+  Object.defineProperty(io, 'credentials', { get() { reads++; throw new Error('Unexpected credential construction'); } });
+  for (const memory of [undefined, { ...opt, labels: ['global'] }]) {
+    await writeFile(join(home, 'archive.json'), JSON.stringify({ ...settings, memory }));
+    await assert.rejects(configuredArchive(home, io, opt), (error) => error.code === 'invalid-config');
+  }
+  assert.equal(reads, 0);
+});
+
+test('no standalone page writer exists, including global variants; refusal precedes all I/O', async () => {
+  assert.doesNotMatch(ARCHIVE_HELP, /archive page/);
+  for (const args of [
+    ['page', '--file', 'INPUT.json'], ['page', '--file', '-'],
+    ['page', '--label', 'global', '--file', 'INPUT.json'],
+    ['page', 'put', '--label', 'global', '--file', 'INPUT.json'], ['page', '--help'],
+  ]) {
+    const out = [];
+    const io = { print: text => out.push(text), error: () => assert.fail('unexpected stderr') };
+    for (const key of ['home', 'env', 'stdin', 'credentials', 'gwscli', 'folderStore', 'fetch']) {
+      Object.defineProperty(io, key, { get() { return assert.fail(`removed writer inspected ${key}`); } });
+    }
+    assert.equal(await handleArchiveCommand([...args, '--json'], io), 2);
+    assert.equal(out.length, 1);
+    assert.equal(JSON.parse(out[0]).code, 'usage');
+  }
 });
