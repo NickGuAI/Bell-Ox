@@ -1,206 +1,205 @@
 #!/usr/bin/env python3
-"""Snapshot seat memory before distilling into UWA, then check local readbacks.
+"""Back up rule candidates and protect every seat during a distill pass.
 
-  check_distill.py HOME BEFORE_DIR MAPPING --before   hash protected files, copy writable ones
-  check_distill.py HOME BEFORE_DIR MAPPING            check after editing
+  check_distill.py HOME BEFORE_DIR --before
+  check_distill.py HOME BEFORE_DIR
 
-Only existing seat L2/L3 files may change. Removed lines need a mapped UWA page
-readback labelled global and one retained index per source seat. No network is used.
+Only OldBlue's RULE_CANDIDATES.md may change. The command's combined reflection
+check may additionally validate cleanup edits against its independent baselines.
 """
 
 import argparse
-import collections
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
-import re
 import sys
 
-MEMORY = ("1-working-memory.md", "2-long-term-memory.md")
-SKIP = tuple(map(Path, ("agentcontext/rules/proposals", "credentials", "credential-pools",
-                       "credentials.key", "credentials.key.lock")))
-
-
-def _load_secret_patterns():
-    owner = Path("systemops-preserve-ai-state/scripts/secret_patterns.py")
-    source = Path(__file__).resolve().parents[2] / owner
-    spec = importlib.util.spec_from_file_location("ai_state_secret_patterns", source)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    patterns = list(module.SECRET_PATTERNS)
-    if not patterns:
-        raise ValueError("Shared secret patterns are empty")
-    return patterns
-
-
-def writable(home):
-    paths = [path for name in MEMORY for path in home.glob("commanders/*/agentcontext/memory/" + name)]
-    for path in paths:
-        resolved = path.resolve()
-        if (not resolved.is_relative_to(home.resolve())
-                or any(resolved.relative_to(home.resolve()).is_relative_to(skip) for skip in SKIP)):
-            raise ValueError("Writable files must stay in the home outside excluded paths")
-    return sorted(str(path.relative_to(home)) for path in paths if path.is_file())
-
-
-def protected(home, allowed):
-    saved = {}
-
-    def excluded(path):
-        return any(path.relative_to(home).is_relative_to(skip) for skip in SKIP)
-
-    def inaccessible(error):
-        raise error
-
-    for folder, directories, files in os.walk(home, onerror=inaccessible, followlinks=False):
-        parent = Path(folder)
-        directories[:] = [name for name in directories if not excluded(parent / name)]
-        for name in directories + files:
-            path = parent / name
-            relative = str(path.relative_to(home))
-            if excluded(path) or relative in allowed:
-                continue
-            if path.is_symlink():
-                saved[relative] = "symlink:" + os.readlink(path)
-            elif path.is_file():
-                saved[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
-    return saved
-
-
-def lines(data):
-    return [line for line in data.decode("utf-8").splitlines() if line.strip()]
+CANDIDATES = Path("commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md")
 
 
 class CheckFailure(Exception):
-    """A reason safe to print without quoting memory or a readback."""
+    """A reason that does not quote private text."""
 
 
-def check_mapping(home, copies, allowed, mapping, patterns):
-    entries = json.loads(mapping.read_text(encoding="utf-8"))
-    if not isinstance(entries, list):
-        raise CheckFailure("The mapping must be a list.")
-    mapped = collections.defaultdict(set)
-    page_numbers, page_urls, points = set(), set(), set()
-    for entry in entries:
-        number, url, text, summary = (entry[key] for key in ("number", "url", "text", "summary"))
-        if (type(number) is not int or number < 1 or not isinstance(url, str) or not url
-                or not isinstance(text, str) or not text.strip()
-                or not isinstance(summary, str) or not summary.strip() or "\n" in summary or "\r" in summary or "|" in summary):
-            raise CheckFailure("A mapping needs a page number, URL, final text and one-line summary.")
-        if number in page_numbers or url in page_urls or text in points:
-            raise CheckFailure("Each repeated point must map once to one UWA page.")
-        page_numbers.add(number)
-        page_urls.add(url)
-        points.add(text)
-        receipt = (mapping.parent / entry["readback"]).resolve()
-        if receipt.is_relative_to(home) or not receipt.is_relative_to(mapping.parent.resolve()):
-            raise CheckFailure("UWA readbacks must be beside the external mapping.")
-        if not receipt.is_file():
-            raise CheckFailure("A UWA page readback is missing.")
-        raw = receipt.read_text(encoding="utf-8")
-        if any(pattern.search(raw) for pattern in patterns):
-            raise CheckFailure("A UWA page readback contains a secret pattern.")
-        page = json.loads(raw)
-        if type(page["number"]) is not int or page["number"] != number or page["url"] != url:
-            raise CheckFailure("The UWA page identity does not match its readback.")
-        if not isinstance(page["labels"], list) or "global" not in page["labels"]:
-            raise CheckFailure("The UWA page readback must carry the global label.")
-        if not isinstance(page["body"], str) or text not in page["body"]:
-            raise CheckFailure("The final point is missing from the UWA page readback.")
-        title = page["title"]
-        if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title or "|" in title:
-            raise CheckFailure("The UWA page readback needs a one-line title.")
-        sources = entry["sources"]
-        if not isinstance(sources, list) or len({source["seat"] for source in sources}) < 2:
-            raise CheckFailure("A repeated point needs sources from at least two seats.")
-        for source in sources:
-            seat, file, line = (source[key] for key in ("seat", "file", "line"))
-            name = f"commanders/{seat}/agentcontext/memory/{file}"
-            if file not in MEMORY or name not in allowed or line not in lines((copies / name).read_bytes()):
-                raise CheckFailure("A mapped source does not match an original seat-memory line.")
-            mapped[(seat, file)].add(line)
-        index = f"- UWA #{number} | {title} | covers: {summary}"
-        for seat in {source["seat"] for source in sources}:
-            seat_lines = [line for name in allowed if Path(name).parts[1] == seat
-                          for line in lines((home / name).read_bytes())]
-            page_indexes = [line for line in seat_lines if re.match(rf"^\s*-\s+UWA\s+#{number}\b", line)]
-            if page_indexes != [index]:
-                raise CheckFailure("Each source seat must retain exactly one matching UWA index line.")
-    return entries, mapped
+def _module(relative, name):
+    source = Path(__file__).resolve().parents[2] / relative
+    spec = importlib.util.spec_from_file_location(name, source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _cleanup_checker():
+    return _module("commander-memory-cleanup/scripts/check_memory.py", "distill_cleanup_checker")
+
+
+def _load_secret_patterns():
+    try:
+        patterns = list(_module("systemops-preserve-ai-state/scripts/secret_patterns.py",
+                                "distill_secret_patterns").SECRET_PATTERNS)
+    except (OSError, ValueError, ImportError, AttributeError) as error:
+        raise CheckFailure("Secret patterns are unavailable or invalid.") from error
+    if not patterns:
+        raise CheckFailure("Secret patterns are empty.")
+    return patterns
+
+
+def read_bytes(path, label):
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        raise CheckFailure(f"Unreadable file: {label} ({type(error).__name__}).") from error
+
+
+def candidate_bytes(home):
+    path = home
+    for part in CANDIDATES.parts:
+        path /= part
+        if path.is_symlink():
+            raise CheckFailure("The candidates path must not contain symbolic links.")
+    if not path.exists():
+        return None
+    return read_bytes(path, str(CANDIDATES))
+
+
+def protected(home):
+    """Hash only commanders; never follow a link into unrelated home data."""
+    root = home / "commanders"
+    if root.is_symlink() or not root.is_dir():
+        raise CheckFailure("The commanders folder must be an existing real directory.")
+    saved = {}
+
+    def inaccessible(error):
+        raise CheckFailure(f"Unreadable seat folder ({type(error).__name__}).") from error
+
+    for folder, directories, files in os.walk(root, onerror=inaccessible, followlinks=False):
+        parent = Path(folder)
+        for name in directories + files:
+            path = parent / name
+            relative = str(path.relative_to(home))
+            if relative == str(CANDIDATES):
+                continue
+            if path.is_symlink():
+                saved[relative] = "symlink:" + os.readlink(path)
+            elif path.is_dir():
+                saved[relative] = "directory"
+            elif path.is_file():
+                saved[relative] = hashlib.sha256(read_bytes(path, relative)).hexdigest()
+            else:
+                raise CheckFailure(f"Unreadable seat file: {relative}.")
+    return saved
+
+
+def checked_cleanup_paths(home, directory):
+    """Allow only cleanup edits that pass the command's own original baselines."""
+    if directory.resolve().is_relative_to(home):
+        raise CheckFailure("Cleanup baselines must be outside the home.")
+    if not directory.is_dir() or directory.is_symlink():
+        raise CheckFailure("No cleanup baseline folder is available.")
+    cleanup = _cleanup_checker()
+    allowed = set()
+    baselines = sorted(directory.glob("*.json"))
+    if not baselines:
+        raise CheckFailure("No cleanup baselines are available.")
+    for baseline in baselines:
+        seat = baseline.stem
+        if baseline.is_symlink() or not seat or seat in (".", ".."):
+            raise CheckFailure("An independent cleanup baseline is invalid.")
+        seat_root = home / "commanders" / seat
+        if not seat_root.is_dir() or seat_root.is_symlink():
+            raise CheckFailure(f"The cleanup seat is unavailable: {seat}.")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = cleanup.main([str(seat_root), str(baseline), str(directory / (seat + "-backup"))])
+        if status:
+            reason = output.getvalue().strip() or "no reason was returned"
+            raise CheckFailure(f"Independent cleanup check failed ({seat}): {reason}")
+        allowed.update(str(Path("commanders") / seat / cleanup.MEMORY / name)
+                       for name in cleanup.WRITABLE)
+    return allowed
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("home", type=Path)
     parser.add_argument("before_dir", type=Path)
-    parser.add_argument("mapping", type=Path)
     parser.add_argument("--before", action="store_true")
+    parser.add_argument("--cleanup-baselines", type=Path,
+                        help="Command-only combined check: independently validate cleanup edits first.")
     args = parser.parse_args(argv)
     home = args.home.resolve()
     try:
-        if any(path.resolve().is_relative_to(home) for path in (args.before_dir, args.mapping)):
-            raise ValueError("The snapshot and the mapping must be outside the home")
-        hashes_file, copies = args.before_dir / "hashes.json", args.before_dir / "files"
+        if args.before_dir.resolve().is_relative_to(home):
+            raise CheckFailure("The baseline must be outside the home.")
+        if args.before_dir.is_symlink():
+            raise CheckFailure("The baseline folder must not be a symbolic link.")
+        if args.before and args.cleanup_baselines is not None:
+            raise CheckFailure("Cleanup baselines apply only to the combined after-check.")
+        hashes_file = args.before_dir / "hashes.json"
+        copy = args.before_dir / "RULE_CANDIDATES.md"
+        data = candidate_bytes(home)
+        now = protected(home)
         if args.before:
-            allowed = writable(home)
+            if args.before_dir.exists():
+                raise CheckFailure("The baseline already exists; it was not overwritten.")
             args.before_dir.mkdir(mode=0o700)
-            saved = protected(home, set(allowed))
-            for name in allowed:
-                target = copies / name
-                target.parent.mkdir(parents=True, exist_ok=True)
-                data = (home / name).read_bytes()
-                with target.open("xb") as backup:
-                    backup.write(data)
-                saved["copy:" + name] = hashlib.sha256(data).hexdigest()
+            if data is not None:
+                with copy.open("xb") as output:
+                    output.write(data)
+            saved = {"protected": now, "candidates": None if data is None else hashlib.sha256(data).hexdigest()}
             with hashes_file.open("x", encoding="utf-8") as output:
-                json.dump({"writable": allowed, "hashes": saved}, output, sort_keys=True)
-            print(f"SAVED: {len(allowed)} writable files copied; {len(saved) - len(allowed)} protected files hashed.")
+                json.dump(saved, output, sort_keys=True)
+            print(f"SAVED: candidates backed up; {len(now)} protected seat paths hashed.")
             return 0
-        before = json.loads(hashes_file.read_text(encoding="utf-8"))
-        allowed = before["writable"]
-        if writable(home) != allowed:
-            print("FAIL: the set of seat memory files changed.", file=sys.stderr)
-            return 1
-        now = protected(home, set(allowed))
-        now.update({"copy:" + name: hashlib.sha256((copies / name).read_bytes()).hexdigest() for name in allowed})
-        missing = [name for name in allowed if not (home / name).is_file()]
-        if now != before["hashes"] or missing:
-            changed = sorted(set(now.items()) ^ set(before["hashes"].items()))
-            names = sorted({key for key, _ in changed} | set(missing))
-            print("FAIL: files outside the allowed set, or the snapshot, changed: " + ", ".join(names[:10]),
-                  file=sys.stderr)
-            return 1
+        if not hashes_file.is_file():
+            raise CheckFailure("No baseline: run the checker with --before first.")
+        try:
+            before = json.loads(read_bytes(hashes_file, "distill baseline").decode("utf-8"))
+            if not isinstance(before["protected"], dict) or "candidates" not in before:
+                raise ValueError("Invalid baseline shape")
+        except (UnicodeError, ValueError, KeyError, TypeError) as error:
+            raise CheckFailure("The distill baseline is invalid.") from error
+        excluded = checked_cleanup_paths(home, args.cleanup_baselines) if args.cleanup_baselines else set()
+        current = {name: digest for name, digest in now.items() if name not in excluded}
+        expected = {name: digest for name, digest in before["protected"].items() if name not in excluded}
+        if current != expected:
+            changed = sorted(name for name in set(current) | set(expected) if current.get(name) != expected.get(name))
+            raise CheckFailure("Protected seat files changed: " + ", ".join(changed[:10]) + ".")
+        original = None
+        if before["candidates"] is not None:
+            original = read_bytes(copy, "candidates backup")
+            if hashlib.sha256(original).hexdigest() != before["candidates"]:
+                raise CheckFailure("The candidates backup changed.")
+            if data is None:
+                raise CheckFailure("The existing candidates file was removed.")
+        elif copy.exists():
+            raise CheckFailure("An unexpected candidates backup was added.")
         patterns = _load_secret_patterns()
-        for path in [home / name for name in allowed] + [args.mapping]:
-            if any(pattern.search(path.read_text(encoding="utf-8")) for pattern in patterns):
-                print(f"FAIL: {path.name} contains a secret pattern.", file=sys.stderr)
-                return 1
-        entries, mapped = check_mapping(home, copies, allowed, args.mapping, patterns)
-        unmapped, removed = [], 0
-        for name in allowed:
-            parts = Path(name).parts
-            if parts[0] != "commanders":
-                continue
-            gone = collections.Counter(lines((copies / name).read_bytes())) - collections.Counter(
-                lines((home / name).read_bytes()))
-            removed += sum(gone.values())
-            unmapped += [f"{parts[1]}/{parts[-1]}" for line in gone
-                         if line not in mapped[(parts[1], parts[-1])]]
-        if unmapped:
-            print(f"FAIL: {len(unmapped)} removed seat lines are not in the mapping:", file=sys.stderr)
-            print("\n".join(unmapped[:20]), file=sys.stderr)
-            return 1
+        if data is not None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError as error:
+                raise CheckFailure("Unreadable candidates file: expected UTF-8 text.") from error
+            if "\0" in text:
+                raise CheckFailure("Unreadable candidates file: NUL bytes are not text.")
+            if any(pattern.search(text) for pattern in patterns):
+                raise CheckFailure("RULE_CANDIDATES.md contains a secret pattern.")
+            if original is not None:
+                cleanup = _cleanup_checker()
+                if cleanup.candidate_lines(original) - cleanup.candidate_lines(data):
+                    raise CheckFailure("An existing candidate or its source lines were removed or rewritten.")
     except CheckFailure as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
-    except Exception as error:
-        print(f"FAIL: files, mapping or shared secret patterns are unavailable or invalid ({type(error).__name__}).",
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, ImportError) as error:
+        print(f"FAIL: distill files or checker dependencies are unreadable or invalid ({type(error).__name__}).",
               file=sys.stderr)
         return 1
-    print(f"PASS: protected files unchanged; no secret pattern; {removed} removed seat lines, "
-          f"all mapped to checked UWA pages and retained indexes ({len(entries)} entries).")
+    print("PASS: protected seat files unchanged; candidates retained; no secret pattern.")
     return 0
 
 

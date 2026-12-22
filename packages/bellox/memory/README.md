@@ -2,7 +2,7 @@
 
 ```text
 observe → Python observer → each seat's observations
-reflect → one agent → cleanup each seat → distill to global UWA pages → check again
+reflect → one agent → cleanup each seat → distill Hub rule candidates → check again
 ```
 
 The observer comes from HappyHerd at
@@ -15,8 +15,8 @@ home; the former Python reflector launcher and its tests are removed.
 | --- | --- |
 | `memory-observer.py`, `tests/test_memory_observer.py` | Observe saved sessions on Codex or Claude Code. |
 | `commander-memory-cleanup/SKILL.md`, `scripts/check_memory.py`, `tests/` | Keep rules in seat memory, back up before editing, check the result. |
-| `commander-memory-distill/SKILL.md`, `scripts/check_distill.py`, `tests/` | Move repeated points once to read-back UWA pages labelled `global`, keep seat indexes, and check receipts and mappings. |
-| `systemops-preserve-ai-state/scripts/secret_patterns.py` | Shared patterns written from public token formats. |
+| `commander-memory-distill/SKILL.md`, `scripts/check_distill.py`, `tests/` | List repeated rules once as OldBlue’s Hub rule candidates; preserve all other seat files. |
+| `systemops-preserve-ai-state/scripts/secret_patterns.py` | Public token formats and credential assignments, matching the session loader’s refusal. |
 
 The command and its limits are in [MEMORY.md](../../../docs/MEMORY.md).
 Python 3.9 or later runs the observer and checkers. From this directory:

@@ -31,9 +31,10 @@ Usage:
       session's transcripts are read; other sessions are never opened.
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
-  bellox memory reflect [--model MODEL]
-      One agent cleans every seat in turn, then distills repeats into global UWA pages.
-      The weekly schedule that bellox setup installs runs it, for every role.
+  bellox memory reflect [--model MODEL] [--no-timeout]
+      One agent cleans every seat in turn, then prepares repeated rules as Hub Global Rules candidates.
+      The weekly schedule runs it for every role, with a five-hour limit.
+      --no-timeout disables that limit.
 
 A session of OldBlue or of a project manager loads its own role's L2 and L3,
 at most 64 KiB of each. Workers and reviewers load no memory.
@@ -91,10 +92,12 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
     : (() => {
       const { values, positionals } = parse(args, {
         model: { type: 'string' },
+        'no-timeout': { type: 'boolean' },
       });
       noMorePositionals(positionals, 0);
       return {
         model: values.model as string | undefined,
+        noTimeout: values['no-timeout'] === true,
       };
     })();
   const home = belloxHome();

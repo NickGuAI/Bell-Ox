@@ -34,7 +34,7 @@ export function isBackupPath(path: string): boolean {
     && roleFiles.includes(tail.join('/'));
 }
 
-// Same public token formats refused by the shipped memory reflector. General
+// Same public token formats refused by the memory checkers. General
 // credential assignments also fail closed; the error never includes the value.
 const secretPatterns = [
   /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,

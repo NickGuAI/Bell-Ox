@@ -26,17 +26,20 @@ The private local ledger is separate from the scheduled Markdown layers below. I
 ```mermaid
 flowchart LR
     T["Each role's own saved session<br/>(its Claude Code or Codex transcripts)"] -->|"every day<br/>bellox memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
-    L1 -->|"every week<br/>bellox memory reflect"| L2["L2 working memory<br/>1-working-memory.md"]
-    L1 -->|"every week<br/>bellox memory reflect"| L3["L3 long-term memory<br/>2-long-term-memory.md"]
+    L1 -->|"weekly cleanup<br/>verified seat rules"| L2["L2 working memory<br/>1-working-memory.md"]
+    L1 -->|"weekly cleanup<br/>verified seat rules"| L3["L3 long-term memory<br/>2-long-term-memory.md"]
+    L2 -->|"repeated rules"| C["OldBlue RULE_CANDIDATES.md<br/>待批阅"]
+    L3 -->|"repeated rules"| C
+    C -->|"owner approves on Hub"| G["Hub Global Rules"]
     L2 -->|"session start<br/>up to 64 KiB"| S["Next session of the same role"]
     L3 -->|"session start<br/>up to 64 KiB"| S
 ```
 
 | Layer | File | Format | What it holds | Written by | Loaded when a session starts |
 | --- | --- | --- | --- | --- | --- |
-| L1 observations | `0-observations.jsonl` | **JSON lines, not Markdown.** One JSON object per line. | Daily evidence: what was asked, decided, delivered, fixed or left open. | The observer adds lines. Cleanup may remove expired low records or records already merged into L3. | No. An agent reads it when it needs to. |
-| L2 working memory | `1-working-memory.md` | Markdown | Rules for current Projects: preferences, constraints, methods and lessons. | The weekly cleanup agent | Yes, up to 64 KiB |
-| L3 long-term memory | `2-long-term-memory.md` | Markdown | The seat's general rules, grouped by topic, with one index line. | The weekly cleanup agent | Yes, up to 64 KiB |
+| L1 observations | `0-observations.jsonl` | **JSON lines, not Markdown.** One JSON object per line. | Daily evidence: what was asked, decided, delivered, fixed or left open. | The observer adds lines. Cleanup may remove low-tier records older than 90 days, or records already merged into a rule. | No. An agent reads it when it needs to. |
+| L2 working memory | `1-working-memory.md` | Markdown | Rules for current Projects, and valuable details awaiting archive. | The weekly cleanup agent | Yes, up to 64 KiB |
+| L3 long-term memory | `2-long-term-memory.md` | Markdown | The seat's general rules, valuable details and retained UWA indexes. | The weekly cleanup agent | Yes, up to 64 KiB |
 
 One L1 line:
 
@@ -55,7 +58,8 @@ One L1 line:
 │  └─ agentcontext/memory/
 │     ├─ 0-observations.jsonl             L1
 │     ├─ 1-working-memory.md              L2
-│     └─ 2-long-term-memory.md            L3
+│     ├─ 2-long-term-memory.md            L3
+│     └─ RULE_CANDIDATES.md               Hub rule candidates, section 待批阅
 └─ <project-id>/                          the project manager of that Project
    ├─ COMMANDER.md                        workspace = the Project's folder
    └─ agentcontext/memory/
@@ -96,7 +100,7 @@ In HappyHerd a side chat kept its parent's Commander and so loaded that Commande
 | --- | --- | --- | --- | --- |
 | A session of OldBlue or a project manager starts or resumes | BellOx's native session runner (`src/native/roleMemory.ts`) | Its L2 and L3 | Nothing. The memory goes into that turn's input as background notes, never as instructions. | 64 KiB per memory file. L1 is not loaded. |
 | Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py` once for each role with a saved session: one agent on [OldBlue's engine](#the-engine), in a private copy | That role's own saved session: its transcripts, found by file name, from the last three complete days; that role's L1. No other session is opened | New lines at the end of that role's L1, after BellOx checks them | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. A role without a saved session is not observed. |
-| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect`: one agent follows cleanup for every seat in turn, then distills repeated knowledge to UWA | L2/L3, rules and selected L1 evidence | Seat memory, approved candidates and read-back UWA pages labelled `global` | Back up before each pass; agent runs the checkers and the command repeats them after exit. Any failure exits non-zero. |
+| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect`: one agent cleans every seat, then reports repeated rules as Hub candidates | L2/L3, rules and selected L1 evidence | Cleanup edits seat memory; distill writes only OldBlue's `RULE_CANDIDATES.md` | Independent backups before the agent; checks after exit; one run per home; 18,000-second time limit. Failures exit non-zero. |
 | When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
 
 ## The schedule
@@ -126,7 +130,6 @@ HOME="<your home folder>"
 
 | Need | Why |
 | --- | --- |
-| Node 24+ or Node 22.21+ (22.x) for reflection | `reflect` requires proxy-capable `fetch` for the archive command and refuses older versions before cleanup or provider startup. Other memory commands keep their existing Node support. |
 | Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the two skill checkers use Python. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
 | The engine OldBlue was set up with, installed and signed in: Codex (`codex`, or `CODEX_BIN`) or Claude Code (`claude`, or `CLAUDE_BIN`) | Each job's semantic work is done by agents on that engine; see [the engine](#the-engine). If it is not found, the job stops before running anything and names the engine to install. Sign in through the engine itself: the agents get a short list of variables, so a key or token held only in an environment variable does not reach them. |
 | For Claude Code on Linux: `bubblewrap` and `socat` (`bwrap` and `socat` on `PATH`) | Claude Code runs the agents' shell in its sandbox and refuses to start without it, so a Claude Code job checks for both first and names what is missing (`sandbox-missing`). macOS needs nothing more. |
@@ -145,26 +148,20 @@ the scheduled jobs do not see it
 
 Reflection uses one `codex exec --ephemeral` or `claude --print
 --no-session-persistence` process, with the BellOx home as its working folder
-and access to an external run folder for backups. `--model` is passed to that
+and access to its own external run folder for checks. `--model` is passed to that
 one process; otherwise the engine chooses its own default. The short input
 names the home, seats, both skills and the checker paths. There is no output
 schema, per-seat provider launch, audit agent or correction round.
 
 The process receives an allowlisted environment and uses the engine's write
-sandbox. Its shell network is limited to GitHub's API and the Google
-People, Drive MCP, Sheets MCP and OAuth endpoints used by the archive
-credential route. Archive commands use the same installed BellOx package.
-Use Node 24 or Node 22.21+ for archive `fetch` through the sandbox proxy
-(`NODE_USE_ENV_PROXY=1`); see [Node proxy support](https://nodejs.org/learn/http/enterprise-network-configuration).
-Only an existing Google CLI `.gwscli` cache directory is added to the writable
-folders for its own token refresh; the agent must not read credentials.
-Unsupported provider sandbox settings fail rather than use an unrestricted
-network. A blocked or unavailable archive command keeps the seat points. Codex can read files its account can access; Claude sandbox behavior
-depends on the installed version. Reflection works directly on the selected
-home. Keep its output and retained backup folder private. The checkers detect
-mechanical violations; they do not establish semantic rule retention or
-provide automatic rollback. Both engines are tested with fake processes;
-these tests do not prove live model behavior.
+sandbox, with shell networking disabled. Codex ignores user configuration and
+rules, and excludes both temporary-folder write exceptions. Claude uses its
+strict sandbox and blocks writes outside the home and agent run folder.
+Both engines can read files their account can access; Claude's enforcement
+depends on its installed version. Reflection writes no UWA page or Hub rule.
+Keep its output and retained backups private. The checkers detect mechanical
+violations; they do not establish semantic rule retention or provide automatic
+rollback. Fake-process tests do not prove live model behavior.
 
 The observer still works on a private copy for each saved session, with its
 existing sandbox and transcript scope described below.
@@ -195,45 +192,57 @@ BellOx checks: L1 only grew; each new line is one observation of that session
 ### Reflection skills
 
 ```text
-one agent → backup → cleanup seat 1 → check → … → cleanup last seat → check
-          → backup → write global UWA page → read back → retain seat indexes → check
-agent exits → command reruns each cleanup checker + distill checker → exit status
+command locks home → independent baselines → one agent
+    → cleanup every seat → distill Hub candidates → agent's checks
+agent exits → checks against command baselines → unlock → exit status
 ```
 
 - The command supplies the local seat roster. The agent follows
   `commander-memory-cleanup/SKILL.md` for every seat in turn, then
   `commander-memory-distill/SKILL.md`, both shipped under `memory/`.
-- Memory holds rules, not tasks, status, assignments, handoffs, pending decisions,
-  IDs or counts. Items belong in the Project's task records and the Hub;
-  ownerless items are reported, not copied to another memory file.
+- Cleanup separates **rules**, **task flow** and **details that still have value**.
+  Rules stay. Task status, assignments, pending decisions, handoffs, done work
+  and events that only record what happened leave memory for the Project's task
+  records and Hub. Valuable tool behavior, exact steps, conditions, numbers,
+  limits and sources stay word for word until the archive step moves them.
+  A number, ID or date inside a detail is part of that detail; only bare status
+  counts and task IDs are items. Missing archive authorization or an unclear
+  UWA write leaves the original detail in memory. Candidates and reports do
+  not count as archiving it.
 - A rule leaves only when it no longer applies, its owner states it (leave a
   pointer), or another rule absorbs it with the same condition and limit.
   Uncertain rules stay. The 64 KiB limit is a ceiling, never a size target.
-- New rules drawn from L1 need owner approval in `RULE_CANDIDATES.md`; rewriting
-  an existing rule does not. Cleanup removes only whole L1 lines, never adds
-  or edits them, and never changes the seat's role file.
-- Distillation moves a rule or knowledge point repeated by several seats once
-  to a UWA page labelled `global`, preserving every condition and limit. It uses
-  `bellox archive page --file PAGE.json --json` with `title`, `body` and
-  `labels: ["global"]`, then `bellox archive show NUMBER --json`. Nothing
-  leaves a seat until the page is read back; each source seat then keeps one
-  index line with the page number, title and coverage. Missing authorization,
-  an uncertain write or failed readback leaves local points intact.
-- A repeated rule that every seat must follow is also reported as a candidate
-  for the Hub's **Global Rules**. Only the owner edits those rules; the skill
-  never writes to the Hub. BellOx has no local shared-rules file. This does not
-  change which files native sessions load.
-- Each skill requires fresh backups outside the edited tree before editing.
-  Cleanup checks protected files, backup integrity, ordered L1 line removal,
-  L2/L3 size and secret patterns. Distillation checks its protected set, backup
-  integrity, secret patterns, `global` page readback receipts, mappings of
-  removed seat lines and one retained index per source seat. Changes
-  elsewhere in the home, including concurrent Hub or native-state writes,
-  fail the check; the command does not lock other jobs.
-- The agent runs the checkers as it works; the command runs them again after
-  the agent exits. Missing evidence, failed checks or an agent failure make
-  the command exit non-zero with a reason. Backups remain for inspection and
-  recovery; the command does not silently repair or roll back changes.
+- Every UWA index line stays byte for byte, without merging or rewording.
+  The managed activity block between BellOx's HTML markers also stays intact.
+  Cleanup removes only whole L1 lines: low-tier lines older than 90 days, or
+  lines already merged into a rule. It never edits the role file.
+- Distillation finds rules stated by at least two seats with the same condition
+  and limit. It writes each repeat once with source seats and exact lines to
+  `commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under `## 待批阅`,
+  and to the run report. It changes no seat memory, shared file or page.
+- Only these Hub **Global Rules** candidates need the owner's approval on the
+  Hub. A local checkbox alone cannot approve a Hub rule. After the owner puts
+  the same rule on the Hub, a later cleanup may replace seat copies with a
+  one-line pointer. Existing candidates survive, pending or processed. BellOx
+  has no local shared-rules file; reflection never writes to the Hub.
+- The command takes every seat baseline and a `commanders/**` baseline before
+  starting the agent. Its private baselines are outside the agent's writable
+  folders and absent from its instructions. The agent takes separate backups
+  before each cleanup and its strict candidates-only distill check.
+- Post-run cleanup checks use the command's baselines for protected files,
+  ordered L1 removal, size, secrets, UWA indexes, managed blocks and candidates.
+  Previously empty L2/L3 files may stay empty. The command's distill check
+  validates the combined pass: only independently checked cleanup memory
+  changes and candidates are allowed under `commanders/**`. The agent's strict
+  distill check permits only OldBlue's candidates file. Native state, logs and
+  the backup queue are outside that protected tree.
+- A second reflection on the same home refuses while one runs. After 18,000
+  seconds, or when BellOx receives SIGINT or SIGTERM, the provider process group
+  is stopped and the command fails with the reason. `--no-timeout` lifts only
+  the time limit. This lock does not serialize deliveries or other memory jobs.
+- Backups live beside the resolved home in `<home>.memory-reflect/`; the newest
+  five runs are retained. The path is printed at start and finish. Failures name
+  the seat/check and cause; no automatic repair or rollback is performed.
 
 ## Commands
 
@@ -242,7 +251,7 @@ agent exits → command reruns each cleanup checker + distill checker → exit s
 | `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
 | `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
 | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
-| `bellox memory reflect [--model MODEL]` | Run one cleanup and distillation session for every seat, then check again. |
+| `bellox memory reflect [--model MODEL] [--no-timeout]` | Run one cleanup and candidates-only distillation session, then check independently. |
 
 ## Where the code comes from
 

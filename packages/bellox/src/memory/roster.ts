@@ -1,13 +1,13 @@
 /**
- * The roster of BellOx roles that HappyHerd's memory reflector reads through
- * `bellox commander list --json` (memory-reflector.py, discover_commanders):
+ * The local role roster used by BellOx memory skills through
+ * `bellox commander list --json`:
  *
  *   { "commanders": [{ "id", "name", "role"?, "workspace", "commanderPath",
  *                      "agentContextPath" }], "globalAgentsPath": string | null }
  *
  * One entry per role folder `<home>/commanders/<id>/` with a COMMANDER.md
- * (roles.ts), in the shape of HappyHerd's own commander list, so the reflector
- * runs unchanged. It reads files only: no provider, Google call or service.
+ * (roles.ts). The existing JSON shape is retained for callers.
+ * It reads files only: no provider, Google call or service.
  * A malformed role folder is left out, and the rest are still listed.
  */
 import { constants } from 'node:fs';

@@ -3,8 +3,7 @@
 import { spawn, spawnSync, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, relative } from 'node:path';
-import { lstat, mkdir, mkdtemp, realpath } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, unlink } from 'node:fs/promises';
 import { listRoleMemory } from './roles.js';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +11,8 @@ export type MemoryJob = 'observe' | 'reflect';
 
 export type MemoryJobErrorCode =
   | 'unsupported-platform'
-  | 'node-too-old'
+  | 'reflect-busy'
+  | 'reflect-storage'
   | 'python-missing'
   | 'python-too-old'
   | 'harness-unsupported'
@@ -34,11 +34,9 @@ export class MemoryJobError extends Error {
 /** What Claude Code's sandbox, which runs the memory agents' shell, needs on Linux. */
 export const CLAUDE_SANDBOX_TOOLS_LINUX = ['bwrap', 'socat'] as const;
 
-/** Archive API plus the Google credential store's profile, Drive, Sheets and OAuth hosts. */
-export const REFLECTION_NETWORK_HOSTS = [
-  'api.github.com', 'people.googleapis.com', 'drivemcp.googleapis.com',
-  'sheetsmcp.googleapis.com', 'oauth2.googleapis.com',
-] as const;
+/** Five hours, matching the weekly job's previous default. */
+export const REFLECT_TIMEOUT_MS = 18_000_000;
+export const REFLECT_RUNS_TO_KEEP = 5;
 
 /** System basics, provider locations and certificates allowed in memory jobs. */
 const JOB_ENVIRONMENT = new Set([
@@ -154,6 +152,7 @@ export function observerDate(now: Date, offset: number): string {
 
 export interface ReflectInput {
   model?: string;
+  noTimeout?: boolean;
 }
 
 function badArguments(message: string): never {
@@ -203,8 +202,6 @@ export interface MemoryJobContext {
   belloxHome: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  /** Runtime version override for prerequisite tests. */
-  nodeVersion?: string;
   /** The home folder that holds the engines' stores, where each role's own
    * session transcripts are found by name. Nothing else there is read. */
   operatorHome?: string;
@@ -226,7 +223,7 @@ export interface MemoryJobPlan {
     harness: MemoryHarness;
     home: string;
     scripts: ReturnType<typeof memoryScripts>;
-    archiveCommand: string[];
+    timeoutMs: number | null;
   };
 }
 
@@ -243,21 +240,11 @@ export function refuseUnsupportedPlatform(platform: NodeJS.Platform = process.pl
   }
 }
 
-/** Node's fetch must honor the sandbox proxy for UWA writes and readbacks. */
-export function supportsReflectionNode(version: string = process.versions.node): boolean {
-  const [major = 0, minor = 0] = version.split('.').map(Number);
-  return major >= 24 || (major === 22 && minor >= 21);
-}
-
 /** Check everything a job needs and return the exact command to run. */
 export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput, context: MemoryJobContext): MemoryJobPlan {
   const env = context.env ?? process.env;
   const platform = context.platform ?? process.platform;
   refuseUnsupportedPlatform(platform);
-  if (job === 'reflect' && !supportsReflectionNode(context.nodeVersion)) {
-    throw new MemoryJobError('node-too-old',
-      'Memory reflection needs Node.js 24 or later, or 22.21 or later in the 22.x series, so UWA requests use the sandbox proxy. No memory was changed and no agent was started.');
-  }
   const harnessName = memoryHarness(env, context.engine);
   const harness = MEMORY_HARNESSES[harnessName];
   // Only the observer needs the Python script's harness option.
@@ -288,7 +275,7 @@ export function planMemoryJob(job: MemoryJob, input: ObserveInput & ReflectInput
   if (job === 'reflect') jobEnv.BELLOX_HOME_DIR = context.belloxHome;
   return { python, pythonOptions: ['-B'], script: scripts.observer, args, env: jobEnv,
     ...(job === 'reflect' ? { reflection: { command, harness: harnessName, home: context.belloxHome, scripts,
-      archiveCommand: [process.execPath, join(context.root ?? packageRoot(), 'bin', 'bellox.mjs'), 'archive'] } } : {}),
+      timeoutMs: input.noTimeout ? null : REFLECT_TIMEOUT_MS } } : {}),
   };
 }
 
@@ -305,83 +292,168 @@ export async function runMemoryJob(plan: MemoryJobPlan, spawnFunction: SpawnFunc
 }
 
 
-/** One provider process; all cleanup and distillation decisions stay in its skills. */
-async function runReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunction): Promise<number> {
-  const reflection = plan.reflection!;
-  const home = await realpath(reflection.home);
-  const run = await mkdtemp(join(await realpath(tmpdir()), 'bellox-memory-reflect-'));
-  const inside = relative(home, run);
-  if (!inside.startsWith('..') && !isAbsolute(inside)) throw new Error('Reflection backups must be outside the BellOx home.');
-  await mkdir(join(run, 'cleanup'), { mode: 0o700 });
-  const seats = (await listRoleMemory(home)).map(role => ({
-    id: role.id,
-    directory: dirname(role.roleFile),
-    before: join(run, 'cleanup', `${role.id}.json`),
-    backup: join(run, 'cleanup', `${role.id}-backup`),
-  }));
-  const paths = { home, run, python: plan.python, archiveCommand: reflection.archiveCommand, ...reflection.scripts, seats,
-    distillBefore: join(run, 'distill-before'), mapping: join(run, 'distill-mapping.json') };
-  const prompt = [
-    'Maintain BellOx memory in one session. Read and follow commander-memory-cleanup, then commander-memory-distill, at the skill paths below.',
-    'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items.',
-    'Before editing each seat, run cleanupCheck with its directory, before and backup paths and --before. After cleanup, run it without --before.',
-    'Once all seats pass, run distillCheck with home, distillBefore, mapping and --before. Distill repeated rules and knowledge into UWA pages labelled global through archiveCommand, then read each page back.',
-    'After verified readback, replace copies with one local UWA index entry per source seat. Keep raw show --json readbacks beside the mapping outside the home; write the mapping, then check without --before.',
-    'If a required archive write or readback fails, keep source lines, stop and leave the completed mapping absent. An empty mapping is valid only when no repeated points require transfer.',
-    'Hub Global Rules candidates are report-only. Never write to the Hub. Never create or change local shared-rule files. Call archiveCommand directly; do not route archive work through a manager or another agent.',
-    'Back up before each pass. Preserve the skills’ approval and no-loss rules. Stop and report any failed check. Do not modify backups or checker code.',
-    'Use the named Python with -B. Keep backups for recovery. Report briefly as the skills require.',
-    JSON.stringify(paths),
-  ].join('\n');
-  // The installed Google CLI may refresh its own cache. Never inspect its contents.
-  const writable = [run];
-  if (plan.env.HOME) {
-    const cache = join(plan.env.HOME, '.gwscli');
-    try {
-      if ((await lstat(cache)).isDirectory()) writable.push(await realpath(cache));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+/** Runs and its lock live beside the home, outside the agent's writable roots. */
+async function reflectionStorage(home: string): Promise<string> {
+  const root = `${home}.memory-reflect`;
+  const inside = relative(home, root);
+  if (!inside.startsWith('..') && !isAbsolute(inside)) {
+    throw new MemoryJobError('reflect-storage', 'Reflection backups need a durable directory outside the BellOx home; the filesystem root cannot be a BellOx home.');
   }
-  const addDirs = writable.flatMap(directory => ['--add-dir', directory]);
-  const domains = `{${REFLECTION_NETWORK_HOSTS.map(host => `${JSON.stringify(host)} = "allow"`).join(', ')}}`;
-  const args = reflection.harness === 'codex'
-    ? ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules', '--strict-config',
-      '--sandbox', 'workspace-write', '-c', 'approval_policy="never"',
-      '-c', 'features.network_proxy.enabled=true', '-c', `features.network_proxy.domains=${domains}`,
-      '-c', 'sandbox_workspace_write.network_access=true', ...addDirs, '-C', home, ...plan.args, '-']
-    : ['--print', '--no-session-persistence', '--permission-mode', 'dontAsk',
-      '--tools', 'Read,Glob,Grep,Edit,Write,Bash', '--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash',
-      ...addDirs, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
-      '--settings', JSON.stringify({ autoMemoryEnabled: false, disableAllHooks: true,
-        permissions: { blockWritesOutsideWorkingDirectories: true },
-        sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
-          filesystem: { allowWrite: [home, ...writable] }, network: { allowedDomains: REFLECTION_NETWORK_HOSTS, strictAllowlist: true } } }),
-      '--disable-slash-commands', '--no-chrome', ...plan.args];
-  console.log(`Reflection backups: ${run}`);
-  const env = { ...plan.env, BELLOX_HOME_DIR: home, NODE_USE_ENV_PROXY: '1' };
-  const agentCode = await new Promise<number>(resolve => {
-    const child = spawnFunction(reflection.command, args, { cwd: home, env, stdio: ['pipe', 'inherit', 'inherit'] });
-    child.once('error', error => { console.error(`Memory agent failed: ${error.message}`); resolve(1); });
+  try {
+    await mkdir(root, { mode: 0o700 });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw new MemoryJobError('reflect-storage', 'The reflection backup directory could not be created.');
+  }
+  let info;
+  try { info = await lstat(root); }
+  catch { throw new MemoryJobError('reflect-storage', 'The reflection backup directory could not be inspected.'); }
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new MemoryJobError('reflect-storage', 'The reflection backup path must be a real directory, not a link or file.');
+  return root;
+}
+
+async function pruneReflectionRuns(root: string): Promise<void> {
+  const runs = (await readdir(root, { withFileTypes: true }))
+    .filter(entry => entry.isDirectory() && /^run-\d{8}T\d{9}Z-/.test(entry.name))
+    .map(entry => entry.name).sort().reverse();
+  for (const name of runs.slice(REFLECT_RUNS_TO_KEEP)) await rm(join(root, name), { recursive: true });
+}
+
+/** Stop the entire detached process group, including subprocesses of the provider. */
+function stopGroup(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (!child.pid) return;
+  try { process.kill(-child.pid, signal); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') console.error(`Memory agent stop failed: ${(error as Error).message}`); }
+}
+
+function runReflectionAgent(plan: MemoryJobPlan, args: string[], home: string, prompt: string, spawnFunction: SpawnFunction): Promise<number> {
+  return new Promise(resolve => {
+    let child: ChildProcess;
+    try {
+      child = spawnFunction(plan.reflection!.command, args, {
+        cwd: home, env: { ...plan.env, BELLOX_HOME_DIR: home }, detached: true, stdio: ['pipe', 'inherit', 'inherit'],
+      });
+    } catch (error) {
+      console.error(`Memory agent failed to start: ${(error as Error).message}`);
+      resolve(1);
+      return;
+    }
+    let stopped: number | undefined;
+    let settled = false;
+    let timeout: NodeJS.Timeout | undefined;
+    let force: NodeJS.Timeout | undefined;
+    const stop = (reason: string, code: number) => {
+      if (stopped !== undefined) return;
+      stopped = code;
+      console.error(`Memory agent failed: ${reason}. Stopping its process group.`);
+      stopGroup(child, 'SIGTERM');
+      force = setTimeout(() => stopGroup(child, 'SIGKILL'), 2000);
+    };
+    const interrupt = () => stop('interrupted by SIGINT', 130);
+    const terminate = () => stop('interrupted by SIGTERM', 143);
+    process.on('SIGINT', interrupt);
+    process.on('SIGTERM', terminate);
+    if (plan.reflection!.timeoutMs !== null) timeout = setTimeout(() => stop('time limit reached', 124), plan.reflection!.timeoutMs);
+    const finish = (code: number) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      clearTimeout(force);
+      process.off('SIGINT', interrupt);
+      process.off('SIGTERM', terminate);
+      if (stopped !== undefined) stopGroup(child, 'SIGKILL');
+      resolve(stopped ?? code);
+    };
+    child.once('error', error => { console.error(`Memory agent failed: ${error.message}`); finish(1); });
     child.once('close', (code, signal) => {
-      if (code !== 0) console.error(`Memory agent failed: ${signal ? `signal ${signal}` : `exit ${code ?? 'unknown'}`}.`);
-      resolve(code ?? 1);
+      if (stopped === undefined && code !== 0) console.error(`Memory agent failed: ${signal ? `signal ${signal}` : `exit ${code ?? 'unknown'}`}.`);
+      finish(code ?? 1);
     });
-    child.stdin?.on('error', () => { /* A failed provider may close stdin before reading the prompt. */ });
+    child.stdin?.on('error', () => { /* A failed provider may close stdin before reading. */ });
     child.stdin?.end(prompt);
   });
-  let checkFailed = false;
-  const checks = [
-    ...seats.map(seat => ({ label: seat.id, args: [reflection.scripts.cleanupCheck, seat.directory, seat.before, seat.backup] })),
-    { label: 'distill', args: [reflection.scripts.distillCheck, home, paths.distillBefore, paths.mapping] },
-  ];
-  for (const check of checks) {
-    const code = await new Promise<number>(resolve => {
-      const child = spawnFunction(plan.python, ['-B', ...check.args], { env, stdio: 'inherit' });
-      child.once('error', error => { console.error(`Memory check failed (${check.label}): ${error.message}`); resolve(1); });
-      child.once('close', code => resolve(code ?? 1));
-    });
-    if (code !== 0) { console.error(`Memory check failed (${check.label}): exit ${code}.`); checkFailed = true; }
+}
+
+/** One provider process; cleanup and candidate decisions stay in its skills. */
+async function runReflection(plan: MemoryJobPlan, spawnFunction: SpawnFunction): Promise<number> {
+  const reflection = plan.reflection!;
+  let home: string;
+  try { home = await realpath(reflection.home); }
+  catch { throw new MemoryJobError('reflect-storage', 'The BellOx home could not be opened for reflection.'); }
+  const storage = await reflectionStorage(home);
+  const lockPath = join(storage, 'lock');
+  let lock;
+  try { lock = await open(lockPath, 'wx', 0o600); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new MemoryJobError('reflect-busy', 'Another reflection holds this home’s run lock. If an earlier command was killed, verify that its provider has stopped before removing the lock beside the home.');
+    throw new MemoryJobError('reflect-storage', 'The reflection run lock could not be created.');
   }
-  return agentCode || (checkFailed ? 1 : 0);
+  let run: string | undefined;
+  let result = 1;
+  try {
+    const stamp = new Date().toISOString().replace(/[-:.]/g, '');
+    try { run = await mkdtemp(join(storage, `run-${stamp}-`)); }
+    catch { throw new MemoryJobError('reflect-storage', 'The reflection run directory could not be created.'); }
+    console.log(`Reflection started. Backups: ${run}`);
+    const privateDir = join(run, 'private');
+    const privateCleanup = join(privateDir, 'cleanup');
+    const agentDir = join(run, 'agent');
+    try {
+      await mkdir(privateCleanup, { recursive: true, mode: 0o700 });
+      await mkdir(join(agentDir, 'cleanup'), { recursive: true, mode: 0o700 });
+    } catch { throw new MemoryJobError('reflect-storage', 'The reflection backup and agent directories could not be created.'); }
+    const seats = (await listRoleMemory(home)).map(role => ({
+      id: role.id, directory: dirname(role.roleFile),
+      before: join(agentDir, 'cleanup', `${role.id}.json`), backup: join(agentDir, 'cleanup', `${role.id}-backup`),
+    }));
+    const check = async (label: string, args: string[], before = false): Promise<number> => {
+      const code = await new Promise<number>(resolve => {
+        const child = spawnFunction(plan.python, ['-B', ...args, ...(before ? ['--before'] : [])], {
+          env: { ...plan.env, BELLOX_HOME_DIR: home }, stdio: ['ignore', before ? 'ignore' : 'inherit', 'inherit'],
+        });
+        child.once('error', error => { console.error(`Memory check failed (${label}): ${error.message}`); resolve(1); });
+        child.once('close', code => resolve(code ?? 1));
+      });
+      if (code !== 0) console.error(`Memory ${before ? 'backup' : 'check'} failed (${label}): exit ${code}.`);
+      return code;
+    };
+    const cleanupChecks = seats.map(seat => ({ label: seat.id, args: [reflection.scripts.cleanupCheck, seat.directory,
+      join(privateCleanup, `${seat.id}.json`), join(privateCleanup, `${seat.id}-backup`)] }));
+    const distill = [reflection.scripts.distillCheck, home, join(privateDir, 'distill-before')];
+    for (const item of cleanupChecks) if (await check(item.label, item.args, true)) return 1;
+    if (await check('distill', distill, true)) return 1;
+    const paths = { home, run: agentDir, python: plan.python, ...reflection.scripts, seats, distillBefore: join(agentDir, 'distill-before') };
+    const prompt = [
+      'Maintain BellOx memory in one session. Read and follow commander-memory-cleanup, then commander-memory-distill, at the skill paths below.',
+      'Handle every listed seat in order yourself; do not start child agents. Memory holds rules, not task items. Preserve BellOx managed activity blocks.',
+      'Before editing each seat, run cleanupCheck with its directory, before and backup paths and --before. After cleanup, check without --before.',
+      'After all seats pass, run distillCheck with home and distillBefore and --before. Distill repeated rules with the same condition and limit into candidates for owner review only, then check without --before. Do not delete the source rules.',
+      'Never write to the Hub, UWA, archive, shared rules or another external service. Follow the skills’ approval and no-loss rules. Stop and report any failed check.',
+      'Use the named Python with -B. Keep your backups. Report briefly as the skills require.',
+      JSON.stringify(paths),
+    ].join('\n');
+    const args = reflection.harness === 'codex'
+      ? ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '--ignore-rules',
+        '--sandbox', 'workspace-write', '-c', 'approval_policy="never"',
+        '-c', 'sandbox_workspace_write.network_access=false',
+        '-c', 'sandbox_workspace_write.exclude_tmpdir_env_var=true', '-c', 'sandbox_workspace_write.exclude_slash_tmp=true',
+        '--add-dir', agentDir, '-C', home, ...plan.args, '-']
+      : ['--print', '--no-session-persistence', '--permission-mode', 'dontAsk',
+        '--tools', 'Read,Glob,Grep,Edit,Write,Bash', '--allowedTools', 'Read,Glob,Grep,Edit,Write,Bash',
+        '--add-dir', agentDir, '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '',
+        '--settings', JSON.stringify({ autoMemoryEnabled: false, disableAllHooks: true,
+          permissions: { blockWritesOutsideWorkingDirectories: true },
+          sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: true,
+            filesystem: { allowWrite: [home, agentDir] }, network: { allowedDomains: [], strictAllowlist: true } } }),
+        '--disable-slash-commands', '--no-chrome', ...plan.args];
+    const agentCode = await runReflectionAgent(plan, args, home, prompt, spawnFunction);
+    let failed = false;
+    for (const item of cleanupChecks) if (await check(item.label, item.args)) failed = true;
+    if (await check('distill', [...distill, '--cleanup-baselines', privateCleanup])) failed = true;
+    result = agentCode || (failed ? 1 : 0);
+    return result;
+  } finally {
+    if (run) console.log(`Reflection finished (exit ${result}). Backups: ${run}`);
+    try { await pruneReflectionRuns(storage); }
+    finally { await lock.close(); await unlink(lockPath); }
+  }
 }

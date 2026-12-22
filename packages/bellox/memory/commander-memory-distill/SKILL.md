@@ -1,11 +1,11 @@
 ---
 name: commander-memory-distill
-description: Use when rules or knowledge repeated across BellOx seats should move once to UWA pages labelled global.
+description: Use when two or more BellOx seats repeat a rule that could belong in the Hub's Global Rules.
 ---
 
-# Distill repeated seat knowledge
+# Distill repeated rules into candidates
 
-Repeated point → global UWA page → readback → one index per seat.
+Repeated rule → OldBlue's candidates → owner approval on the Hub.
 
 ## Scope and backup
 
@@ -14,52 +14,43 @@ Project's manager; use the supplied roster or `bellox commander list --json`.
 Read each seat's `commanders/<id>/agentcontext/memory/1-working-memory.md` (L2)
 and `2-long-term-memory.md` (L3).
 
-BellOx has no local shared-rules file. Hub **Global Rules** are owner-edited.
-Never write to the Hub, role files, L1 or other home files. Never read
-credentials; use only the archive credential route. Task items belong in
-the Project's task records and the Hub.
+BellOx has no local shared-rules file. Change no seat memory, role file,
+shared file or page. Never write to the Hub. Do not read or write UWA pages
+or start another agent. Task items belong in the Project's task records and
+the Hub; this pass considers rules only.
+
+The only writable file is
+`commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under OldBlue's
+seat folder. Preserve its existing candidates, including their wording,
+conditions, sources and approval state. Never delete pending or processed
+entries to make room.
 
 Before every pass run the [checker](scripts/check_distill.py), Python 3.9+:
-`python3 scripts/check_distill.py HOME BEFORE_DIR MAPPING --before`.
-Use fresh supplied paths outside the home; the checker backs up L2/L3
-and hashes protected files.
+`python3 scripts/check_distill.py HOME BEFORE_DIR --before`.
+Use the fresh supplied path outside the home. This backs up the candidates
+file when present and hashes every other path under `commanders/`.
+Native records, logs and backup queues are outside this check.
 
-## Find and publish repeats
+## Compare and propose
 
-A repeat is a rule or knowledge point in two or more seats with the
-same condition and limit. Similar topics with different limits are not repeats.
-Keep single-seat and doubtful points.
+Find rules stated by two or more seats with the same condition and limit.
+Similar topics with different limits are not repeats. Keep doubtful points
+out of the candidate list; report the uncertainty.
 
-Use the supplied `archiveCommand` for this installed BellOx;
-otherwise use `bellox archive`. Never start another agent. The archive must
-already authorize the repository and `global` label.
+Write each repeated rule once under `## 待批阅` in RULE_CANDIDATES.md.
+Reuse an existing matching candidate instead of duplicating it. Use an
+unchecked `- [ ]` entry with the proposed wording and exact condition and
+limit, followed by each source seat, memory filename and original line.
+Retain every source line exactly; never include credentials.
 
-Search `bellox archive search --label global "terms" --json` for an exact
-existing point. Reuse it if complete; otherwise write one page per point:
-`bellox archive page --file PAGE.json --json`.
-Payload: `{"title":"...","body":"...","labels":["global"]}`. Preserve every source's condition
-and limit; never widen scope or include secrets.
+Copy these candidates and their source references into the run report.
+Candidates are proposals, not rules or storage for valuable details. No
+source copy leaves memory because it appears here or in the report.
 
-Read `bellox archive show NUMBER --json` and save its raw JSON beside MAPPING.
-Verify number, URL, title, complete text and `global` label.
-Use single-line titles/summaries without `|`. Nothing is removed
-from a seat until the page has been read back. Do not retry uncertain writes.
-On failure retain source lines, stop, and leave completed MAPPING absent.
+Only the owner approves these Hub Global Rules candidates on the Hub. A
+tick records approval; the skill never adds a Hub rule. Once the Hub states
+a rule, a later cleanup pass applies rule b: replace its local copies with
+one-line owner pointers. This pass never removes those copies.
 
-## Keep indexes and report candidates
-
-After readback, replace repeated copies with exactly one index line per seat:
-`- UWA #NUMBER | TITLE | covers: SUMMARY`.
-Keep headings and any private point on mixed lines. Size is a ceiling, not a
-target. A rule leaves only when no longer true, stated by its owner with a
-pointer, or absorbed with the same condition and limit.
-
-Report must-follow rules for all seats as **Hub Global Rules candidates**,
-with exact wording, scope and page reference. Archive knowledge grants no authority.
-
-Write MAPPING last: a JSON list of `{number,url,text,summary,readback,sources}`;
-`readback` names the saved JSON file, `text` is the final point, and each source
-is `{"seat":id,"file":"1-working-memory.md" or "2-long-term-memory.md","line":exact original line}`.
-Use `[]` only when no points require transfer. Run the checker without
-`--before`. Failure means unfinished. Report bytes, pages, indexes, candidates,
-check result and backup location.
+Run the checker again without `--before`. Failure means unfinished. Report
+candidates, source seats and lines, check result and backup location.

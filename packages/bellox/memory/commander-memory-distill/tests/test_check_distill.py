@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
@@ -20,277 +21,261 @@ class CheckDistillTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.home = self.root / "home"
         self.before = self.root / "before"
-        self.mapping = self.root / "mapping.json"
-        self.mapping.write_text("[]", encoding="utf-8")
-        self.rule = "- **Check sources.** Verify the original evidence before acting."
-        self.summary = "Verify original evidence before acting."
-        self.page = {"number": 7, "url": "https://example.com/archive/7", "title": "Check sources",
-                     "body": "# Check sources\n\n" + self.rule, "labels": ["knowledge", "global"]}
-        self.receipt = self.root / "page-7.json"
+        self.candidates = self.home / checker.CANDIDATES
+        self.rule = "- **Check sources.** Verify original evidence before acting."
+        self.original_candidates = (
+            "# Rule candidates\n\n## 待批阅\n"
+            "- [ ] Verify original evidence before acting.\n"
+            "  Condition: before acting; limit: use original evidence.\n"
+            "  Source: project-a, 2-long-term-memory.md\n"
+            f"  Original line: {self.rule}\n"
+        )
         self.contents = {
-            "AGENTS.md": b"# Shared router\n",
-            "native/oldblue.json": b'{"provider":"codex"}\n',
-            "settings.json": b'{}\n',
-            "agentcontext/USER.md": b"# Owner rules\n",
-            "agentcontext/rules/methods.md": b"# Methods\n",
-            "agentcontext/rules/learnings/checks.md": b"# Checks\n",
+            "native/docs-watch.json": b'{"cursor":1}\n',
+            "native/docs-watch.log": b"previous pass\n",
+            "backup/queue.json": b"[]\n",
         }
-        for seat in ("project-a", "project-b"):
+        for seat in ("oldblue", "project-a", "project-b"):
             prefix = f"commanders/{seat}/"
             self.contents[prefix + "COMMANDER.md"] = b"# Fixture seat\n"
             self.contents[prefix + "agentcontext/memory/0-observations.jsonl"] = b'{"text":"evidence"}\n'
             self.contents[prefix + "agentcontext/memory/1-working-memory.md"] = b"# Project rules\n"
             self.contents[prefix + "agentcontext/memory/2-long-term-memory.md"] = ("# General rules\n" + self.rule + "\n").encode()
+        self.contents[str(checker.CANDIDATES)] = self.original_candidates.encode()
         for name, data in self.contents.items():
             path = self.home / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
-        self.owner = self.root / "skills/systemops-preserve-ai-state/scripts/secret_patterns.py"
-        self.owner.parent.mkdir(parents=True)
-        self.owner.write_text('import re\nSECRET_PATTERNS = [re.compile("FAKE_SECRET")]\n', encoding="utf-8")
-        self.script = self.root / "skills/commander-memory-distill/scripts/check_distill.py"
         self.assertEqual(self.run_checker("--before")[0], 0)
 
-    def run_checker(self, *args, before=None, mapping=None):
+    def run_checker(self, *args, before=None):
         output = io.StringIO()
-        with mock.patch.object(checker, "__file__", str(self.script)), \
-                contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            status = checker.main([str(self.home), str(before or self.before),
-                                   str(mapping or self.mapping), *map(str, args)])
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = checker.main([str(self.home), str(before or self.before), *map(str, args)])
         return status, output.getvalue()
 
-    def move_repeated_rule(self):
-        entries = [{"number": self.page["number"], "url": self.page["url"], "text": self.rule,
-                    "summary": self.summary, "readback": self.receipt.name, "sources": []}]
-        index = f'- UWA #{self.page["number"]} | {self.page["title"]} | covers: {self.summary}'
-        for seat in ("project-a", "project-b"):
-            (self.home / f"commanders/{seat}/agentcontext/memory/2-long-term-memory.md").write_text("# General rules\n" + index + "\n")
-            entries[0]["sources"].append({"seat": seat, "file": "2-long-term-memory.md", "line": self.rule})
-        self.receipt.write_text(json.dumps(self.page))
-        self.mapping.write_text(json.dumps(entries))
-        return entries
+    def cleanup_baselines(self):
+        directory = self.root / "cleanup-baselines"
+        directory.mkdir()
+        cleanup = checker._cleanup_checker()
+        for seat in ("oldblue", "project-a", "project-b"):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                status = cleanup.main([str(self.home / "commanders" / seat),
+                                       str(directory / (seat + ".json")),
+                                       str(directory / (seat + "-backup")), "--before"])
+            self.assertEqual(status, 0)
+        return directory
 
-    def test_baseline_copies_writable_files_and_check_does_not_write(self):
-        baseline = json.loads((self.before / "hashes.json").read_text())
-        self.assertEqual(len(baseline["writable"]), 4)
-        for name in baseline["writable"]:
-            self.assertEqual((self.before / "files" / name).read_bytes(), self.contents[name])
+    def test_baseline_backs_up_candidates_and_after_check_writes_nothing(self):
+        self.assertEqual((self.before / "RULE_CANDIDATES.md").read_bytes(), self.original_candidates.encode())
+        saved = json.loads((self.before / "hashes.json").read_text())
+        self.assertTrue(all(name.startswith("commanders/") for name in saved["protected"]))
+        self.assertNotIn(str(checker.CANDIDATES), saved["protected"])
         self.assertEqual(self.run_checker()[0], 0)
         self.assertEqual({str(path.relative_to(self.home)): path.read_bytes()
                           for path in self.home.rglob("*") if path.is_file()}, self.contents)
 
-    def test_repeated_rule_moved_once_with_mapping_passes(self):
-        self.move_repeated_rule()
+    def test_repeat_appended_once_as_candidate_without_removing_seat_lines_passes(self):
+        addition = ("- [ ] Keep exact limits.\n"
+                    "  Sources: project-a and project-b, 2-long-term-memory.md\n"
+                    "  Original lines: keep exact limits.\n")
+        self.candidates.write_text(self.original_candidates + addition)
         status, output = self.run_checker()
-        self.assertEqual(status, 0)
-        self.assertIn("2 removed seat lines", output)
-        self.assertEqual((self.home / "agentcontext/rules/methods.md").read_bytes(), self.contents["agentcontext/rules/methods.md"])
-        self.assertEqual(json.loads(self.receipt.read_text())["body"].count(self.rule), 1)
+        self.assertEqual(status, 0, output)
+        for name, original in self.contents.items():
+            if name.startswith("commanders/") and name != str(checker.CANDIDATES):
+                self.assertEqual((self.home / name).read_bytes(), original)
 
-    def test_missing_or_wrong_label_readback_fails(self):
-        self.move_repeated_rule()
-        self.receipt.unlink()
-        status, output = self.run_checker()
-        self.assertEqual(status, 1)
-        self.assertIn("readback is missing", output)
-        self.receipt.write_text(json.dumps({**self.page, "labels": ["project-a"]}))
-        status, output = self.run_checker()
-        self.assertEqual(status, 1)
-        self.assertIn("global label", output)
-
-    def test_mismatched_page_number_url_or_point_fails(self):
-        self.move_repeated_rule()
-        for key, value in (("number", 8), ("url", "https://example.com/archive/8"), ("body", "A different point")):
-            with self.subTest(key=key):
-                self.receipt.write_text(json.dumps({**self.page, key: value}))
-                self.assertEqual(self.run_checker()[0], 1)
-
-    def test_missing_wrong_or_duplicate_index_fails(self):
-        self.move_repeated_rule()
-        path = self.home / "commanders/project-a/agentcontext/memory/2-long-term-memory.md"
-        original = path.read_text()
-        index = original.splitlines()[-1]
-        for data in ("# General rules\n", original.replace(self.summary, "different summary"),
-                     original.replace(self.page["title"], "different title"), original + index + "\n"):
-            with self.subTest(data=data):
-                path.write_text(data)
-                self.assertEqual(self.run_checker()[0], 1)
-
-    def test_index_fields_cannot_contain_separator_characters(self):
-        title, summary = self.page["title"], self.summary
-        for field in ("title", "summary"):
-            with self.subTest(field=field):
-                self.page["title"], self.summary = title, summary
-                if field == "title":
-                    self.page["title"] += " | extra"
-                else:
-                    self.summary += " | extra"
-                self.move_repeated_rule()
-                self.assertEqual(self.run_checker()[0], 1)
-
-    def test_index_may_be_in_either_tier_but_only_once_per_seat(self):
-        self.move_repeated_rule()
-        memory = self.home / "commanders/project-a/agentcontext/memory"
-        l2, l3 = memory / "1-working-memory.md", memory / "2-long-term-memory.md"
-        index = l3.read_text().splitlines()[-1]
-        l2.write_text(l2.read_text() + index + "\n")
+    def test_only_oldblue_candidates_may_change(self):
+        for name in ("commanders/project-a/COMMANDER.md",
+                     "commanders/project-a/agentcontext/memory/0-observations.jsonl",
+                     "commanders/project-a/agentcontext/memory/1-working-memory.md",
+                     "commanders/project-b/agentcontext/memory/2-long-term-memory.md"):
+            with self.subTest(name=name):
+                path = self.home / name
+                path.write_bytes(b"changed\n")
+                status, output = self.run_checker()
+                self.assertEqual(status, 1)
+                self.assertIn("Protected seat files changed", output)
+                self.assertIn(name, output)
+                path.write_bytes(self.contents[name])
+        other = self.home / "commanders/project-a/agentcontext/memory/RULE_CANDIDATES.md"
+        other.write_text("# Other seat's candidates\n")
         self.assertEqual(self.run_checker()[0], 1)
-        l3.write_text("# General rules\n")
+
+    def test_native_records_logs_and_backup_queues_can_change(self):
+        for name in ("native/docs-watch.json", "native/docs-watch.log", "backup/queue.json"):
+            (self.home / name).write_bytes(b"changed concurrently\n")
+        (self.home / "native/new-receipt.json").write_text("{}")
         self.assertEqual(self.run_checker()[0], 0)
 
-    def test_one_seat_or_duplicate_page_mapping_fails(self):
-        entries = self.move_repeated_rule()
-        entries[0]["sources"].pop()
-        self.mapping.write_text(json.dumps(entries))
+    def test_new_and_removed_seat_paths_are_protected(self):
+        extra = self.home / "commanders/project-a/extra.md"
+        extra.write_text("unexpected")
         self.assertEqual(self.run_checker()[0], 1)
-        entries = self.move_repeated_rule()
-        self.mapping.write_text(json.dumps(entries + entries))
-        self.assertEqual(self.run_checker()[0], 1)
-
-    def test_readback_must_stay_beside_external_mapping(self):
-        entries = self.move_repeated_rule()
-        entries[0]["readback"] = str(self.home / "page-7.json")
-        self.mapping.write_text(json.dumps(entries))
+        extra.unlink()
+        removed = self.home / "commanders/project-a/COMMANDER.md"
+        removed.unlink()
         self.assertEqual(self.run_checker()[0], 1)
 
-    def test_removed_rule_without_mapping_fails_without_printing_rule(self):
-        self.move_repeated_rule()
-        self.mapping.write_text("[]")
+    def test_missing_candidates_may_be_created(self):
+        self.candidates.unlink()
+        fresh = self.root / "without-candidates"
+        self.assertEqual(self.run_checker("--before", before=fresh)[0], 0)
+        self.assertFalse((fresh / "RULE_CANDIDATES.md").exists())
+        self.candidates.write_text(self.original_candidates)
+        self.assertEqual(self.run_checker(before=fresh)[0], 0)
+
+    def test_existing_candidates_cannot_be_removed_or_emptied(self):
+        self.candidates.write_text("")
         status, output = self.run_checker()
         self.assertEqual(status, 1)
-        self.assertIn("not in the mapping", output)
-        self.assertNotIn(self.rule, output)
+        self.assertIn("existing candidate", output)
+        self.candidates.unlink()
+        status, output = self.run_checker()
+        self.assertEqual(status, 1)
+        self.assertIn("candidates file was removed", output)
 
-    def test_mapping_requires_correct_seat_file_and_original_line(self):
-        for key, value in (("seat", "unknown"), ("file", "1-working-memory.md"), ("line", "different")):
-            entries = self.move_repeated_rule()
-            entries[0]["sources"][0][key] = value
-            self.mapping.write_text(json.dumps(entries))
-            self.assertEqual(self.run_checker()[0], 1)
-
-    def test_changed_protected_files_fail(self):
-        for name in ("commanders/project-a/COMMANDER.md", "commanders/project-a/agentcontext/memory/0-observations.jsonl",
-                     "native/oldblue.json", "settings.json", "AGENTS.md", "agentcontext/USER.md",
-                     "agentcontext/rules/methods.md", "agentcontext/rules/learnings/checks.md"):
-            path = self.home / name
-            path.write_bytes(b"changed\n")
-            self.assertEqual(self.run_checker()[0], 1)
-            path.write_bytes(self.contents[name])
-
-    def test_added_and_deleted_files_fail(self):
-        added = self.home / "unexpected.md"
-        added.write_text("# Unexpected root file\n")
-        self.assertEqual(self.run_checker()[0], 1)
-        added.unlink()
-        added = self.home / "agentcontext/extra.md"
-        added.write_text("# Extra\n")
-        self.assertEqual(self.run_checker()[0], 1)
-        added.unlink()
-        added = self.home / "agentcontext/rules/new.md"
-        added.write_text("# New rules\n")
-        self.assertEqual(self.run_checker()[0], 1)
-        added.unlink()
-        (self.home / "AGENTS.md").unlink()
+    def test_candidate_can_be_processed_without_losing_wording_or_sources(self):
+        self.candidates.write_text(self.original_candidates.replace("## 待批阅", "## 已处理").replace("- [ ]", "- [x]"))
+        self.assertEqual(self.run_checker()[0], 0)
+        self.candidates.write_text(self.candidates.read_text().replace("use original evidence", "use any evidence"))
         self.assertEqual(self.run_checker()[0], 1)
 
-    def test_backup_tampering_and_missing_backup_fail(self):
-        path = self.before / "files/commanders/project-a/agentcontext/memory/2-long-term-memory.md"
-        path.write_text("# Changed backup\n")
-        self.assertEqual(self.run_checker()[0], 1)
-        path.unlink()
+    def test_candidate_source_line_and_duplicate_count_cannot_be_lost(self):
+        self.candidates.write_text(self.original_candidates + "  Source: project-a, 2-long-term-memory.md\n")
+        fresh = self.root / "duplicate-source"
+        self.assertEqual(self.run_checker("--before", before=fresh)[0], 0)
+        self.candidates.write_text(self.original_candidates)
+        self.assertEqual(self.run_checker(before=fresh)[0], 1)
+        self.candidates.write_text(self.original_candidates.replace("  Original line: " + self.rule + "\n", ""))
         self.assertEqual(self.run_checker()[0], 1)
 
-    def test_existing_snapshot_is_never_overwritten(self):
+    def test_missing_baseline_has_specific_reason(self):
+        status, output = self.run_checker(before=self.root / "not-created")
+        self.assertEqual(status, 1)
+        self.assertIn("No baseline", output)
+
+    def test_existing_baseline_is_not_overwritten(self):
         original = (self.before / "hashes.json").read_bytes()
-        self.assertEqual(self.run_checker("--before")[0], 1)
+        status, output = self.run_checker("--before")
+        self.assertEqual(status, 1)
+        self.assertIn("already exists", output)
         self.assertEqual((self.before / "hashes.json").read_bytes(), original)
 
-    def test_paths_must_be_outside_home(self):
-        for before, mapping in ((self.home / "before", self.mapping),
-                                (self.root / "fresh", self.home / "mapping.json")):
-            self.assertEqual(self.run_checker("--before", before=before, mapping=mapping)[0], 1)
-            self.assertFalse(before.exists())
+    def test_baseline_must_be_outside_home(self):
+        inside = self.home / "native/distill-before"
+        status, output = self.run_checker("--before", before=inside)
+        self.assertEqual(status, 1)
+        self.assertIn("outside the home", output)
+        self.assertFalse(inside.exists())
 
-    def test_secret_patterns_fail_without_printing_secret(self):
-        self.move_repeated_rule()
-        for path in (self.home / "commanders/project-a/agentcontext/memory/2-long-term-memory.md", self.mapping, self.receipt):
-            original = path.read_bytes()
-            path.write_text("FAKE_SECRET")
+    def test_changed_and_missing_backup_have_specific_reasons(self):
+        backup = self.before / "RULE_CANDIDATES.md"
+        backup.write_text("changed")
+        status, output = self.run_checker()
+        self.assertEqual(status, 1)
+        self.assertIn("candidates backup changed", output)
+        backup.unlink()
+        status, output = self.run_checker()
+        self.assertEqual(status, 1)
+        self.assertIn("Unreadable file: candidates backup", output)
+
+    def test_non_utf8_and_nul_candidates_are_refused(self):
+        for data in (b"\xff\xfe", b"candidate\0line"):
+            with self.subTest(data=data):
+                self.candidates.write_bytes(data)
+                status, output = self.run_checker()
+                self.assertEqual(status, 1)
+                self.assertIn("Unreadable candidates file", output)
+
+    def test_secret_pattern_fails_without_echoing_text(self):
+        secret = "fixture-secret-value"
+        self.candidates.write_text(self.original_candidates + secret + "\n")
+        with mock.patch.object(checker, "_load_secret_patterns", return_value=[re.compile(secret)]):
             status, output = self.run_checker()
-            self.assertEqual(status, 1)
-            self.assertNotIn("FAKE_SECRET", output)
-            path.write_bytes(original)
+        self.assertEqual(status, 1)
+        self.assertIn("secret pattern", output)
+        self.assertNotIn(secret, output)
 
-    def test_missing_or_invalid_mapping_and_missing_patterns_fail(self):
-        self.mapping.write_text("not json")
-        self.assertEqual(self.run_checker()[0], 1)
-        self.mapping.unlink()
-        self.assertEqual(self.run_checker()[0], 1)
-        self.mapping.write_text("[]")
-        self.owner.unlink()
-        self.assertEqual(self.run_checker()[0], 1)
+    def test_missing_secret_patterns_fail_closed(self):
+        with mock.patch.object(checker, "_load_secret_patterns", side_effect=checker.CheckFailure("Secret patterns are unavailable.")):
+            status, output = self.run_checker()
+        self.assertEqual(status, 1)
+        self.assertIn("Secret patterns", output)
 
-    def test_proposals_are_not_read(self):
-        proposals = self.home / "agentcontext/rules/proposals"
-        proposals.mkdir()
-        (proposals / "pending.md").write_bytes(b"\xff\xfe")
-        self.assertEqual(self.run_checker()[0], 0)
-
-    def test_credentials_are_never_read(self):
-        skipped = ("credentials.key", "credentials.key.lock", "credentials/token", "credential-pools/token")
-        for name in skipped:
-            path = self.home / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"private fixture")
-        read_bytes = Path.read_bytes
+    def test_credentials_outside_commanders_are_never_read(self):
+        credential = self.home / "credentials.key"
+        credential.write_bytes(b"private fixture")
+        read = Path.read_bytes
 
         def guarded_read(path):
-            self.assertNotIn(str(path.relative_to(self.home)) if path.is_relative_to(self.home) else "", skipped)
-            return read_bytes(path)
+            self.assertNotEqual(path, credential)
+            return read(path)
 
         fresh = self.root / "without-credential-reads"
         with mock.patch.object(Path, "read_bytes", guarded_read):
             self.assertEqual(self.run_checker("--before", before=fresh)[0], 0)
             self.assertEqual(self.run_checker(before=fresh)[0], 0)
 
-    def test_external_symlink_targets_are_not_read(self):
+    def test_protected_symlink_target_is_not_read_but_link_change_fails(self):
         outside = self.root / "outside"
-        outside.mkdir()
-        secret = outside / "secret"
-        secret.write_bytes(b"private fixture")
-        (self.home / "external-directory").symlink_to(outside, target_is_directory=True)
-        link = self.home / "external-file"
-        link.symlink_to(secret)
-        read_bytes = Path.read_bytes
+        outside.write_bytes(b"private fixture")
+        link = self.home / "commanders/project-a/external"
+        link.symlink_to(outside)
+        read = Path.read_bytes
 
         def guarded_read(path):
-            self.assertFalse(path.resolve().is_relative_to(outside))
-            return read_bytes(path)
+            self.assertNotEqual(path.resolve(), outside)
+            return read(path)
 
         fresh = self.root / "without-link-reads"
         with mock.patch.object(Path, "read_bytes", guarded_read):
             self.assertEqual(self.run_checker("--before", before=fresh)[0], 0)
             self.assertEqual(self.run_checker(before=fresh)[0], 0)
             link.unlink()
-            link.symlink_to(outside / "different")
+            link.symlink_to(self.root / "different")
             self.assertEqual(self.run_checker(before=fresh)[0], 1)
 
-    def test_external_writable_symlink_is_refused(self):
-        path = self.home / "commanders/project-a/agentcontext/memory/2-long-term-memory.md"
-        path.unlink()
+    def test_candidate_symlink_is_refused_without_reading_target(self):
         outside = self.root / "outside"
         outside.write_bytes(b"private fixture")
-        path.symlink_to(outside)
-        self.assertEqual(self.run_checker("--before", before=self.root / "external-writable")[0], 1)
-
-    def test_writable_symlink_to_credentials_is_refused_without_reading(self):
-        path = self.home / "commanders/project-a/agentcontext/memory/2-long-term-memory.md"
-        path.unlink()
-        credential = self.home / "credentials.key"
-        credential.write_bytes(b"private fixture")
-        path.symlink_to(credential)
+        self.candidates.unlink()
+        self.candidates.symlink_to(outside)
         with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("No reads expected")):
-            self.assertEqual(self.run_checker("--before", before=self.root / "credential-writable")[0], 1)
+            status, output = self.run_checker("--before", before=self.root / "linked-candidates")
+        self.assertEqual(status, 1)
+        self.assertIn("symbolic links", output)
+
+    def test_combined_check_permits_only_independently_checked_cleanup_edits(self):
+        directory = self.cleanup_baselines()
+        memory = self.home / "commanders/project-a/agentcontext/memory/1-working-memory.md"
+        memory.write_text("# Compressed rules\n")
+        self.assertEqual(self.run_checker()[0], 1)
+        status, output = self.run_checker("--cleanup-baselines", directory)
+        self.assertEqual(status, 0, output)
+        (self.home / "commanders/project-a/COMMANDER.md").write_text("changed role\n")
+        status, output = self.run_checker("--cleanup-baselines", directory)
+        self.assertEqual(status, 1)
+        self.assertIn("Independent cleanup check failed (project-a)", output)
+
+    def test_combined_check_cannot_skip_invalid_or_missing_cleanup_baseline(self):
+        status, output = self.run_checker("--cleanup-baselines", self.root / "missing")
+        self.assertEqual(status, 1)
+        self.assertIn("No cleanup baseline", output)
+        directory = self.cleanup_baselines()
+        (directory / "project-a.json").unlink()
+        (self.home / "commanders/project-a/agentcontext/memory/1-working-memory.md").write_text("# Changed\n")
+        status, output = self.run_checker("--cleanup-baselines", directory)
+        self.assertEqual(status, 1)
+        self.assertIn("Protected seat files changed", output)
+
+    def test_combined_check_rejects_cleanup_memory_that_fails_checker(self):
+        directory = self.cleanup_baselines()
+        (self.home / "commanders/project-a/agentcontext/memory/0-observations.jsonl").write_text("replacement\n")
+        status, output = self.run_checker("--cleanup-baselines", directory)
+        self.assertEqual(status, 1)
+        self.assertIn("Independent cleanup check failed (project-a)", output)
 
 
 if __name__ == "__main__":

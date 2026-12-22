@@ -45,7 +45,7 @@ const KEPT = ['Usage:', 'Default journey:', 'bellox setup', 'bellox oldblue stat
 const REMOVED = ['auth', 'logout', 'machine', 'project', 'session', 'daemon', 'automation', 'claude', 'codex',
   'agy', 'grok', 'dsh', 'acp', 'gemini', 'resume', 'connect', 'accounts', 'doctor', 'sandbox', 'notify', 'bye',
   'integration', 'tracker'];
-// Not in the help either: the retired server, and commander, whose one form left is the reflector's hidden list.
+// Not in the help either: the retired server, and commander, whose one form left is the memory skills’ hidden roster.
 const UNLISTED = [...REMOVED, 'server', 'commander'];
 
 describe('bellox --help', () => {
@@ -192,7 +192,7 @@ describe('kept commands through the launcher', () => {
     expect(accessHelp.stdout).toContain('bellox access');
   }, 60_000);
 
-  it('prints the role roster the memory reflector reads', async () => {
+  it('prints the role roster the memory skills read', async () => {
     const workspace = join(root, 'work');
     await ensureRoleFolder(home, { id: 'oldblue', name: 'OldBlue', workspace, role: 'BellOx super agent' });
     const result = bellox(['commander', 'list', '--json']);
@@ -202,7 +202,7 @@ describe('kept commands through the launcher', () => {
       id: 'oldblue', name: 'OldBlue', workspace, commanderPath: rolePaths(await realHome(), 'oldblue').roleFile,
     })]);
     expect(bellox(['commander', 'create', '--manifest', 'x.json']).status).toBe(2);
-    expect(bellox(['commander', '--help']).stdout).toContain('memory reflector');
+    expect(bellox(['commander', '--help']).stdout).toContain('memory skills');
   }, 60_000);
 });
 

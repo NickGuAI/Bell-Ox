@@ -16,7 +16,7 @@ import {
   reflectArguments,
   refuseUnsupportedPlatform,
   runMemoryJob,
-  supportsReflectionNode,
+  REFLECT_TIMEOUT_MS,
 } from '../../dist/memory/jobs.js';
 
 const posixOnly = process.platform === 'win32' && 'the memory jobs run on Linux and macOS';
@@ -52,7 +52,7 @@ process.exit(${pythonExit});
 }
 
 const home = join(tmpdir(), 'bellox-home');
-const context = (env, extra = {}) => ({ belloxHome: home, env, operatorHome: '/operator', platform: 'linux', nodeVersion: '24.0.0', ...extra });
+const context = (env, extra = {}) => ({ belloxHome: home, env, operatorHome: '/operator', platform: 'linux', ...extra });
 
 function rejectsCode(action, code) {
   assert.throws(action, (error) => {
@@ -99,14 +99,14 @@ test('reflect validates the optional model', () => {
   rejectsCode(() => reflectArguments({ model: 'two words' }), 'bad-arguments');
 });
 
-test('reflection requires proxy-capable Node versions, while observe keeps its prerequisites', { skip: posixOnly }, () => {
-  for (const version of ['20.20.0', '22.20.0', '23.11.0']) {
-    assert.equal(supportsReflectionNode(version), false);
-    rejectsCode(() => planMemoryJob('reflect', {}, context({ PATH: '' }, { nodeVersion: version })), 'node-too-old');
-  }
-  for (const version of ['22.21.0', '22.22.1', '24.0.0', '26.0.0']) assert.equal(supportsReflectionNode(version), true);
+test('reflection defaults to five hours and --no-timeout is not a provider argument', { skip: posixOnly }, () => {
   const tools = fakeTools();
-  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(tools.env, { nodeVersion: '20.20.0' })));
+  const regular = planMemoryJob('reflect', {}, context(tools.env));
+  assert.equal(regular.reflection.timeoutMs, REFLECT_TIMEOUT_MS);
+  assert.equal(REFLECT_TIMEOUT_MS, 18_000_000);
+  const unlimited = planMemoryJob('reflect', { noTimeout: true }, context(tools.env));
+  assert.equal(unlimited.reflection.timeoutMs, null);
+  assert.deepEqual(unlimited.args, []);
 });
 
 test('Windows is refused with the reason', () => {
@@ -176,7 +176,7 @@ test('a missing engine stops before Python runs, with a message that names it', 
   assert.throws(() => planMemoryJob('observe', {}, context(onlyCodex.env, { engine: 'claude' })),
     named(/^The memory jobs run their agents on Claude Code, the engine OldBlue was set up with: install `claude` and sign in\. It was not found on PATH\. No job was started\.$/));
   const onlyClaude = fakeTools({ codex: false, claude: true });
-  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })),
+  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex' })),
     named(/on Codex, the engine OldBlue was set up with: install `codex`/));
   assert.throws(() => planMemoryJob('observe', {}, context({ ...onlyClaude.env, BELLOX_MEMORY_HARNESS: 'codex' }, { engine: 'claude' })),
     named(/on Codex, as BELLOX_MEMORY_HARNESS asks/));

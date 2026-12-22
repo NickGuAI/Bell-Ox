@@ -19,7 +19,7 @@
     },
     {
       "target": "packages/bellox/memory/commander-memory-distill/",
-      "reason": "Adds a portable UWA distillation skill with global labels, retained seat indexes and a backup/readback/mapping check helper."
+      "reason": "Adds candidates-only rule distillation for the owner’s Hub decision, with seat-file protection and candidate backups."
     }
   ]
 }

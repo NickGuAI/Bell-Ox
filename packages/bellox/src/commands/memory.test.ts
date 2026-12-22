@@ -1,11 +1,11 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { findExecutable, memoryScripts, planMemoryJob, REFLECTION_NETWORK_HOSTS, supportsReflectionNode } from '@/memory/jobs';
+import { findExecutable, memoryScripts, planMemoryJob, REFLECT_TIMEOUT_MS, runMemoryJob } from '@/memory/jobs';
 import { ensureRoleFolder } from '@/memory/roles';
 import { writeSession } from '@/native/store';
 import { handleMemoryCommand, MEMORY_USAGE } from './memory';
@@ -68,8 +68,8 @@ interface ReflectRun {
   args: string[];
   prompt: string;
   home: string;
-  useProxy: string;
-  paths: { run: string; archiveCommand: string[]; seats: { id: string }[] };
+  cwd: string;
+  paths: { run: string; seats: { id: string; directory: string }[] };
 }
 
 /** The fake agent follows the checkers' real CLI against fixtures; no provider is contacted. */
@@ -82,16 +82,23 @@ async function fakeReflectProvider(provider: 'codex' | 'claude', outcome = 'succ
   writeFileSync(path.join(bin, provider), `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 let prompt = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => prompt += chunk);
 process.stdin.on('end', () => {
   const paths = JSON.parse(prompt.trim().split('\\n').at(-1));
-  fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), prompt, paths, home: process.env.BELLOX_HOME_DIR, useProxy: process.env.NODE_USE_ENV_PROXY }) + '\\n');
+  fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), prompt, paths, home: process.env.BELLOX_HOME_DIR, cwd: process.cwd() }) + '\\n');
   const outcome = ${JSON.stringify(outcome)};
   if (outcome === 'agent-failure') process.exit(7);
-  if (outcome === 'no-checks') process.exit(0);
+  if (outcome === 'hang') {
+    const childCode = "const fs = require('node:fs'); process.on('SIGTERM', () => { fs.writeFileSync(process.argv[1], 'stopped'); process.exit(0); }); fs.writeFileSync(process.argv[2], 'ready'); setInterval(() => {}, 100);";
+    spawn(process.execPath, ['-e', childCode, path.join(paths.run, 'child-stopped'), path.join(paths.run, 'child-ready')], { stdio: 'inherit' });
+    setInterval(() => {}, 100);
+    return;
+  }
+  if (outcome === 'late-baseline') fs.appendFileSync(path.join(paths.seats[1].directory, 'COMMANDER.md'), 'Unexpected change\\n');
+
   const check = args => {
     const result = spawnSync(paths.python, ['-B', ...args], { encoding: 'utf8' });
     if (result.status !== 0) { process.stderr.write(result.stderr); process.exit(9); }
@@ -101,22 +108,19 @@ process.stdin.on('end', () => {
     check([...args, '--before']);
     check(args);
   }
-  const distill = [paths.distillCheck, paths.home, paths.distillBefore, paths.mapping];
-  check([...distill, '--before']);
-  const rule = '- **Check outcomes.** Verify a result before reporting success.';
-  const receipt = { number: 1, url: 'https://github.com/example-org/archive/discussions/1', title: 'Shared checks', body: rule, labels: ['global'] };
-  const summary = 'result verification';
-  // Stand-in UWA readback, kept outside the home exactly like archive show --json.
-  fs.writeFileSync(path.join(paths.run, 'page-1.json'), JSON.stringify(receipt));
-  const sources = paths.seats.map(seat => ({ seat: seat.id, file: '2-long-term-memory.md', line: rule }));
-  for (const seat of paths.seats) {
-    fs.writeFileSync(path.join(seat.directory, 'agentcontext/memory/2-long-term-memory.md'),
-      '# General rules\\n- UWA #1 | Shared checks | covers: ' + summary + '\\n');
+  if (outcome === 'rebase-l1') {
+    const seat = paths.seats[1];
+    fs.writeFileSync(path.join(seat.directory, 'agentcontext/memory/0-observations.jsonl'), '{"text":"changed"}\\n');
+    fs.unlinkSync(seat.before);
+    fs.rmSync(seat.backup, { recursive: true });
+    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup];
+    check([...args, '--before']);
+    check(args);
   }
-  fs.writeFileSync(paths.mapping, JSON.stringify([{ number: 1, url: receipt.url, text: rule, summary, readback: 'page-1.json', sources }]));
+  const distill = [paths.distillCheck, paths.home, paths.distillBefore];
+  check([...distill, '--before']);
   check(distill);
-  if (outcome === 'missing-readback') fs.unlinkSync(path.join(paths.run, 'page-1.json'));
-  if (outcome === 'bad-memory') fs.writeFileSync(path.join(paths.seats[0].directory, 'agentcontext/memory/1-working-memory.md'), '');
+  if (outcome === 'bad-memory') fs.writeFileSync(path.join(paths.seats[0].directory, 'agentcontext/memory/1-working-memory.md'), 'x'.repeat(65537));
 });
 `);
   chmodSync(path.join(bin, provider), 0o755);
@@ -127,7 +131,6 @@ process.stdin.on('end', () => {
   process.env.PATH = bin;
   return () => {
     const runs: ReflectRun[] = existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
-    for (const run of runs) if (!temporary.includes(run.paths.run)) temporary.push(run.paths.run);
     return runs;
   };
 }
@@ -148,6 +151,7 @@ async function bindOldBlue(provider: 'codex' | 'claude'): Promise<void> {
 
 beforeEach(async () => {
   home = await folder();
+  temporary.push(`${home}.memory-reflect`);
   process.env.BELLOX_HOME_DIR = home;
   process.env.HOME = await folder();
   for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const) delete process.env[key];
@@ -267,11 +271,9 @@ describe('bellox memory', () => {
       expect(runs()).toEqual([]);
     });
 
-    it.skipIf(!supportsReflectionNode()).each(['codex', 'claude'] as const)('reflect starts exactly one %s process for all seats, then checks the result', async provider => {
+    it.each(['codex', 'claude'] as const)('reflect starts one isolated %s process and uses command-owned baselines', async provider => {
       await bindOldBlue(provider);
       await seedReflectionSeats();
-      const cache = path.join(process.env.HOME!, '.gwscli');
-      mkdirSync(cache);
       const runs = await fakeReflectProvider(provider);
       await expect(handleMemoryCommand(['reflect', '--model', 'test-model'])).resolves.toBe(0);
       const [run] = runs();
@@ -279,38 +281,53 @@ describe('bellox memory', () => {
       expect(run!.args).toContain('--model');
       expect(run!.args).toContain('test-model');
       expect(run!.args).not.toContain('--output-schema');
+      expect(run!.args).not.toContain('--json-schema');
+      expect(run!.args).not.toContain('--dangerously-skip-permissions');
       expect(run!.prompt).toContain('commander-memory-cleanup');
       expect(run!.prompt).toContain('commander-memory-distill');
-      expect(run!.prompt).toContain('do not start child agents');
+      expect(run!.prompt).toContain('candidates for owner review only');
+      expect(run!.prompt).not.toContain('/private/');
       expect(run!.paths.seats.map(seat => seat.id)).toEqual(['oldblue', 'project-a']);
       expect(run!.home).toBe(home);
-      expect(run!.useProxy).toBe('1');
-      expect(run!.prompt).toContain('Never write to the Hub.');
-      expect(run!.prompt).toContain('leave the completed mapping absent');
-      expect(run!.paths.archiveCommand).toEqual([process.execPath, path.join(packageFolder, 'bin', 'bellox.mjs'), 'archive']);
-      expect(run!.prompt).toContain('UWA pages labelled global');
-      expect(run!.prompt).toContain('Never create or change local shared-rule files');
-      expect(run!.args).toContain(cache);
+      expect(run!.cwd).toBe(home);
+      expect(run!.paths).not.toHaveProperty('archiveCommand');
+      const durable = path.dirname(run!.paths.run);
+      expect(existsSync(path.join(durable, 'private/cleanup/project-a.json'))).toBe(true);
+      const addDirs = run!.args.flatMap((arg, index) => arg === '--add-dir' ? [run!.args[index + 1]] : []);
+      expect(addDirs).toEqual([run!.paths.run]);
       if (provider === 'codex') {
-        expect(run!.args).toContain('features.network_proxy.enabled=true');
-        expect(run!.args).toContain('sandbox_workspace_write.network_access=true');
-        const domains = run!.args.find(arg => arg.startsWith('features.network_proxy.domains='))!;
-        expect(domains).toBe(`features.network_proxy.domains={${REFLECTION_NETWORK_HOSTS.map(host => `${JSON.stringify(host)} = "allow"`).join(', ')}}`);
-        expect(run!.args).toContain('--strict-config');
+        for (const option of ['--ignore-user-config', '--ignore-rules', 'sandbox_workspace_write.network_access=false',
+          'sandbox_workspace_write.exclude_tmpdir_env_var=true', 'sandbox_workspace_write.exclude_slash_tmp=true']) expect(run!.args).toContain(option);
+        expect(run!.args[run!.args.indexOf('--sandbox') + 1]).toBe('workspace-write');
       } else {
+        expect(run!.args[run!.args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
         const settings = JSON.parse(run!.args[run!.args.indexOf('--settings') + 1]!);
-        expect(settings.sandbox.network).toEqual({ allowedDomains: [...REFLECTION_NETWORK_HOSTS], strictAllowlist: true });
-        expect(settings.sandbox.filesystem.allowWrite).toEqual([home, run!.paths.run, cache]);
+        expect(settings.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+          network: { allowedDomains: [], strictAllowlist: true }, filesystem: { allowWrite: [home, run!.paths.run] } });
+        expect(settings.permissions.blockWritesOutsideWorkingDirectories).toBe(true);
+        expect(settings.disableAllHooks).toBe(true);
+        expect(run!.args).toContain('--strict-mcp-config');
       }
-      for (const id of ['oldblue', 'project-a']) {
-        const text = readFileSync(path.join(home, 'commanders', id, 'agentcontext/memory/2-long-term-memory.md'), 'utf8');
-        expect(text).toBe('# General rules\n- UWA #1 | Shared checks | covers: result verification\n');
-      }
-      expect(readFileSync(path.join(home, 'AGENTS.md'), 'utf8')).toBe('# Shared rules\n');
-      expect(output.join('\n')).toContain('Reflection backups:');
+      expect(output[0]).toContain(`Reflection started. Backups: ${durable}`);
+      expect(output.at(-1)).toContain(`Reflection finished (exit 0). Backups: ${durable}`);
     });
 
-    it.skipIf(!supportsReflectionNode())('reflect returns a nonzero agent exit and names the failure without retrying', async () => {
+    it('reflect handles newly created empty memory files', async () => {
+      await ensureRoleFolder(home, { id: 'oldblue', name: 'OldBlue', workspace: home, role: 'BellOx seat' });
+      const runs = await fakeReflectProvider('codex');
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it('reports an unusable durable backup path before provider startup', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      writeFileSync(`${home}.memory-reflect`, 'not a directory');
+      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-storage', message: expect.stringContaining('real directory') });
+      expect(runs()).toHaveLength(0);
+    });
+
+    it('reflect returns a nonzero agent exit and names the failure without retrying', async () => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', 'agent-failure');
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -319,64 +336,71 @@ describe('bellox memory', () => {
       expect(errors.mock.calls.flat().join(' ')).toContain('Memory agent failed: exit 7');
     });
 
-    it.skipIf(!supportsReflectionNode())('reflect returns nonzero when the independent post-agent checker fails', async () => {
+    it.each(['bad-memory', 'late-baseline', 'rebase-l1'])('command baselines catch %s despite successful agent checks', async outcome => {
       await seedReflectionSeats();
-      const runs = await fakeReflectProvider('codex', 'bad-memory');
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
-      expect(runs()).toHaveLength(1);
-      expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed (oldblue)');
-    });
-
-    it.skipIf(!supportsReflectionNode())('reflect refuses missing checker receipts even when the provider exits successfully', async () => {
-      await seedReflectionSeats();
-      const runs = await fakeReflectProvider('codex', 'no-checks');
+      const runs = await fakeReflectProvider('codex', outcome);
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       expect(runs()).toHaveLength(1);
       expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed');
     });
 
-    it.skipIf(!supportsReflectionNode())('reflect fails when the UWA readback is missing after a successful provider exit', async () => {
+    it('keeps only the newest five durable runs and releases the lock', async () => {
       await seedReflectionSeats();
-      const runs = await fakeReflectProvider('codex', 'missing-readback');
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
-      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
-      expect(runs()).toHaveLength(1);
-      expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed (distill)');
+      const runs = await fakeReflectProvider('codex', 'agent-failure');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (let index = 0; index < 6; index++) await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(runs()).toHaveLength(6);
+      const storage = `${home}.memory-reflect`;
+      expect(readdirSync(storage)).toHaveLength(5);
+      expect(existsSync(path.dirname(runs()[0]!.paths.run))).toBe(false);
+      expect(existsSync(path.dirname(runs()[5]!.paths.run))).toBe(true);
     });
 
-    it.skipIf(!supportsReflectionNode())('reflect keeps the explicit harness override and retires launcher options', async () => {
+    it('times out a stalled process group and refuses overlapping reflection', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'hang');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', {}, { belloxHome: home });
+      expect(plan.reflection!.timeoutMs).toBe(REFLECT_TIMEOUT_MS);
+      plan.reflection!.timeoutMs = 1200;
+      const pending = runMemoryJob(plan);
+      await vi.waitFor(() => expect(runs()).toHaveLength(1));
+      const run = runs()[0]!;
+      await vi.waitFor(() => expect(existsSync(path.join(run.paths.run, 'child-ready'))).toBe(true));
+      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
+      await expect(pending).resolves.toBe(124);
+      expect(readFileSync(path.join(run.paths.run, 'child-stopped'), 'utf8')).toBe('stopped');
+      expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
+      expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
+    });
+
+    it.each(['SIGINT', 'SIGTERM'] as const)('stops the process group on %s with --no-timeout', async signal => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'hang');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', { noTimeout: true }, { belloxHome: home });
+      expect(plan.reflection!.timeoutMs).toBeNull();
+      const pending = runMemoryJob(plan);
+      await vi.waitFor(() => expect(runs()).toHaveLength(1));
+      const run = runs()[0]!;
+      await vi.waitFor(() => expect(existsSync(path.join(run.paths.run, 'child-ready'))).toBe(true));
+      process.emit(signal);
+      await expect(pending).resolves.toBe(signal === 'SIGINT' ? 130 : 143);
+      expect(existsSync(path.join(run.paths.run, 'child-stopped'))).toBe(true);
+      expect(errors.mock.calls.flat().join(' ')).toContain(`interrupted by ${signal}`);
+    });
+
+    it('keeps harness override and --no-timeout, and rejects retired concurrency', async () => {
       await bindOldBlue('claude');
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex');
       process.env.BELLOX_MEMORY_HARNESS = 'codex';
-      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
+      await expect(handleMemoryCommand(['reflect', '--no-timeout'])).resolves.toBe(0);
       expect(runs()).toHaveLength(1);
-      for (const option of ['--max-concurrency', '--no-timeout']) {
-        await expect(handleMemoryCommand(['reflect', option])).rejects.toMatchObject({ code: 'bad-arguments' });
-      }
+      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '2'])).rejects.toMatchObject({ code: 'bad-arguments' });
       expect(runs()).toHaveLength(1);
     });
-  });
-
-  it('reflect refuses Node 20 before prerequisites, providers or memory changes', async () => {
-    await seedReflectionSeats();
-    const runs = await fakeReflectProvider('codex');
-    const file = path.join(home, 'commanders', 'oldblue', 'agentcontext/memory/2-long-term-memory.md');
-    const before = readFileSync(file, 'utf8');
-    expect(() => planMemoryJob('reflect', {}, { belloxHome: home, nodeVersion: '20.20.0', platform: 'linux' }))
-      .toThrow(expect.objectContaining({ code: 'node-too-old', message: expect.stringContaining('No memory was changed and no agent was started') }));
-    expect(runs()).toHaveLength(0);
-    expect(readFileSync(file, 'utf8')).toBe(before);
-  });
-
-  it.skipIf(process.platform === 'win32' || supportsReflectionNode())('reflect reports the actual unsupported Node runtime without starting a provider', async () => {
-    await seedReflectionSeats();
-    const runs = await fakeReflectProvider('codex');
-    await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'node-too-old' });
-    expect(runs()).toHaveLength(0);
-    expect(output).toHaveLength(0);
   });
 
   // docs/MEMORY.md: on Windows, sessions still load memory, but `observe` and `reflect` refuse before running anything.
