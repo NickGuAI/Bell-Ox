@@ -7,12 +7,12 @@
    voice, push, account control
  daemon, agent runners, sessions, ─────► imported, callable with a ─────► removed
    side chats, sign-in, schedules        HappyHerd server you run
- memory observer and reflector   ─────► shipped unchanged ──────────────► shipped unchanged
-   (Python)
+ memory observer and reflector   ─────► shipped as Python jobs ─────────► observer + skills
+                                                                         one reflection agent
  an installed HappyHerd          ◄───── bellox worker --via happyherd ──  unchanged: used from outside
 ```
 
-**Short answer.** BellOx began as HappyHerd's runtime with a bot layer on top. Its native default path replaced the runtime, and the runtime has now been removed: BellOx installs once, as one npm package with three runtime dependencies, and runs Codex or Claude Code sessions directly, with Google's Workspace CLI and one cron entry. No HappyHerd server, daemon, account or app takes part. What BellOx still takes from HappyHerd is its memory system's two Python jobs and their file layout, and, only for one worker route, a HappyHerd you installed yourself.
+**Short answer.** BellOx began as HappyHerd's runtime with a bot layer on top. Its native default path replaced the runtime, and the runtime has now been removed: BellOx installs once, as one npm package with three runtime dependencies, and runs Codex or Claude Code sessions directly, with Google's Workspace CLI and one cron entry. No HappyHerd server, daemon, account or app takes part. What BellOx still takes from HappyHerd is its adapted observer and memory file layout, and, only for one worker route, a HappyHerd you installed yourself.
 
 Back to the [roadmap](../ROADMAP.md). Every command is listed in [COMMANDS.md](COMMANDS.md); [PROVENANCE.md](PROVENANCE.md) records what was imported and what was removed.
 
@@ -33,7 +33,7 @@ flowchart TB
         GUARD["CPU and memory guard"]
         WORKER["Worker<br/>codex, claude, ssh, happyherd"]
         FILES["Role memory<br/>local Markdown"]
-        MEMJOBS["Memory jobs<br/>HappyHerd's observer, reflector"]
+        MEMJOBS["Memory jobs<br/>observer + skill-driven reflection"]
         BACKUP["Backup, archive,<br/>checked restore"]
     end
 
@@ -64,14 +64,14 @@ flowchart TB
     class HH optional
 ```
 
-**Blue**: still taken from HappyHerd, unchanged. **Green**: BellOx's own native code. **Grey, dashed**: optional, outside BellOx.
+**Blue**: memory jobs, with an adapted observer and skill-driven reflection. **Green**: BellOx's own native code. **Grey, dashed**: optional, outside BellOx.
 
 ## What BellOx still takes from HappyHerd
 
 | Part | How | Where |
 | --- | --- | --- |
-| Memory observer and reflector | Shipped unchanged in `packages/bellox/memory/`; `bellox memory observe` and `reflect` run them with the BellOx home. | [MEMORY.md](MEMORY.md) |
-| Role folder layout | `commanders/<role>/COMMANDER.md` and its three memory files, so the two jobs run unchanged. The reflector reads its roster from `bellox commander list --json`. | [MEMORY.md](MEMORY.md) |
+| Memory observer | Adapted in `packages/bellox/memory/`; `bellox memory observe` runs it with the BellOx home. Reflection now uses one agent following cleanup and distillation skills: repeated rules go to OldBlue’s `RULE_CANDIDATES.md` for the owner’s Hub Global Rules decision. It checks against command-owned baselines; distill edits no seat memory or page. | [MEMORY.md](MEMORY.md) |
+| Role folder layout | `commanders/<role>/COMMANDER.md` and its three memory files, so memory stays in place. Reflection uses the same local seat roster exposed by `bellox commander list --json`. | [MEMORY.md](MEMORY.md) |
 | An installed HappyHerd | `bellox worker --via happyherd` runs the installed `happyherd` command to start, follow and archive one worker session. BellOx bundles none of it and never reads `~/.happyherd`. | [packages/bellox/README.md](../packages/bellox/README.md#workers) |
 
 ## What was removed

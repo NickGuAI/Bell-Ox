@@ -1,8 +1,8 @@
 /**
  * A BellOx role's memory folder: OldBlue's, or the manager of one Project.
  *
- * The folder has the shape that HappyHerd's memory observer, memory reflector
- * and session loader already read, so none of them changes:
+ * The folder retains the layout read by the memory observer and BellOx's
+ * session loader and cleanup skills:
  *
  *   <home>/commanders/<role-id>/COMMANDER.md                 role file
  *   <home>/commanders/<role-id>/agentcontext/memory/0-observations.jsonl   L1
@@ -12,7 +12,7 @@
  * The role file is a short file BellOx writes: the block the loader reads
  * (name, workspace folder, role) and the role's duties. It is not a persona;
  * the role's ID is its folder name. The folder and file names are kept from
- * HappyHerd so that the scripts and the loader run unchanged. See
+ * HappyHerd for the observer and loader. See
  * docs/MEMORY.md.
  */
 import { lstat, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
@@ -29,7 +29,7 @@ export const MEMORY_FILES = {
 /** The session loader includes at most this many bytes of each of L2 and L3. */
 export const MEMORY_LOAD_LIMIT_BYTES = 64 * 1024;
 
-/** The roster ID rule of the memory reflector: one safe path segment. */
+/** The seat roster ID rule: one safe path segment. */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const MAX_ID_LENGTH = 128;
 

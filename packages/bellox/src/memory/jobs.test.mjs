@@ -16,6 +16,7 @@ import {
   reflectArguments,
   refuseUnsupportedPlatform,
   runMemoryJob,
+  REFLECT_TIMEOUT_MS,
 } from '../../dist/memory/jobs.js';
 
 const posixOnly = process.platform === 'win32' && 'the memory jobs run on Linux and macOS';
@@ -66,7 +67,7 @@ test('the shipped scripts are found in the package', () => {
   assert.equal(root, fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, ''));
   const scripts = memoryScripts(root);
   assert.ok(existsSync(scripts.observer), scripts.observer);
-  assert.ok(existsSync(scripts.reflector), scripts.reflector);
+  for (const file of [scripts.cleanupSkill, scripts.cleanupCheck, scripts.distillSkill, scripts.distillCheck]) assert.ok(existsSync(file), file);
 });
 
 test('observe passes one date, or a range, and nothing else', () => {
@@ -92,11 +93,20 @@ test('observe --days N becomes the last N complete days, counted in New York tim
   rejectsCode(() => observeArguments({ days: 3, since: '2026-12-01', until: '2026-12-07' }), 'bad-arguments');
 });
 
-test('reflect runs the weekly mode with the reflector\'s own options', () => {
-  assert.deepEqual(reflectArguments({}), ['weekly']);
-  assert.deepEqual(reflectArguments({ maxConcurrency: 3, model: 'gpt-test-model', noTimeout: true }), ['weekly', '--max-concurrency', '3', '--model', 'gpt-test-model', '--no-timeout']);
-  rejectsCode(() => reflectArguments({ maxConcurrency: 4 }), 'bad-arguments');
+test('reflect validates the optional model', () => {
+  assert.deepEqual(reflectArguments({}), []);
+  assert.deepEqual(reflectArguments({ model: 'gpt-test-model' }), ['--model', 'gpt-test-model']);
   rejectsCode(() => reflectArguments({ model: 'two words' }), 'bad-arguments');
+});
+
+test('reflection defaults to five hours and --no-timeout is not a provider argument', { skip: posixOnly }, () => {
+  const tools = fakeTools();
+  const regular = planMemoryJob('reflect', {}, context(tools.env));
+  assert.equal(regular.reflection.timeoutMs, REFLECT_TIMEOUT_MS);
+  assert.equal(REFLECT_TIMEOUT_MS, 18_000_000);
+  const unlimited = planMemoryJob('reflect', { noTimeout: true }, context(tools.env));
+  assert.equal(unlimited.reflection.timeoutMs, null);
+  assert.deepEqual(unlimited.args, []);
 });
 
 test('Windows is refused with the reason', () => {
@@ -142,24 +152,18 @@ test('the harness follows the engine OldBlue was set up with; BELLOX_MEMORY_HARN
   assert.equal(memoryHarness({ BELLOX_MEMORY_HARNESS: 'claude' }), 'claude');
 });
 
-test('with Claude Code as the engine, both jobs run their agents on Claude Code', { skip: posixOnly }, async () => {
-  const tools = fakeTools({ codex: false, claude: true });
-  const observe = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'claude' }));
-  const reflect = planMemoryJob('reflect', { maxConcurrency: 2 }, context(tools.env, { engine: 'claude', belloxCommand: '/usr/local/bin/bellox' }));
-
-  assert.equal(await runMemoryJob(observe), 0);
-  assert.equal(await runMemoryJob(reflect), 0);
-
-  assert.deepEqual(tools.runs().map((run) => run.args), [
-    ['-B', memoryScripts().observer, '2026-12-18', '--harness', 'claude'],
-    ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2', '--harness', 'claude'],
-  ]);
-});
-
-test('with Codex as the engine, the scripts get their unchanged Codex command line', { skip: posixOnly }, () => {
+test('both engines select one reflection provider while observe keeps its script arguments', { skip: posixOnly }, async () => {
   const tools = fakeTools({ codex: true, claude: true });
-  assert.deepEqual(planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine: 'codex' })).args, ['2026-12-18']);
-  assert.deepEqual(planMemoryJob('reflect', {}, context(tools.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })).args, ['weekly']);
+  for (const engine of ['codex', 'claude']) {
+    const observe = planMemoryJob('observe', { date: '2026-12-18' }, context(tools.env, { engine }));
+    assert.deepEqual(observe.args, ['2026-12-18', ...(engine === 'claude' ? ['--harness', 'claude'] : [])]);
+    const reflect = planMemoryJob('reflect', { model: 'test-model' }, context(tools.env, { engine }));
+    assert.equal(reflect.reflection.command, join(tools.bin, engine));
+    assert.equal(reflect.reflection.harness, engine);
+    assert.equal(reflect.env.BELLOX_HOME_DIR, home);
+    assert.equal(reflect.env.HAPPYHERD_HOME_DIR, undefined);
+    assert.deepEqual(reflect.args, ['--model', 'test-model']);
+  }
 });
 
 test('a missing engine stops before Python runs, with a message that names it', { skip: posixOnly }, () => {
@@ -172,7 +176,7 @@ test('a missing engine stops before Python runs, with a message that names it', 
   assert.throws(() => planMemoryJob('observe', {}, context(onlyCodex.env, { engine: 'claude' })),
     named(/^The memory jobs run their agents on Claude Code, the engine OldBlue was set up with: install `claude` and sign in\. It was not found on PATH\. No job was started\.$/));
   const onlyClaude = fakeTools({ codex: false, claude: true });
-  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex', belloxCommand: '/usr/local/bin/bellox' })),
+  assert.throws(() => planMemoryJob('reflect', {}, context(onlyClaude.env, { engine: 'codex' })),
     named(/on Codex, the engine OldBlue was set up with: install `codex`/));
   assert.throws(() => planMemoryJob('observe', {}, context({ ...onlyClaude.env, BELLOX_MEMORY_HARNESS: 'codex' }, { engine: 'claude' })),
     named(/on Codex, as BELLOX_MEMORY_HARNESS asks/));
@@ -200,7 +204,6 @@ test('a missing or old Python, or a missing harness, is named', { skip: posixOnl
   rejectsCode(() => planMemoryJob('observe', {}, context({ PATH: folder() })), 'python-missing');
   rejectsCode(() => planMemoryJob('observe', {}, context(fakeTools({ pythonVersion: '3.8' }).env)), 'python-too-old');
   rejectsCode(() => planMemoryJob('observe', {}, context(fakeTools({ codex: false }).env)), 'harness-missing');
-  rejectsCode(() => planMemoryJob('reflect', {}, context(fakeTools().env)), 'bellox-missing');
 });
 
 test('observe\'s plan names no home folder; each role\'s private copy is set per run', { skip: posixOnly }, async () => {
@@ -214,16 +217,4 @@ test('observe\'s plan names no home folder; each role\'s private copy is set per
     env: { HAPPYHERD_HOME_DIR: null, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: null },
   }]);
   assert.equal(plan.env.SECRET_SENTINEL, undefined);
-});
-
-test('reflect runs the reflector with bellox as its roster command, and passes its exit code back', { skip: posixOnly }, async () => {
-  const tools = fakeTools({ pythonExit: 7 });
-  const plan = planMemoryJob('reflect', { maxConcurrency: 2 }, context(tools.env, { belloxCommand: '/usr/local/bin/bellox' }));
-
-  assert.equal(await runMemoryJob(plan), 7);
-
-  assert.deepEqual(tools.runs(), [{
-    args: ['-B', memoryScripts().reflector, 'weekly', '--max-concurrency', '2'],
-    env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_OPERATOR_HOME: null, HAPPYHERD_WORKSPACE_ROOT: null, HAPPYHERD_CLI_BIN: '/usr/local/bin/bellox' },
-  }]);
 });

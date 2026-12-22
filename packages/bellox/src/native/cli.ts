@@ -74,8 +74,8 @@ const UNKNOWN = 'Unknown command. Run bellox --help for supported commands.';
 const COMMANDER_HELP = `bellox commander list [--json]
 
 Prints the roster of BellOx roles, one entry per role folder with a COMMANDER.md
-under the BellOx home, as JSON. The memory reflector reads it; nothing else
-needs it. It reads local files only.`;
+under the BellOx home, as JSON. The memory skills use this roster.
+It reads local files only.`;
 
 export interface CliIO {
   print?: (text: string) => void;

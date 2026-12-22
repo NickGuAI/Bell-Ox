@@ -23,11 +23,14 @@ pre-rewrite BellOx history.
 | `server/packages/happyherd-cli/` | `packages/bellox/` | Removed except `.gitattributes`, `.gitignore`, `.npmignore` and `tsconfig.json` (unchanged) and `package.json`, `vitest.config.ts`, `src/test-setup.ts` and `src/testing/unit.setup.ts` (adapted). BellOx's own code sits beside them. |
 | `server/patches/fix-pglite-prisma-bytes.cjs` | `patches/fix-pglite-prisma-bytes.cjs` | Removed with the server's database adapter. |
 
-The memory jobs in `packages/bellox/memory/` are HappyHerd's observer and
-reflector, copied unchanged from the same commit outside these mappings. Their
-own `packages/bellox/memory/upstream-import.json` maps each copied file to its
-HappyHerd path, and the [memory jobs' README](../packages/bellox/memory/README.md)
-lists them.
+The observer in `packages/bellox/memory/` came from the same pin, with a
+Claude Code harness added. Its `upstream-import.json` retains the observer's
+source mappings. The former reflector launcher and its tests are removed;
+reflection now uses BellOx adaptations of cleanup and distillation skills,
+with Python checkers. Distillation lists repeated rules in OldBlue’s candidates file for the owner’s
+Hub Global Rules decision; it never edits seat memory, shared files or pages. These are classified as adaptations, not unchanged
+files from the pin. The [memory README](../packages/bellox/memory/README.md)
+lists what ships.
 
 ## Verify
 

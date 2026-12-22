@@ -1,16 +1,17 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { memoryScripts } from '@/memory/jobs';
+import { findExecutable, memoryScripts, planMemoryJob, REFLECT_TIMEOUT_MS, runMemoryJob, type MemoryJobPlan } from '@/memory/jobs';
 import { ensureRoleFolder } from '@/memory/roles';
 import { writeSession } from '@/native/store';
 import { handleMemoryCommand, MEMORY_USAGE } from './memory';
 
-const SETTINGS = ['BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
+const SETTINGS = ['HOME', 'BELLOX_HOME_DIR', 'PATH', 'BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const;
 const THREAD = '00000000-0000-0000-0000-000000000001';
 const saved = Object.fromEntries(SETTINGS.map((key) => [key, process.env[key]]));
 const packageFolder = fileURLToPath(new URL('../..', import.meta.url));
@@ -55,6 +56,134 @@ process.exit(${exitCode});
   return () => (existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []);
 }
 
+async function seedReflectionSeats(): Promise<void> {
+  for (const id of ['oldblue', 'project-a']) {
+    const paths = await ensureRoleFolder(home, { id, name: id, workspace: home, role: 'BellOx seat' });
+    await writeFile(paths.working, '# Project rules\n');
+    await writeFile(paths.longTerm, '# General rules\n- **Check outcomes.** Verify a result before reporting success.\n');
+  }
+  await writeFile(path.join(home, 'AGENTS.md'), '# Shared rules\n');
+}
+
+interface ReflectRun {
+  args: string[];
+  prompt: string;
+  home: string;
+  cwd: string;
+  paths: { run: string; seats: { id: string; directory: string }[] };
+}
+
+/** The fake agent follows the checkers' real CLI against fixtures; no provider is contacted. */
+async function fakeReflectProvider(provider: 'codex' | 'claude', outcome = 'success'): Promise<() => ReflectRun[]> {
+  const bin = await folder();
+  const record = path.join(bin, 'providers.jsonl');
+  const python = findExecutable('python3', { PATH: saved.PATH });
+  if (!python) throw new Error('Checker tests require python3.');
+  process.env.BELLOX_PYTHON = python;
+  writeFileSync(path.join(bin, provider), `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+let prompt = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', chunk => prompt += chunk);
+process.stdin.on('end', () => {
+  const paths = JSON.parse(prompt.trim().split('\\n').at(-1));
+  fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), prompt, paths, home: process.env.BELLOX_HOME_DIR, cwd: process.cwd() }) + '\\n');
+  const outcome = ${JSON.stringify(outcome)};
+  if (outcome === 'agent-failure') process.exit(7);
+  if (outcome === 'hang') {
+    const childCode = "const fs = require('node:fs'); process.on('SIGTERM', () => {}); fs.writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 100);";
+    spawn(process.execPath, ['-e', childCode, path.join(paths.run, 'child-ready')], { stdio: 'inherit' });
+    setInterval(() => {}, 100);
+    return;
+  }
+  if (outcome === 'late-baseline') fs.appendFileSync(path.join(paths.seats[1].directory, 'COMMANDER.md'), 'Unexpected change\\n');
+
+  const check = args => {
+    const result = spawnSync(paths.python, ['-B', ...args], { encoding: 'utf8' });
+    if (result.status !== 0) { process.stderr.write(result.stderr); process.exit(9); }
+  };
+  for (const seat of paths.seats) {
+    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup];
+    check([...args, '--before']);
+    check(args);
+  }
+  if (outcome === 'rebase-l1') {
+    const seat = paths.seats[1];
+    fs.writeFileSync(path.join(seat.directory, 'agentcontext/memory/0-observations.jsonl'), '{"text":"changed"}\\n');
+    fs.unlinkSync(seat.before);
+    fs.rmSync(seat.backup, { recursive: true });
+    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup];
+    check([...args, '--before']);
+    check(args);
+  }
+  const distill = [paths.distillCheck, paths.home, paths.distillBefore];
+  check([...distill, '--before']);
+  check(distill);
+  if (outcome === 'bad-memory') fs.writeFileSync(path.join(paths.seats[0].directory, 'agentcontext/memory/1-working-memory.md'), 'x'.repeat(65537));
+});
+`);
+  chmodSync(path.join(bin, provider), 0o755);
+  for (const tool of ['bwrap', 'socat']) {
+    writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 0\n');
+    chmodSync(path.join(bin, tool), 0o755);
+  }
+  process.env.PATH = bin;
+  return () => {
+    const runs: ReflectRun[] = existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+    return runs;
+  };
+}
+
+function validPid(pid: number): boolean {
+  return Number.isSafeInteger(pid) && pid > 1;
+}
+
+/** A zombie has exited but may await reaping by the container's init process. */
+function descendantStopped(pid: number): boolean {
+  if (!validPid(pid)) throw new Error('The fixture did not publish a valid descendant PID.');
+  const result = spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  if (result.error) throw result.error;
+  if (result.signal || (result.status !== 0 && result.status !== 1) || result.stderr.trim()) {
+    throw new Error(`Could not inspect fixture process: ${result.stderr || result.signal || result.status}`);
+  }
+  const state = result.stdout.trim();
+  if (result.status === 1 && state === '') return true;
+  if (result.status !== 0 || !state) throw new Error('ps returned an unexpected fixture process state.');
+  return state.startsWith('Z');
+}
+
+async function descendantPid(run: ReflectRun): Promise<number> {
+  let pid = 0;
+  await vi.waitFor(() => {
+    pid = Number(readFileSync(path.join(run.paths.run, 'child-ready'), 'utf8'));
+    expect(validPid(pid)).toBe(true);
+  });
+  return pid;
+}
+
+/** Ensure an assertion failure also stops a provider that starts after cleanup begins. */
+function terminationRun(plan: MemoryJobPlan): { pending: Promise<number>; cleanup: () => Promise<void> } {
+  let provider: ChildProcess | undefined;
+  let cleaning = false;
+  const stop = () => {
+    if (provider?.pid === undefined) return;
+    if (!validPid(provider.pid)) throw new Error('The fixture provider has an invalid PID.');
+    try { process.kill(-provider.pid, 'SIGKILL'); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; }
+  };
+  const pending = runMemoryJob(plan, (command, args, options) => {
+    const child = spawn(command, args, options);
+    if (command === plan.reflection!.command) {
+      provider = child;
+      if (cleaning) stop();
+    }
+    return child;
+  });
+  return { pending, cleanup: async () => { cleaning = true; stop(); await pending; } };
+}
+
 /** A saved OldBlue and one transcript of its own session, in stand-in engine stores. */
 async function bindOldBlue(provider: 'codex' | 'claude'): Promise<void> {
   const at = '2026-12-01T00:00:00.000Z';
@@ -71,7 +200,9 @@ async function bindOldBlue(provider: 'codex' | 'claude'): Promise<void> {
 
 beforeEach(async () => {
   home = await folder();
+  temporary.push(`${home}.memory-reflect`);
   process.env.BELLOX_HOME_DIR = home;
+  process.env.HOME = await folder();
   for (const key of ['BELLOX_PYTHON', 'BELLOX_MEMORY_HARNESS', 'CODEX_BIN', 'CLAUDE_BIN', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'] as const) delete process.env[key];
   output = [];
   vi.spyOn(console, 'log').mockImplementation((...values: unknown[]) => { output.push(values.join(' ')); });
@@ -168,15 +299,13 @@ describe('bellox memory', () => {
       expect((Date.parse(until) - Date.parse(since)) / 86_400_000).toBe(2);
     });
 
-    it.each(['claude', 'codex'] as const)('both jobs run on the engine OldBlue was set up with: %s', async (provider) => {
+    it.each(['claude', 'codex'] as const)('observe runs on the engine OldBlue was set up with: %s', async (provider) => {
       await bindOldBlue(provider);
       const runs = await fakeTools(0, [provider]);
       await expect(handleMemoryCommand(['observe', '2026-12-18'])).resolves.toBe(0);
-      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
       const harness = provider === 'claude' ? ['--harness', 'claude'] : [];
       expect(runs().map((run) => run.args)).toEqual([
         ['-B', memoryScripts(packageFolder).observer, '2026-12-18', ...harness],
-        ['-B', memoryScripts(packageFolder).reflector, 'weekly', ...harness],
       ]);
     });
 
@@ -191,14 +320,136 @@ describe('bellox memory', () => {
       expect(runs()).toEqual([]);
     });
 
-    it("reflect runs the shipped reflector for every role, with this installation's bellox for its roster", async () => {
-      const runs = await fakeTools(0);
-      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '2', '--model', 'gpt-test', '--no-timeout'])).resolves.toBe(0);
-      expect(runs()).toEqual([{
-        args: ['-B', memoryScripts(packageFolder).reflector, 'weekly', '--max-concurrency', '2', '--model', 'gpt-test', '--no-timeout'],
-        env: { HAPPYHERD_HOME_DIR: home, HAPPYHERD_CLI_BIN: path.join(packageFolder, 'bin', 'bellox.mjs') },
-      }]);
-      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '4'])).rejects.toMatchObject({ code: 'bad-arguments' });
+    it.each(['codex', 'claude'] as const)('reflect starts one isolated %s process and uses command-owned baselines', async provider => {
+      await bindOldBlue(provider);
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider(provider);
+      await expect(handleMemoryCommand(['reflect', '--model', 'test-model'])).resolves.toBe(0);
+      const [run] = runs();
+      expect(runs()).toHaveLength(1);
+      expect(run!.args).toContain('--model');
+      expect(run!.args).toContain('test-model');
+      expect(run!.args).not.toContain('--output-schema');
+      expect(run!.args).not.toContain('--json-schema');
+      expect(run!.args).not.toContain('--dangerously-skip-permissions');
+      expect(run!.prompt).toContain('commander-memory-cleanup');
+      expect(run!.prompt).toContain('commander-memory-distill');
+      expect(run!.prompt).toContain('candidates for owner review only');
+      const durable = path.dirname(run!.paths.run);
+      expect(run!.prompt).not.toContain(path.join(durable, 'private'));
+      expect(run!.paths.seats.map(seat => seat.id)).toEqual(['oldblue', 'project-a']);
+      expect(run!.home).toBe(home);
+      expect(run!.cwd).toBe(home);
+      expect(run!.paths).not.toHaveProperty('archiveCommand');
+      expect(existsSync(path.join(durable, 'private/cleanup/project-a.json'))).toBe(true);
+      const addDirs = run!.args.flatMap((arg, index) => arg === '--add-dir' ? [run!.args[index + 1]] : []);
+      expect(addDirs).toEqual([run!.paths.run]);
+      if (provider === 'codex') {
+        for (const option of ['--ignore-user-config', '--ignore-rules', 'sandbox_workspace_write.network_access=false',
+          'sandbox_workspace_write.exclude_tmpdir_env_var=true', 'sandbox_workspace_write.exclude_slash_tmp=true']) expect(run!.args).toContain(option);
+        expect(run!.args[run!.args.indexOf('--sandbox') + 1]).toBe('workspace-write');
+      } else {
+        expect(run!.args[run!.args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
+        const settings = JSON.parse(run!.args[run!.args.indexOf('--settings') + 1]!);
+        expect(settings.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+          network: { allowedDomains: [], strictAllowlist: true }, filesystem: { allowWrite: [home, run!.paths.run] } });
+        expect(settings.permissions.blockWritesOutsideWorkingDirectories).toBe(true);
+        expect(settings.disableAllHooks).toBe(true);
+        expect(run!.args).toContain('--strict-mcp-config');
+      }
+      expect(output[0]).toContain(`Reflection started. Backups: ${durable}`);
+      expect(output.at(-1)).toContain(`Reflection finished (exit 0). Backups: ${durable}`);
+    });
+
+    it('reflect handles newly created empty memory files', async () => {
+      await ensureRoleFolder(home, { id: 'oldblue', name: 'OldBlue', workspace: home, role: 'BellOx seat' });
+      const runs = await fakeReflectProvider('codex');
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
+      expect(runs()).toHaveLength(1);
+    });
+
+    it('reports an unusable durable backup path before provider startup', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      writeFileSync(`${home}.memory-reflect`, 'not a directory');
+      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-storage', message: expect.stringContaining('real directory') });
+      expect(runs()).toHaveLength(0);
+    });
+
+    it('reflect returns a nonzero agent exit and names the failure without retrying', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'agent-failure');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(runs()).toHaveLength(1);
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory agent failed: exit 7');
+    });
+
+    it.each(['bad-memory', 'late-baseline', 'rebase-l1'])('command baselines catch %s despite successful agent checks', async outcome => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', outcome);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
+      expect(runs()).toHaveLength(1);
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed');
+    });
+
+    it('keeps only the newest five durable runs and releases the lock', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'agent-failure');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (let index = 0; index < 6; index++) await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(runs()).toHaveLength(6);
+      const storage = `${home}.memory-reflect`;
+      expect(readdirSync(storage)).toHaveLength(5);
+      expect(existsSync(path.dirname(runs()[0]!.paths.run))).toBe(false);
+      expect(existsSync(path.dirname(runs()[5]!.paths.run))).toBe(true);
+    });
+
+    it('times out a stalled process group and refuses overlapping reflection', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'hang');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', {}, { belloxHome: home });
+      expect(plan.reflection!.timeoutMs).toBe(REFLECT_TIMEOUT_MS);
+      plan.reflection!.timeoutMs = 1200;
+      const execution = terminationRun(plan);
+      try {
+        await vi.waitFor(() => expect(runs()).toHaveLength(1));
+        const pid = await descendantPid(runs()[0]!);
+        await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
+        await expect(execution.pending).resolves.toBe(124);
+        await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
+        expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
+        expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
+      } finally { await execution.cleanup(); }
+    });
+
+    it.each(['SIGINT', 'SIGTERM'] as const)('stops the process group on %s with --no-timeout', async signal => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'hang');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', { noTimeout: true }, { belloxHome: home });
+      expect(plan.reflection!.timeoutMs).toBeNull();
+      const execution = terminationRun(plan);
+      try {
+        await vi.waitFor(() => expect(runs()).toHaveLength(1));
+        const pid = await descendantPid(runs()[0]!);
+        process.emit(signal);
+        await expect(execution.pending).resolves.toBe(signal === 'SIGINT' ? 130 : 143);
+        await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
+        expect(errors.mock.calls.flat().join(' ')).toContain(`interrupted by ${signal}`);
+      } finally { await execution.cleanup(); }
+    });
+
+    it('keeps harness override and --no-timeout, and rejects retired concurrency', async () => {
+      await bindOldBlue('claude');
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      process.env.BELLOX_MEMORY_HARNESS = 'codex';
+      await expect(handleMemoryCommand(['reflect', '--no-timeout'])).resolves.toBe(0);
+      expect(runs()).toHaveLength(1);
+      await expect(handleMemoryCommand(['reflect', '--max-concurrency', '2'])).rejects.toMatchObject({ code: 'bad-arguments' });
       expect(runs()).toHaveLength(1);
     });
   });

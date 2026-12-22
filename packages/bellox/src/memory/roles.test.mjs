@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { after, test } from 'node:test';
 import {
   MEMORY_LOAD_LIMIT_BYTES,
@@ -123,36 +121,4 @@ test('show reads one role\'s working and long-term memory', async () => {
     longTerm: { path: paths.longTerm, text: '# Long term\nAlways.\n' },
   });
   await rejectsWith(readRoleMemory(root, 'project-z'), 'not-found');
-});
-
-const reflector = fileURLToPath(new URL('../../memory/commander-memory-cleanup/scripts/memory-reflector.py', import.meta.url));
-const python = spawnSync('python3', ['-B', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)']);
-
-test('the unchanged memory reflector accepts BellOx role folders as its roster', {
-  skip: (process.platform === 'win32' || python.status !== 0) && 'the memory jobs need Python 3.9+ on Linux or macOS',
-}, async () => {
-  const root = home();
-  await ensureRoleFolder(root, projectA);
-  await ensureRoleFolder(root, oldBlue);
-  // What `bellox commander list --json` prints: the role folders, with canonical paths.
-  const roster = { commanders: (await listRoleMemory(root)).map((role) => ({ id: role.id, name: role.name, commanderPath: role.roleFile })) };
-  const lister = join(root, 'list-roles.mjs');
-  writeFileSync(lister, `process.stdout.write(${JSON.stringify(JSON.stringify(roster))});\n`);
-  const code = [
-    'import importlib.util, json, sys',
-    'from pathlib import Path',
-    'spec = importlib.util.spec_from_file_location("memory_reflector", sys.argv[1])',
-    'module = importlib.util.module_from_spec(spec)',
-    'sys.modules[spec.name] = module',
-    'spec.loader.exec_module(module)',
-    'found = module.discover_commanders(json.loads(sys.argv[2]), Path(sys.argv[3]))',
-    'print(json.dumps([[item.commander_id, item.name, str(item.l2_file)] for item in found]))',
-  ].join('\n');
-  // -B: write no Python caches into the package folder.
-  const result = spawnSync('python3', ['-B', '-c', code, reflector, JSON.stringify([process.execPath, lister]), root], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), [
-    ['oldblue', 'OldBlue', rolePaths(root, 'oldblue').working],
-    ['project-a', 'Project A PM', rolePaths(root, 'project-a').working],
-  ]);
 });

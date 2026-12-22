@@ -22,6 +22,8 @@
     "memory/memory-observer.py",
     "memory/commander-memory-cleanup/SKILL.md",
     "memory/commander-memory-cleanup/scripts",
+    "memory/commander-memory-distill/SKILL.md",
+    "memory/commander-memory-distill/scripts",
     "memory/systemops-preserve-ai-state/scripts",
     "LICENSE",
     "README.md"

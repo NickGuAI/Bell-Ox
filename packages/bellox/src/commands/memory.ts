@@ -3,14 +3,13 @@
  * jobs that keep it.
  *
  * `list` and `show` read the role folders (src/memory/roles.ts). `observe` and
- * `reflect` run HappyHerd's observer and reflector, shipped in the package's
- * memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
+ * `reflect` run the observer and one skill-driven memory session
+ * with checkers from the package's memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
  */
-import { join } from 'node:path';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
 import { belloxHome } from '../artifacts/record.js';
-import { findExecutable, MemoryJobError, observeWindowStart, packageRoot, planMemoryJob, refuseUnsupportedPlatform, runMemoryJob, type MemoryJob, type ObserveInput } from '../memory/jobs.js';
+import { MemoryJobError, observeWindowStart, planMemoryJob, refuseUnsupportedPlatform, runMemoryJob, type MemoryJob, type ObserveInput } from '../memory/jobs.js';
 import { observeRoles } from '../memory/observeScope.js';
 import { listRoleMemory, MEMORY_LOAD_LIMIT_BYTES, readRoleMemory, type RoleMemorySummary } from '../memory/roles.js';
 import { readNativeRole } from '../native/roleCommands.js';
@@ -32,9 +31,10 @@ Usage:
       session's transcripts are read; other sessions are never opened.
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
-  bellox memory reflect [--max-concurrency 1..3] [--model MODEL] [--no-timeout]
-      Fold each role's observations into its working and long-term memory.
-      The weekly schedule that bellox setup installs runs it, for every role.
+  bellox memory reflect [--model MODEL] [--no-timeout]
+      One agent cleans every seat in turn, then prepares repeated rules as Hub Global Rules candidates.
+      The weekly schedule runs it for every role, with a five-hour limit.
+      --no-timeout disables that limit.
 
 A session of OldBlue or of a project manager loads its own role's L2 and L3,
 at most 64 KiB of each. Workers and reviewers load no memory.
@@ -91,25 +91,20 @@ async function runJob(job: MemoryJob, args: string[], platform: NodeJS.Platform)
     })()
     : (() => {
       const { values, positionals } = parse(args, {
-        'max-concurrency': { type: 'string' },
         model: { type: 'string' },
         'no-timeout': { type: 'boolean' },
       });
       noMorePositionals(positionals, 0);
-      const concurrency = values['max-concurrency'] as string | undefined;
       return {
-        maxConcurrency: concurrency === undefined ? undefined : Number(concurrency),
         model: values.model as string | undefined,
         noTimeout: values['no-timeout'] === true,
       };
     })();
-  // The reflector reads its roster through this same installation's command.
-  const ownCommand = findExecutable(join(packageRoot(), 'bin', 'bellox.mjs'), process.env) ?? undefined;
   const home = belloxHome();
   // The agents run on OldBlue's engine; a record from before engines were
   // saved is Codex. Without an OldBlue, Codex.
   const oldblue = await readSession(home);
-  const plan = planMemoryJob(job, input, { belloxHome: home, belloxCommand: ownCommand, platform, engine: oldblue ? oldblue.provider ?? 'codex' : undefined });
+  const plan = planMemoryJob(job, input, { belloxHome: home, platform, engine: oldblue ? oldblue.provider ?? 'codex' : undefined });
   // The observer runs once per bound role, on a private copy of that role's
   // own session transcripts and L1 (src/memory/observeScope.ts).
   return job === 'observe' ? observeRoles(home, plan, observeWindowStart(input as ObserveInput)) : runMemoryJob(plan);
