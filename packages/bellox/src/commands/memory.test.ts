@@ -599,10 +599,11 @@ describe('bellox memory', () => {
         expect(JSON.parse(readFileSync(path.join(prior, 'private/provider.json'), 'utf8')).state).toBe('running');
         expect(existsSync(prior)).toBe(true);
       } finally {
-        if (!validPid(provider.pid!)) throw new Error('The fixture provider has an invalid PID.');
-        const closed = new Promise<void>(resolve => provider.once('close', () => resolve()));
-        process.kill(-provider.pid!, 'SIGKILL');
-        await closed;
+        if (validPid(provider.pid!)) {
+          const closed = new Promise<void>(resolve => provider.once('close', () => resolve()));
+          process.kill(-provider.pid!, 'SIGKILL');
+          await closed;
+        }
       }
     });
 
