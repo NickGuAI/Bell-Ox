@@ -3,7 +3,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { belloxHome } from '../artifacts/record.js';
 import { readHub } from '../google/hub.js';
-import { readAllowedAuthors } from '../google/access.js';
+import { ownerAllowed, readAllowedAuthors } from '../google/access.js';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { archiveApproval, archiveFailure, archiveIntake, archiveRequested, archiveTopicInvalidated, archiveTopic, archiveTopicName, readArchiveApprovals, readArchiveIntake, readArchiveTopic, sameArchive, sameProjectScope, topicGrant, topicRequested, writeArchiveApprovals, writeArchiveIntake, writeArchiveTopic, type ArchiveApproval } from './archiveApproval.js';
 import { archiveGoogleSelection, createNativeArchive } from './archiveConnection.js';
@@ -118,14 +118,14 @@ export async function handleArchiveAuthorization(args: readonly string[], io: {
               && r.threadId === pm.threadId && r.path === pm.path && (r.provider ?? 'codex') === (pm.provider ?? 'codex'));
           if (!openThread(thread) || !tabId || (tabId !== route.tabId && !inherited)) continue;
           for (const post of posts(thread)) {
-            if (!allowedPost(post, allowed.value.authors, allowed.value.ownerIdentity, allowed.value.owner) || agentPost(post)) continue;
+            if (!allowedPost(post, allowed.value) || agentPost(post)) continue;
             const content = string(post.content), commentId = string(thread.commentId), sourcePostId = postId(post);
             if (!commentId || !content.trim() || Buffer.byteLength(content) > 32000) continue;
             sources.push({ commentId, postId: sourcePostId, tabId, anchorId, content, author: authorBinding(post, allowed.value.ownerIdentity) });
           }
         }
         return { pmThreadId: pm.threadId, path: pm.path, provider: pm.provider ?? 'codex', routeTabId: route.tabId, sources,
-          ownerIdentity: allowed.value.ownerIdentity, ownerAllowed: allowed.value.authors.includes(allowed.value.owner),
+          ownerIdentity: allowed.value.ownerIdentity, ownerAllowed: ownerAllowed(allowed.value),
           allSources: array(comments).flatMap(thread => posts(thread).map(post => ({ commentId: string(thread.commentId), postId: postId(post) })))
             .filter(source => source.commentId && source.postId) };
       }

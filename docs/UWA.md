@@ -502,7 +502,7 @@ The existing installed `bellox hub watch --once --json` path calls this controll
 It uses the saved original PM and real native Worker lifecycle. There is no
 replacement PM, manually supplied Worker result, or hand-posted GitHub answer.
 People continue to request, review, request changes and accept in Workspace.
-Archive verification never claims human acceptance.
+Archive verification never claims human acceptance. The PM selects an available native engine and review policy by risk. Correctable gaps continue on the original worker session; only fixed answer-field/problem codes and the original approved fields reach that continuation. Freeform PM context never becomes worker evidence. An independent reviewer receives only the approved fields and a checked safe result. Existing archive scope, projection checks and uncertain-write receipts remain mandatory.
 
 ### Supported owner authorization
 
@@ -584,7 +584,7 @@ provision credentials or install another watcher.
    text. Internal service IDs and `sourceText` are not accepted input fields.
    Repeating the identical grant before execution is idempotent.
 
-5. The next ordinary watcher cycle resumes that exact saved task once. The
+5. The next ordinary watcher cycle advances that exact saved task. The
    original PM still must confirm scope and verify the evidence. The person
    reviews the resulting reply and accepts or requests changes **in Workspace**.
    Human acceptance is never inferred from an archive answer or owner grant.

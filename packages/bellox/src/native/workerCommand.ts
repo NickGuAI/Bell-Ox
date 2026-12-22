@@ -4,6 +4,15 @@ import { NativeError, validateProjectId } from './store.js';
 
 export const WORKER_HELP = `BellOx worker controller
 
+  bellox worker writes --project ID --allow|--deny
+  bellox worker start --via codex|claude --project ID --task ID [--write-file RELATIVE_FILE ...] < brief.txt
+  bellox worker revise --via codex|claude --project ID --task ID --revision ID < corrections.txt
+
+Writes are opt-in for the registered workspace, use exact relative files and require
+the bound owner. macOS/Linux require /usr/bin/python3; existing parent directories,
+UTF-8 files up to 64 KiB,
+no deletion, links, hidden paths or commands. Revisions retain the original files.
+
   bellox worker start --via happyherd --project ID --task ID --provider ENGINE [--json] < brief.txt
   bellox worker result --via happyherd --project ID --task ID [--json]
   bellox worker accept --via happyherd --project ID --task ID [--json]
@@ -47,16 +56,18 @@ Keep the same task ID and route for retries and all three actions; tasks cannot
 switch routes. Use a new ID for new work. Start reads up to 64 KiB from stdin.
 --via happyherd requires --provider on start to select its engine. Even with
 --provider codex, this uses HappyHerd; it is not the direct Codex route.
---via codex runs a new one-shot, read-only Codex worker and never takes --provider.
---via claude runs a new one-shot, read-only Claude Code worker and never takes --provider.
+--via codex runs a new scoped, read-only Codex worker and never takes --provider.
+--via claude runs a new scoped, read-only Claude Code worker and never takes --provider.
 The controller saves its final answer after exit (ready), delivers it to the PM
-(delivered), then records explicit acceptance (accepted). No resume or rework.
+(delivered), then records explicit acceptance (accepted). The Hub controller may
+resume the original native worker for concrete corrections before acceptance;
+accepted work and uncertain effects are never replayed.
 The direct route's sessionId is the new native session ID. Retries return current state.
 Result sends the task's private result back to the same independent PM and
 prints the PM's answer. If busy, retry result with the same IDs.
 Accept is explicit approval after delivery; HappyHerd archives only the owned worker.
 Result and accept take neither --provider nor stdin. The PM stays read-only;
-it does not start workers or approve results automatically. No default fallback.
+the controller performs starts and acceptance from explicit decisions. No default fallback.
 Records live under BELLOX_HOME_DIR (default ~/.bellox). Independent setup and
 PM commands remain independent of HappyHerd.`;
 
@@ -111,22 +122,37 @@ export async function handleWorkerCommand(args: readonly string[], io: WorkerIO 
     let parsed;
     try {
       parsed = parseArgs({ args: [...args], allowPositionals: true, tokens: true, options: {
+        'write-file': { type: 'string', multiple: true }, allow: { type: 'boolean' }, deny: { type: 'boolean' }, revision: { type: 'string' },
         via: { type: 'string' }, project: { type: 'string' }, task: { type: 'string' },
         provider: { type: 'string' }, target: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       } });
     } catch { throw new NativeError('usage', 'Invalid worker arguments. Run bellox worker --help.'); }
     const { values, positionals, tokens } = parsed;
-    const options = tokens.filter(token => token.kind === 'option').map(token => token.name);
+    const options = tokens.filter(token => token.kind === 'option').map(token => token.name).filter(name => name !== 'write-file');
     const action = positionals[1];
     if (positionals[0] !== 'worker' || positionals.length > 2
       || new Set(options).size !== options.length
-      || (action !== undefined && action !== 'start' && action !== 'result' && action !== 'accept')) {
+      || (action !== undefined && action !== 'start' && action !== 'result' && action !== 'accept' && action !== 'writes' && action !== 'revise')) {
       throw new NativeError('usage', 'Use bellox worker start, result or accept. Run bellox worker --help.');
     }
     if (values.help) {
       print(json ? JSON.stringify({ help: WORKER_HELP }) : WORKER_HELP);
       return 0;
     }
+    const home = io.home ?? belloxHome();
+    if (action === 'writes') {
+      if (!values.project || values.allow === values.deny || options.some(name => !['project', 'allow', 'deny', 'json'].includes(name)) || values['write-file']) {
+        throw new NativeError('usage', 'Use worker writes --project ID --allow or --deny.');
+      }
+      validateProjectId(values.project);
+      const { setWorkerWrites } = await import('./workerWrites.js');
+      await setWorkerWrites(home, values.project, values.allow === true);
+      print(json ? JSON.stringify({ projectId: values.project, writes: values.allow === true }) : `Project worker writes ${values.allow ? 'enabled' : 'disabled'}.`);
+      return 0;
+    }
+    if (values.allow !== undefined || values.deny !== undefined
+      || (values['write-file'] && (action !== 'start' || !['codex', 'claude'].includes(values.via ?? '')))
+      || (values.revision !== undefined && action !== 'revise')) throw new NativeError('usage', 'Write selection is only available when starting a local native worker.');
     if (!action || (values.via !== 'happyherd' && values.via !== 'codex' && values.via !== 'claude' && values.via !== 'ssh') || !values.project || !values.task) {
       throw new NativeError('usage', 'Select start, result or accept with --via happyherd|codex|claude|ssh --project ID --task ID.');
     }
@@ -147,18 +173,29 @@ export async function handleWorkerCommand(args: readonly string[], io: WorkerIO 
     } else if (values.provider !== undefined) {
       throw new NativeError('usage', 'Worker result and accept do not take --provider or stdin.');
     }
-    const home = io.home ?? belloxHome();
+    if (action === 'revise') {
+      if (!values.revision || !['codex', 'claude'].includes(values.via)) throw new NativeError('usage', 'Revisions require a native provider and --revision ID.');
+      const { reviseCodexWorker, reviseClaudeWorker } = await import('./happyherdWorker.js');
+      const { workerWriteContext } = await import('./workerWrites.js');
+      const revise = values.via === 'claude' ? reviseClaudeWorker : reviseCodexWorker;
+      const result = await revise({ home, projectId: values.project, taskId: values.task, revisionId: values.revision,
+        brief: await (io.readStdin ?? readWorkerBrief)(), writeContext: () => workerWriteContext(home) });
+      print(json ? JSON.stringify(result) : `Worker ${result.taskId}: ${result.status}`);
+      return 0;
+    }
     if (action === 'start') {
       const brief = await (io.readStdin ?? readWorkerBrief)();
       if (Buffer.byteLength(brief, 'utf8') > MAX_BRIEF_BYTES) throw new NativeError('usage', 'The stdin brief exceeds the 64 KiB limit.');
       if (!brief.trim() || brief.includes('\0')) throw new NativeError('usage', 'Provide a non-empty text brief through stdin, without NUL bytes.');
       const { startHappyHerdWorker, startCodexWorker, startClaudeWorker, startRemoteWorker } = await import('./happyherdWorker.js');
+      const { workerWriteContext } = await import('./workerWrites.js');
+      const writes = values['write-file'] ? { writeFiles: values['write-file'], writeContext: () => workerWriteContext(home) } : {};
       const result = values.via === 'ssh'
         ? await startRemoteWorker({ home, projectId: values.project, taskId: values.task, brief, target: values.target! })
         : values.via === 'codex'
-        ? await startCodexWorker({ home, projectId: values.project, taskId: values.task, brief })
+        ? await startCodexWorker({ home, projectId: values.project, taskId: values.task, brief, ...writes })
         : values.via === 'claude'
-        ? await startClaudeWorker({ home, projectId: values.project, taskId: values.task, brief })
+        ? await startClaudeWorker({ home, projectId: values.project, taskId: values.task, brief, ...writes })
         : await startHappyHerdWorker({ home, projectId: values.project, taskId: values.task, provider: values.provider!, brief });
       print(json ? JSON.stringify({ schemaVersion: 1, type: 'worker-start', via: values.via, ...result })
         : `Worker ${result.taskId} for project ${result.projectId}: ${result.sessionId} (${result.status}${result.reused ? ', reused' : ''})`);

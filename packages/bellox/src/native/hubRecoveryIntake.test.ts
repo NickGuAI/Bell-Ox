@@ -50,7 +50,7 @@ beforeEach(async () => {
   doc = { tabs: [projectsTab()], comments: [] };
   run.mockClear(); start.mockClear(); finish.mockClear();
   google = { account: 'owner@example.test', call: vi.fn(async (service: string, operation: string, args: Raw = {}) => {
-    if (service === 'people') return { ok: true, value: { name: 'Owner' } };
+    if (service === 'people') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(doc) } };
     if (operation === 'add_comment_reply') {
       const thread = doc.comments.find((thread: Raw) => thread.commentId === args.commentId);
@@ -220,7 +220,9 @@ describe('default CLI delivery intake recovery', () => {
       await store.save(state);
     });
     addThread('new-task', 'sample-tab');
-    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    // This recovered local route has no managed Drive folder. A missing
+    // private record is visible, without preventing the original PM's reply.
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'record-binding' }] });
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0]![0]).toMatchObject({ cwd: home, threadId: 'saved-pm' });
     expect((await saved()).routes).toHaveLength(1);

@@ -18,8 +18,8 @@ const chip = ({ name, email }: { name: string; email: string }) => ({ person: { 
 const paragraph = (elements: unknown[], extra: Record<string, unknown> = {}) => ({ paragraph: { elements, ...extra } });
 const heading = (title: string) => paragraph([text(`${title}\n`)], { paragraphStyle: { namedStyleType: 'HEADING_2' } });
 const tab = (tabId: string, title: string, content: unknown[]) => ({ tabProperties: { tabId, title }, documentTab: { body: { content: [{ sectionBreak: {} }, ...content] } } });
-// The Hub: the README lists the owner and mentions Ada below the list; the
-// Projects tab, which agents write, mentions Zed, who must not be added.
+// The Hub: the README grant line holds the owner chip and mentions Ada below
+// it; the Projects tab, which agents write, mentions Zed. Mentions grant nothing.
 const hubDocument = { documentId: 'hub-fixture', tabs: [
   tab('t.0', 'README', [heading('Who may trigger agents'), { endIndex: 40, ...paragraph([chip({ name: 'Owner', email: owner }), text('\n')], { bullet: { listId: 'kix.list' } }) },
     heading('Tabs'), paragraph([text('Ask '), chip(ada), text(' about access\n')])]),
@@ -170,9 +170,9 @@ describe('bellox access', () => {
     expect(existsSync(path.join(home, 'native'))).toBe(false);
   }, 60_000);
 
-  it('lists who may trigger agents from the Hub README, the list hub watch reads, and sync adds who is mentioned on that tab', async () => {
+  it('lists the owner-bearing grant line that hub watch reads, and sync refreshes it without writing', async () => {
     await recordHub();
-    // Google resolves the inserted email back to a named chip on later reads.
+    // A chip-only row that the former sync appended does not widen the grant line.
     const syncedDocument = structuredClone(hubDocument);
     syncedDocument.tabs[0]!.documentTab.body.content.splice(3, 0,
       { endIndex: 42, ...paragraph([chip(ada), text('\n')], { bullet: { listId: 'kix.list' } }) });
@@ -184,30 +184,26 @@ describe('bellox access', () => {
     const list = bellox('list', '--json');
     expect(list.status, list.stderr).toBe(0);
     expect(list.json()).toEqual({ authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
-    expect(bellox('list').stdout).toBe('Who may trigger agents, from the README of your BellOx Hub:\n- Owner\n');
+    expect(bellox('list').stdout).toBe('Owner enabled (Owner). Configured guests require Google profile verification:\nNo guests configured.\n');
 
     const sync = bellox('sync', '--once', '--json');
     expect(sync.status, sync.stderr).toBe(0);
-    expect(sync.json()).toEqual({ added: [ada], authors: ['Owner', 'Ada'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
-    const requests = [
-      { insertText: { text: '\n', location: { index: 39, tabId: 't.0' } } },
-      { insertPerson: { personProperties: { email: ada.email }, location: { index: 40, tabId: 't.0' } } },
-    ];
-    // Each person once: a second sync adds nobody and writes nothing.
-    expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner', 'Ada'] });
-    expect(bellox('list', '--json').json()).toEqual({ authors: ['Owner', 'Ada'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link } });
-    expect(JSON.parse(await readFile(path.join(home, 'google', 'access-sync.json'), 'utf8'))).toEqual({ hubId: 'hub-fixture', seen: [owner, ada.email] });
+    expect(sync.json()).toEqual({ added: [], authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: 'hub-fixture', link },
+      note: expect.stringMatching(/^Access refresh is read-only\./) });
+    // The extra chip-only row leaves only the owner enabled, and nothing is written.
+    expect(bellox('sync', '--once', '--json').json()).toMatchObject({ added: [], authors: ['Owner'], source: 'owner-default' });
+    expect(bellox('list', '--json').json()).toEqual({ authors: ['Owner'], owner: 'Owner', source: 'owner-default', hub: { id: 'hub-fixture', link } });
+    expect(existsSync(path.join(home, 'google', 'access-sync.json'))).toBe(false);
     expect(existsSync(path.join(directory, '.claude.json'))).toBe(false);
     expect(existsSync(path.join(home, 'logs'))).toBe(false);
     expect(await googleCalls()).toEqual([
       ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'], ['docs', 'read_doc', '--documentId=hub-fixture'],
-      ['docs', 'update_doc', '--documentId=hub-fixture', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)],
       ['docs', 'read_doc', '--documentId=hub-fixture'],
       ['docs', 'read_doc', '--documentId=hub-fixture'],
     ]);
   }, 60_000);
 
-  it('syncs once without --once and keeps no schedule: each Hub check pass syncs', async () => {
+  it('refreshes once without --once, adds nobody and keeps no schedule', async () => {
     await recordHub();
     for (const [key, value] of Object.entries(environment())) vi.stubEnv(key, value);
     const output: string[] = [];
@@ -216,7 +212,7 @@ describe('bellox access', () => {
     expect(await handleAccessCommand(['sync', '--json'], home)).toBe(0);
     expect(output).toHaveLength(1);
     const report = JSON.parse(output[0]!);
-    expect(report).toMatchObject({ added: [ada] });
+    expect(report).toMatchObject({ added: [] });
     expect(report).not.toHaveProperty('schedule');
     expect((await readdir(home)).sort()).toEqual(['google']);
     expect(await handleAccessCommand(['list', '--once', '--json'], home)).toBe(1);

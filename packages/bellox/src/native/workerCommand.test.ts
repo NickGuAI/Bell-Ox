@@ -156,7 +156,7 @@ describe('worker controller CLI contract (mocked worker)', () => {
       expect(codex.finish).not.toHaveBeenCalled();
       expect(JSON.parse(call.stdout[0]).help).toContain('--via codex');
       expect(JSON.parse(call.stdout[0]).help).toContain('--via claude');
-      expect(JSON.parse(call.stdout[0]).help).toContain('one-shot, read-only');
+      expect(JSON.parse(call.stdout[0]).help).toContain('scoped, read-only');
     },
   );
 

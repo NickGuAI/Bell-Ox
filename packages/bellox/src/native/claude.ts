@@ -160,3 +160,11 @@ export async function runClaudeWorker(input: { cwd: string; prompt: string; fiel
     }
     return runTurn({ cwd: input.cwd, prompt: input.prompt, ...(input.fieldsOnly ? { fieldsOnly: true } : {}) }, true);
 }
+
+/** Caller verifies task ownership and serializes this original worker session. */
+export async function resumeClaudeWorker(input: ClaudeTurnInput & { threadId: string }): Promise<ClaudeTurnResult> {
+    if (!input || !sessionId(input.threadId)) {
+        throw new NativeError('usage', 'A worker continuation requires its saved native thread.');
+    }
+    return runTurn(input, true);
+}

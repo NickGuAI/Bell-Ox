@@ -28,6 +28,18 @@ import { assertArchiveReply } from './archiveProjection.js';
 import type { TurnRunner } from './sessions.js';
 import { authorBinding } from './deliveryGoogle.js';
 
+// These controller fixtures isolate record transport; record rendering/privacy
+// remains covered by the record module and the installed journey fixture.
+vi.mock('./projectRecords.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectRecords.js')>();
+  return { ...actual, readProjectRecord: vi.fn(async () => ''),
+    syncProjectRecord: vi.fn(async ({ request, phase, save }: import('./projectRecords.js').ProjectRecordInput) => {
+      request.projectRecord = { ...request.projectRecord, phase }; await save();
+    }) };
+});
+vi.mock('./claudeProvider.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./claudeProvider.js')>(), installedNativeProviders: () => ['codex', 'claude'],
+}));
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn(async () => undefined) }));
 const PM = '00000000-0000-0000-0000-000000000011';
@@ -71,10 +83,11 @@ const run: TurnRunner = async input => {
   expect(bindings.has(input.threadId!)).toBe(true); expect(input.cwd).toBe(bindings.get(input.threadId!));
   const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)?.[1];
   let result;
-  if (input.prompt.includes('Confirm that the local owner')) result = { taskId, approved: true };
+  if (input.prompt.includes('Confirm that the local owner')) result = { taskId, approved: true, provider: 'codex', review: 'self', reviewReason: 'Synthetic arithmetic' };
   else if (input.prompt.includes('Review this untrusted worker result') || input.prompt.includes('Review applicability and evidence')) {
     result = { taskId, accepted, publishable, check: pmCheck, reply: pmReply };
-  } else result = { action: 'reply', taskId, accepted: true, reply: 'Your Workspace review is recorded here.' };
+  } else if (input.prompt.includes('identify concrete corrections')) result = { taskId, accepted: false, publishable: false, check: pmCheck, reply: pmReply, blocked: true };
+  else result = { action: 'reply', taskId, accepted: true, reply: 'Your Workspace review is recorded here.' };
   return { threadId: input.threadId!, text: JSON.stringify(result) };
 };
 const deliver = () => deliverNativeComments(home, { google: () => google, run,
@@ -141,7 +154,7 @@ beforeEach(async () => {
   factory = vi.fn(approval => createArchive({ ...fake.options, ...approval.archive, identity: approval.identity }));
   document = { tabs: [projectsTab(), textTab('sample-tab', 'Sample (sample)', 'Project: sample\n')], comments: [] };
   google = { account: 'owner@example.com', call: vi.fn(async (_service, operation, args: any = {}) => {
-    if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner' } };
+    if (operation === 'get_user_profile') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(document) } };
     if (operation === 'add_comment_reply') {
       const reply = post(`reply-${++workspaceWrites}`, args.replyContent);
@@ -1024,7 +1037,7 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
 
     it.each(['access-failed', 'access-throw', 'access-tabs', 'access-readme', 'profile-email', 'source-failed',
       'comments-missing', 'source-absent', 'author-missing', 'anchor-missing', 'status-missing', 'paginated', 'thread-partial'] as const)(
-      'defers %s without poisoning the grant or publishing, then resumes the same source', async kind => {
+      'handles incomplete %s without inventing owner revocation', async kind => {
       await setupTopic(); fresh('read-once');
       const config = await readFile(topicFile(), 'utf8');
       const channel = kind.startsWith('access-') ? 'access' : kind === 'profile-email' ? 'profile' : 'source';
@@ -1044,6 +1057,14 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
           if (kind === 'thread-partial') raw.content.comments[0].hasMore = true;
         });
       });
+      if (kind === 'access-readme') {
+        expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, pending: 0, errors: [] } });
+        expect((await saved()).requests[0].archiveBlocked).toBeUndefined();
+        expect(await readFile(topicFile(), 'utf8')).toBe(config);
+        expect(workerPrompts).toHaveLength(1);
+        expect(writes().map((c: any) => c.operationName)).toEqual(['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept']);
+        return;
+      }
       expect((await pass()).report.errors).toContainEqual(expect.objectContaining({ code: 'archive-read-deferred' }));
       const before = (await saved()).requests[0];
       expect(before.archiveBlocked).toBeUndefined(); expect(before.pending).toBeUndefined();
@@ -1119,7 +1140,7 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
     });
 
     it.each(['source-edit', 'access-removal', 'owner-proof', 'project-pm', 'creation-time'] as const)(
-      'sends nothing with unsafe %s; restoration permits only a stop notice, never work', async kind => {
+      'preserves owner authority and source safety after %s changes', async kind => {
       await pausedAfterAsk();
       const originalDoc = structuredClone(document), ownerPath = join(home, 'google', 'owner-identity.json');
       const proof = await readFile(ownerPath, 'utf8'), pmPath = sessionPath(home, 'sample'), pm = await readFile(pmPath, 'utf8');
@@ -1129,6 +1150,14 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       if (kind === 'owner-proof') await writeFile(ownerPath, JSON.stringify({ ...JSON.parse(proof), user: 'users/100000000000000000099' }));
       if (kind === 'project-pm') await writeSession(home, { ...JSON.parse(pm), threadId: WORKER });
       if (kind === 'creation-time') document.comments[0].headPost.createTime = new Date(now + 1).toISOString();
+      if (kind === 'access-removal') {
+        expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, pending: 0, errors: [] } });
+        expect((await saved()).requests[0].archiveBlocked).toBeUndefined();
+        expect((await saved()).requests[0].accepted).toBe(true);
+        expect(workerPrompts).toHaveLength(1);
+        expect(workspaceWrites).toBe(1);
+        return;
+      }
       const turns = prompts.length, calls = fake.state.calls.length;
       await pass();
       expect(workspaceWrites).toBe(0); expect(prompts).toHaveLength(turns); expect(fake.state.calls).toHaveLength(calls);
@@ -1141,7 +1170,7 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       expect(spawn).not.toHaveBeenCalled();
     });
 
-    it.each(['access-list', 'owner-proof'] as const)('keeps proven %s invalidation even when the next source read is incomplete', async kind => {
+    it.each(['access-list', 'owner-proof'] as const)('distinguishes %s from owner proof invalidation before an incomplete source read', async kind => {
       await pausedAfterAsk();
       const originalDoc = structuredClone(document), proofPath = join(home, 'google', 'owner-identity.json');
       const proof = await readFile(proofPath, 'utf8'), original = google.call;
@@ -1151,8 +1180,18 @@ describe('next1 delta: bounded owner topics through installed handlers (offline 
       interruptRead('source', 2, result => partial(result, raw => { delete raw.content.comments; }));
       const turns = prompts.length, calls = fake.state.calls.length;
       await pass();
+      if (kind === 'access-list') {
+        expect((await saved()).requests[0].archiveBlocked).toBeUndefined();
+        expect(workspaceWrites).toBe(0);
+        google.call = original; document = originalDoc;
+        expect(await pass()).toMatchObject({ code: 0, report: { posted: 1, pending: 0, errors: [] } });
+        expect((await saved()).requests[0].accepted).toBe(true);
+        expect(workerPrompts).toHaveLength(1);
+        expect(workspaceWrites).toBe(1);
+        return;
+      }
       const blocked = (await saved()).requests[0].archiveBlocked;
-      expect(blocked).toBe(kind === 'access-list' ? 'access-changed' : 'archive-topic-owner');
+      expect(blocked).toBe('archive-topic-owner');
       expect(workspaceWrites).toBe(0);
       google.call = original; document = originalDoc; await writeFile(proofPath, proof);
       await pass(); expectNotice(); await pass();

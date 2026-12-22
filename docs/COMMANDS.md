@@ -83,7 +83,7 @@ Task point [(n)](../ROADMAP.md#n-credentials). The CLI reads the account and man
 
 ## Workers: native routes
 
-A native PM's worker runs once from a brief: start, then result to the same
+A native PM's worker starts from a scoped brief: start, then result to the same
 PM, then explicit acceptance. `--via codex` and `--via claude` start a new
 read-only session of that tool. Use the same task ID and route for the three
 actions and every retry; no route falls back to another. A start, or a
@@ -100,7 +100,9 @@ and `bellox worker --help`.
 
 | Command | What it does | Usage | BellOx |
 | --- | --- | --- | --- |
-| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code session once; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex or Claude Code agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. Both entries name the same agent and engine (`provider`: `codex` or `claude`); a target named on one machine only, or with a different engine on each, is refused before it runs. |
+| `bellox worker writes` | Give or revoke a local project grant for native worker file changes. | `bellox worker writes --project PROJECT_ID --allow` or `--deny` | Disabled by default. Repeat `--write-file FILE` on a Codex or Claude start to select exact workspace-relative paths. BellOx applies proposed edits on macOS or Linux using `/usr/bin/python3`. |
+| `bellox worker revise` | Send a correction to the original native worker. | `bellox worker revise --via codex\|claude --project PROJECT_ID --task TASK_ID --revision ID [--json] < correction.txt` | Use a distinct revision ID for each correction and the same ID for a retry. File changes retain the original scope. |
+| `bellox worker start` | Start one worker for a PM from a brief on stdin (up to 64 KiB), in the PM's saved folder. `--via codex` or `--via claude` runs a new read-only Codex or Claude Code task session; `--via happyherd` starts a session in an installed HappyHerd; `--via ssh` runs an existing Codex or Claude Code agent on another machine that opted in. | `bellox worker start --via codex\|claude\|happyherd\|ssh --project PROJECT_ID --task TASK_ID [--provider ENGINE] [--target ID] [--write-file FILE] [--json] < brief.txt` | New (f, j): native, implemented, untested. `--provider` only with `happyherd`; `--target` only with `ssh`, naming an entry of the private `native/remote.json` on both machines. Both entries name the same agent and engine (`provider`: `codex` or `claude`); a target named on one machine only, or with a different engine on each, is refused before it runs. |
 | `bellox worker result` | Give the worker's saved result to the same PM and print the PM's answer. | `bellox worker result --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. The result goes to the saved PM session in its own engine, Codex or Claude Code; a PM whose saved engine changed is refused. If the PM is busy, retry with the same IDs. |
 | `bellox worker accept` | Record your explicit acceptance after the result was delivered. With `--via happyherd` it also archives the worker's HappyHerd session. | `bellox worker accept --via ROUTE --project PROJECT_ID --task TASK_ID [--target ID] [--json]` | New (f): native, implemented, untested. |
 
@@ -118,8 +120,8 @@ and `bellox worker --help`.
 | `bellox hub ensure` | Render the bundled [Hub template](../hub/README.md) into a native Doc in the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself. Existing finished Hubs retain their layout; no private source Doc is needed. |
 | `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Each pass also syncs README mentions and uploads queued backups. Without it, install the one-minute crontab block if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
-| `bellox access bind-owner` | Bind the saved Hub owner's Google identity through one agent-marked README setup comment. | `bellox access bind-owner [--json]` | New (g): explicit for older Hubs; reuses a saved binding and keeps the active README list authoritative. An uncertain write is retained, never repeated automatically. [Identity and limits](GOOGLE.md#who-wrote-a-comment). |
-| `bellox access sync` | Add people mentioned with @ on the Hub's README tab to its list now. Each Hub check pass also runs it. | `bellox access sync [--once] [--json]` | New (g), built: only mentions on the README tab count, since agents write the other tabs. It adds each person once, as a mention on a new line, and never removes one. It runs once; `--once` is still accepted. Each Hub check pass runs the same sync, so no other schedule exists. |
+| `bellox access bind-owner` | Bind the saved Hub owner's Google identity through one agent-marked README setup comment. | `bellox access bind-owner [--json]` | New (g): explicit for older Hubs; reuses a saved binding and preserves the current native-chip guest grants. An uncertain write is retained, never repeated automatically. [Identity and limits](GOOGLE.md#who-wrote-a-comment). |
+| `bellox access sync` | Refresh the current authenticated owner and native-chip guest configuration without writing it. | `bellox access sync [--once] [--json]` | Read-only; no automatic additions, ledger or separate schedule. Guest dispatch additionally requires verified Google profile identity. |
 | `bellox cowork serve` | The local connector that the BellOx Cowork plugin starts: it lists the PMs and, when you confirm, sends a message to OldBlue or a PM on this machine. It never creates a session. | `bellox cowork serve` | New (f): native, implemented, untested. Claude Cowork starts it after you add and approve the plugin file that setup prepares; you do not run it yourself. |
 
 A native PM is created by OldBlue from a Hub comment, or by
@@ -238,7 +240,7 @@ and approve it yourself.
 For a new Hub, setup posts one agent-marked README comment and saves the owner's
 Google user ID from the signed-in write response in a private receipt. Older
 Hubs need explicit `bellox access bind-owner [--json]`; setup does not retrofit
-them. The binding never restores access removed from the README list. An
+them. The authenticated owner remains enabled; guest grants never come from names alone. An
 uncertain write stops without retry; keep its receipt and inspect the README.
 
 `--json` prints one result object. Implemented, untested; see

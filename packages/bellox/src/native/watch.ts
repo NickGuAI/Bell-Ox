@@ -14,14 +14,16 @@ once per minute on Linux/macOS. Cron must be enabled; no BellOx server or
 persistent agent process is required. --once processes comments now and retries
 already queued memory backups, including passes with no new comments.
 
-Only authors allowed by the Hub's README can trigger work; agent posts are ignored.
-Projects comments reach native OldBlue, which creates a project tab and PM.
-Project comments and follow-ups reuse that PM, which answers directly or assigns
-a bounded worker, accepts the answer, and replies once in the original thread.
-Interrupted or uncertain actions remain recorded for reconciliation; they are
-never blindly retried. Scheduling preserves existing cron entries. The scheduled
-log keeps at most the last 64 KiB of a completed pass, replacing older diagnostics;
-delivery receipts are retained separately.`;
+The authenticated Hub owner and verified chip-granted guests can trigger work;
+authenticated agent posts are ignored. Projects comments reach native OldBlue,
+which creates a project tab and PM. Project comments and follow-ups reuse that
+PM, which answers directly or assigns scoped tasks, reviews them by risk, returns
+corrections to the original workers, accepts verified results and replies once
+in the original thread. Workers run outside the watch lock, so a later pass can
+take new comments meanwhile. Interrupted or uncertain actions remain recorded for
+reconciliation; they are never blindly retried. Scheduling preserves existing
+cron entries. The scheduled log keeps at most the last 64 KiB of a completed
+pass, replacing older diagnostics; delivery receipts are retained separately.`;
 
 /** Production setup installs recurrence and returns; it never dispatches a turn. */
 export async function ensureNativeWatch(home: string): Promise<void> {

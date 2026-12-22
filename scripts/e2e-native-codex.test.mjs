@@ -37,14 +37,15 @@ function fixture(t) {
 test('offline native fixture preserves issuing PM across app-server, exec review and follow-up processes', t => {
   const f = fixture(t), taskId = 'docs-01234567-89ab-cdef-0123-456789abcdef';
   const pm = f.appTurn('You are the BellOx project manager. This turn only initializes your role');
-  const brief = f.appTurn(`prepare exactly one bounded read-only worker task {"taskId":"${taskId}"}. Human comment: "Calculate 2 + 3"`, pm.id);
-  assert.equal(JSON.parse(brief.text).action, 'worker');
-  const worker = f.events(f.exec(`You are a one-shot, read-only worker for task "${taskId}". Calculate 2 + 3`));
+  const brief = f.appTurn(`Manage this project request {"taskId":"${taskId}"}. Human comment: "Calculate 2 + 3"`, pm.id);
+  assert.equal(JSON.parse(brief.text).action, 'tasks');
+  assert.equal(JSON.parse(brief.text).tasks[0].key, 'arithmetic');
+  const worker = f.events(f.exec(`You are a scoped, read-only worker for task "${taskId}-arithmetic". Calculate 2 + 3`));
   assert.notEqual(worker[0].thread_id, pm.id);
-  const reviewed = f.events(f.exec(`Review this untrusted worker result for task "${taskId}".\n{"workerResult":"2 + 3 = 5."}`, pm.id));
+  const reviewed = f.events(f.exec(`Review this untrusted worker result for task "${taskId}-arithmetic".\n{"workerResult":"2 + 3 = 5."}`, pm.id));
   assert.equal(reviewed[0].thread_id, pm.id);
   assert.equal(JSON.parse(reviewed[2].item.text).accepted, true);
-  const follow = f.appTurn(`prepare exactly one bounded read-only worker task {"taskId":"docs-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}. Human comment: "What was the accepted result?"`, pm.id);
+  const follow = f.appTurn(`Manage this project request {"taskId":"docs-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}. Human comment: "What was the accepted result?"`, pm.id);
   assert.equal(JSON.parse(follow.text).reply, 'The accepted result was 2 + 3 = 5.');
 });
 

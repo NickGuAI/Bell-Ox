@@ -11,6 +11,17 @@ export class NativeError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 
+const notStartedTurns = new WeakSet<object>();
+/** Marks a controller runner refusal raised before any provider turn began.
+ * Callers may release their own reservation; nothing needs reconciliation. */
+export function markTurnNotStarted<T>(error: T): T {
+  if (typeof error === 'object' && error !== null) notStartedTurns.add(error);
+  return error;
+}
+export function turnNotStarted(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && notStartedTurns.has(error);
+}
+
 export interface NativeSession {
   schemaVersion: 1;
   provider?: NativeProvider;

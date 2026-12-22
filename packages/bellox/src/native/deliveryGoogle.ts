@@ -1,4 +1,5 @@
 /** Preserve Google's comment bindings; normalize only documented adapter variants. */
+import { ownerAllowed, type AllowedAuthors } from '../google/access.js';
 import type { OwnerIdentity } from '../google/ownerIdentity.js';
 export type Raw = Record<string, unknown>;
 export const record = (value: unknown): Raw => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Raw : {};
@@ -38,7 +39,7 @@ export function author(post: Raw) {
     id: string(raw.permissionId) || string(raw.id) || string(identity.id) || string(identity.userId) || string(post.authorIdentity) || string(post.identity),
     me: raw.me ?? identity.me ?? post.authorIsMe,
     anonymous: raw.anonymous === true || identity.anonymous === true,
-    ...(typeof raw.user === 'string' ? { user: raw.user } : {}),
+    ...(raw.user !== undefined || identity.user !== undefined ? { user: string(raw.user ?? identity.user) } : {}),
   };
 }
 export function authorBinding(post: Raw, identity?: OwnerIdentity): string {
@@ -48,23 +49,43 @@ export function authorBinding(post: Raw, identity?: OwnerIdentity): string {
 }
 export const postId = (post: Raw) => string(post.postId) || string(post.id);
 /** Contradictory Google metadata cannot be overruled by another identity field. */
-export function accountAuthor(post: Raw, account: string, identity?: OwnerIdentity): boolean {
-  const who = author(post);
-  if (who.anonymous || who.me === false || (who.email && who.email !== account.toLowerCase())) return false;
-  if (identity && who.user !== undefined) return identity.account.toLowerCase() === account.toLowerCase() && who.user === identity.user;
-  return who.me === true || who.email === account.toLowerCase();
+function conflictingIdentity(post: Raw): boolean {
+  const raw = record(post.author);
+  const identities = [raw, record(raw.identity), record(post.authorIdentity), record(post.identity)];
+  const emails = identities.flatMap(value => [value.emailAddress, value.email])
+    .filter(value => value !== undefined);
+  const users = identities.map(value => value.user).filter(value => value !== undefined);
+  const flags = [...identities.map(value => value.me), post.authorIsMe].filter(value => value !== undefined);
+  return emails.some(value => typeof value !== 'string' || !value.trim())
+    || new Set(emails.map(value => string(value).trim().toLowerCase())).size > 1
+    || users.some(value => typeof value !== 'string' || !/^users\/[0-9]+$/.test(value))
+    || new Set(users).size > 1
+    || flags.some(value => typeof value !== 'boolean') || new Set(flags).size > 1
+    || identities.some(value => value.anonymous === true);
 }
-export function allowedPost(post: Raw, allowed: readonly string[], identity?: OwnerIdentity, owner?: string): boolean {
+export function accountAuthor(post: Raw, account: string, identity?: OwnerIdentity): boolean {
+  const who = author(post), email = account.trim().toLowerCase();
+  if (!email || (identity && identity.account.toLowerCase() !== email) || conflictingIdentity(post) || who.anonymous || who.me === false || (who.email && who.email !== email)) return false;
+  if (identity && who.user !== undefined) return identity.account.toLowerCase() === email && who.user === identity.user;
+  return who.me === true || who.email === email;
+}
+/** New callers pass the complete current access result. The legacy signature
+ * remains loadable but display names alone no longer grant access. */
+export function allowedPost(post: Raw, access: AllowedAuthors | readonly string[], identity?: OwnerIdentity, owner?: string): boolean {
+  const allowed: AllowedAuthors = 'authors' in access ? access : {
+    authors: [...access], owner: owner ?? '', source: 'readme', ownerIdentity: identity, account: identity?.account,
+  };
   const who = author(post);
-  if (!postId(post) || post.deleted || who.anonymous || !who.name) return false;
-  // A bound owner's name alone is insufficient, including adapters that omit
-  // user. Those must independently prove the account through me or email.
-  if (identity && (who.user === identity.user || who.name === owner)) {
-    return !!owner && allowed.includes(owner) && accountAuthor(post, identity.account, identity);
-  }
-  // Same display-name contract as access.ts and the Hub template. Sharing is
-  // the identity boundary; do not silently restrict an allowed collaborator to me.
-  return allowed.includes(who.name);
+  if (!postId(post) || inactivePost(post) || agentPost(post) || conflictingIdentity(post) || who.anonymous) return false;
+  const account = allowed.account ?? allowed.ownerIdentity?.account;
+  if (!account) return false; // me is meaningful only on the bound account.
+  const isOwner = accountAuthor(post, account, allowed.ownerIdentity);
+  if (isOwner) return ownerAllowed(allowed);
+  // Guests require a real Docs user and verified profile provenance, never a
+  // display name, comment email, link ID or an editable contact record.
+  if (who.me === true || who.email === account.toLowerCase() || (who.user && who.user === allowed.ownerIdentity?.user)) return false;
+  return !!who.user && !!allowed.verifiedGuests?.some(proof => proof.user === who.user
+    && (!who.email || who.email === proof.email) && allowed.grants?.some(grant => grant.email === proof.email));
 }
 export function agentPost(post: Raw): boolean {
   // Only explicit agent labels and native receipt markers suppress dispatch.
@@ -72,15 +93,35 @@ export function agentPost(post: Raw): boolean {
   return /^[a-z0-9][a-z0-9._-]*-agent[\t ]*:/i.test(string(post.content).trimStart())
     || /\[bellox-native:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\]\s*$/i.test(string(post.content));
 }
+/** Event/import metadata cannot turn old or synthetic text into new work. */
+export function inactivePost(post: Raw): boolean {
+  return !!(post.deleted || post.fromCopiedDocument || post.fromImportedDocument || post.fromDocumentComparison)
+    || ['RESOLVE', 'REOPEN'].includes(string(post.commentAction))
+    || ['resolve', 'reopen'].includes(string(post.action));
+}
+/** Labels are content, not author evidence. */
+export function authenticatedAgentPost(post: Raw, account: string, identity?: OwnerIdentity): boolean {
+  return !!postId(post) && !inactivePost(post) && agentPost(post) && accountAuthor(post, account, identity);
+}
+/** Drive returns the root comment as a post; Docs returns headPost. Neither
+ * quoted text nor an opaque Drive anchor can manufacture a Docs anchor ID. */
+export function normalizeThread(thread: Raw): Raw {
+  if (thread.headPost) return thread;
+  if (!string(thread.id)) return thread;
+  return { ...thread, commentId: thread.id, headPost: thread,
+    status: thread.status ?? (thread.resolved === false ? 'OPEN' : thread.resolved === true ? 'RESOLVED' : undefined) };
+}
 export function posts(thread: Raw): Raw[] {
-  const result = [record(thread.headPost), ...array(thread.replies)];
+  const normalized = normalizeThread(thread);
+  const result = [record(normalized.headPost), ...array(normalized.replies)];
   // Google's replies need not be ordered. Invalid/missing dates keep API order.
   return result.map((post, index) => ({ post, index, time: Date.parse(string(post.createTime) || string(post.createdTime)) }))
     .sort((a, b) => Number.isFinite(a.time) && Number.isFinite(b.time) ? a.time - b.time || a.index - b.index : a.index - b.index)
     .map(item => item.post);
 }
 export function openThread(thread: Raw): boolean {
-  return !thread.deleted && !thread.resolved && thread.status === 'OPEN';
+  const normalized = normalizeThread(thread);
+  return !normalized.deleted && !normalized.resolved && normalized.status === 'OPEN';
 }
 export function anchors(document: Raw): Map<string, string | undefined> {
   const result = new Map<string, string | undefined>();

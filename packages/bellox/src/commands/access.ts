@@ -1,11 +1,6 @@
-/**
- * Who may give agents work by commenting in the BellOx Hub (task point g).
- * list shows the README list that bellox hub watch checks; sync adds the
- * people mentioned with @ on the README tab to it now. Each Hub check pass
- * runs the same sync, so no separate schedule exists.
- */
+/** Read the current owner/guest grant configuration. Refresh never writes it. */
 import { belloxHome } from '../artifacts/record.js';
-import { AUTHORS_HEADING, readAllowedAuthors, syncAllowedAuthors, type AllowedAuthors } from '../google/access.js';
+import { AUTHORS_HEADING, TRIGGER_LINE, readAllowedAuthors, syncAllowedAuthors, type AllowedAuthors } from '../google/access.js';
 import { HUB_TITLE, hubLink } from '../google/hub.js';
 
 export const ACCESS_HELP = `bellox access - Who may give your agents work by commenting in the Hub
@@ -15,26 +10,26 @@ Usage:
   bellox access sync [--json]
   bellox access bind-owner [--json]
 
-list shows who may trigger agents, as the README tab of your ${HUB_TITLE} lists
-them under "${AUTHORS_HEADING}": only you by default. bellox hub watch checks
-the display name of each comment's author against this list.
-sync adds the people mentioned with @ elsewhere on the README tab to that list
-now, each as a mention on a new line, and each person once: someone you remove
-from the list is not added back. Mentions on other tabs never count: agents
-write those pages. It never removes or changes a line, and adds nobody to an
-empty list. Each scheduled Hub check (bellox hub watch) runs the same sync;
---once is still accepted and changes nothing.
-A display name is not a verified identity.
-bind-owner connects the saved Hub owner's stable Google identity by posting one
-BellOx setup comment on README. Use it explicitly for a Hub created before this
-binding was available. It keeps the current access list and reuses an existing
-binding; an uncertain write is retained and never repeated automatically.
+The authenticated Hub owner is always enabled. Guest access requires native
+Google people chips beside the owner's chip on the single top-level README
+line "${TRIGGER_LINE}". Existing BellOx Hubs also support the original
+owner-chip line immediately below "${AUTHORS_HEADING}". Use one form only.
+Add guest chips on that same line; remove a chip to revoke the guest.
+Names, plain email text, user IDs, unrelated mentions and contacts grant nothing.
+Missing, duplicate or malformed configuration enables only the owner.
+Guest comments also need verified Google profile metadata under existing scopes.
+If it cannot be read, the guest is denied; owner comments remain usable.
+list shows the current configuration, not a successful guest authentication.
+sync refreshes that same view without writing any grant or tracking ledger;
+--once is accepted for compatibility. It never adds anyone automatically.
+bind-owner records the saved Hub owner's stable Google identity with one setup
+comment, reusing confirmed proof and never replaying an uncertain write.
 Exit status: 0 done, 2 no finished Hub or no list yet (see the hint), 1 error.`;
 
 function listText({ authors, owner, source }: AllowedAuthors): string {
-  if (source === 'owner-default') return `Only you (${owner}): the README of your ${HUB_TITLE} has no "${AUTHORS_HEADING}" list.`;
-  if (authors.length === 0) return `Nobody: the "${AUTHORS_HEADING}" list in the README of your ${HUB_TITLE} is empty, so comments reach no agent.`;
-  return [`Who may trigger agents, from the README of your ${HUB_TITLE}:`, ...authors.map((name) => `- ${name}`)].join('\n');
+  if (source === 'owner-default') return `Owner enabled (${owner}). No unambiguous guest grant line is configured on the README of your ${HUB_TITLE}.`;
+  return [`Owner enabled (${owner}). Configured guests require Google profile verification:`,
+    ...(authors.length > 1 ? authors.slice(1).map(name => `- ${name}`) : ['No guests configured.'])].join('\n');
 }
 
 export async function handleAccessCommand(args: string[], home = belloxHome()): Promise<number> {
@@ -83,7 +78,7 @@ export async function handleAccessCommand(args: string[], home = belloxHome()): 
   if (!result.ok) return failed(result.error);
   const { added, note } = result.value;
   print({ added, ...shown(result.value), ...(note ? { note } : {}) }, [
-    added.length > 0 ? `Added to the list: ${added.map(({ name, email }) => `${name} (${email})`).join(', ')}` : 'Nobody new to add.',
+    'Access refreshed. No grants changed.',
     ...(note ? [note] : []),
     listText(result.value),
   ].join('\n'));

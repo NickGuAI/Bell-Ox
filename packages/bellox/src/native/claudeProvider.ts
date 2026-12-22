@@ -22,6 +22,11 @@ function onPath(command: NativeProvider, env: NodeJS.ProcessEnv): boolean {
     }));
 }
 
+/** Installed engines only: no launch, account probe, fallback or permission grant. */
+export function installedNativeProviders(env: NodeJS.ProcessEnv = process.env): NativeProvider[] {
+    return (['codex', 'claude'] as const).filter(provider => onPath(provider, env));
+}
+
 /** The engine of a new OldBlue when setup names none: Codex when it is installed,
  * as before; otherwise Claude Code. Never a fallback for a saved or named engine.
  */

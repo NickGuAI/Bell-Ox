@@ -112,7 +112,7 @@ export const HUB_LAYOUT: readonly HubPage[] = [
         "bulletPreset": "BULLET_DISC_CIRCLE_SQUARE"
       },
       {
-        "text": "Only the owner can start work by default. To allow someone else, type @ on a new line of the list above and select their Google account. Remove their tag to revoke access. Sharing a file or mentioning someone in a comment leaves this list unchanged.",
+        "text": "The Hub owner is always enabled. To delegate, type @ beside the owner chip on the same line above and select the guest’s Google account. Keep one grant line; remove a guest chip to revoke it. Guests also need a verified Google profile under existing permissions. Text names, plain emails, copied IDs and mentions elsewhere grant no access. BellOx never adds authors automatically.",
         "paragraphStyle": {
           "namedStyleType": "NORMAL_TEXT"
         }

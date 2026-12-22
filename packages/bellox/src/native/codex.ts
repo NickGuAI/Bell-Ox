@@ -29,6 +29,14 @@ export async function runCodexWorker(input: { cwd: string; prompt: string; field
     return runTurn(input, true);
 }
 
+/** Caller verifies task ownership and serializes this original worker session. */
+export async function resumeCodexWorker(input: CodexTurnInput & { threadId: string }): Promise<CodexTurnResult> {
+    if (!input || typeof input.threadId !== 'string' || !NATIVE_THREAD_ID.test(input.threadId)) {
+        throw new NativeError('usage', 'A worker continuation requires its saved native thread.');
+    }
+    return runTurn(input, true);
+}
+
 async function runTurn(input: CodexTurnInput, worker: boolean): Promise<CodexTurnResult> {
     if (typeof input.cwd !== 'string' || !input.cwd.trim() || input.cwd.includes('\0')
         || typeof input.prompt !== 'string' || !input.prompt.trim()

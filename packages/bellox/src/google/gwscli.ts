@@ -1,7 +1,8 @@
 /**
- * BellOx's one route to Google: Google's official Workspace CLI, `gwscli`,
- * run as a subprocess. Every call runs as the one Google account BellOx is
- * bound to, and every failure comes back as a typed result.
+ * BellOx's Workspace adapter uses gwscli for its normal operations. The
+ * optional raw People profile read reuses an existing gog login because
+ * gwscli's self-profile response omits guest verification metadata. Both
+ * routes select/verify the saved Hub account; neither changes permissions.
  *
  * gwscli keeps one signed-in account per OS user and has no --account flag,
  * so the account is checked, not chosen: before its first call, an adapter
@@ -194,6 +195,13 @@ export interface GwscliOptions {
 export interface Gwscli {
   /** The selected account. */
   readonly account: string | undefined;
+  /** Optional trusted People API transport under existing scopes only. Must
+   * request personFields=emailAddresses, sources=READ_SOURCE_TYPE_PROFILE and
+   * return Google's unflattened resourceName/emailAddresses/metadata. The
+   * current gwscli self-profile command does not expose this capability; the
+   * default adapter uses an already-authorized gog raw People API route when
+   * available. It never installs, signs in or adds scopes for that route. */
+  readPersonProfile?(resourceName: string): Promise<GoogleResult<unknown>>;
   /** Runs `gwscli <service> <tool> --flag=value...` as the selected account and parses its JSON output. */
   call(service: string, tool: string, flags?: Record<string, FlagValue>, timeoutMs?: number): Promise<GoogleResult<unknown>>;
 }
@@ -266,6 +274,25 @@ export function createGwscli(options: GwscliOptions): Gwscli {
 
   return {
     account,
+    async readPersonProfile(resourceName) {
+      const unavailable = (): GoogleFailure => ({ ok: false, error: { kind: 'no-access',
+        message: 'A trusted Google People profile is unavailable under the existing account scopes.',
+        hint: 'Owner access remains enabled. No permissions or sign-in settings were changed.' } });
+      if (!account || !/^people\/[0-9]+$/.test(resourceName)) return unavailable();
+      const file = locate(options, env);
+      if (!file.ok) return unavailable();
+      // Reconfirm the same Hub account before the optional existing route.
+      const check = await verify(file.value);
+      if (!check.ok) return unavailable();
+      // gog's raw method preserves provenance that gwscli's self-profile
+      // command strips. Use only an existing login, never auth/login/setup.
+      const response = await run('gog', ['--account', account, '--no-input', 'api', 'call',
+        'people', 'v1', 'people.people.get', '--params', JSON.stringify({ resourceName,
+          personFields: 'emailAddresses', sources: ['READ_SOURCE_TYPE_PROFILE'] }), '--json'], env, 8000);
+      if (response.code !== 0 || response.spawnError || response.timedOut) return unavailable();
+      try { return { ok: true, value: JSON.parse(response.stdout.trim()) as unknown }; }
+      catch { return unavailable(); }
+    },
     async call(service, tool, flags = {}, timeoutMs) {
       if (!account) return fail('no-account', 'No Google account is selected for BellOx, so nothing was run.');
       const file = locate(options, env);

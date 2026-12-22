@@ -7,8 +7,11 @@ import { join } from 'node:path';
 const root = process.env.FAKE_GWSCLI_DIR;
 const [service, tool, ...flags] = process.argv.slice(2);
 const command = `${service} ${tool}`;
-const file = join(root, 'document.json');
 const value = key => flags.find(flag => flag.startsWith(`--${key}=`))?.slice(key.length + 3);
+const docId = value('documentId');
+if (docId) assert.match(docId, /^[a-zA-Z0-9._-]+$/);
+const file = join(root, docId && docId !== 'fixture-hub' ? `document-${docId}.json` : 'document.json');
+const metadataFile = join(root, 'pm-metadata.json');
 const clone = value => globalThis.structuredClone(value);
 
 const tabsOf = tabs => (tabs ?? []).flatMap(tab => [tab, ...tabsOf(tab.childTabs)]);
@@ -44,7 +47,7 @@ function applyPresentation(tab, request) {
   if (!chars.length) chars.push({ text: '\n', style: {}, paragraph: {} });
   assert.equal(chars.at(-1).text, '\n', 'Docs retains its final paragraph newline');
   const operation = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
-    ?? request.updateParagraphStyle ?? request.createParagraphBullets;
+    ?? request.updateParagraphStyle ?? request.createParagraphBullets ?? request.deleteParagraphBullets;
   assert.ok(operation, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
   const location = operation.location ?? operation.range;
   assert.equal(location.tabId, tab.tabProperties.tabId);
@@ -88,7 +91,7 @@ function applyPresentation(tab, request) {
         if (operation.paragraphStyle.namedStyleType) {
           assert.match(operation.paragraphStyle.namedStyleType, /^(NORMAL_TEXT|TITLE|SUBTITLE|HEADING_[1-6])$/);
         }
-      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_ALPHA_ROMAN',
+      } else if (request.createParagraphBullets) assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_ALPHA_ROMAN',
         'NUMBERED_DECIMAL_NESTED', 'NUMBERED_DECIMAL_ALPHA_ROMAN'].includes(operation.bulletPreset),
       'Unsupported bullet preset');
       const starts = [0, ...chars.flatMap((char, index) => char.text === '\n' && index + 1 < chars.length ? [index + 1] : [])];
@@ -103,6 +106,8 @@ function applyPresentation(tab, request) {
               else delete char.paragraph[key];
             }
           }
+        } else if (request.deleteParagraphBullets) {
+          for (const char of chars.slice(start, end)) delete char.bullet;
         } else {
           let depth = 0;
           while (chars[start + depth]?.text === '\t') depth++;
@@ -159,7 +164,27 @@ if (!existsSync(file)) {
 } else {
   let reply;
   if (command === 'people get_user_profile') reply = { stdout: { emailAddress: 'owner@example.com', name: 'Owner' } };
-  else if (command === 'docs read_doc') {
+  else if (command === 'drive search_files' && process.env.BELLOX_E2E_NATIVE === '1') {
+    assert.ok(value('query')?.includes("parentId = 'fixture-folder'"));
+    const metadata = existsSync(metadataFile) ? JSON.parse(readFileSync(metadataFile, 'utf8')) : undefined;
+    reply = { stdout: { files: metadata && value('query').includes(metadata.title) ? [metadata] : [] } };
+  } else if (command === 'drive get_file_permissions' && process.env.BELLOX_E2E_NATIVE === '1') {
+    assert.ok(['fixture-folder', 'fixture-hub', 'fixture-pm'].includes(value('fileId')));
+    reply = { stdout: { permissions: [{ type: 'user', role: 'owner', emailAddress: 'owner@example.com' }] } };
+  } else if (command === 'drive create_file' && process.env.BELLOX_E2E_NATIVE === '1') {
+    assert.equal(value('contentMimeType'), 'application/vnd.google-apps.document');
+    assert.equal(value('parentId'), 'fixture-folder');
+    assert.match(value('title'), /^BellOx PM project-a \[[a-f0-9]{24}\]$/);
+    assert.ok(!existsSync(metadataFile), 'The journey must create only one private PM Doc');
+    const metadata = { id: 'fixture-pm', title: value('title'), mimeType: value('contentMimeType'),
+      parentId: 'fixture-folder', owner: 'owner@example.com', trashed: false };
+    writeFileSync(metadataFile, JSON.stringify(metadata));
+    writeFileSync(join(root, 'document-fixture-pm.json'), JSON.stringify({ documentId: metadata.id, revisionId: '1', comments: [], tabs: [{
+      tabProperties: { tabId: 't.pm', title: 'PM' }, documentTab: { body: { content: [{ startIndex: 1, endIndex: 2,
+        paragraph: { elements: [{ startIndex: 1, endIndex: 2, textRun: { content: '\n' } }] } }] } },
+    }] }));
+    reply = { stdout: metadata };
+  } else if (command === 'docs read_doc') {
     const document = readDocument();
     assert.equal(value('documentId'), document.documentId);
     reply = { stdout: { content: document } };
@@ -208,7 +233,7 @@ if (!existsSync(file)) {
         replies.push(...receipt.replies);
       } else {
         const edit = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
-          ?? request.updateParagraphStyle ?? request.createParagraphBullets;
+          ?? request.updateParagraphStyle ?? request.createParagraphBullets ?? request.deleteParagraphBullets;
         assert.ok(edit, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
         const tabId = (edit.location ?? edit.range).tabId;
         applyPresentation(tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === tabId), request);
@@ -220,8 +245,8 @@ if (!existsSync(file)) {
       writeControl: { requiredRevisionId: document.revisionId } } };
   } else if (command === 'drive get_file_metadata' && process.env.BELLOX_E2E_NATIVE === '1') {
     const id = value('fileId');
-    assert.ok(['fixture-folder', 'fixture-hub'].includes(id));
-    reply = { stdout: { id, title: id === 'fixture-folder' ? 'BellOx' : 'BellOx Hub',
+    assert.ok(['fixture-folder', 'fixture-hub', 'fixture-pm'].includes(id));
+    reply = id === 'fixture-pm' ? { stdout: JSON.parse(readFileSync(metadataFile, 'utf8')) } : { stdout: { id, title: id === 'fixture-folder' ? 'BellOx' : 'BellOx Hub',
       mimeType: `application/vnd.google-apps.${id === 'fixture-folder' ? 'folder' : 'document'}`,
       parentId: id === 'fixture-folder' ? 'root' : 'fixture-folder', owner: 'owner@example.com', trashed: false } };
   } else if (command === 'drive add_comment_reply') {

@@ -19,8 +19,8 @@ const load = id => JSON.parse(readFileSync(path(id), 'utf8'));
 const save = thread => writeFileSync(path(thread.id), JSON.stringify(thread), { mode: 0o600 });
 const create = cwd => ({ id: randomUUID(), cwd, turns: [] });
 const taskFrom = prompt => {
-  const task = /"taskId":"(docs-[a-f0-9-]+)"/.exec(prompt)?.[1]
-    ?? /task "(docs-[a-f0-9-]+)"/.exec(prompt)?.[1];
+  const task = /"taskId":"(docs-[a-zA-Z0-9_-]+)"/.exec(prompt)?.[1]
+    ?? /task "(docs-[a-zA-Z0-9_-]+)"/.exec(prompt)?.[1];
   assert.ok(task, 'The controller must supply the task identity');
   return task;
 };
@@ -36,31 +36,40 @@ function answer(thread, prompt) {
     assert.ok(prompt.includes('Start Project A'));
     result = JSON.stringify({ action: 'project', projectId: 'project-a', title: 'Project A', reply: 'Project A is ready.' });
     kind = 'plan';
-  } else if (prompt.includes('prepare exactly one bounded read-only worker task')) {
+  } else if (prompt.includes('Manage this project request')) {
     assert.equal(thread.role, 'pm');
     const taskId = taskFrom(prompt);
-    if (prompt.endsWith('Human comment: "What was the accepted result?"')) {
+    if (prompt.includes('Human comment: "What was the accepted result?"')) {
       assert.ok(thread.turns.some(turn => turn.kind === 'review'), 'Follow-up must resume the PM that accepted the worker');
       result = JSON.stringify({ action: 'reply', taskId, accepted: true, reply: 'The accepted result was 2 + 3 = 5.' });
       kind = 'follow-up';
     } else {
       assert.ok(prompt.includes('2 + 3'));
-      result = JSON.stringify({ action: 'worker', taskId, brief: 'Calculate 2 + 3, read-only. Return the arithmetic result.' });
+      result = JSON.stringify({ action: 'tasks', taskId, tasks: [{ key: 'arithmetic', provider: 'codex', brief: 'Original user request: calculate 2 + 3. Interpreted task: compute the sum. Context: synthetic operands. Constraints: read-only. Acceptance criteria: return verified arithmetic.', ownership: 'Arithmetic only', dependsOn: [], review: 'self', reviewReason: 'Low-risk synthetic arithmetic' }] });
       kind = 'brief';
     }
-  } else if (prompt.startsWith('You are a one-shot, read-only worker')) {
+  } else if (prompt.startsWith('You are a scoped, read-only worker')) {
     assert.equal(thread.turns.length, 0, 'The worker must be a new thread');
     assert.ok(prompt.includes('2 + 3'));
     thread.role = 'worker'; kind = 'worker'; result = '2 + 3 = 5.';
-  } else if (prompt.startsWith('Review this untrusted worker result')) {
+  } else if (/^Review this untrusted worker result for task "/m.test(prompt)) {
+    // Working-turn guidance may precede the review instruction.
     assert.equal(thread.role, 'pm');
     const taskId = taskFrom(prompt);
-    assert.ok(thread.turns.some(turn => turn.kind === 'brief' && turn.taskId === taskId),
+    assert.ok(thread.turns.some(turn => turn.kind === 'brief' && `${turn.taskId}-arithmetic` === taskId),
       'Only the PM that issued this brief may review its result');
-    assert.equal(JSON.parse(prompt.split('\n').at(-1)).workerResult, '2 + 3 = 5.');
-    kind = 'review'; result = JSON.stringify({ taskId, accepted: true, reply: '2 + 3 = 5.' });
+    const resultLine = prompt.split('\n').find(line => line.startsWith('{"workerResult":'));
+    assert.ok(resultLine, 'Review must include the actual structured worker evidence');
+    assert.equal(JSON.parse(resultLine).workerResult, '2 + 3 = 5.');
+    kind = 'review'; result = JSON.stringify({ taskId, accepted: true, reply: '2 + 3 = 5.',
+      ...(prompt.includes('"pmAction"') ? { pmAction: 'Confirm the sum with the project owner.' } : {}) });
+  } else if (prompt.includes('All listed task results')) {
+    const taskId = taskFrom(prompt);
+    assert.equal(thread.role, 'pm');
+    assert.ok(thread.turns.some(turn => turn.kind === 'review' && turn.taskId === `${taskId}-arithmetic`));
+    kind = 'summary'; result = JSON.stringify({ action: 'reply', taskId, accepted: true, reply: '2 + 3 = 5.' });
   } else throw new Error('Unexpected native journey prompt');
-  const taskId = ['brief', 'review', 'follow-up', 'worker'].includes(kind) ? taskFrom(prompt) : undefined;
+  const taskId = ['brief', 'review', 'summary', 'follow-up', 'worker'].includes(kind) ? taskFrom(prompt) : undefined;
   thread.turns.push({ kind, taskId, prompt, result });
   save(thread);
   log({ method: 'native/turn', kind, taskId, threadId: thread.id, cwd: thread.cwd, prompt, result });
