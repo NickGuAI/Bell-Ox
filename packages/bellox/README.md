@@ -60,9 +60,7 @@ without retry: keep the receipt and inspect the README before recovery.
 - `--provider codex|claude` sets the engine of a new OldBlue. Without it, a new OldBlue uses Codex when `codex` is on your PATH, otherwise Claude Code (`claude`); with neither, setup stops before any Google step. An existing OldBlue keeps its engine, and setup refuses another one.
 - `--json` prints one JSON result.
 
-The package contains no server and runs no install script, so the install
-prepares nothing. `--foreground-scripts` keeps any install output in your
-terminal. See [npm's foreground-scripts setting](https://docs.npmjs.com/cli/v11/using-npm/config/#foreground-scripts).
+The package has no install script. Run `bellox setup` to create your workspace.
 
 ## Hub comments
 
