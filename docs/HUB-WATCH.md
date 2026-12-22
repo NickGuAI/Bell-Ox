@@ -35,7 +35,7 @@ macOS supports Node.js 20 or later.
 - Guests need native person chips on the single owner-bearing **Who can trigger my agents?** line. The exact legacy owner-chip line after **Who may trigger agents** is also supported. Other mentions, names, pasted email addresses and ambiguous grant lines do not grant access.
 - Each candidate guest's Google user resource must match a verified email from its Google People profile and a current chip grant. This uses existing Google permissions and the optional installed profile adapter; unavailable proof denies that guest without blocking the owner or requesting new permissions.
 - The source must be an open, unchanged comment anchored to exactly one eligible Projects or Project tab. Anonymous, copied, imported, comparison and resolve/reopen events cannot trigger work.
-- Agent labels and native markers suppress work only when the post also authenticates as the bound account. Text alone cannot confer identity or authority.
+- A post carrying an agent label or native marker never starts work, whoever wrote it. It counts as agent context only when it also authenticates as the bound account. Text alone cannot confer identity or authority.
 - Access is reread before dispatch and effects. `bellox access sync` is a read-only refresh; the watcher never adds authors or rewrites the grant line.
 
 Plain setup binds a new Hub's owner through one agent-marked README comment,
