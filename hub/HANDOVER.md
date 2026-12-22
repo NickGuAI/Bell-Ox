@@ -15,10 +15,10 @@ How it works:
 
 1. Each Project gets a page in the Hub, under the Projects tab, kept by its own project manager (PM). The Global Rules every agent follows are at the top of the Projects tab.
 2. To give work, select some text on the Project's page and add a comment that says what you want.
-3. The PM answers in the comment thread. For larger work it briefs one worker, reviews the result and posts the accepted answer in the same thread.
+3. The PM answers in the comment thread. For larger work it assigns scoped tasks, reviews the evidence, returns corrections to the original workers and posts the verified result in the same thread.
 4. When you are done with a thread, resolve it. Agents never resolve your threads.
 
-The README tab lists who may give work by comment. At first the list holds only you; to add someone, type @ and their name in that list.
+The README tab lists who may give work by comment. You remain enabled as the authenticated owner. Add guests as native people chips on the single owner-bearing grant line; BellOx also requires verified Google profile identity.
 
 A check runs every minute on this machine, from its crontab: it reads the Hub, passes on the comments of the people on the list and posts the answers in their threads. Keep this machine on with cron running. Comments you leave while it is off wait for its next pass.
 

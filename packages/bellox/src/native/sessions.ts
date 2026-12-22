@@ -8,7 +8,7 @@ import { nativeSessionRunner } from './provider.js';
 import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 import { guardNativeLaunch } from './resource.js';
 import { refreshIndexedTopicCache } from '../memory/topicCache.js';
-import { nativeEvidenceInstructions } from './onboarding.js';
+import { nativeEvidenceInstructions, nativeWorkInstructions } from './onboarding.js';
 
 export type TurnRunner = (input: { cwd: string; prompt: string; threadId?: string; context?: string }) => Promise<{ threadId: string; text: string }>;
 
@@ -157,7 +157,7 @@ async function send(home: string, prompt: string, projectId: string | undefined,
     await guardNativeLaunch(home);
     // Keep the working-turn contract in the request: adapters frame memory as
     // background data, and a resumed thread also contains the setup handshake.
-    const result = await runner({ cwd: session.path, prompt: `${nativeEvidenceInstructions}\n\n${prompt}`,
+    const result = await runner({ cwd: session.path, prompt: `${nativeEvidenceInstructions}\n\n${nativeWorkInstructions(session.role)}\n\n${prompt}`,
       context: memory.context, threadId: session.threadId });
     checkResult(result, session.threadId);
     await writeSession(home, { ...session, updatedAt: new Date().toISOString() });

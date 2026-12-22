@@ -9,7 +9,7 @@ import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 import { NativeError, readSession, sessionPath, writeSession } from './store.js';
 import { guardNativeLaunch } from './resource.js';
 import { refreshIndexedTopicCache } from '../memory/topicCache.js';
-import { nativeEvidenceInstructions } from './onboarding.js';
+import { nativeEvidenceInstructions, nativeWorkInstructions } from './onboarding.js';
 
 vi.mock('./desktop.js', () => ({ registerCodexDesktop: vi.fn() }));
 vi.mock('./provider.js', () => ({ nativeSessionRunner: vi.fn() }));
@@ -145,7 +145,7 @@ describe('persistent native roles', () => {
     await sendIndependent({ home, projectId: 'sample', prompt, expectedThreadId: result.pm!.session.threadId,
       expectedPath: path, expectedProvider: provider });
     expect(provider === 'codex' ? codex : claude).toHaveBeenLastCalledWith({
-      cwd: path, threadId: result.pm!.session.threadId, prompt: `${nativeEvidenceInstructions}\n\n${prompt}`, context: 'Memory pm:sample revision 1',
+      cwd: path, threadId: result.pm!.session.threadId, prompt: `${nativeEvidenceInstructions}\n\n${nativeWorkInstructions('pm')}\n\n${prompt}`, context: 'Memory pm:sample revision 1',
     });
   });
 
@@ -278,10 +278,10 @@ describe('persistent native roles', () => {
     memoryRevision = 2;
     await expect(sendOldBlue({ home, prompt: 'coordinator message' })).resolves.toEqual({ threadId: first.oldblue.session.threadId, text: 'Ready' });
     expect(run).toHaveBeenLastCalledWith({ cwd: first.oldblue.session.path,
-      threadId: first.oldblue.session.threadId, context: 'Memory oldblue:coordinator revision 2', prompt: `${nativeEvidenceInstructions}\n\ncoordinator message` });
+      threadId: first.oldblue.session.threadId, context: 'Memory oldblue:coordinator revision 2', prompt: `${nativeEvidenceInstructions}\n\n${nativeWorkInstructions('oldblue')}\n\ncoordinator message` });
     await sendIndependent({ home, projectId: 'sample', prompt: 'project message' });
     expect(run).toHaveBeenLastCalledWith({ cwd: path,
-      threadId: project.pm!.session.threadId, context: 'Memory pm:sample revision 2', prompt: `${nativeEvidenceInstructions}\n\nproject message` });
+      threadId: project.pm!.session.threadId, context: 'Memory pm:sample revision 2', prompt: `${nativeEvidenceInstructions}\n\n${nativeWorkInstructions('pm')}\n\nproject message` });
   });
 
   it('keeps injected runners on creation and both sends without contacting real adapters', async () => {

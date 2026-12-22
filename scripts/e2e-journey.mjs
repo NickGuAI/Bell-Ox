@@ -457,10 +457,22 @@ try {
   const page = pmTab.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
     .map(element => element.textRun?.content ?? '').join('');
   assert.deepEqual(page.split('\n').slice(0, 2), [
-    'PM: Project A PM. PM Doc: None.',
+    'PM: Project A PM. PM Doc',
     'Project: project-a',
   ]);
-  assert.deepEqual(page.trimEnd().split('\n').slice(2), [
+  const sourceKey = createHash('sha256').update(JSON.stringify([hubId, 'project-a', request.tabId, request.commentId, request.postId])).digest('hex').slice(0, 24);
+  const expectedRecord = `Request ${sourceKey} · Owner: project-a-PM · Status: done · Next: Human review in the original thread · Assignments: docs-${request.id}-arithmetic: codex / accepted · Receipt: original thread`;
+  assert.equal(request.projectRecord.phase, 'done');
+  assert.equal(request.projectRecord.page.text, expectedRecord);
+  assert.equal(request.projectRecord.pm.text, expectedRecord);
+  assert.equal(page.split('\n').filter(line => line === expectedRecord).length, 1);
+  assert.ok(page.indexOf(expectedRecord) > page.indexOf('Completed\n'));
+  const pmDocument = readJson(join(paths.google, 'document-fixture-pm.json'));
+  const pmText = pmDocument.tabs[0].documentTab.body.content.flatMap(block => block.paragraph?.elements ?? []).map(element => element.textRun?.content ?? '').join('');
+  assert.ok(pmText.includes(expectedRecord));
+  assert.equal(route.pmRecord.documentId, 'fixture-pm');
+  assert.ok(pmTab.documentTab.body.content[0].paragraph.elements.some(element => element.textRun?.textStyle?.link?.url === 'https://docs.google.com/document/d/fixture-pm/edit'));
+  assert.deepEqual(page.trimEnd().split('\n').slice(2).filter(line => line !== expectedRecord), [
     'Project Level Rules', 'None.', 'Inbox', 'Message to post', 'None.',
     'Workstreams', 'Project A', 'outcome', 'None.', 'context', 'Original thread',
     'todos', 'None.', 'work-items', 'Review', 'Responses and results: original thread.',
@@ -471,9 +483,9 @@ try {
   assert.equal(workers.length, 1);
   const worker = readJson(workers[0]); privateFile(workers[0]);
   assert.equal(worker.via, 'codex'); assert.equal(worker.state, 'accepted');
-  assert.equal(worker.pmThreadId, pm.threadId); assert.equal(worker.taskId, `docs-${request.id}`);
+  assert.equal(worker.pmThreadId, pm.threadId); assert.equal(worker.taskId, `docs-${request.id}-arithmetic`);
   assert.notEqual(worker.sessionId, pm.threadId); assert.notEqual(worker.sessionId, setup.oldblue.session.threadId);
-  assert.deepEqual(turns().map(turn => turn.kind), ['initialize', 'plan', 'initialize', 'brief', 'worker', 'review']);
+  assert.deepEqual(turns().map(turn => turn.kind), ['initialize', 'plan', 'initialize', 'brief', 'worker', 'review', 'summary']);
   assert.equal(turns().find(turn => turn.kind === 'review').threadId, pm.threadId);
   const replies = () => readJson(documentFile).comments.find(thread => thread.commentId === 'thread-human').replies;
   assert.equal(replies().length, 1);
@@ -482,7 +494,7 @@ try {
   assert.ok(replies()[0].content.includes(`${hubLink}?tab=${encodeURIComponent(route.tabId)}`));
   assert.ok(replies()[0].content.endsWith(`[bellox-native:${request.id}]`));
   assert.equal((await scheduledPass('Repeated schedule does not create another project, worker or reply')).posted, 0);
-  assert.equal(replies().length, 1); assert.equal(turns().length, 6);
+  assert.equal(replies().length, 1); assert.equal(turns().length, 7);
 
   // Setup and every earlier CLI process have exited. A new scheduled process
   // must route a Projects-thread follow-up to that SAME PM, not back to OldBlue.
@@ -501,7 +513,7 @@ try {
   assert.match(replies().at(-1).content, /^project-a-PM-agent: The accepted result was 2 \+ 3 = 5\./);
   const finalPass = await scheduledPass('Repeated follow-up pass ignores both agent answers');
   assert.equal(finalPass.processed, 0); assert.equal(finalPass.posted, 0);
-  assert.equal(turns().length, 7); assert.equal(replies().length, 3);
+  assert.equal(turns().length, 8); assert.equal(replies().length, 3);
   for (const id of ignored.map(thread => thread.commentId)) {
     assert.equal(readJson(documentFile).comments.find(thread => thread.commentId === id).replies.length, 0);
   }

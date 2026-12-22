@@ -117,28 +117,20 @@ cannot prove the owner identity or promote the receipt. Do not hand-edit or
 delete it, guess an identity, or retry the write; setup and the watcher cannot
 recover it automatically.
 
-The README's **Who may trigger agents** list stays authoritative. Binding
-requires an explicit, active list containing the signed-in profile's name,
-including when the entry is a person mention; an email alone is not enough.
-An exact `{{OWNER}}` entry in a found, copied or legacy Hub is read as the
-selected owner's profile name, under the same identity protections. An
-explicitly empty list grants nobody access. The profile must have a display
-name, and the owner must remain on the active list.
-A comment with the bound user ID can match the listed owner even when its
-display name differs from the profile's
-name; contradictory account metadata is refused. A different Google user ID
-cannot use the owner's name to gain that access.
+The authenticated bound account always remains enabled. A different Google user
+resource cannot use the owner's label to impersonate it. Guests need native
+people chips on one owner-bearing **Who can trigger my agents?** paragraph (or
+the exact legacy owner-chip line after **Who may trigger agents**). Ambiguous or
+missing configuration enables only the owner. Plain names, editable contacts,
+pasted email addresses and unrelated mentions grant nothing.
 
-Other collaborators still match display names exactly, including case, after
-trimming surrounding spaces. Without a bound user match, name-based access
-retains this limit: **a display name is not a verified identity.** The Doc's
-sharing controls who can comment, and edit access controls who can change the
-list. Pending suggestions add nobody; an empty list permits nobody. A missing
-README or section defaults to the profile's owner name only on an unbound
-Hub, and cannot establish a binding. A bound Hub fails with `no-list` until
-its active README list is restored. Missing or anonymous authors and denied
-posts are excluded from delivery and forwarded history. List changes take effect on the next pass;
-removal cannot retract a message already queued.
+The watcher verifies a guest's Google user resource against a Google People
+profile with verified ACCOUNT, PROFILE or DOMAIN_PROFILE email metadata, then
+intersects that proof with the current chips. The optional profile adapter
+uses already-installed `gog` and existing account authorization; unavailable
+capability or scopes deny the guest without blocking owners or adding permissions.
+Proof is refreshed in memory, never persisted as a new allowlist. `access sync`
+is read-only. See [Hub comment replies](HUB-WATCH.md#who-triggers-work).
 
 ## Live verification scope
 
