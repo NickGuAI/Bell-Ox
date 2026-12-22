@@ -455,8 +455,16 @@ try {
   assert.ok(pmTab, 'The product must create its project page');
   const page = pmTab.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
     .map(element => element.textRun?.content ?? '').join('');
-  assert.match(page, /^PM: Project A PM\.[^\n]*PM Doc[^\n]*\nProject: project-a\n/m);
-  for (const section of ['Project Level Rules', 'Inbox', 'Workstreams', 'Completed']) assert.ok(page.includes(section));
+  assert.deepEqual(page.split('\n').slice(0, 2), [
+    'PM: Project A PM. PM Doc: None.',
+    'Project: project-a',
+  ]);
+  assert.deepEqual(page.trimEnd().split('\n').slice(2), [
+    'Project Level Rules', 'None.', 'Inbox', 'Message to post', 'None.',
+    'Workstreams', 'Project A', 'outcome', 'None.', 'context', 'Original thread',
+    'todos', 'None.', 'work-items', 'Review', 'Responses and results: original thread.',
+    'In Flight', 'None.', 'Completed', 'None.', 'Not started', 'None.',
+  ]);
   const workerRoot = join(belloxHome, 'native/happyherd-workers');
   const workers = readdirSync(workerRoot).map(name => join(workerRoot, name, 'worker.json'));
   assert.equal(workers.length, 1);
