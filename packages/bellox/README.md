@@ -44,7 +44,7 @@ bellox setup
 
 Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
 The [Hub template](../../hub/README.md) owns the page layout. New Project pages
-are children of Projects; existing Hubs keep their layout. Each managed Project gets one verified private PM Doc linked from its page, with current task/status receipts in both.
+are children of Projects; existing Hubs keep their layout. Each managed Project gets one verified private PM Doc linked from its page. Progress stays on the Project page. The PM reads its private Doc for short action notices. [Native worker file changes](../../docs/HUB-WATCH.md#authorizing-file-changes) require a local project grant and exact file paths.
 
 For a new Hub, setup posts one `BellOx-agent:` comment on README and binds your
 Google user ID from the signed-in write response in a private receipt. For an

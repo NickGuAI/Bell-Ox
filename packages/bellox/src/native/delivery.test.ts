@@ -234,7 +234,7 @@ describe('owner project agreement routing', () => {
     const scope = { home, account: google.account, hubId: 'hub-test', projectId: 'sample',
       threadId: first.routes[0].threadId, requestId: request.id, owner: true };
     expect(vi.mocked(resolveProjectAgreements).mock.calls.map(([input]) => input)).toEqual([scope, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }]);
-    expect(calls.find(prompt => prompt.includes('Manage this project request'))).toContain('Human comment: \"以后交稿都附来源。\"');
+    expect(calls.find(prompt => prompt.includes('Manage this project request'))).toContain('Human comment: "以后交稿都附来源。"');
     expect(calls.find(prompt => prompt.includes('Review this untrusted worker result'))).toContain(preferences);
     expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).not.toContain(preferences);
     expect(started.mock.calls[0]![0].brief).toContain(preferences);

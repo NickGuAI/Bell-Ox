@@ -12,6 +12,8 @@ Version tag / manual    → same preparation → GitHub release (created, or kep
                                            → npm gets the release's own tarball (when token is set)
 ```
 
+The native unit suite covers busy PM handoff in `pmBacklog.test.ts`, linked action notices in `projectRecords.test.ts`, and scoped file changes in `workerWrites.test.ts`. The Hub journey exercises the PM and worker path through the packed CLI.
+
 The `bellox` pre-release package contains the native default path
 (`packages/bellox/src/native/`) and the BellOx modules listed below. It carries
 no HappyHerd runtime: no sync server, daemon, agent runners or their commands.
