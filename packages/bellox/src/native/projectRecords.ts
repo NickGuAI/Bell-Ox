@@ -18,7 +18,7 @@ const line = z.string().trim().min(1).max(1000);
 export const projectRecordDetails = z.object({
   workstream: line.optional(), owner: line.optional(), next: line.optional(), due: z.string().datetime({ offset: true }).optional(),
   assignments: z.array(z.object({ taskId: id, owner: line, status: line,
-    next: line.optional(), due: z.string().datetime({ offset: true }).optional() }).strict()).max(32).optional(),
+    next: line.optional(), due: z.string().datetime({ offset: true }).optional() }).strict()).optional(),
 }).strict();
 const rowReceipt = z.object({ text: z.string().max(64000).optional(), pending: z.string().max(64000).optional() }).strict();
 /** Optional fields keep pre-record watch files readable. No second state store. */
@@ -29,6 +29,7 @@ export const projectRecordBinding = z.object({
 }).strict();
 export const projectRecordReceipt = z.object({
   details: projectRecordDetails.optional(), phase: z.enum(['intake', 'working', 'review', 'blocked', 'done']).optional(),
+  awaitingWorkstream: z.boolean().optional(),
   page: rowReceipt.optional(), pm: rowReceipt.optional(),
 }).strict();
 type Binding = z.infer<typeof projectRecordBinding>;
@@ -281,7 +282,9 @@ export async function readProjectRecord(input: ProjectRecordInput): Promise<stri
     return { source: sourceKey({ ...input, request }), phase: request.projectRecord?.phase ?? 'intake', ...details,
       followUpDue: request.projectRecord?.phase !== 'done' && due.some(d => Date.parse(d) <= Date.now()),
       receipt: request.posted ? 'posted' : 'pending',
-      syncPending: !!(request.projectRecord?.page?.pending || request.projectRecord?.pm?.pending) };
+      awaitingWorkstream: request.projectRecord?.awaitingWorkstream === true,
+      syncPending: !!(request.projectRecord?.page?.pending || request.projectRecord?.pm?.pending
+        || request.projectRecord?.awaitingWorkstream) };
   }) });
 }
 
@@ -297,6 +300,7 @@ export async function syncProjectRecord(input: ProjectRecordInput): Promise<void
   const receipt = request.projectRecord ??= {};
   const key = sourceKey(input);
   const source = projectThreadLink(input.state.hubId, request.tabId, request.commentId);
+  let awaitingWorkstream = false;
   for (const destination of ['page', 'pm'] as const) {
     const id = destination === 'page' ? input.state.hubId : pm.id;
     const doc = destination === 'page' ? await input.live() : await readDoc(input, id);
@@ -310,7 +314,20 @@ export async function syncProjectRecord(input: ProjectRecordInput): Promise<void
       }
       saved.text = saved.pending; delete saved.pending; await input.save();
     }
-    const change = recordRowRequests(doc, tab, key, status, source, saved.text, input.phase, destination === 'page' ? { workstream: receipt.details?.workstream, anchorId: request.tabId === route.tabId ? request.anchorId : undefined } : undefined);
+    let change: ReturnType<typeof recordRowRequests>;
+    try {
+      change = recordRowRequests(doc, tab, key, status, source, saved.text, input.phase, destination === 'page' ? { workstream: receipt.details?.workstream, anchorId: request.tabId === route.tabId ? request.anchorId : undefined } : undefined);
+    } catch (error) {
+      // Intake precedes the PM's planning turn. Defer only a new row whose
+      // workstream has not been chosen, so the PM can read context and choose.
+      // Existing rows, uncertain writes and invalid layouts still fail closed.
+      if (!(error instanceof NativeError) || error.code !== 'record-workstream-required'
+        || input.phase !== 'intake' || receipt.details?.workstream || saved.text) throw error;
+      awaitingWorkstream = true;
+      receipt.awaitingWorkstream = true;
+      await input.save();
+      continue;
+    }
     if (!change.requests.length) continue;
     const write = await prepareUpdate(input, route, id, doc, change.requests);
     saved.pending = change.text; await input.save();
@@ -324,5 +341,9 @@ export async function syncProjectRecord(input: ProjectRecordInput): Promise<void
     }
     saved.text = saved.pending; delete saved.pending; await input.save();
   }
-  receipt.phase = input.phase; await input.save();
+  if (!awaitingWorkstream) {
+    delete receipt.awaitingWorkstream;
+    receipt.phase = input.phase;
+  }
+  await input.save();
 }

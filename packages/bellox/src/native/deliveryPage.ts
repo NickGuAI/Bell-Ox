@@ -223,6 +223,9 @@ function recordGroup(tab: Raw, phase: string, existing?: number, selection?: { w
   }
   const label = phase === 'done' ? 'Completed' : phase === 'intake' ? 'Not started' : 'In Flight';
   const matches = members.filter(row => row.text === label && !/^HEADING_/.test(row.style));
+  if (!heading && !selection?.workstream && matches.length > 1) {
+    return fail('record-workstream-required', 'Select one workstream after reading the project context.');
+  }
   if (matches.length !== 1) return fail('record-layout', 'Select one unambiguous workstream before inserting its record.');
   return matches[0]!;
 }
