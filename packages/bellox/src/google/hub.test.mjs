@@ -40,7 +40,7 @@ const filled = page => {
 const rootPages = HUB_LAYOUT.filter(page => !page.parent);
 const empty = page => tab(ids[page.title], page.title, paragraph(1, '\n'));
 const hierarchy = fill => rootPages.map(page => ({ ...fill(page), childTabs: HUB_LAYOUT.filter(child => child.parent === page.title).map(fill) }));
-const IMPORTED = doc(tab('t.0', 'Tab 1', paragraph(1, '\n')));
+const IMPORTED = doc(tab('t.0', 'Onglet 1', paragraph(1, '\n')));
 const RENAMED = doc(empty(HUB_LAYOUT[0]));
 const ROOTS = doc(...rootPages.map(empty));
 const TABBED = doc(...hierarchy(empty));

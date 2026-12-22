@@ -26,7 +26,7 @@ const LIST = 'Who may trigger agents';
 const cases = {
   'the copied template: one mention of the owner': [doc(tab('README', [heading('BellOx Hub', 'HEADING_1'), heading(LIST), para([run('Only the people on this list can give work by comment.\n')]),
     para([chip('Owner', OWNER), run('\n')], { bullet: true }), para([run('Pending suggestions do not add names.\n')]), heading('Tabs')])), 'Owner'],
-  'the unbound placeholder grants no access': [doc(tab('README', [heading(LIST), line('{{OWNER}}')])), 'Owner'],
+  'the placeholder stands for the owner': [doc(tab('README', [heading(LIST), line('{{OWNER}}')])), 'Owner'],
   'Markdown bullets typed as text': [doc(tab('README', [heading(LIST), para([run('- Ada Lovelace\n')]), para([run('* Bob\n')])])), 'Owner'],
   'mentions on one line with separators': [doc(tab('README', [heading(LIST), para([chip('Ada', 'ada@example.com'), run(', '), chip('Bob', 'bob@example.com'), run('\n')])])), 'Owner'],
   'a mention inside a sentence does not count': [doc(tab('README', [heading(LIST), para([run('Ask '), chip('Carol', 'carol@example.com'), run(' first\n')])])), 'Owner'],
@@ -42,18 +42,17 @@ const cases = {
   'two lists': [doc(tab('README', [heading(LIST), line('Ada'), heading(LIST), line('Bob')])), 'Owner'],
   'the README as a child tab, its title padded': [doc(tab('Hub', [], { childTabs: [tab(' README ', [heading(LIST), line('Ada')])] })), 'Owner'],
   'a blank owner name': [doc(tab('README', [heading(LIST), line('Ada')])), '  '],
-  'the owner name is trimmed': [doc(tab('README', [heading(LIST), line('Owner')])), '  Owner  '],
+  'the owner name is trimmed': [doc(tab('README', [heading(LIST), line('{{OWNER}}')])), '  Owner  '],
 };
 
 /**
  * The authors that the former Python comment watcher's allowed_authors gave for
  * each case above (null where it raised), recorded before that watcher was
- * removed with the HappyHerd runtime, except an unbound public template
- * placeholder now grants no access.
+ * removed with the HappyHerd runtime. The native Hub check must keep them.
  */
 const WATCHER_ANSWERS = {
   'the copied template: one mention of the owner': ['Owner'],
-  'the unbound placeholder grants no access': [],
+  'the placeholder stands for the owner': ['Owner'],
   'Markdown bullets typed as text': ['Ada Lovelace', 'Bob'],
   'mentions on one line with separators': ['Ada', 'Bob'],
   'a mention inside a sentence does not count': [],
@@ -82,7 +81,7 @@ describe('allowedAuthors', () => {
 
   it('keeps the list order and says where the list came from', () => {
     const list = allowedAuthors(doc(tab('README', [heading(LIST), line('Zoe'), line('{{OWNER}}'), line('Ada'), line('Zoe')])), 'Owner');
-    assert.deepEqual(list, { ok: true, value: { authors: ['Zoe', 'Ada'], owner: 'Owner', source: 'readme' } });
+    assert.deepEqual(list, { ok: true, value: { authors: ['Zoe', 'Owner', 'Ada'], owner: 'Owner', source: 'readme' } });
     assert.deepEqual(allowedAuthors(cases['no README tab: only the owner'][0], 'Owner').value, { authors: ['Owner'], owner: 'Owner', source: 'owner-default' });
     assert.deepEqual(allowedAuthors(cases['an empty list: nobody'][0], 'Owner').value.authors, []);
     assert.equal(allowedAuthors(cases['two lists'][0], 'Owner').error.kind, 'readme-ambiguous');

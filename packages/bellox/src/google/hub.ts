@@ -316,7 +316,7 @@ async function fillTabs(google: Workspace, gwscli: Gwscli, documentId: string): 
     lastRevision = revision;
     if (tabs.some(tab => tab.title === 'Global Rules') && hubIsReady(document)) return { ok: true, value: null };
     const first = tabs[0]!;
-    const fresh = tabs.length === 1 && !first.parent && first.title === 'Tab 1' && isEmpty(first);
+    const fresh = tabs.length === 1 && !first.parent && first.title !== 'README' && isEmpty(first);
     if (fresh) {
       const renamed = await google.docs.update(documentId, [{ updateDocumentTabProperties: {
         tabProperties: { tabId: first.id, title: 'README' }, fields: 'title',
