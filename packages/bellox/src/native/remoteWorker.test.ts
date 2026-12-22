@@ -77,7 +77,7 @@ describe('remote route reuses native worker ownership and lifecycle', () => {
     expect((await state()).state).toBe('ready'); expect(runCodexAppServerTurn).not.toHaveBeenCalled();
     await finish(); expect(runRemoteAgent).toHaveBeenCalledTimes(1);
   });
-  it('holds the original PM lock for dispatch and honors it before delivery', async () => {
+  it('checks the original PM lock before dispatch and honors it before delivery', async () => {
     await withSessionLock(home, 'project', async () => {
       await expect(start()).rejects.toMatchObject({ code: 'busy' });
     });
