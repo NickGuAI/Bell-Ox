@@ -18,6 +18,9 @@ OldBlue and each Project's project manager keep a memory between sessions. The f
 
 After a confirmed reply, BellOx records the outcome once. A retry can finish a
 pending receipt without dispatching another worker or sending another reply.
+These machine-local flags track completion, worker use and project creation.
+A restore on a different machine uses the original Hub reply and its marker
+to reconcile the delivery. The local receipts stay on the original machine.
 
 When a manager has a complete, recognizable activity block from an earlier
 installation, BellOx first saves its exact bytes in a private local record

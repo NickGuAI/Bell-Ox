@@ -134,13 +134,13 @@ export async function deliverNativeComments(home: string, dependencies: Delivery
       if (!request.projectId || !request.posted || request.outcomeRecorded || failurePhase(request)) return;
       try {
         // The original reply's receipt is already durable. eventId makes repair
-        // idempotent if memory was saved before this watch marker was persisted.
+        // idempotent if the local outcome was saved before the watch marker.
         await recordNativeOutcome({ home, projectId: request.projectId, eventId: request.id,
           worker: !!request.workerStarted || !!request.archive?.workerStarted, projectCreated: !!request.projectReady });
         request.outcomeRecorded = true;
         await save();
       } catch {
-        // Never undo a delivery receipt or replay a turn for a memory failure.
+        // A failed outcome write must never replay a confirmed delivery.
         report.errors.push({ requestId: request.id, code: 'outcome-record-failed' });
       }
     }

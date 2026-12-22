@@ -132,14 +132,14 @@ export async function recordNativeOutcome(input: {
   if (typeof input.projectId !== 'string' || typeof input.eventId !== 'string' || !input.eventId.trim()
     || input.eventId.length > 256 || /[\p{C}]/u.test(input.eventId)
     || typeof input.worker !== 'boolean' || typeof input.projectCreated !== 'boolean') {
-    throw new NativeError('invalid-outcome', 'Native activity requires a project, an opaque event key and boolean outcome flags.');
+    throw new NativeError('invalid-outcome', 'A delivery outcome requires a project, an opaque event key and boolean outcome flags.');
   }
   validateProjectId(input.projectId);
   // Only this digest is persisted. The internal delivery request ID is never written or echoed.
   const key = createHash('sha256').update(JSON.stringify(['native-outcome-v1', input.projectId, input.eventId])).digest('hex');
   await withSessionLock(input.home, input.projectId, async () => {
     const pm = await readSession(input.home, input.projectId);
-    if (!pm) throw new NativeError('setup-required', 'The project PM must exist before recording activity.');
+    if (!pm) throw new NativeError('setup-required', 'The project PM must exist before recording an outcome.');
     const folder = join(input.home, 'native', 'outcomes');
     await nativeDirectory(folder, true, true);
     const receipt = join(folder, `${key}.json`);
@@ -149,7 +149,7 @@ export async function recordNativeOutcome(input: {
     try {
       const previous = (await readNativeFile(receipt, 1024, true)).toString('utf8');
       if (previous === completed) return;
-      if (previous !== pending) throw new NativeError('invalid-outcome', 'The saved activity receipt conflicts with this outcome.');
+      if (previous !== pending) throw new NativeError('invalid-outcome', 'The saved receipt conflicts with this delivery outcome.');
     } catch (error) { if (!missingNativeFile(error)) throw error; }
     // Finish legacy pending receipts too, without replaying their Markdown writes.
     // One atomic local receipt now owns completion; curated memory is untouched.
