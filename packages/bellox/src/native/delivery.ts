@@ -70,7 +70,7 @@ const attemptFinished = (request: DeliveryRequest) => !!request.posted || !!fail
 const uncertainReplyMessage = 'The reply write is unconfirmed and will not be sent again. Check the original thread; if the reply is absent, add a new human reply to request a new attempt. The original provider turn and reply remain reserved.';
 function failureReply(code: string, reservedProjectId?: string): string {
   if (code.startsWith('archive-')) return 'The approved archive action could not be confirmed. No completion is claimed. The local owner must inspect the private receipt and reconcile any uncertain archive write before authorizing another attempt. Your review and acceptance remain here in Workspace.';
-  const next = 'The PM must resolve this blocker within the existing authority; any uncertain execution must be reconciled before continuing.';
+  const next = 'It will not be replayed automatically. Add a new human reply in this thread to continue the work; any uncertain execution must be reconciled first.';
   if (reservedProjectId) {
     return `Project PM creation could not be confirmed. First reconcile the original PM and restore its saved record if it exists. Only after confirming that no PM was created, run bellox setup --independent --project ${reservedProjectId} --path ABSOLUTE_PATH with your selected workspace. Then add a new Projects comment naming ${reservedProjectId}. The reserved create will not run again automatically.`;
   }
@@ -264,7 +264,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
       }
     }
     for (const request of state.requests) {
-      if ((request.posted && (!request.projectId || (request.accepted === undefined && !request.projectRecord) || request.projectRecord?.phase === (request.accepted ? 'done' : 'blocked'))) || request.pending === 'hub-recovery-required') continue;
+      if ((request.posted && (!request.projectId || !request.projectRecord || request.projectRecord.stopped || request.projectRecord.phase === (request.accepted ? 'done' : 'blocked'))) || request.pending === 'hub-recovery-required') continue;
       if (recovered.holds.some(hold => hold.tabId === request.tabId)
         || [request.projectId, request.targetProjectId].some(id => id && blockedProjects.has(id))) continue;
       // Preserve conversation order, including multiple follow-ups first seen in one pass.
@@ -419,7 +419,14 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
         };
         revalidate = live;
         if (request.posted) {
-          await syncRecord(request.accepted ? 'done' : 'blocked');
+          // The reply is already posted. Report a validation failure once and
+          // retire the private record instead of failing every pass.
+          try { await syncRecord(request.accepted ? 'done' : 'blocked'); }
+          catch (error) {
+            if (!(error instanceof NativeError) || error.code === 'archive-read-deferred') throw error;
+            request.projectRecord = { ...request.projectRecord, stopped: true }; await save();
+            throw error;
+          }
           continue;
         }
         if (request.archiveTopic?.grant) noticeRevalidate = () => live(true);
@@ -638,10 +645,10 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
           if ((!request.archiveHold || request.archive) && !request.projectRecord?.phase) {
             try { await syncRecord('intake'); }
             catch (error) {
-              // The PM can select an exact workstream in its existing plan.
-              // No worker or reply proceeds before records bind successfully.
-              if (!(error instanceof NativeError) || error.code !== 'record-layout'
-                || request.workflow || request.decision || request.archive) throw error;
+              // A private record failure never gates the PM turn or the reply;
+              // later phases retry the record and the receipt keeps the repair path.
+              if (!(error instanceof NativeError) || !error.code.startsWith('record-')) throw error;
+              report.errors.push({ requestId: request.id, code: error.code, message: error.message });
             }
           }
           const archived = await deliverNativeArchive({ home, state, request, run: boundTurn, start: dependencies.start, finish: dependencies.finish,
@@ -671,7 +678,13 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
                 accepted: decision.action === 'reply' && decision.accepted, reply: decision.reply, agreement: decision.agreement };
             });
             await live(); await agreementsForRequest();
-            if (!request.projectRecord?.phase) await syncRecord('intake');
+            if (!request.projectRecord?.phase) {
+              try { await syncRecord('intake'); }
+              catch (error) {
+                if (!(error instanceof NativeError) || !error.code.startsWith('record-')) throw error;
+                report.errors.push({ requestId: request.id, code: error.code, message: error.message });
+              }
+            }
             // Continue durable tasks from the previous format without rerunning
             // creation, accepted work or a recorded PM review.
             if (!request.workflow && request.brief) request.workflow = { tasks: [{ key: 'original',

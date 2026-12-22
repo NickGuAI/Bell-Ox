@@ -29,7 +29,7 @@ export const projectRecordBinding = z.object({
 }).strict();
 export const projectRecordReceipt = z.object({
   details: projectRecordDetails.optional(), phase: z.enum(['intake', 'working', 'review', 'blocked', 'done']).optional(),
-  awaitingWorkstream: z.boolean().optional(),
+  awaitingWorkstream: z.boolean().optional(), stopped: z.boolean().optional(),
   page: rowReceipt.optional(), pm: rowReceipt.optional(),
 }).strict();
 type Binding = z.infer<typeof projectRecordBinding>;
@@ -208,8 +208,11 @@ async function ensureDocument(input: ProjectRecordInput, route: Route): Promise<
     if (all.length === 1 && pageText(all[0]!).trimEnd() === expected) {
       pmTab(document, route, input.state.hubId);
     } else {
-      if (binding.pending) return fail('uncertain', 'The PM Doc initialization is unconfirmed and will not be repeated.');
-      if (all.length !== 1 || !emptyProjectPage(all[0]!)) return fail('pm-conflict', 'The new PM Doc contains unexpected content; it was preserved.');
+      // An unchanged empty page proves an earlier initialization absent, so it may be written once.
+      if (all.length !== 1 || !emptyProjectPage(all[0]!)) {
+        if (binding.pending) return fail('uncertain', 'The PM Doc initialization is unconfirmed and will not be repeated.');
+        return fail('pm-conflict', 'The new PM Doc contains unexpected content; it was preserved.');
+      }
       const write = await prepareUpdate(input, route, id, document, projectPageRequests(route.projectId, route.title, string(record(all[0]!.tabProperties).tabId), source));
       binding.pending = 'initialize'; await input.save();
       await write();
@@ -224,7 +227,7 @@ async function ensureDocument(input: ProjectRecordInput, route: Route): Promise<
   if (currentLink && currentLink !== id) return fail('pm-link', 'The PM field changed during setup.');
   if (currentLink !== id) {
     if (binding.linked) return fail('pm-link', 'The previously confirmed PM Doc link was removed; it was not restored.');
-    if (binding.pending) return fail('uncertain', 'The PM Doc link write is unconfirmed and will not be repeated.');
+    // Readback shows no link, so an earlier pending link write is proven absent.
     const requests = pmDocumentLinkRequests(page, documentLink(id), hub);
     const write = await prepareUpdate(input, route, input.state.hubId, hub, requests);
     binding.pending = 'link'; await input.save();
@@ -308,11 +311,13 @@ export async function syncProjectRecord(input: ProjectRecordInput): Promise<void
     const saved = receipt[destination] ??= {};
     if (saved.pending) {
       const rows = recordRows(tab).filter(row => row.text.startsWith(`Request ${key} · `));
-      if (rows.length !== 1 || rows[0]!.text !== saved.pending || rows[0]!.rawText !== rows[0]!.text || !recordLinks(rows[0]!.paragraph).includes(source)
+      // Readback equal to the state before the write proves it absent: clear it so it is written once.
+      if (saved.text === undefined ? rows.length === 0 : rows.length === 1 && rows[0]!.text === saved.text && rows[0]!.text !== saved.pending) {
+        delete saved.pending; await input.save();
+      } else if (rows.length !== 1 || rows[0]!.text !== saved.pending || rows[0]!.rawText !== rows[0]!.text || !recordLinks(rows[0]!.paragraph).includes(source)
         || recordLinks(rows[0]!.paragraph).some(link => link !== source)) {
         return fail('uncertain', 'A project record write is unconfirmed or edited; it will not be repeated.');
-      }
-      saved.text = saved.pending; delete saved.pending; await input.save();
+      } else { saved.text = saved.pending; delete saved.pending; await input.save(); }
     }
     let change: ReturnType<typeof recordRowRequests>;
     try {
