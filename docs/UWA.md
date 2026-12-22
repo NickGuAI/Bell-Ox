@@ -102,8 +102,11 @@ Archive and cleanup write these private, read-only copies before changing indexe
 The controller refreshes missing, changed or 24-hour-stale copies before a turn,
 using only that seat's own Project label or `global`. An unavailable, retired or
 unauthorized page stops that turn; stale content is not silently reused. No
-additional provider or seat-side command/network permission is required. Read
-the page before answering from its details. The index is only a pointer.
+additional provider or seat-side command/network permission is required. When
+more evidence is needed, read relevant pages before answering, briefing or
+reviewing; follow up or reopen them as needed, with no fixed page or
+retrieval-round limit. Skip lookup when the available evidence suffices. An
+index is only a pointer, not evidence of its details.
 
 If a manager refreshes its cache while the weekly agent is working, the
 protected files can change during the pass. Reflection then stops and keeps
@@ -756,6 +759,10 @@ fields must be reported as a limitation, not filled from unrelated context.
 
 The original PM must explicitly verify that exact Worker result and approve its
 publication. Its review/check/reply is not copied into GitHub answer evidence.
+For scope and applicability checks, the PM may repeatedly consult its own
+authorized local evidence using existing read-only tools. These reads do not
+expand the owner-approved outbound projection or the contribution Worker's
+fields-only scope, and private retrieved content stays out of returned fields.
 Negative, malformed, unsafe or non-publishable results stop. Mentions, encoded
 mentions and issue/discussion notification references are refused in all
 published fields. No notification API is invoked. Ordinary GitHub notifications
