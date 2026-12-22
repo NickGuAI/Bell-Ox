@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { writeSession } from './store.js';
@@ -72,6 +72,8 @@ describe('opt-in scoped worker proposals', () => {
     await expect(snapshotWorkerFiles(cwd, ['linked/escape.txt'])).rejects.toMatchObject({ code: 'write-denied' });
     await symlink(join(cwd, 'note.txt'), join(cwd, 'link.txt'));
     await expect(snapshotWorkerFiles(cwd, ['link.txt'])).rejects.toMatchObject({ code: 'write-denied' });
+    await link(join(cwd, 'note.txt'), join(cwd, 'hard.txt'));
+    await expect(snapshotWorkerFiles(cwd, ['hard.txt'])).rejects.toMatchObject({ code: 'write-denied' });
     for (const path of ['/tmp/escape', '../escape', '.git/config', 'dir/../escape', 'dir\\escape']) expect(writeFilesSchema.safeParse([path]).success).toBe(false);
   });
   it('checks preconditions before any mutation and creates selected new files', async () => {
@@ -84,4 +86,25 @@ describe('opt-in scoped worker proposals', () => {
     await applyWorkerProposal({ ...args, raw: proposal('new content', 'new.txt') });
     expect(await readFile(join(cwd, 'new.txt'), 'utf8')).toBe('new content');
   });
+  it('waits for the journal and refuses changed content before commit', async () => {
+    await setWorkerWrites(home, 'project', true);
+    const snapshot = await snapshotWorkerFiles(cwd, ['note.txt']);
+    const journal = vi.fn(async () => {
+      expect(await readFile(join(cwd, 'note.txt'), 'utf8')).toBe('before');
+      await writeFile(join(cwd, 'note.txt'), 'concurrent edit');
+    });
+    await expect(applyWorkerProposal({ home, pm: pm(), snapshot, raw: proposal('after'), journal,
+      authorize: () => workerWriteContext(home) })).rejects.toMatchObject({ code: 'write-conflict' });
+    expect(journal).toHaveBeenCalledTimes(1);
+    expect(await readFile(join(cwd, 'note.txt'), 'utf8')).toBe('concurrent edit');
+  });
+  it('performs no writes if the journal fails', async () => {
+    await setWorkerWrites(home, 'project', true);
+    const snapshot = await snapshotWorkerFiles(cwd, ['note.txt']);
+    await expect(applyWorkerProposal({ home, pm: pm(), snapshot, raw: proposal('after'),
+      journal: async () => { throw new Error('fixture journal failure'); },
+      authorize: () => workerWriteContext(home) })).rejects.toMatchObject({ code: 'write-journal-failed' });
+    expect(await readFile(join(cwd, 'note.txt'), 'utf8')).toBe('before');
+  });
+
 });
