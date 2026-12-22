@@ -76,16 +76,16 @@ export function allowedPost(post: Raw, access: AllowedAuthors | readonly string[
     authors: [...access], owner: owner ?? '', source: 'readme', ownerIdentity: identity, account: identity?.account,
   };
   const who = author(post);
-  if (!postId(post) || post.deleted || conflictingIdentity(post) || who.anonymous) return false;
+  if (!postId(post) || inactivePost(post) || agentPost(post) || conflictingIdentity(post) || who.anonymous) return false;
   const account = allowed.account ?? allowed.ownerIdentity?.account;
   if (!account) return false; // me is meaningful only on the bound account.
   const isOwner = accountAuthor(post, account, allowed.ownerIdentity);
-  const grants = allowed.grants ?? [];
   if (isOwner) return ownerAllowed(allowed);
-  // An owner-looking contradiction cannot fall through to a collaborator grant.
+  // Guests require a real Docs user and verified profile provenance, never a
+  // display name, comment email, link ID or an editable contact record.
   if (who.me === true || who.email === account.toLowerCase() || (who.user && who.user === allowed.ownerIdentity?.user)) return false;
-  return grants.some(grant => (grant.email && who.email === grant.email)
-    || (grant.user && who.user === grant.user));
+  return !!who.user && !!allowed.verifiedGuests?.some(proof => proof.user === who.user
+    && (!who.email || who.email === proof.email) && allowed.grants?.some(grant => grant.email === proof.email));
 }
 export function agentPost(post: Raw): boolean {
   // Only explicit agent labels and native receipt markers suppress dispatch.
@@ -93,9 +93,15 @@ export function agentPost(post: Raw): boolean {
   return /^[a-z0-9][a-z0-9._-]*-agent[\t ]*:/i.test(string(post.content).trimStart())
     || /\[bellox-native:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\]\s*$/i.test(string(post.content));
 }
+/** Event/import metadata cannot turn old or synthetic text into new work. */
+export function inactivePost(post: Raw): boolean {
+  return !!(post.deleted || post.fromCopiedDocument || post.fromImportedDocument || post.fromDocumentComparison)
+    || ['RESOLVE', 'REOPEN'].includes(string(post.commentAction))
+    || ['resolve', 'reopen'].includes(string(post.action));
+}
 /** Labels are content, not author evidence. */
 export function authenticatedAgentPost(post: Raw, account: string, identity?: OwnerIdentity): boolean {
-  return !!postId(post) && !post.deleted && agentPost(post) && accountAuthor(post, account, identity);
+  return !!postId(post) && !inactivePost(post) && agentPost(post) && accountAuthor(post, account, identity);
 }
 /** Drive returns the root comment as a post; Docs returns headPost. Neither
  * quoted text nor an opaque Drive anchor can manufacture a Docs anchor ID. */

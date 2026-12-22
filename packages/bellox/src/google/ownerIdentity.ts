@@ -54,8 +54,8 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
       const result = await google.call('docs', 'read_doc', { documentId: hub.id });
       if (!result.ok) throw new NativeError('owner-identity-unavailable', 'Could not read the Hub before binding its owner.');
       const doc = record(record(result.value).content);
-      const access = allowedAuthors(doc, record(profile.value).name);
-      if (!access.ok || access.value.source !== 'readme' || !ownerAllowed({ ...access.value, account: hub.account })) throw new NativeError('owner-removed', 'The owner must still be listed under Who may trigger agents on the README. No identity binding can restore removed access.');
+      const access = allowedAuthors(doc, record(profile.value).name, hub.account);
+      if (!access.ok || !ownerAllowed(access.value)) throw new NativeError('owner-removed', 'The signed-in Hub owner could not be confirmed.');
       return doc;
     };
     const saved = await readBinding(home, hub);
@@ -77,7 +77,7 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
     const result = await google.call('docs', 'update_doc', { documentId: hub.id,
       writeControl: JSON.stringify({ requiredRevisionId: revision }),
       requests: [JSON.stringify({ insertComment: {
-        content: 'BellOx-agent: Your Hub is connected. Comment on Projects to start work. The README list controls who may give agents work.',
+        content: 'BellOx-agent: Your Hub is connected. Comment on Projects to start work. The README grant line controls guest access; the Hub owner stays enabled.',
         range: { tabId, startIndex: element.startIndex, endIndex: Number(element.startIndex) + 1 },
       } })],
     });

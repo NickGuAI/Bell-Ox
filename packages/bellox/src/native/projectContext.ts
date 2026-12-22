@@ -67,9 +67,9 @@ export function projectContext({ document, thread: rawThread, request, state, ac
   if (string(document.documentId) && document.documentId !== state.hubId) return fail();
   const account = access.account ?? access.ownerIdentity?.account;
   if (!account || account.toLowerCase() !== state.account.toLowerCase()) return fail();
-  const current = allowedAuthors(document, access.owner);
+  const current = allowedAuthors(document, access.owner, account);
   if (!current.ok) return fail();
-  const allowed: AllowedAuthors = { ...current.value, account, ownerIdentity: access.ownerIdentity };
+  const allowed: AllowedAuthors = { ...current.value, account, ownerIdentity: access.ownerIdentity, verifiedGuests: access.verifiedGuests };
   const projects = projectsTabs(document), allTabs = [...tabs(document.tabs)];
   if (projects.length !== 1) return fail();
   const projectsId = string(record(projects[0]!.tabProperties).tabId);
