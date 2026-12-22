@@ -9,7 +9,8 @@ export const WORKER_HELP = `BellOx worker controller
   bellox worker revise --via codex|claude --project ID --task ID --revision ID < corrections.txt
 
 Writes are opt-in for the registered workspace, use exact relative files and require
-the bound owner. Linux only; existing parent directories, UTF-8 files up to 64 KiB,
+the bound owner. macOS/Linux require /usr/bin/python3; existing parent directories,
+UTF-8 files up to 64 KiB,
 no deletion, links, hidden paths or commands. Revisions retain the original files.
 
   bellox worker start --via happyherd --project ID --task ID --provider ENGINE [--json] < brief.txt

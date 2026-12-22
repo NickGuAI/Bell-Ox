@@ -1,14 +1,13 @@
-import { constants } from 'node:fs';
-import { open, rename, unlink, type FileHandle } from 'node:fs/promises';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readHub } from '../google/hub.js';
 import { readOwnerIdentity } from '../google/ownerIdentity.js';
 import { NativeError, readSession, withSessionLock, type NativeSession } from './store.js';
-import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
+import { nativeDirectory, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
 import { withNativeLock } from './lock.js';
+import { requireWorkerWriteHelper, runWorkerWriteHelper } from './workerWriteHelper.js';
 
 const denied = (): never => { throw new NativeError('write-denied', 'Worker writes require an unchanged owner grant, authenticated owner handoff and exact safe files.'); };
 export const writeFilesSchema = z.array(z.string().min(1).max(512).refine(path =>
@@ -41,7 +40,8 @@ export async function setWorkerWrites(home: string, projectId: string, enabled: 
   });
 }
 export async function checkWorkerWrites(home: string, pm: NativeSession, paths: string[], context: WorkerWriteContext): Promise<void> {
-  if (process.platform !== 'linux' || !writeFilesSchema.safeParse(paths).success || !contextSchema.safeParse(context).success) return denied();
+  if (!writeFilesSchema.safeParse(paths).success || !contextSchema.safeParse(context).success) return denied();
+  await requireWorkerWriteHelper();
   let grant;
   try { grant = grantSchema.parse(JSON.parse((await readNativeFile(grantPath(home, pm.projectId!), 8192, true)).toString('utf8'))); }
   catch { return denied(); }
@@ -55,45 +55,14 @@ export async function checkWorkerWrites(home: string, pm: NativeSession, paths: 
   }
 }
 
-// Descriptor-relative walks pin each directory and never follow workspace links.
-// No unsafe path-based fallback on platforms without Linux /proc descriptor paths.
-async function parentHandle(root: string, path: string): Promise<{ handle: FileHandle; leaf: string }> {
-  let handle = await open('/', constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    const parts = [...resolve(root).split('/').filter(Boolean), ...path.split('/')];
-    const leaf = parts.pop()!;
-    for (const part of parts) {
-      const next = await open(`/proc/self/fd/${handle.fd}/${part}`, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-      await handle.close(); handle = next;
-    }
-    return { handle, leaf };
-  } catch { await handle.close(); return denied(); }
-}
-async function contents(parent: FileHandle, leaf: string): Promise<{ text: string | null; mode: number }> {
-  let file;
-  try { file = await open(`/proc/self/fd/${parent.fd}/${leaf}`, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK); }
-  catch (error) { if (missingNativeFile(error)) return { text: null, mode: 0o600 }; return denied(); }
-  try {
-    const info = await file.stat();
-    if (!info.isFile() || info.nlink !== 1 || info.size > 65536 || (process.getuid && info.uid !== process.getuid())) return denied();
-    const buffer = Buffer.alloc(info.size + 1);
-    let size = 0;
-    while (size < buffer.length) { const read = await file.read(buffer, size, buffer.length - size, size); if (!read.bytesRead) break; size += read.bytesRead; }
-    const after = await file.stat();
-    if (size !== info.size || after.ctimeMs !== info.ctimeMs || after.mtimeMs !== info.mtimeMs) return denied();
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size)), mode: info.mode & 0o777 };
-  } finally { await file.close(); }
-}
 export type WriteSnapshot = Array<{ path: string; text: string | null }>;
 export async function snapshotWorkerFiles(root: string, paths: string[]): Promise<WriteSnapshot> {
-  if (process.platform !== 'linux' || !writeFilesSchema.safeParse(paths).success) return denied();
-  const result: WriteSnapshot = [];
-  for (const path of paths) {
-    const { handle, leaf } = await parentHandle(root, path);
-    try { result.push({ path, text: (await contents(handle, leaf)).text }); } finally { await handle.close(); }
-  }
-  if (Buffer.byteLength(JSON.stringify(result)) > 512 * 1024) return denied();
-  return result;
+  if (!writeFilesSchema.safeParse(paths).success) return denied();
+  const result = await runWorkerWriteHelper({ operation: 'snapshot', root, paths });
+  const parsed = z.array(z.object({ path: z.string(), text: z.string().nullable() }).strict()).safeParse(result);
+  if (!parsed.success || parsed.data.length !== paths.length || parsed.data.some((file, i) => file.path !== paths[i])
+    || Buffer.byteLength(JSON.stringify(result)) > 512 * 1024) return denied();
+  return parsed.data;
 }
 export function workerWritePrompt(snapshot: WriteSnapshot): string {
   return '\nFor this task return only JSON {"summary":"result and limitations","changes":[{"path":"exact selected file","content":"complete new UTF-8 text"}]}. '
@@ -117,35 +86,16 @@ export async function applyWorkerProposal(input: { home: string; pm: NativeSessi
   for (;;) {
     let entered = false;
     try { return await withNativeLock(lock, { busyCode: 'write-apply-busy' }, () => withSessionLock(input.home, input.pm.projectId!, async () => {
-    entered = true;
-    const pm = await readSession(input.home, input.pm.projectId!);
-    if (!pm || pm.threadId !== input.pm.threadId || pm.path !== input.pm.path || pm.provider !== input.pm.provider) return denied();
-    await checkWorkerWrites(input.home, pm, paths, await input.authorize());
-    const opened: Array<{ handle: FileHandle; leaf: string; content: string; mode: number }> = [];
-    try {
-      for (const change of proposal.changes) {
-        const { handle, leaf } = await parentHandle(pm.path, change.path);
-        opened.push({ handle, leaf, content: change.content, mode: 0o600 });
-        const before = await contents(handle, leaf);
-        if (before.text !== input.snapshot.find(file => file.path === change.path)!.text) {
-          throw new NativeError('write-conflict', 'A selected file changed while the worker ran. No proposal was applied.');
-        }
-        opened.at(-1)!.mode = before.mode;
-      }
-      // Durable evidence before the first mutation. An interrupted apply is held
-      // by the worker lifecycle, never retried as a fresh provider execution.
-      await input.journal(JSON.stringify({ before: input.snapshot, proposal }));
-      for (const file of opened) {
-        const temporary = `/proc/self/fd/${file.handle.fd}/.bellox-${randomUUID()}.tmp`;
-        try {
-          const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, file.mode);
-          try { await handle.writeFile(file.content); await handle.sync(); } finally { await handle.close(); }
-          await rename(temporary, `/proc/self/fd/${file.handle.fd}/${file.leaf}`);
-          await file.handle.sync();
-        } finally { await unlink(temporary).catch(error => { if (!missingNativeFile(error)) throw error; }); }
-      }
+      entered = true;
+      const pm = await readSession(input.home, input.pm.projectId!);
+      if (!pm || pm.threadId !== input.pm.threadId || pm.path !== input.pm.path || pm.provider !== input.pm.provider) return denied();
+      await checkWorkerWrites(input.home, pm, paths, await input.authorize());
+      await runWorkerWriteHelper({ operation: 'apply', root: pm.path, paths,
+        before: input.snapshot, changes: proposal.changes },
+      // The helper pins parents and checks all preconditions, then waits for this
+      // durable journal before any mutation. Grant and original-PM locks remain held.
+      () => input.journal(JSON.stringify({ before: input.snapshot, proposal })));
       return `${proposal.summary}\nApplied files: ${proposal.changes.map(c => c.path).join(', ') || 'none'}`;
-    } finally { for (const file of opened) await file.handle.close(); }
     })); } catch (error) {
       if (entered || !(error instanceof NativeError) || !['busy', 'write-apply-busy'].includes(error.code) || Date.now() >= deadline) throw error;
       await delay(25); // Retry lock acquisition only, never an applied proposal.
