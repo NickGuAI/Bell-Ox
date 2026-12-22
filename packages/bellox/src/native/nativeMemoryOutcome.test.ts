@@ -64,6 +64,13 @@ describe('native outcome recording (owner deferred execution)', () => {
     expect(await readFile(paths.working, 'utf8')).toBe(later);
   });
 
+  it('records project creation while the coordinator session lock is held', async () => {
+    await withSessionLock(home, undefined, async () => {
+      await expect(recordNativeOutcome({ ...outcome(), projectCreated: true })).resolves.toBeUndefined();
+    });
+    expect(JSON.parse(await readFile(receiptPath(), 'utf8')).completed).toBe(true);
+  });
+
   it('dedupes old events locally without growing Markdown across repeated deliveries', async () => {
     const paths = await ensureNativeRoleMemory(home, pm);
     const before = await readFile(paths.working, 'utf8');

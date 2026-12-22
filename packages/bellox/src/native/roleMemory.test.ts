@@ -42,9 +42,10 @@ describe('native role memory (owner deferred execution)', () => {
       expect(text).toContain('L2 (working memory) holds current project rules and topic pointers');
       expect(text).toContain('L3 (long-term memory) holds verified durable patterns');
       expect(text).toContain('L1 observations are on demand');
-      expect(text).toContain('existing per-project machine record, not L2/L3');
-      expect(text).toContain('without a separate manual approval step');
-      expect(text).toContain('user direction ledger or security rules');
+      expect(text).toContain('native/docs-watch.json and native/outcomes/');
+      expect(text).toContain('Ordinary scheduled maintenance needs no separate manual approval');
+      expect(text).toContain('Native seat turns are read-only');
+      expect(text).toContain('controller-supplied project agreements and all security rules');
     }
     expect(loaded.context).toContain('Apply this layer contract even when older notes');
     expect(loaded.working.text).toBe(oldNotes);
@@ -206,19 +207,29 @@ describe('legacy native activity context projection (owner deferred execution)',
     const paths = await ensureNativeRoleMemory(home, selected);
     const before = `# User notes\nKeep this.\n\n${legacyBlock}\nLater note.\n`;
     await writeFile(paths.working, before);
-    // The retired writer never wrote L3; even a copied block there stays visible.
-    await writeFile(paths.longTerm, legacyBlock);
+    await writeFile(paths.longTerm, 'Durable pattern.');
     const loaded = await loadNativeRoleMemory(home, selected);
     expect(loaded.working.text).toBe('# User notes\nKeep this.\n\n\nLater note.\n');
     expect(loaded.working).toMatchObject({ bytes: Buffer.byteLength(before),
       loadedBytes: Buffer.byteLength(loaded.working.text), truncated: false,
       omittedActivityBytes: Buffer.byteLength(legacyBlock) });
-    expect(loaded.longTerm.text).toBe(legacyBlock);
+    expect(loaded.longTerm.text).toBe('Durable pattern.');
+    expect(loaded.context).not.toContain(legacyBegin);
+    expect(loaded.context).not.toContain(legacyEntry);
+    expect(loaded.context).toContain(`${Buffer.byteLength(legacyBlock)} legacy activity bytes omitted from context only`);
     expect(await readFile(paths.working, 'utf8')).toBe(before);
     const { archive } = await packSnapshot(home, { machine: 'fixture' });
     const verified = await verifySnapshot(archive);
     const saved = verified.files.find(file => file.path.endsWith('1-working-memory.md'));
     expect(saved?.data.toString('utf8')).toBe(before);
+  });
+
+  it('accepts one newline before a block but never projects activity out of L3', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    await writeFile(paths.working, `Rules.\n${legacyBlock}\n`);
+    expect((await loadNativeRoleMemory(home, scope)).context).not.toContain(legacyBegin);
+    await writeFile(paths.longTerm, legacyBlock);
+    expect((await loadNativeRoleMemory(home, scope)).longTerm.text).toBe(legacyBlock);
   });
 
   it.each([

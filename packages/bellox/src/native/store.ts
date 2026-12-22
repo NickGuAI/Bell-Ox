@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { ensureNativeRoleMemory } from './roleMemory.js';
+import { ensureNativeRoleMemory, retireNativeRoleMemory } from './roleMemory.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
 import type { NativeProvider } from './claudeProvider.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
@@ -111,7 +111,15 @@ export async function withSessionLock<T>(home: string, projectId: string | undef
   const file = `${sessionPath(home, projectId)}.lock`;
   await ensureFolder(home);
   await nativeRegular(file).catch(error => { if (!missingNativeFile(error)) throw error; });
-  return withNativeLock(file, { protectInterrupted: true }, action);
+  return withNativeLock(file, { protectInterrupted: true }, async () => {
+    // Migrate only a verified, existing session owner, under this same lock.
+    // Retirement never acquires another session lock or blocks ordinary usage.
+    try {
+      const session = await readSession(home, projectId);
+      if (session && await retireNativeRoleMemory(home, session)) await queueNativeMemoryBackup(home);
+    } catch { /* The action retains its own session validation and error contract. */ }
+    return action();
+  });
 }
 
 
