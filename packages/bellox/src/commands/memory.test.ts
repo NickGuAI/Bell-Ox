@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -167,6 +167,20 @@ process.stdin.on('end', () => {
 
 function validPid(pid: number): boolean {
   return Number.isSafeInteger(pid) && pid > 1;
+}
+
+/** Historical completed runs need only their command-owned retention records. */
+function completedReflectionRuns(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => {
+    const startedAt = new Date(Date.UTC(2000, 0, 2, 0, 0, index)).toISOString();
+    const stamp = startedAt.replace(/[-:.]/g, '');
+    const run = path.join(`${home}.memory-reflect`, `run-${stamp}-completed`);
+    mkdirSync(path.join(run, 'private'), { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(run, 'private/provider.json'), JSON.stringify({ version: 1, state: 'finished', startedAt }), { mode: 0o600 });
+    writeFileSync(path.join(run, 'outcome.json'), JSON.stringify({ providerStarted: true, checksPassed: true,
+      checkFailures: [], restored: [], restorationFailures: [], exitCode: 0 }), { mode: 0o600 });
+    return run;
+  });
 }
 
 function priorProviderRecord(state: 'starting' | 'running', pid?: number): string {
@@ -504,10 +518,18 @@ describe('bellox memory', () => {
       expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
       expect(existsSync(path.join(memory, 'RULE_CANDIDATES.md'))).toBe(false);
       expect(readFileSync(path.join(durable, 'private/failed/oldblue/RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
-      await fakeReflectProvider('codex', 'agent-failure');
-      for (let index = 0; index < 6; index++) await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
-      expect(existsSync(durable)).toBe(true);
-      expect(readdirSync(`${home}.memory-reflect`)).toHaveLength(6);
+      const storage = `${home}.memory-reflect`;
+      // Make the actual failed snapshot older than every eligible run so a
+      // policy that counted failures toward the five-run ceiling would remove it.
+      const failed = path.join(storage, 'run-20000101T000000000Z-failed');
+      renameSync(durable, failed);
+      const completed = completedReflectionRuns(5);
+      const trigger = await fakeReflectProvider('codex', 'agent-failure');
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(trigger()).toHaveLength(1);
+      const newest = path.dirname(trigger()[0]!.paths.run);
+      expect(readdirSync(storage).sort()).toEqual([failed, ...completed.slice(1), newest].map(run => path.basename(run)).sort());
+      expect(readFileSync(path.join(failed, 'private/failed/oldblue/RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
     });
 
     it('restores only OldBlue candidates on distill failure and keeps valid cleanup', async () => {
@@ -535,14 +557,14 @@ describe('bellox memory', () => {
 
     it('keeps only the newest five durable runs and releases the lock', async () => {
       await seedReflectionSeats();
+      const completed = completedReflectionRuns(6);
       const runs = await fakeReflectProvider('codex', 'agent-failure');
       vi.spyOn(console, 'error').mockImplementation(() => {});
-      for (let index = 0; index < 6; index++) await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
-      expect(runs()).toHaveLength(6);
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(runs()).toHaveLength(1);
       const storage = `${home}.memory-reflect`;
-      expect(readdirSync(storage)).toHaveLength(5);
-      expect(existsSync(path.dirname(runs()[0]!.paths.run))).toBe(false);
-      expect(existsSync(path.dirname(runs()[5]!.paths.run))).toBe(true);
+      const newest = path.dirname(runs()[0]!.paths.run);
+      expect(readdirSync(storage).sort()).toEqual([...completed.slice(2), newest].map(run => path.basename(run)).sort());
     });
 
     it('times out a stalled process group and refuses overlapping reflection', async () => {
@@ -615,10 +637,11 @@ describe('bellox memory', () => {
         expect(JSON.parse(readFileSync(path.join(prior, 'private/provider.json'), 'utf8')).state).toBe('running');
         expect(existsSync(prior)).toBe(true);
       } finally {
-        if (!validPid(provider.pid!)) throw new Error('The fixture provider has an invalid PID.');
-        const closed = new Promise<void>(resolve => provider.once('close', () => resolve()));
-        process.kill(-provider.pid!, 'SIGKILL');
-        await closed;
+        if (validPid(provider.pid!)) {
+          const closed = new Promise<void>(resolve => provider.once('close', () => resolve()));
+          process.kill(-provider.pid!, 'SIGKILL');
+          await closed;
+        }
       }
     });
 
