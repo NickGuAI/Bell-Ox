@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -20,7 +20,7 @@ const stdin = (value) => Readable.from([typeof value === 'string' || Buffer.isBu
 const writeCalls = (fake) => fake.state.calls.filter((call) => ['ArchiveAsk', 'ArchiveAnswer', 'ArchiveAccept'].includes(call.operationName));
 
 async function homeFor(t, config = settings) {
-  const home = await mkdtemp(join(tmpdir(), 'bellox-archive-command-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-archive-command-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   if (config !== null) await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   return home;
@@ -41,7 +41,7 @@ function failure(result, expected, exit = 1) {
 }
 
 test('bare, top-level and per-command help do not inspect configuration, input or credentials', async () => {
-  for (const args of [[], ['help'], ['--help'], ['-h'], ['--json'], ...['search', 'show', 'ask', 'answer', 'accept', 'public'].map((action) => [action, '--help', '--json'])]) {
+  for (const args of [[], ['help'], ['--help'], ['-h'], ['--json'], ...['search', 'show', 'ask', 'page', 'answer', 'accept', 'public'].map((action) => [action, '--help', '--json'])]) {
     const out = [];
     const io = { print: (text) => out.push(text), error: () => assert.fail('unexpected stderr') };
     for (const key of ['home', 'env', 'credentials', 'gwscli', 'folderStore', 'stdin', 'fetch']) {
@@ -365,4 +365,45 @@ test('memory client refuses a changed opt-in before constructing credentials', a
     await assert.rejects(configuredArchive(home, io, opt), (error) => error.code === 'invalid-config');
   }
   assert.equal(reads, 0);
+});
+
+test('provider-free page command authorizes before reading input and returns exact flat verified receipt', async t => {
+  const fake = await fakeGitHub(t);
+  const home = await homeFor(t);
+  const denied = { home, fetch: fake.fetch, credentials: fake.credentials };
+  Object.defineProperty(denied, 'stdin', { get() { return assert.fail('input before opt-in'); } });
+  failure(await run(['page', '--file', '-', '--json'], denied), 'memory-opt-in-required');
+  assert.equal(fake.state.calls.length, 0);
+  await writeFile(join(home, 'archive.json'), JSON.stringify({ ...settings, memory: { repository: 'example-org/archive-a', labels: ['global'] } }));
+  const input = { title: 'Shared fixture rule', body: 'Repeat the fixture check before changing a setting.', labels: ['global'] };
+  const file = join(home, 'input.json');
+  await writeFile(file, JSON.stringify(input));
+  const result = await run(['page', '--file', file, '--json'], { home, fetch: fake.fetch, credentials: fake.credentials });
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.data, { number: 1, url: 'https://github.com/example-org/archive-a/discussions/1', ...input });
+  const shown = await run(['show', '1', '--json'], { home, fetch: fake.fetch, credentials: fake.credentials });
+  for (const key of Object.keys(result.data)) assert.deepEqual(shown.data[key], result.data[key]);
+  const operations = fake.state.calls.map(call => call.operationName);
+  assert.ok(operations.indexOf('ArchiveAsk') < operations.indexOf('ArchiveAddLabels'));
+  assert.ok(operations.indexOf('ArchiveAddLabels') < operations.indexOf('ArchiveUpdate'));
+  assert.equal(fake.state.calls.find(call => call.operationName === 'ArchiveAsk').variables.input.body.includes(input.body), false);
+});
+
+test('page command rejects foreign labels, secrets and unclear publication without a success receipt', async t => {
+  const fake = await fakeGitHub(t);
+  const home = await homeFor(t, { ...settings, memory: { repository: 'example-org/archive-a', labels: ['global'] } });
+  const input = { title: 'Shared fixture rule', body: 'Fixture detail.', labels: ['global'] };
+  const io = { home, fetch: fake.fetch, credentials: fake.credentials };
+  failure(await run(['page', '--file', '-', '--json'], { ...io, stdin: stdin({ ...input, labels: ['pm/other'] }) }), 'memory-label-not-allowed');
+  const secret = 'ghp_' + 'A'.repeat(36);
+  failure(await run(['page', '--file', '-', '--json'], { ...io, stdin: stdin({ ...input, body: secret }) }), 'memory-secret');
+  assert.equal(fake.state.calls.length, 0);
+  fake.state.denied = ['ArchiveAddLabels'];
+  const failed = await run(['page', '--file', '-', '--json'], { ...io, stdin: stdin(input) });
+  assert.equal(failed.code, 1);
+  assert.equal(failed.data.code, 'page-closed');
+  assert.equal(failed.data.number, 1);
+  assert.equal(failed.data.body, undefined);
+  assert.equal(fake.state.repositories[0].discussions[0].closed, true);
+  assert.equal(fake.state.repositories[0].discussions[0].body.includes(input.body), false);
 });

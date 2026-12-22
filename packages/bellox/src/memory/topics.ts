@@ -1,17 +1,19 @@
 /** Shared boundary for explicitly opted-in memory topic maintenance. */
-import { randomUUID } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredArchive, readArchiveConfig, type ArchiveCommandIO } from '../archive/command.js';
 import type { ArchiveDiscussion, createArchive } from '../archive/index.js';
 import { checkText } from '../backup/snapshot.js';
-import { withNativeLock } from '../native/lock.js';
-import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
+import { nativeDirectory, readNativeFile } from '../native/nativeMemoryFiles.js';
 import { readNativeRole } from '../native/roleCommands.js';
 import { nativeMemoryRoleId } from '../native/roleMemory.js';
 import { NativeError } from '../native/store.js';
-import { isRoleId, rolePaths } from './roles.js';
+import { isRoleId, rolePaths, MEMORY_LOAD_LIMIT_BYTES } from './roles.js';
+import { compactPageProof } from './evidence.js';
+export { recordOwnedPage, recordRetiredPage, ownedPageNumbers, ownsPage, recordPointProof } from './evidence.js';
+export { maintenance, inspectMemoryRun, clearMemoryRun, pruneMemoryJournals, checkJournalSize, JOURNAL_LIMIT, type Journal } from './runs.js';
+export { replaceMemory, type MemoryWriteIO } from './transactions.js';
 
 export const TOPIC_MARKER = '<!-- bellox-memory-topic -->';
 /** Only an affirmative marker on this exact original line enables later promotion. */
@@ -19,11 +21,13 @@ export const SHAREABLE_MARKER = '<!-- uwa:shareable-beyond-project -->';
 export const MEMORY_LIMIT = 256 * 1024;
 export type Layer = 'working' | 'longTerm';
 export const LAYERS: Layer[] = ['working', 'longTerm'];
-export type TopicArchive = Pick<ReturnType<typeof createArchive>, 'createPage' | 'updatePage' | 'show' | 'list' | 'setLabels' | 'retirePage'>;
+export type TopicArchive = Pick<ReturnType<typeof createArchive>, 'identity' | 'createPage' | 'updatePage' | 'show' | 'list' | 'setLabels' | 'retirePage'>;
 export interface TopicIO extends ArchiveCommandIO {
   /** Trusted offline seams, never accepted from a command or configuration. */
   archive?: TopicArchive;
   agent?: (prompt: string) => Promise<string>;
+  beforeReplace?: () => Promise<void>;
+  writeMemory?: (path: string, text: string, phase: 'write' | 'rollback') => Promise<void>;
 }
 export interface MemorySnapshot { id: string; working: string; longTerm: string }
 export interface TopicPoint {
@@ -36,8 +40,8 @@ export function archivePoint(run: string, role: string, label: string, file: Lay
       && text.trimEnd().slice(0, -SHAREABLE_MARKER.length).trim().length > 0 };
 }
 export function renderTopicPoint(point: TopicPoint): string {
-  const { text, ...metadata } = point;
-  return `<!-- bellox-memory-point:${JSON.stringify(metadata)} -->\n[source:${point.source}]\n${text}`;
+  const metadata = { id: point.id, source: point.source, role: point.role, label: point.label, file: point.file, line: point.line, shareable: point.shareable };
+  return `<!-- bellox-memory-point:${JSON.stringify(metadata)} -->\n[source:${point.source}]\n${point.text}`;
 }
 /** Original topic pages require completed local write evidence, exact remote
  * bytes and source-line proof. A page's own metadata is never authorization.
@@ -46,6 +50,20 @@ export function renderTopicPoint(point: TopicPoint): string {
 export async function verifiedPagePoints(home: string, repository: string, page: ArchiveDiscussion): Promise<{ label: string; points: TopicPoint[] } | undefined> {
   if (!page.body.startsWith(TOPIC_MARKER) || page.body.includes('<!-- bellox-uwa-retired -->')
     || ('closed' in page && page.closed === true)) return undefined;
+  const compact = await compactPageProof(home, repository, page);
+  if (compact) {
+    const ids = new Set<string>();
+    if ([...page.body.matchAll(/^<!-- bellox-memory-point:/gm)].length !== compact.points.length) return undefined;
+    if ((page.labels ?? []).some(label => /^(?:pm\/|global$)/.test(label) && label !== compact.label)) return undefined;
+    for (const point of compact.points) {
+      const run = point.id.split(':')[0]!;
+      const expected = archivePoint(run, point.role, point.label, point.file, point.line, point.text);
+      if (ids.has(point.id) || point.label !== compact.label || Object.entries(expected).some(([key, value]) => point[key as keyof TopicPoint] !== value)
+        || !page.body.includes(renderTopicPoint(point))) return undefined;
+      ids.add(point.id);
+    }
+    return compact.points.length ? compact : undefined;
+  }
   const markers = [...page.body.matchAll(/^<!-- bellox-memory-point:(\{[^\r\n]*\}) -->$/gm)];
   if (!markers.length || markers.length > 10000) return undefined;
   try {
@@ -143,8 +161,10 @@ export async function snapshot(home: string, id: string): Promise<MemorySnapshot
 export async function allSnapshots(home: string): Promise<MemorySnapshot[]> {
   const folder = join(home, 'commanders');
   await nativeDirectory(folder);
-  const entries = await readdir(folder, { withFileTypes: true });
-  if (entries.length > 1000 || entries.some(entry => !entry.isDirectory() || !isRoleId(entry.name))) throw invalidPlan();
+  const found = await readdir(folder, { withFileTypes: true });
+  if (found.some(entry => !entry.isDirectory() && !entry.isFile())) throw invalidPlan();
+  const entries = found.filter(entry => entry.isDirectory());
+  if (entries.length > 1000 || entries.some(entry => !isRoleId(entry.name))) throw invalidPlan();
   const results: MemorySnapshot[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) results.push(await snapshot(home, entry.name));
   return results;
@@ -170,9 +190,51 @@ export async function askAgent(home: string, skill: 'memory-archive' | 'uwa-clea
     : (await import('../native/codex.js')).runCodexWorker;
   return parsePlan((await run({ cwd: home, prompt, fieldsOnly: true })).text);
 }
+export const memoryLinePrefix = (text: string): string => text.trimEnd().slice(0, 40);
+export function managedMemoryLines(text: string): Set<number> {
+  const lines = sourceLines(text), protectedLines = new Set<number>();
+  let inside = false, seen = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.includes('<!-- bellox:project-activity:v1 -->')) {
+      if (inside || seen) throw topicError('memory-managed-block-invalid', 'The managed activity block is malformed. Memory was kept.');
+      inside = true; seen = true;
+    }
+    if (inside || line.includes('## Project activity (managed by BellOx)')) protectedLines.add(i + 1);
+    if (line.includes('<!-- /bellox:project-activity:v1 -->')) {
+      if (!inside) throw topicError('memory-managed-block-invalid', 'The managed activity block is malformed. Memory was kept.');
+      inside = false;
+    }
+  }
+  if (inside) throw topicError('memory-managed-block-invalid', 'The managed activity block is incomplete. Memory was kept.');
+  return protectedLines;
+}
 export function sourceLines(text: string): string[] { return text.match(/[^\n]*\n|[^\n]+$/g) ?? []; }
 export function indexLine(page: number, title: string, summary: string): string { return `- UWA #${page} | ${title} | covers: ${summary}\n`; }
 export const INDEX = /^- UWA #([1-9]\d*) \| ([^\r\n|]+) \| covers: ([^\r\n]+)\r?\n?$/;
+/** Keep the complete index in the loader window, without editing protected text. */
+export function organizeMemoryIndexes(text: string): string {
+  const lines = sourceLines(text), protectedLines = managedMemoryLines(text);
+  const indexes: string[] = [], rest: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (INDEX.test(line) && !protectedLines.has(i + 1)) indexes.push(line);
+    else {
+      if (line.includes('UWA #') && !INDEX.test(line) && !protectedLines.has(i + 1)) throw invalidPlan();
+      rest.push(line);
+    }
+  }
+  const prefix = indexes.map(line => line.endsWith('\n') ? line : `${line}\n`).join('');
+  const remainder = rest.join('');
+  const result = indexes.length ? `${prefix}${remainder && !/^\r?\n/.test(remainder) ? '\n' : ''}${remainder}` : text;
+  let end = 0;
+  for (const line of sourceLines(result)) {
+    end += Buffer.byteLength(line);
+    if (INDEX.test(line) && end > MEMORY_LOAD_LIMIT_BYTES) throw topicError('memory-index-too-large', 'The complete topic index does not fit the loaded first 64 KiB. No memory or archive page was changed.');
+  }
+  if (Buffer.byteLength(result) > MEMORY_LIMIT) throw invalidPlan();
+  return result;
+}
 export function referencedPages(memories: MemorySnapshot[]): Set<number> {
   const result = new Set<number>();
   for (const memory of memories) for (const layer of LAYERS) for (const line of sourceLines(memory[layer])) {
@@ -180,27 +242,4 @@ export function referencedPages(memories: MemorySnapshot[]): Set<number> {
     else if (line.includes('UWA #')) throw invalidPlan();
   }
   return result;
-}
-/** One local journal gates retries after an uncertain remote operation. No auto-replay. */
-export async function maintenance<T>(home: string, action: (journal: (value: unknown) => Promise<void>, run: string) => Promise<T>): Promise<T> {
-  const folder = join(home, 'native', 'memory-archive');
-  await nativeDirectory(folder, true, true);
-  return withNativeLock(join(folder, 'operation.lock'), { protectInterrupted: true }, async () => {
-    const current = join(folder, 'current.json');
-    try {
-      const prior = JSON.parse((await readNativeFile(current, 4096)).toString('utf8')) as { state?: string };
-      if (prior.state !== 'complete') throw topicError('memory-uncertain', 'A prior maintenance operation is unfinished. Keep its journal and local text; inspect remote pages before any manual recovery.');
-    } catch (error) { if (!missingNativeFile(error)) throw error; }
-    const run = randomUUID();
-    const path = join(folder, `${run}.json`);
-    let started = false;
-    const journal = async (value: unknown) => {
-      const text = `${JSON.stringify(value, null, 2)}\n`; noSecrets(text);
-      await writeNativeFile(path, text);
-      if (!started) { await writeNativeFile(current, JSON.stringify({ state: 'pending', run })); started = true; }
-    };
-    const result = await action(journal, run);
-    if (started) await writeNativeFile(current, JSON.stringify({ state: 'complete', run }));
-    return result;
-  });
 }

@@ -135,8 +135,8 @@ HOME="<your home folder>"
   existing authorized seats, then `memory cleanup --scheduled` runs the
   `uwa-cleanup` skill in one agent session. Without memory opt-in it skips
   without reading memory, credentials or starting an agent. With opt-in it
-  merges duplicate topic pages, fixes labels and indexes, and marks obsolete
-  or unreferenced pages retired without deleting them. Setup preserves recognized
+  merges duplicate topic pages, fixes labels and indexes, and closes obsolete
+  or locally owned unreferenced pages as retired without deleting them. Setup preserves recognized
   older memory schedules and reports that an explicit owner update is needed.
   Edited blocks still fail closed.
 - Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. So the scheduled jobs find `python3` and the engine through the `PATH` saved at setup; `BELLOX_PYTHON` or an engine path such as `CODEX_BIN` set in your shell does not reach them. To change the `PATH`, run `bellox setup` again from a shell that has it.
@@ -272,7 +272,8 @@ agent exits → checks against command baselines → unlock → exit status
 | `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
 | `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
 | `bellox memory archive [<oldblue\|project-id> \| --scheduled] [--json]` | Move selected details to labelled topic pages after readback and a complete removed-line mapping. Requires owner memory opt-in. |
-| `bellox memory cleanup [--scheduled] [--json]` | Consolidate opted-in memory pages and their local indexes in one agent session; retire by marking, never delete. `--scheduled` skips when opt-in is absent. |
+| `bellox memory archive inspect` / `clear --reviewed-run RUN` | Inspect and explicitly clear a reconciled held topic run without replay; see [UWA.md](UWA.md). |
+| `bellox memory cleanup [--scheduled] [--json]` | Consolidate opted-in memory pages and their local indexes in one agent session; retire by closing and relabelling, never delete. `--scheduled` skips when opt-in is absent. |
 | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
 | `bellox memory reflect [--model MODEL] [--no-timeout]` | Run one cleanup and candidates-only distillation session, then check independently. |
 

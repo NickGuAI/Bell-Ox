@@ -7,6 +7,7 @@ import { selectNativeProvider, type NativeProvider } from './claudeProvider.js';
 import { nativeSessionRunner } from './provider.js';
 import { ensureNativeRoleMemory, loadNativeRoleMemory } from './roleMemory.js';
 import { guardNativeLaunch } from './resource.js';
+import { refreshIndexedTopicCache } from '../memory/topicCache.js';
 
 export type TurnRunner = (input: { cwd: string; prompt: string; threadId?: string; context?: string }) => Promise<{ threadId: string; text: string }>;
 
@@ -53,6 +54,8 @@ async function create(home: string, path: string, provider: NativeProvider, run?
   projectId?: string, oldblue?: NativeSession): Promise<NativeSession> {
   const role = { role: projectId === undefined ? 'oldblue' as const : 'pm' as const, projectId: projectId ?? null, path };
   const memory = await loadNativeRoleMemory(home, role);
+  await refreshIndexedTopicCache(home, memory.roleId, projectId === undefined ? 'global' : `pm/${projectId}`,
+    { working: memory.working.text, longTerm: memory.longTerm.text });
   const runner = run ?? nativeSessionRunner(provider);
   await guardNativeLaunch(home);
   const result = await runner({ cwd: path, prompt: rolePrompt(projectId), context: memory.context });
@@ -147,6 +150,8 @@ async function send(home: string, prompt: string, projectId: string | undefined,
     const provider = assertOwner(session, expected);
     if (await workspace(session.path) !== session.path) throw new NativeError('workspace-mismatch', 'The saved workspace now resolves to a different directory.');
     const memory = await loadNativeRoleMemory(home, session);
+    await refreshIndexedTopicCache(home, memory.roleId, projectId === undefined ? 'global' : `pm/${projectId}`,
+      { working: memory.working.text, longTerm: memory.longTerm.text });
     const runner = run ?? nativeSessionRunner(provider);
     await guardNativeLaunch(home);
     const result = await runner({ cwd: session.path, prompt, context: memory.context, threadId: session.threadId });

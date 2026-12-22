@@ -55,9 +55,17 @@ and the [Discussion label filter](https://docs.github.com/en/search-github/searc
 `label:` is GitHub search syntax, not a GraphQL schema field. Every search/list
 result must actually carry the requested label, or the whole read fails closed.
 Discussion creation and label application are separate mutations:
-`CreateDiscussionInput` has no label field.
-The selected repository credential must allow creating repository labels and
-labelling Discussions; a denied operation fails without falling back to another credential.
+`CreateDiscussionInput` has no label field. Topic creation first writes a harmless
+placeholder, verifies the labels, then writes the supplied memory content. If
+publication fails after creation, the client attempts a bounded close and reports
+the exact page number. A failed close is reported as uncertain; an unlabeled
+placeholder contains none of the supplied memory title or body.
+For the complete memory workflow, select only this repository and grant
+**Discussions: read and write** plus **Issues: read and write** for repository
+labels. GitHub documents the Issues permission for [creating repository labels](https://docs.github.com/en/rest/issues/labels#create-a-label)
+and the [Discussions GraphQL operations](https://docs.github.com/en/graphql/guides/using-the-graphql-api-for-discussions).
+A denied operation fails without another credential fallback. These are offline
+contracts; the merge owner performs the first live permission and readback proof.
 
 Memory transfer is a separate data flow from questions and answers. The owner
 must add this section to the existing local `archive.json`, naming that same
@@ -86,18 +94,72 @@ bellox archive search --label global "tool limits" --json
 bellox archive show 42 --json
 ```
 
-To read an indexed page on demand, run `bellox archive show <page-number>`.
-Read the page before answering a question about the moved details; its local
-index is only a guide to where those details live.
+For terminal use, open an indexed page with `bellox archive show <page-number>`.
+Native seats use their existing read tools on
+`commanders/<memory-role-id>/agentcontext/uwa/page-<page-number>.md`; both the
+Project seat and coordinator receive the exact local path in their guidance.
+Archive and cleanup write these private, read-only copies before changing indexes.
+The controller refreshes missing, changed or 24-hour-stale copies before a turn,
+using only that seat's own Project label or `global`. An unavailable, retired or
+unauthorized page stops that turn; stale content is not silently reused. No
+additional provider or seat-side command/network permission is required. Read
+the page before answering from its details; the index is only a pointer.
 
 The packaged `memory-archive` skill guides one agent session. Code copies the
 selected source lines into pages, checks for secrets and verifies page content
-and labels by reading them back. A private mapping records every removed line
+and labels by reading them back. Repository, category and credential checks
+precede the provider. Numbered `{n,text}` evidence and an echoed 40-character
+line prefix prevent accidental line-number drift. The managed activity block
+is never selectable. Each topic body is at most 16,000 characters; all planned
+bodies and replacements are validated before a journal or remote mutation. A private mapping records every removed line
 and its destination before local replacement. An unclear write, incomplete
 readback, secret finding or changed source leaves the local text intact.
+Indexes are placed at the top of every affected layer, within its first 64 KiB.
+Each layer's detail removal and index insertion are one write. Both layers are
+compared and replaced under the same session lock used by Hub activity; a failed
+second write restores the first. A rollback failure is held for inspection.
+
 The journal records an attempted write before dispatch; an unresolved attempt
-blocks automatic replay. Inspect the original repository with search/show
-before resolving a held run; do not blindly repeat a create.
+blocks automatic replay. Failures proven to precede mutations release the hold.
+The newest ten full journals are retained in `native/memory-archive/`; they hold
+**copies of seat memory**, not just page numbers. Minimal ownership and selected
+source-point proofs survive pruning so global sharing remains verifiable.
+
+Inspect a held run without printing its private source text:
+
+```sh
+bellox memory archive inspect --json
+# Review the reported local journal, both memory layers and remote pages.
+bellox archive show 42 --json
+bellox memory archive clear --reviewed-run <run-id> --json
+```
+
+Clear only the exact run you reviewed and reconciled. Clearing acknowledges the
+hold; it never repeats a provider, changes memory, or retries a remote write.
+An active operation remains locked. Unknown writes require readback, not a
+blind repeat of `archive page` or `memory archive`.
+
+The provider-free page command is available to an existing reflection session:
+
+```sh
+bellox archive page --file topic.json --json
+```
+
+Input is exactly `{"title":"Shared rule","body":"Exact source-backed content","labels":["global"]}`.
+One allowed knowledge label is required; title is at most 256 characters and
+body at most 16,000. It uses the same owner memory opt-in and secret check, starts
+no provider, creates the page, verifies labels and exact content by readback,
+then prints one flat JSON receipt:
+
+```json
+{"number":42,"url":"https://github.com/example-org/archive-a/discussions/42","title":"Shared rule","body":"Exact source-backed content","labels":["global"]}
+```
+
+`archive show 42 --json` supplies an independent flat readback. The command
+never removes source memory. Distill's checker requires that receipt and an
+index in every source seat before it can replace repeated points; any unavailable,
+failed or unclear command keeps the source. Hub must-follow candidates remain
+report-only. This command adds no provider session to reflection.
 
 Scheduled archive visits only existing local seats whose exact labels appear in
 `memory.labels`, using both native hashed role IDs and legacy role folders.
@@ -108,7 +170,15 @@ later steps. Existing generated older blocks are recognized and preserved;
 setup reports that the owner must explicitly update them, rather than silently
 changing their behavior. Self-managed or edited blocks are also left unchanged.
 
-The packaged `uwa-cleanup` skill uses one planning session. Ordinary merges
+The packaged `uwa-cleanup` skill uses one planning session per bounded batch
+(up to 100 pages and 600 KiB of evidence). Larger archives report remaining work
+and rotate through batches on later invocations; rerun cleanup to drain them.
+Label listings page beyond 200 results, up to GitHub's 1,000-result search ceiling;
+a truncated listing is never treated as complete. Only this home's created or
+indexed pages can be retired; another machine's unindexed pages are left alone.
+Unreferenced-page retirement depends on the reflector checker preserving every
+existing index line exactly and failing the reflect pass if one is dropped or
+reworded. The weekly chain stops at that failure. Ordinary merges
 require the same single knowledge label. Label repairs can restore a proven
 scope, but cannot add another Project label or promote a Project to `global`.
 
@@ -137,7 +207,9 @@ Projects' arbitrary titles or summaries. It is written and read back before any
 source index is swapped or source page retired. This creates a real UWA page;
 it is separate from owner-approved Hub Global Rules candidates.
 
-Retirement preserves content and history, never deletes. Closed pages and pages
+Retirement preserves content and history, never deletes. It closes the page,
+removes `pm/` and `global` labels and adds `retired`, preserving unrelated labels.
+Closed pages and pages
 with the retirement marker are excluded from list/search and cannot be update
 or merge targets. `show` can still open them as history, with `reusable: false`.
 Cleanup removes active index lines to obsolete or already-retired pages,
@@ -160,7 +232,7 @@ before claiming that production journey works.
 | Repository | One customer-owned, dedicated private repository, named by owner and repository; resolve and retain its repository ID for checks. |
 | Category | One existing Q&A category in that repository; verify that it supports accepted answers. |
 | Credential | A named token in [BellOx credentials](CREDENTIALS.md), controlled and revocable by the customer. Configuration contains its name, never its value. |
-| Access | Customer grants only that repository, with the Discussions access needed to read, ask, answer and mark an answer. No organization-wide token fallback. |
+| Access | Customer grants only that repository: Discussions read/write; memory workflows also need Issues read/write for repository labels (see permissions above). No organization-wide token fallback. |
 | Public lookup | Separate read-only client and explicit request; it never receives the private archive token, saved private query or conversation. |
 
 The customer supplies the existing repository, category and restricted

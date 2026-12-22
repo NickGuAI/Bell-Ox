@@ -50,6 +50,9 @@ export const documents = {
   ArchiveUpdate: `mutation ArchiveUpdate($input: UpdateDiscussionInput!) {
     updateDiscussion(input: $input) { discussion { ${discussion} } }
   }`,
+  ArchiveClose: `mutation ArchiveClose($input: CloseDiscussionInput!) {
+    closeDiscussion(input: $input) { discussion { ${discussion} } }
+  }`,
   ArchiveAnswer: `mutation ArchiveAnswer($input: AddDiscussionCommentInput!) {
     addDiscussionComment(input: $input) { comment { ${comment} } }
   }`,

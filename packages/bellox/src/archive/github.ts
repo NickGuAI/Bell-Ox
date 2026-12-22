@@ -17,9 +17,14 @@ const MESSAGES = {
   'limit': 'The archive operation exceeded its work or response limit.',
   'evidence': 'Acceptance requires structured answer evidence and an explicit verifier assertion.',
   'not-accepted': 'The accepted answer could not be confirmed by readback.',
+  'page-closed': 'Topic labels could not be verified. The created page was closed; keep the source memory and inspect the reported page.',
+  'page-close-uncertain': 'Topic labels and closure could not be verified. Keep the source memory and inspect the reported page before retrying.',
 } as const;
 
 export class ArchiveError extends Error {
+  /** Undefined means unknown; false is proof that this operation sent no mutation. */
+  mutationAttempted?: boolean;
+  pageNumber?: number;
   constructor(readonly code: keyof typeof MESSAGES) { super(MESSAGES[code]); this.name = 'ArchiveError'; }
 }
 
@@ -31,7 +36,7 @@ export interface GitHubRepositoryOptions {
   limits?: Partial<{ pageSize: number; maxPages: number; maxRequests: number; timeoutMs: number; maxResponseBytes: number }>;
 }
 export type ObjectValue = Record<string, unknown>;
-export type Budget = { requests: number; deadline: number };
+export type Budget = { requests: number; deadline: number; mutationAttempted?: boolean };
 function object(value: unknown): ObjectValue {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ArchiveError('response');
   return value as ObjectValue;
@@ -55,14 +60,14 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
   try { validateCredentialName(credentialName); } catch { throw new ArchiveError('invalid-input'); }
   const fullName = `${owner}/${repository}`.toLowerCase();
   const fetch = options.fetch ?? globalThis.fetch;
-  const limits = { pageSize: 20, maxPages: 10, maxRequests: 100, timeoutMs: 30000, maxResponseBytes: 2_000_000, ...options.limits };
+  const limits = { pageSize: 20, maxPages: 50, maxRequests: 100, timeoutMs: 30000, maxResponseBytes: 2_000_000, ...options.limits };
   const maxima = { pageSize: 100, maxPages: 100, maxRequests: 500, timeoutMs: 120000, maxResponseBytes: 10_000_000 };
   for (const key of Object.keys(limits) as (keyof typeof limits)[]) {
     if (!Number.isSafeInteger(limits[key]) || limits[key] < 1 || limits[key] > maxima[key]) throw new ArchiveError('invalid-input');
   }
-  const budget = (): Budget => ({ requests: 0, deadline: Date.now() + limits.timeoutMs });
+  const budget = (): Budget => ({ requests: 0, deadline: Date.now() + limits.timeoutMs, mutationAttempted: false });
 
-  async function transfer(url: string, method: string, body: unknown, work: Budget, accept: string, maximum: number, missing = false): Promise<{ status: number; bytes: Buffer }> {
+  async function transfer(url: string, method: string, body: unknown, work: Budget, accept: string, maximum: number, missing = false, mutation = false): Promise<{ status: number; bytes: Buffer }> {
     if (++work.requests > limits.maxRequests) throw new ArchiveError('limit');
     if (work.deadline <= Date.now()) throw new ArchiveError('timeout');
     // The store intentionally masks callback throws; return our safe failure as data instead.
@@ -77,6 +82,7 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
           const token = env.BELLOX_ARCHIVE_TOKEN;
           if (!token || /[\r\n\0]/.test(token)) throw new ArchiveError('credential-unavailable');
           const pending = (async () => {
+            if (mutation) work.mutationAttempted = true;
             const response = await fetch(url, { method, redirect: 'error', signal: controller.signal,
               headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept, 'X-GitHub-Api-Version': '2022-11-28' },
               ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -110,12 +116,16 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
   }
 
   async function request(operationName: keyof typeof documents, variables: ObjectValue, work: Budget): Promise<ObjectValue> {
-    const response = await transfer(ENDPOINT, 'POST', { operationName, query: documents[operationName], variables }, work, 'application/json', limits.maxResponseBytes);
     try {
+      const response = await transfer(ENDPOINT, 'POST', { operationName, query: documents[operationName], variables }, work, 'application/json', limits.maxResponseBytes, false, documents[operationName].startsWith('mutation '));
       const body = object(JSON.parse(response.bytes.toString('utf8')));
       if (body.errors !== undefined && (!Array.isArray(body.errors) || body.errors.length > 0)) throw new ArchiveError('request');
       return object(body.data);
-    } catch (error) { throw error instanceof ArchiveError ? error : new ArchiveError('request'); }
+    } catch (error) {
+      const safe = error instanceof ArchiveError ? error : new ArchiveError('request');
+      safe.mutationAttempted = work.mutationAttempted === true;
+      throw safe;
+    }
   }
   /** Fixed repository endpoint and caller-independent origin; never follows returned URLs. */
   async function contents(method: 'GET' | 'PUT' | 'DELETE', path: readonly string[], work: Budget,
@@ -125,7 +135,7 @@ export function createGitHubClient(options: GitHubRepositoryOptions) {
     const url = new URL(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}${path.length ? '/contents/' + path.map(encodeURIComponent).join('/') : ''}`);
     if (options.ref) url.searchParams.set('ref', options.ref);
     return transfer(url.href, method, options.body, work, options.raw ? 'application/vnd.github.raw+json' : 'application/vnd.github.object+json',
-      options.raw ? 96 * 1024 * 1024 : limits.maxResponseBytes, options.missing);
+      options.raw ? 96 * 1024 * 1024 : limits.maxResponseBytes, options.missing, method !== 'GET');
   }
 
   function checkRepository(value: unknown, expectedId?: string): ObjectValue {

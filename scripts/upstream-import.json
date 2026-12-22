@@ -779,6 +779,14 @@
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
+        "path": "packages/bellox/src/memory/command.test.mjs",
+        "reason": "Exercise memory archiving through the public router and configured archive over offline transports."
+      },
+      {
+        "path": "packages/bellox/src/memory/evidence.ts",
+        "reason": "Retain minimal local page ownership and selected source proof after full journal pruning."
+      },
+      {
         "path": "packages/bellox/src/memory/index.ts",
         "reason": "Existing BellOx module or memory helper retained from main."
       },
@@ -811,8 +819,24 @@
         "reason": "Local seat roster exposed through bellox commander list --json, read from the role folders."
       },
       {
+        "path": "packages/bellox/src/memory/runs.ts",
+        "reason": "Bound maintenance journals and provide explicit safe held-run inspection and recovery."
+      },
+      {
+        "path": "packages/bellox/src/memory/topicCache.test.mjs",
+        "reason": "Verify native seats can read scoped local topic copies under existing tool limits."
+      },
+      {
+        "path": "packages/bellox/src/memory/topicCache.ts",
+        "reason": "Maintain scoped read-only topic copies and refresh indexed pages before native turns."
+      },
+      {
         "path": "packages/bellox/src/memory/topics.ts",
         "reason": "Private archive memory topic pages, label operations and offline verification."
+      },
+      {
+        "path": "packages/bellox/src/memory/transactions.ts",
+        "reason": "Replace paired memory layers under native session locks with rollback on failure."
       },
       {
         "path": "packages/bellox/src/native/archiveApproval.ts",

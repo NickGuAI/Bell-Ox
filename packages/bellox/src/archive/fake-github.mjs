@@ -9,7 +9,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     id: `fixture-repo-${suffix}`, nameWithOwner: `example-org/archive-${suffix}`, isPrivate: true, visibility: 'PRIVATE',
     default_branch: 'main', files: new Map(), labels: [], categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
   }));
-  const state = { repositories, calls: [], unexpected: [], response: undefined, transform: undefined, count: 0 };
+  const state = { repositories, calls: [], unexpected: [], response: undefined, transform: undefined, denied: [], count: 0 };
   const scope = (repo, discussion) => ({ id: discussion.id, number: discussion.number, url: discussion.url,
     repository: { id: repo.id, nameWithOwner: repo.nameWithOwner, isPrivate: repo.isPrivate, visibility: repo.visibility },
     category: globalThis.structuredClone(repo.categories.find((category) => category.id === discussion.categoryId) ?? {}) });
@@ -53,6 +53,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
     if (!access) return { errors: [{ message: 'Fixture authorization denied' }] };
     const allowed = (repo) => repo && (access === 'broad' || repo === repositories[0]);
     const denied = () => ({ errors: [{ message: 'Fixture repository access denied' }] });
+    if (state.denied.includes(operationName)) return denied();
     if (operationName === 'GitHubRepository') {
       keys(vars, ['owner', 'name']);
       const repo = repositories.find((item) => item.nameWithOwner.toLowerCase() === `${vars.owner}/${vars.name}`.toLowerCase());
@@ -114,6 +115,14 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
       if (operationName === 'ArchiveAddLabels') discussion.labelIds = [...new Set([...discussion.labelIds, ...vars.input.labelIds])];
       else discussion.labelIds = discussion.labelIds.filter((id) => !vars.input.labelIds.includes(id));
       return { data: { [operationName === 'ArchiveAddLabels' ? 'addLabelsToLabelable' : 'removeLabelsFromLabelable']: { labelable: summary(repo, discussion) } } };
+    }
+    if (operationName === 'ArchiveClose') {
+      keys(vars.input, ['discussionId']);
+      const repo = repositories.find((item) => item.discussions.some((discussion) => discussion.id === vars.input.discussionId));
+      if (!allowed(repo)) return denied();
+      const discussion = repo.discussions.find((item) => item.id === vars.input.discussionId);
+      discussion.closed = true;
+      return { data: { closeDiscussion: { discussion: summary(repo, discussion) } } };
     }
     if (operationName === 'ArchiveUpdate') {
       keys(vars.input, ['discussionId', 'title', 'body']);

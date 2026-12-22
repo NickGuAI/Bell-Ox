@@ -8,11 +8,11 @@ import { createArchive } from '../../dist/archive/index.js';
 import { archiveMemory, archiveScheduledMemory } from '../../dist/memory/archiveTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
 import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
-import { archivePoint, SHAREABLE_MARKER, verifiedPagePoints } from '../../dist/memory/topics.js';
+import { archivePoint, allSnapshots, inspectMemoryRun, clearMemoryRun, organizeMemoryIndexes, recordRetiredPage, recordPointProof, ownedPageNumbers, SHAREABLE_MARKER, verifiedPagePoints, memoryLinePrefix } from '../../dist/memory/topics.js';
 
 const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
   googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
-const plan = { topics: [{ title: 'Retry settings', summary: 'Exact attempts and exceptions', label: 'pm/example', lines: [{ file: 'working', line: 2 }, { file: 'longTerm', line: 1 }] }] };
+const plan = { topics: [{ title: 'Retry settings', summary: 'Exact attempts and exceptions', label: 'pm/example', lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }, { file: 'longTerm', line: 1, prefix: 'Exception: stop on refusal.' }] }] };
 async function fixture(t) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-topic-')));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -23,7 +23,10 @@ async function fixture(t) {
   const fake = await fakeGitHub(t);
   const archive = createArchive(fake.options);
   let calls = 0;
-  const io = { archive, agent: async () => { calls++; return JSON.stringify(plan); } };
+  const io = { archive, agent: async prompt => {
+    calls++; const input = JSON.parse(prompt.split('\n').at(-1));
+    return JSON.stringify({ topics: plan.topics.map(topic => ({ ...topic, lines: topic.lines.map(point => ({ ...point, prefix: memoryLinePrefix(input.lines[point.file].find(line => line.n === point.line).text) })) })) });
+  } };
   return { home, paths, fake, archive, io, calls: () => calls };
 }
 test('exact source lines leave memory only after real fake GitHub page reads back, with full mapping and one agent', async t => {
@@ -38,9 +41,9 @@ test('exact source lines leave memory only after real fake GitHub page reads bac
   const result = await archiveMemory(f.home, 'example', f.io);
   assert.equal(result.removedLines, 2);
   assert.equal(f.calls(), 1);
-  assert.equal(readbacks, 4);
-  assert.equal(await readFile(f.paths.working, 'utf8'), 'Keep the principle.\n- UWA #1 | Retry settings | covers: Exact attempts and exceptions\n');
-  assert.equal(await readFile(f.paths.longTerm, 'utf8'), 'Keep a repeated rule.\n');
+  assert.equal(readbacks, 3);
+  assert.equal(await readFile(f.paths.working, 'utf8'), '- UWA #1 | Retry settings | covers: Exact attempts and exceptions\n\nKeep the principle.\n');
+  assert.equal(await readFile(f.paths.longTerm, 'utf8'), '- UWA #1 | Retry settings | covers: Exact attempts and exceptions\n\nKeep a repeated rule.\n');
   const page = await f.archive.show(1);
   assert.match(page.body, /\[source:example:L2:2\]\nRetries: exactly three\./);
   assert.match(page.body, /\[source:example:L3:1\]\nException: stop on refusal\./);
@@ -76,7 +79,7 @@ test('absent or foreign opt-in refuses before memory, provider or archive access
     await assert.rejects(archiveMemory(f.home, 'example', f.io));
   }
   assert.equal(f.calls(), 0);
-  assert.equal(f.fake.state.calls.length, 0);
+  assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
 });
 test('secret or invalid UTF-8 stops before the agent and network', async t => {
   const f = await fixture(t);
@@ -94,12 +97,12 @@ test('duplicate, foreign-label, invalid-line and index-line plans never write', 
   for (const topic of [
     { ...original, label: 'pm/another' },
     { ...original, lines: [{ file: 'working', line: 999 }] },
-    { ...original, lines: [{ file: 'working', line: 2 }, { file: 'working', line: 2 }] },
+    { ...original, lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }, { file: 'working', line: 2, prefix: 'Retries: exactly three.' }] },
   ]) {
     f.io.agent = async () => JSON.stringify({ topics: [topic] });
     await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
   }
-  assert.equal(f.fake.state.calls.length, 0);
+  assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
   assert.deepEqual((await readdir(join(f.home, 'native', 'memory-archive'))).filter(name => name.endsWith('.json')), []);
 });
 test('source changed during remote readback is not overwritten', async t => {
@@ -117,7 +120,7 @@ test('an unsupported long project label stops before provider, memory or network
   const f = await fixture(t);
   await assert.rejects(archiveMemory(f.home, 'x'.repeat(48), f.io), { code: 'memory-label-unsupported' });
   assert.equal(f.calls(), 0);
-  assert.equal(f.fake.state.calls.length, 0);
+  assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
 });
 
 test('a project cannot choose global even when the owner allows both labels', async t => {
@@ -128,7 +131,7 @@ test('a project cannot choose global even when the owner allows both labels', as
     return JSON.stringify({ topics: [{ ...plan.topics[0], label: 'global' }] });
   };
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
-  assert.equal(f.fake.state.calls.length, 0);
+  assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
   assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
 });
 test('shareable point evidence comes from its exact original source line, never neighboring lines or model fields', async t => {
@@ -148,13 +151,13 @@ test('shareable point evidence comes from its exact original source line, never 
   assert.equal(await verifiedPagePoints(f.home, 'example-org/archive-b', page), undefined);
   mapping.original.working = mapping.original.working.replace(SHAREABLE_MARKER, '');
   await writeFile(join(f.home, result.mapping), JSON.stringify(mapping));
-  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, page), undefined);
+  assert.ok(await verifiedPagePoints(f.home, config.memory.repository, page)); // Compact source proof is independent of full-journal retention.
 });
 test('model supplied shareability is rejected and a marker on another line does not authorize this point', async t => {
   const f = await fixture(t);
   f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: 2, shareable: true }] }] });
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
-  assert.equal(f.fake.state.calls.length, 0);
+  assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
   await writeFile(f.paths.working, `${SHAREABLE_MARKER}\nRetries: exactly three.\n`);
   f.io.agent = async () => JSON.stringify(plan);
   await archiveMemory(f.home, 'example', f.io);
@@ -186,7 +189,15 @@ test('scheduled archive visits only existing opted-in legacy and native seats, w
   await writeFile(native.longTerm, 'Exception: stop on refusal.\nKeep the rule.\n');
   const unauthorized = await ensureRoleFolder(f.home, { id: 'other', name: 'Other', role: 'Project manager', workspace: f.home });
   await writeFile(unauthorized.working, 'password=fixture-private-value\n');
+  const { withSessionLock } = await import('../../dist/native/store.js');
+  const { writeNativeFile } = await import('../../dist/native/nativeMemoryFiles.js');
+  let lockedWrites = 0;
+  f.io.writeMemory = async (path, text, phase) => {
+    if (phase === 'write') { await assert.rejects(withSessionLock(f.home, 'example', async () => {}), { code: 'busy' }); lockedWrites++; }
+    await writeNativeFile(path, text);
+  };
   const result = await archiveScheduledMemory(f.home, f.io);
+  assert.equal(lockedWrites, 4);
   assert.equal(result.seats, 2);
   assert.equal(result.pages, 2);
   assert.equal(f.calls(), 2);
@@ -215,8 +226,8 @@ test('only a nonempty point followed by an exact trailing marker grants shareabi
 test('an earlier topic retiring while a later topic is created prevents all local replacement', async t => {
   const f = await fixture(t);
   f.io.agent = async () => JSON.stringify({ topics: [
-    { ...plan.topics[0], lines: [{ file: 'working', line: 2 }] },
-    { ...plan.topics[0], title: 'Refusal exception', lines: [{ file: 'longTerm', line: 1 }] },
+    { ...plan.topics[0], lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }] },
+    { ...plan.topics[0], title: 'Refusal exception', lines: [{ file: 'longTerm', line: 1, prefix: 'Exception: stop on refusal.' }] },
   ] });
   f.io.archive = { ...f.archive, createPage: async input => {
     const page = await f.archive.createPage(input);
@@ -233,4 +244,221 @@ test('a readback with an unexpected global scope keeps project memory local', as
   f.io.archive = { ...f.archive, show: async ref => ({ ...await f.archive.show(ref), labels: ['pm/example', 'global'] }) };
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-readback-failed' });
   assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+});
+test('numbered input and an exact echoed prefix prevent off-by-one removal', async t => {
+  const f = await fixture(t);
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.deepEqual(input.lines.working[1], { n: 2, text: 'Retries: exactly three.\n' });
+    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: 1, prefix: 'Retries: exactly three.' }] }] });
+  };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
+  assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+  assert.equal(await readFile(f.paths.working, 'utf8'), 'Keep the principle.\nRetries: exactly three.\n');
+});
+test('all managed activity lines including markers and heading are unselectable', async t => {
+  const f = await fixture(t);
+  const text = '<!-- bellox:project-activity:v1 -->\n## Project activity (managed by BellOx)\n- A managed fixture activity.\n<!-- /bellox:project-activity:v1 -->\n';
+  await writeFile(f.paths.working, text);
+  for (let n = 1; n <= 4; n++) {
+    f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: n, prefix: memoryLinePrefix(text.split('\n')[n - 1]) }] }] });
+    await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
+    assert.equal(await readFile(f.paths.working, 'utf8'), text);
+  }
+  assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+});
+test('indexes stay within the loaded first 64 KiB and accompany removals in both layers', async t => {
+  const f = await fixture(t);
+  await writeFile(f.paths.working, `${'Keep important context. '.repeat(5000)}\nRetries: exactly three.\n`);
+  await archiveMemory(f.home, 'example', f.io);
+  const working = await readFile(f.paths.working), longTerm = await readFile(f.paths.longTerm);
+  assert.match(working.subarray(0, 65536).toString('utf8'), /^- UWA #1/);
+  assert.match(longTerm.toString('utf8'), /^- UWA #1/);
+  assert.doesNotMatch(working.toString('utf8'), /Retries: exactly three/);
+});
+test('the entire index size plan fails before journal or mutation', async t => {
+  const f = await fixture(t);
+  await writeFile(f.paths.working, Array.from({ length: 30 }, (_, i) => `Detail ${i}.\n`).join(''));
+  f.io.agent = async () => JSON.stringify({ topics: Array.from({ length: 30 }, (_, i) => ({ title: `${i}${'界'.repeat(253)}`, summary: '界'.repeat(500), label: 'pm/example', lines: [{ file: 'working', line: i + 1, prefix: `Detail ${i}.` }] })) });
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-index-too-large' });
+  assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+});
+test('failure on the second page leaves both local layers unchanged and exposes a reviewable hold', async t => {
+  const f = await fixture(t);
+  f.io.agent = async () => JSON.stringify({ topics: [
+    { ...plan.topics[0], lines: [plan.topics[0].lines[0]] },
+    { ...plan.topics[0], title: 'Refusal exception', lines: [plan.topics[0].lines[1]] },
+  ] });
+  let count = 0;
+  f.io.archive = { ...f.archive, createPage: async input => {
+    const result = await f.archive.createPage(input);
+    if (++count === 2) throw new Error('lost second response');
+    return result;
+  } };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+  assert.match(await readFile(f.paths.longTerm, 'utf8'), /Exception: stop/);
+  const held = await inspectMemoryRun(f.home);
+  assert.equal(held.state, 'pending');
+  await assert.rejects(clearMemoryRun(f.home, '00000000-0000-0000-0000-000000000001'), { code: 'memory-review-required' });
+  const beforeCalls = f.fake.state.calls.length;
+  assert.deepEqual(await clearMemoryRun(f.home, held.run), { state: 'cleared', run: held.run, replayed: false });
+  assert.equal(f.fake.state.calls.length, beforeCalls);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+});
+test('known pre-write failures clear the new hold while unknown writes remain held', async t => {
+  const f = await fixture(t);
+  f.io.archive = { ...f.archive, createPage: async () => { throw Object.assign(new Error('pre-write'), { mutationAttempted: false }); } };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  assert.equal((await inspectMemoryRun(f.home)).state, 'complete');
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+  f.io.archive = { ...f.archive, createPage: async () => { throw new Error('unknown'); } };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  assert.equal((await inspectMemoryRun(f.home)).state, 'pending');
+});
+test('failed L3 write restores L2 and L3 together under the project session lock', async t => {
+  const f = await fixture(t);
+  const original = await Promise.all([f.paths.working, f.paths.longTerm].map(path => readFile(path, 'utf8')));
+  const { withSessionLock } = await import('../../dist/native/store.js');
+  const { writeNativeFile } = await import('../../dist/native/nativeMemoryFiles.js');
+  let forward = 0;
+  f.io.writeMemory = async (path, text, phase) => {
+    if (phase === 'write') {
+      await assert.rejects(withSessionLock(f.home, 'example', async () => {}), { code: 'busy' });
+      if (++forward === 2) {
+        assert.match(await readFile(f.paths.working, 'utf8'), /^- UWA #1/);
+        throw new Error('fixture L3 failure');
+      }
+    }
+    await writeNativeFile(path, text);
+  };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-write-failed' });
+  assert.equal(forward, 2);
+  assert.deepEqual(await Promise.all([f.paths.working, f.paths.longTerm].map(path => readFile(path, 'utf8'))), original);
+});
+test('identity and credentials are checked before the provider receives memory', async t => {
+  const f = await fixture(t);
+  f.fake.state.repositories[0].isPrivate = false;
+  f.fake.state.repositories[0].visibility = 'PUBLIC';
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  assert.equal(f.calls(), 0);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+});
+test('stray regular roster files are ignored while unsafe role entries fail closed', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.home, 'commanders', '.DS_Store'), 'fixture');
+  assert.equal((await allSnapshots(f.home)).length, 1);
+  const { symlink } = await import('node:fs/promises');
+  await symlink(f.paths.root, join(f.home, 'commanders', 'unsafe-example'), 'dir');
+  await assert.rejects(allSnapshots(f.home), { code: 'memory-plan-invalid' });
+});
+test('only the newest ten full journals remain and compact source proof survives pruning', async t => {
+  const f = await fixture(t);
+  await writeFile(f.paths.working, `Keep the principle.\nRetries: exactly three. ${SHAREABLE_MARKER}\n`);
+  const first = await archiveMemory(f.home, 'example', f.io);
+  const page = await f.archive.show(1);
+  for (let i = 0; i < 10; i++) {
+    await writeFile(f.paths.working, 'Keep the principle.\nRetries: exactly three.\n');
+    await writeFile(f.paths.longTerm, 'Exception: stop on refusal.\n');
+    await archiveMemory(f.home, 'example', f.io);
+  }
+  const full = (await readdir(join(f.home, 'native', 'memory-archive'))).filter(name => /^[a-f0-9-]{36}\.json$/.test(name));
+  assert.equal(full.length, 10);
+  await assert.rejects(readFile(join(f.home, first.mapping)), { code: 'ENOENT' });
+  const proof = await verifiedPagePoints(f.home, config.memory.repository, page);
+  assert.ok(proof);
+  assert.equal(proof.points[0].shareable, true);
+});
+test('reviewed clear reclaims an abandoned operation lock but refuses a live owner', async t => {
+  const f = await fixture(t);
+  f.io.archive = { ...f.archive, createPage: async () => { throw new Error('unknown'); } };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  const held = await inspectMemoryRun(f.home);
+  const lock = join(f.home, 'native', 'memory-archive', 'operation.lock');
+  const { withNativeLock } = await import('../../dist/native/lock.js');
+  let entered;
+  const ready = new Promise(resolve => { entered = resolve; });
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const live = withNativeLock(lock, {}, async () => { entered(); await gate; });
+  await ready;
+  await assert.rejects(clearMemoryRun(f.home, held.run), { code: 'busy' });
+  release(); await live;
+  const { execFileSync } = await import('node:child_process');
+  const moduleUrl = new URL('../../dist/native/lock.js', import.meta.url).href;
+  execFileSync(process.execPath, ['--input-type=module', '-e', `import { withNativeLock } from ${JSON.stringify(moduleUrl)}; await withNativeLock(${JSON.stringify(lock)}, {}, async () => { process.exit(0); });`]);
+  assert.equal((await clearMemoryRun(f.home, held.run)).state, 'cleared');
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+});
+
+test('repeated archives keep all existing index bytes in the loaded prefix and preserve the managed block', async t => {
+  const f = await fixture(t);
+  const existing = '- UWA #99 | Existing topic | covers: Existing details\r\n';
+  const managed = '<!-- bellox:project-activity:v1 -->\n## Project activity (managed by BellOx)\n- Preserved managed entry.\n<!-- /bellox:project-activity:v1 -->\n';
+  await writeFile(f.paths.working, `${'Important context. '.repeat(5000)}\n${existing}${managed}Detail round 1.\n`);
+  await writeFile(f.paths.longTerm, 'Keep a repeated rule.\n');
+  for (let round = 1; round <= 2; round++) {
+    if (round === 2) await writeFile(f.paths.working, `${await readFile(f.paths.working, 'utf8')}Detail round 2.\n`);
+    f.io.agent = async prompt => {
+      const input = JSON.parse(prompt.split('\n').at(-1));
+      const chosen = input.lines.working.find(line => line.text === `Detail round ${round}.\n`);
+      return JSON.stringify({ topics: [{ title: `Round ${round}`, summary: 'Round details', label: 'pm/example', lines: [{ file: 'working', line: chosen.n, prefix: memoryLinePrefix(chosen.text) }] }] });
+    };
+    await archiveMemory(f.home, 'example', f.io);
+    const current = await readFile(f.paths.working, 'utf8');
+    assert.ok(current.includes(existing));
+    assert.ok(current.includes(managed));
+    assert.equal(current.split(existing).length - 1, 1);
+    const prefix = Buffer.from(current).subarray(0, 65536).toString('utf8');
+    assert.ok(prefix.includes(existing));
+    for (let page = 1; page <= round; page++) assert.ok(prefix.includes(`- UWA #${page} |`));
+    assert.equal(organizeMemoryIndexes(current), current);
+  }
+});
+test('combined old and new indexes beyond the loader limit fail before the journal or mutation', async t => {
+  const f = await fixture(t);
+  const existing = `- UWA #99 | Existing | covers: ${'x'.repeat(65470)}\n`;
+  const original = `${existing}Retries: exactly three.\n`;
+  await writeFile(f.paths.working, original);
+  f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [plan.topics[0].lines[0]] }] });
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-index-too-large' });
+  assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+  assert.equal(await readFile(f.paths.working, 'utf8'), original);
+});
+test('an archive pass with no new points can repair a late existing index without changing its bytes', async t => {
+  const f = await fixture(t);
+  const existing = '- UWA #99 | Existing | covers: Existing details\r\n';
+  await writeFile(f.paths.working, `${'Important context. '.repeat(5000)}\n${existing}`);
+  f.io.agent = async () => JSON.stringify({ topics: [] });
+  const result = await archiveMemory(f.home, 'example', f.io);
+  assert.equal(result.pages, 0);
+  assert.ok((await readFile(f.paths.working, 'utf8')).startsWith(existing));
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+});
+test('retirement receipts skip retired ownership scans while retaining trusted point proof', async t => {
+  const f = await fixture(t);
+  await archiveMemory(f.home, 'example', f.io);
+  const original = await f.archive.show(1);
+  const proof = await verifiedPagePoints(f.home, config.memory.repository, original);
+  assert.ok(proof);
+  const proofFolder = join(f.home, 'native', 'memory-archive', 'proofs');
+  const file = join(proofFolder, (await readdir(proofFolder))[0]);
+  const before = JSON.parse(await readFile(file, 'utf8'));
+  await assert.rejects(recordRetiredPage(f.home, config.memory.repository, original));
+  await f.archive.retirePage(1, 'Fixture retirement');
+  await recordRetiredPage(f.home, config.memory.repository, await f.archive.show(1));
+  const after = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(after.retired, true);
+  assert.equal(after.digest, before.digest);
+  assert.deepEqual(after.points, before.points);
+  assert.deepEqual([...await ownedPageNumbers(f.home, config.memory.repository)], []);
+  assert.deepEqual([...await ownedPageNumbers(f.home, config.memory.repository, { includeRetired: true })], [1]);
+  await recordPointProof(f.home, config.memory.repository, original, proof.label, proof.points);
+  assert.deepEqual([...await ownedPageNumbers(f.home, config.memory.repository)], []);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).points, before.points);
 });

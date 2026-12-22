@@ -335,6 +335,21 @@ export function createArchive(options: ArchiveOptions) {
     if (changed.id !== before.id || changed.title !== title || changed.body !== body) throw new ArchiveError('response');
     return changed;
   }
+  async function close(n: number, before: ObjectValue, scope: Scope, work: Budget) {
+    const data = await request('ArchiveClose', { input: { discussionId: before.id } }, work);
+    const changed = summary(object(data.closeDiscussion).discussion, scope, n);
+    if (changed.id !== before.id || changed.closed !== true) throw new ArchiveError('response');
+    const shown = await read(n, scope, work);
+    if (shown.id !== before.id || shown.closed !== true) throw new ArchiveError('response');
+    return shown;
+  }
+  async function tracked<T>(work: Budget, action: () => Promise<T>): Promise<T> {
+    try { return await action(); }
+    catch (error) {
+      if (error instanceof ArchiveError) error.mutationAttempted = work.mutationAttempted === true;
+      throw error;
+    }
+  }
 
   return {
     /** Read-only identity discovery for trusted local setup; names alone are not a resume binding. */
@@ -351,20 +366,50 @@ export function createArchive(options: ArchiveOptions) {
       return summary(object(data.createDiscussion).discussion, scope);
     },
     async createPage(value: ArchivePageInput): Promise<ArchiveThread> {
-      const page = checkedPage(value);
       const work = budget();
+      return tracked(work, async () => {
+      const page = checkedPage(value);
       const scope = await resolve(work);
       const labelIds = await resolveLabels(page.labels, scope, work);
-      const data = await request('ArchiveAsk', { input: { repositoryId: scope.repositoryId, categoryId: scope.categoryId, title: page.title, body: page.body } }, work);
+      // Create without memory bytes: a denied label operation (even followed by
+      // an unavailable close) must not leave unlabelled private detail behind.
+      const data = await request('ArchiveAsk', { input: { repositoryId: scope.repositoryId, categoryId: scope.categoryId,
+        title: 'Memory topic pending verification', body: 'Topic content is withheld until its knowledge labels are verified.' } }, work);
       const created = checkDiscussion(object(data.createDiscussion).discussion, scope);
-      const after = await applyLabels(created, page.labels, scope, work, labelIds);
-      if (after.title !== page.title || after.body !== page.body) throw new ArchiveError('response');
-      return after;
+      try {
+        await applyLabels(created, page.labels, scope, work, labelIds);
+        const changed = await update(integer(created.number), created, page.title, page.body, scope, work);
+        if (isRetiredDiscussion(changed)) throw new ArchiveError('retired');
+        const after = await read(integer(created.number), scope, work);
+        if (after.title !== page.title || after.body !== page.body || isRetiredDiscussion(after)
+          || !page.labels.every(label => after.labels?.includes(label))
+          || after.labels?.some(label => /^(?:pm\/|global$)/.test(label) && !page.labels.includes(label))) throw new ArchiveError('response');
+        return after;
+      } catch {
+        // A created memory page must not remain open when labels/readback fail.
+        // This is a bounded compensating close, never a replay of its creation.
+        const n = integer(created.number);
+        let closed = false;
+        try {
+          const recovery = budget(), currentScope = await resolve(recovery);
+          if (currentScope.repositoryId !== scope.repositoryId || currentScope.categoryId !== scope.categoryId) throw new ArchiveError('scope');
+          const current = await readPage(n, currentScope, recovery, null);
+          if (current.id !== created.id) throw new ArchiveError('scope');
+          if (current.closed !== true) await close(n, current, currentScope, recovery);
+          closed = true;
+        } catch { /* Report the exact known page; never claim closure on an unclear reply. */ }
+        const failure = new ArchiveError(closed ? 'page-closed' : 'page-close-uncertain');
+        failure.pageNumber = n;
+        failure.message += ` Page #${n}.`;
+        throw failure;
+      }
+      });
     },
     async updatePage(ref: DiscussionRef, value: ArchivePageInput): Promise<ArchiveThread> {
+      const work = budget();
+      return tracked(work, async () => {
       const n = number(ref);
       const page = checkedPage(value);
-      const work = budget();
       const scope = await resolve(work);
       const before = await readPage(n, scope, work, null);
       active(before);
@@ -374,28 +419,45 @@ export function createArchive(options: ArchiveOptions) {
       const after = await applyLabels(before, page.labels, scope, work, labelIds);
       if (after.title !== page.title || after.body !== page.body) throw new ArchiveError('response');
       return after;
+      });
     },
     async setLabels(ref: DiscussionRef, value: string[]): Promise<ArchiveThread> {
+      const work = budget();
+      return tracked(work, async () => {
       const n = number(ref);
       const labels = knowledgeLabels(value);
-      const work = budget();
       const scope = await resolve(work);
       return applyLabels(await readPage(n, scope, work, null), labels, scope, work);
+      });
     },
     async retirePage(ref: DiscussionRef, reason: string): Promise<ArchiveThread> {
+      const work = budget();
+      return tracked(work, async () => {
       const n = number(ref);
       const why = input(reason, 2000);
-      const work = budget();
       const scope = await resolve(work);
       const before = await readPage(n, scope, work, null);
-      if (isRetiredDiscussion({ body: text(before.body), closed: before.closed as boolean })) return read(n, scope, work);
+      const existing = labelEntries(before);
+      const knowledge = existing.filter(label => /^(?:pm\/|global$)/.test(label.name));
+      if (before.closed === true && existing.some(label => label.name === 'retired') && !knowledge.length) return read(n, scope, work);
       const title = text(before.title, 256);
-      const body = `<!-- bellox-uwa-retired -->\nRetired: ${why}\n\n${text(before.body)}`;
+      const body = isRetiredDiscussion({ body: text(before.body), closed: before.closed as boolean }) ? text(before.body)
+        : `${RETIRED_MARKER}\nRetired: ${why}\n\n${text(before.body)}`;
       if (body.length > 64000) throw new ArchiveError('invalid-input');
-      await update(n, before, title, body, scope, work);
+      const retiredLabel = await ensureLabel('retired', scope, work);
+      if (body !== before.body) await update(n, before, title, body, scope, work);
+      const added = await request('ArchiveAddLabels', { input: { labelableId: before.id, labelIds: [retiredLabel] } }, work);
+      if (summary(object(added.addLabelsToLabelable).labelable, scope, n).id !== before.id) throw new ArchiveError('scope');
+      if (knowledge.length) {
+        const removed = await request('ArchiveRemoveLabels', { input: { labelableId: before.id, labelIds: knowledge.map(label => label.id) } }, work);
+        if (summary(object(removed.removeLabelsFromLabelable).labelable, scope, n).id !== before.id) throw new ArchiveError('scope');
+      }
+      if (before.closed !== true) await close(n, before, scope, work);
       const after = await read(n, scope, work);
-      if (after.id !== before.id || after.title !== title || after.body !== body) throw new ArchiveError('response');
+      if (after.id !== before.id || after.title !== title || after.body !== body || after.closed !== true
+        || !after.labels?.includes('retired') || after.labels.some(label => /^(?:pm\/|global$)/.test(label))) throw new ArchiveError('response');
       return after;
+      });
     },
     async answer(ref: DiscussionRef, value: AnswerEvidence): Promise<ArchiveComment> {
       const n = number(ref);

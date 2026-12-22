@@ -235,6 +235,13 @@ describe('bellox memory', () => {
     expect(JSON.parse(output.pop()!)).toMatchObject({ state: 'disabled' });
   });
 
+  it('inspects without a held run and requires an exact reviewed ID to clear', async () => {
+    await expect(handleMemoryCommand(['archive', 'inspect', '--json'])).resolves.toBe(0);
+    expect(JSON.parse(output.pop()!)).toEqual({ state: 'idle' });
+    await expect(handleMemoryCommand(['archive', 'clear'])).rejects.toMatchObject({ code: 'bad-arguments' });
+    await expect(handleMemoryCommand(['archive', 'clear', '--reviewed-run', 'not-a-run'])).rejects.toMatchObject({ code: 'memory-review-required' });
+  });
+
   it('lists each role with its memory sizes, OldBlue first', async () => {
     await expect(handleMemoryCommand(['list'])).resolves.toBe(0);
     expect(output.pop()).toMatch(/^No role has a memory folder yet/);

@@ -102,14 +102,14 @@ test('unclear label or page writes are never retried; readback mismatches do not
     if (operation === 'ArchiveUpdate') await archive.createPage(page);
     fake.state.response = (request) => request.operationName === operation ? { disconnect: true } : {};
     const before = fake.state.calls.length;
-    await rejects(operation === 'ArchiveUpdate' ? archive.updatePage(1, page) : archive.createPage(page), 'request');
+    await rejects(operation === 'ArchiveUpdate' ? archive.updatePage(1, page) : archive.createPage(page), operation === 'ArchiveAddLabels' ? 'page-closed' : 'request');
     assert.equal(fake.state.calls.slice(before).filter((call) => call.operationName === operation).length, 1);
   }
   const fake = await fakeGitHub(t);
   fake.state.transform = (data, request) => {
     if (request.operationName === 'ArchiveShow') data.data.repository.discussion.body = 'Unexpected concurrent edit.';
   };
-  await rejects(createArchive(fake.options).createPage(page), 'response');
+  await rejects(createArchive(fake.options).createPage(page), 'page-closed');
 });
 
 test('incomplete label data cannot authorize label replacement', async (t) => {
@@ -160,7 +160,7 @@ for (const retirement of ['marker', 'closed']) {
     await archive.createPage(page);
     await archive.createPage({ ...page, title: 'Fixture active procedure' });
     const stored = fake.state.repositories[0].discussions[0];
-    if (retirement === 'marker') await archive.retirePage(1, 'Obsolete fixture setting.');
+    if (retirement === 'marker') stored.body = '<!-- bellox-uwa-retired -->\n' + stored.body;
     else stored.closed = true;
     for (const result of [await archive.list('pm/example'), await archive.search('fixture', { label: 'pm/example' }), await archive.search('fixture')]) {
       assert.equal(result.complete, true);
@@ -170,10 +170,15 @@ for (const retirement of ['marker', 'closed']) {
     const calls = fake.state.calls.length;
     await rejects(archive.updatePage(1, page), 'retired');
     await rejects(archive.setLabels(1, ['global']), 'retired');
-    await archive.retirePage(1, 'Already retired.');
     assert.equal(fake.state.calls.slice(calls).some(call => /^mutation /.test(call.query)), false);
     const incomplete = createArchive({ ...fake.options, limits: { maxPages: 1 } });
     assert.deepEqual(await incomplete.list('pm/example'), { items: [], complete: false });
+    await archive.retirePage(1, 'Already retired.');
+    assert.equal(stored.closed, true);
+    assert.deepEqual(stored.labelIds.map(id => fake.state.repositories[0].labels.find(label => label.id === id).name), ['retired']);
+    const normalized = fake.state.calls.length;
+    await archive.retirePage(1, 'Already retired.');
+    assert.equal(fake.state.calls.slice(normalized).some(call => /^mutation /.test(call.query)), false);
   });
 }
 
@@ -185,7 +190,7 @@ test('a retired accepted answer is history only and cannot be answered or accept
   const comment = await archive.answer(1, answer);
   const verification = { verified: true, verifier: 'fixture', check: 'Fixture check' };
   await archive.accept(1, comment.id, verification);
-  await archive.retirePage(1, 'Obsolete fixture.');
+  fake.state.repositories[0].discussions[0].body = '<!-- bellox-uwa-retired -->\n' + page.body;
   assert.equal((await archive.show(1)).reusable, false);
   const before = fake.state.calls.length;
   await rejects(archive.answer(1, answer), 'retired');
@@ -197,12 +202,69 @@ test('label verification applies to list and search even when a result is retire
   const fake = await fakeGitHub(t);
   const archive = createArchive(fake.options);
   await archive.createPage(page);
-  await archive.retirePage(1, 'Obsolete fixture.');
+  fake.state.repositories[0].discussions[0].body = '<!-- bellox-uwa-retired -->\n' + page.body;
   fake.state.transform = (data, request) => {
     if (request.operationName === 'ArchiveSearch') data.data.search.nodes[0].labels.nodes = [];
   };
   await rejects(archive.list('pm/example'), 'scope');
   await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
+});
+
+test('retirement closes the page and replaces knowledge labels while preserving unrelated labels', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  const repo = fake.state.repositories[0];
+  repo.labels.push({ id: 'fixture-review', name: 'reviewed' });
+  repo.discussions[0].labelIds.push('fixture-review');
+  const retired = await archive.retirePage(1, 'Obsolete setting.');
+  assert.equal(retired.closed, true);
+  assert.deepEqual(retired.labels.sort(), ['retired', 'reviewed']);
+  assert.ok(retired.body.endsWith(page.body));
+  assert.deepEqual(await archive.list('pm/example'), { items: [], complete: true });
+  assert.ok(fake.state.calls.some(call => call.operationName === 'ArchiveClose'));
+});
+
+test('label creation denied creates no discussion; failed apply closes and reports the created page', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  fake.state.denied = ['ArchiveCreateLabel'];
+  await rejects(archive.createPage(page), 'request');
+  assert.equal(fake.state.repositories[0].discussions.length, 0);
+  assert.equal(fake.state.calls.some(call => call.operationName === 'ArchiveAsk'), false);
+  fake.state.denied = ['ArchiveAddLabels'];
+  await assert.rejects(archive.createPage(page), error => error.code === 'page-closed' && error.pageNumber === 1 && error.mutationAttempted === true);
+  assert.equal(fake.state.repositories[0].discussions[0].closed, true);
+  assert.equal(fake.state.repositories[0].discussions[0].body.includes(page.body), false);
+  assert.equal((await archive.show(1)).reusable, false);
+});
+
+test('uncertain compensating closure reports the exact page without claiming success', async t => {
+  const fake = await fakeGitHub(t);
+  fake.state.denied = ['ArchiveAddLabels', 'ArchiveClose'];
+  await assert.rejects(createArchive(fake.options).createPage(page), error => error.code === 'page-close-uncertain' && error.pageNumber === 1);
+  assert.equal(fake.state.repositories[0].discussions.length, 1);
+  assert.equal(fake.state.repositories[0].discussions[0].body.includes(page.body), false);
+  assert.equal(fake.state.calls.filter(call => call.operationName === 'ArchiveAsk').length, 1);
+  assert.equal(fake.state.calls.filter(call => call.operationName === 'ArchiveClose').length, 1);
+});
+
+test('default label listing pages beyond two hundred and remains complete', async t => {
+  const fake = await fakeGitHub(t);
+  const repo = fake.state.repositories[0];
+  repo.labels.push({ id: 'fixture-large-label', name: 'pm/example' });
+  for (let i = 0; i < 245; i++) fake.seed(repo, { title: `Fixture ${i}` }).labelIds.push('fixture-large-label');
+  const listed = await createArchive(fake.options).list('pm/example');
+  assert.equal(listed.items.length, 245);
+  assert.equal(listed.complete, true);
+  assert.ok(fake.state.calls.filter(call => call.operationName === 'ArchiveSearch').length > 10);
+});
+
+test('pre-dispatch failures carry proof that no mutation was attempted', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive({ ...fake.options, credentials: { withValues: async () => { throw Error('fixture-unavailable'); } } });
+  await assert.rejects(archive.createPage(page), error => error.code === 'credential-unavailable' && error.mutationAttempted === false);
+  assert.equal(fake.state.calls.length, 0);
 });
 
 test('unknown closed state fails; create inputs never carry labels into CreateDiscussionInput', async t => {

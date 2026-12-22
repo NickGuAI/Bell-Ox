@@ -25,7 +25,7 @@ vi.mock('./codex.js', () => ({ runCodexWorker: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resource.js', () => ({ guardNativeLaunch: vi.fn() }));
 vi.mock('./roleMemory.js', async original => ({ ...await original<typeof import('./roleMemory.js')>(),
-  loadNativeRoleMemory: vi.fn(async () => ({ context: 'Only this project PM memory.' })),
+  loadNativeRoleMemory: vi.fn(async () => ({ context: 'Only this project PM memory.', roleId: 'project', working: { text: '' }, longTerm: { text: '' } })),
 }));
 vi.mock('./remoteTransport.js', async original => ({ ...await original<typeof import('./remoteTransport.js')>(), runRemoteAgent: vi.fn() }));
 
@@ -80,7 +80,7 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-worker-binding-'));
   cwd = join(home, 'workspace'); await mkdir(cwd);
   input = { home, projectId: 'project', taskId: 'task', brief: 'Review the scoped task.' };
-  vi.mocked(loadNativeRoleMemory).mockResolvedValue({ context: 'Only this project PM memory.' } as Awaited<ReturnType<typeof loadNativeRoleMemory>>);
+  vi.mocked(loadNativeRoleMemory).mockResolvedValue({ context: 'Only this project PM memory.', roleId: 'project', working: { text: '' }, longTerm: { text: '' } } as Awaited<ReturnType<typeof loadNativeRoleMemory>>);
   vi.mocked(runCodexWorker).mockResolvedValue({ threadId: WORKER, text: RESULT });
   vi.mocked(runClaudeWorker).mockResolvedValue({ threadId: WORKER, text: RESULT });
   vi.mocked(runRemoteAgent).mockImplementation(async (_target, request) => ({ ...request, type: 'remote-worker-result', threadId: WORKER, text: RESULT }));

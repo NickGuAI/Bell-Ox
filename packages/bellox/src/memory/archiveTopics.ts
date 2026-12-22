@@ -1,12 +1,13 @@
+import { validateTopicCache, writeTopicCache } from './topicCache.js';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { nativeMemoryRoleId } from '../native/roleMemory.js';
 import { readNativeRole } from '../native/roleCommands.js';
-import { isRetiredDiscussion, validateArchiveLabel } from '../archive/index.js';
+import { isRetiredDiscussion, validateArchiveLabel, type ArchiveDiscussion } from '../archive/index.js';
 import { rolePaths } from './roles.js';
-import { missingNativeFile, nativeDirectory, nativeRegular, writeNativeFile } from '../native/nativeMemoryFiles.js';
+import { missingNativeFile, nativeDirectory, nativeRegular } from '../native/nativeMemoryFiles.js';
 import { archivePoint, renderTopicPoint, askAgent, indexLine, invalidPlan, LAYERS, maintenance, memoryOptIn, noSecrets, record, resolveMemoryRole,
-  shortText, snapshot, sourceLines, TOPIC_MARKER, topicClient, topicError, unchanged, type Layer, type TopicIO, type TopicPoint } from './topics.js';
+  shortText, snapshot, sourceLines, memoryLinePrefix, managedMemoryLines, replaceMemory, recordOwnedPage, recordPointProof, checkJournalSize, organizeMemoryIndexes, TOPIC_MARKER, topicClient, topicError, unchanged, type Layer, type TopicIO, type TopicPoint } from './topics.js';
 
 interface Topic { title: string; summary: string; label: string; lines: { file: Layer; line: number }[]; body: string }
 export interface ArchiveMapping extends TopicPoint { page: number }
@@ -23,10 +24,14 @@ export async function archiveMemory(home: string, role: string, io: TopicIO = {}
 async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof resolveMemoryRole>>, opt: { repository: string; labels: string[] }, io: TopicIO) {
   const labels = opt.labels.filter(label => label === bound.label);
   if (!labels.includes(bound.label)) throw topicError('memory-label-not-allowed', 'The owner has not allowed this role’s memory label.');
+  const archive = await topicClient(home, io, opt);
   return maintenance(home, async (journal, run) => {
     const memory = await snapshot(home, bound.id);
     const lines = { working: sourceLines(memory.working), longTerm: sourceLines(memory.longTerm) };
-    const raw = record(await askAgent(home, 'memory-archive', { labels, lines }, io, bound.provider), ['topics']);
+    const protectedLines = { working: managedMemoryLines(memory.working), longTerm: managedMemoryLines(memory.longTerm) };
+    await archive.identity();
+    const numbered = Object.fromEntries(LAYERS.map(layer => [layer, lines[layer].map((text, i) => ({ n: i + 1, text }))]));
+    const raw = record(await askAgent(home, 'memory-archive', { labels, lines: numbered }, io, bound.provider), ['topics']);
     if (!Array.isArray(raw.topics) || raw.topics.length > 30) throw invalidPlan();
     const used = new Set<string>();
     const titles = new Set<string>();
@@ -36,10 +41,11 @@ async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof
       if (!labels.includes(label) || titles.has(title.toLowerCase()) || !Array.isArray(item.lines) || !item.lines.length) throw invalidPlan();
       titles.add(title.toLowerCase());
       const assigned = item.lines.map(value => {
-        const point = record(value, ['file', 'line']);
+        const point = record(value, ['file', 'line', 'prefix']);
         const file = point.file as Layer, line = point.line as number;
         if (!LAYERS.includes(file) || !Number.isSafeInteger(line) || line < 1 || line > lines[file].length) throw invalidPlan();
         const text = lines[file][line - 1]!;
+        if (point.prefix !== memoryLinePrefix(text) || protectedLines[file].has(line)) throw invalidPlan();
         const key = `${file}:${line}`;
         if (used.has(key) || !text.trim() || text.includes('UWA #') || text.includes('<!-- bellox-memory-point:')) throw invalidPlan();
         used.add(key);
@@ -51,20 +57,39 @@ async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof
       noSecrets(body);
       return { title, summary, label, lines: assigned, body };
     });
-    if (!topics.length) return { pages: 0, removedLines: 0, state: 'unchanged' };
+    const preview = { ...memory };
+    // Validate the whole removal/index plan before a journal or mutation. Reserve
+    // the longest possible page number, so final index byte sizes cannot grow.
+    for (const layer of LAYERS) {
+      const removed = new Set(topics.flatMap(topic => topic.lines.filter(point => point.file === layer).map(point => point.line)));
+      const indexes = topics.filter(topic => topic.lines.some(point => point.file === layer))
+        .map(topic => indexLine(2147483647, topic.title, topic.summary)).join('');
+      const kept = lines[layer].filter((_, i) => !removed.has(i + 1)).join('');
+      preview[layer] = organizeMemoryIndexes(indexes ? `${indexes}\n${kept}` : kept);
+    }
+    if (!topics.length && LAYERS.every(layer => preview[layer] === memory[layer])) return { pages: 0, removedLines: 0, state: 'unchanged' };
+    for (const topic of topics) await validateTopicCache(home, bound.id, opt.repository, {
+      number: 2147483647, title: topic.title, body: topic.body, labels: [topic.label], closed: false,
+      url: `https://github.com/${opt.repository}/discussions/2147483647`,
+    } as ArchiveDiscussion);
     await unchanged(home, memory);
-    const archive = await topicClient(home, io, opt);
     const mapping: ArchiveMapping[] = [];
     const pages: { page: number; title: string; summary: string; files: Layer[] }[] = [];
     const evidence = { version: 1, operation: 'archive', repository: opt.repository, role: bound.id, run, original: memory, topics, mapping, pages };
+    checkJournalSize({ ...evidence, state: 'complete', replacement: preview,
+      pages: topics.map(topic => ({ page: 2147483647, title: topic.title, summary: topic.summary, files: [...new Set(topic.lines.map(point => point.file))] })),
+      mapping: topics.flatMap(topic => topic.lines.map(point => ({ ...archivePoint(run, bound.id, topic.label, point.file, point.line, lines[point.file][point.line - 1]!), page: 2147483647 }))),
+    });
     // Intent is durable before the first write. A lost response cannot be replayed.
     await journal({ ...evidence, state: 'writing' });
     for (const topic of topics) {
-      const created = await archive.createPage({ title: topic.title, body: topic.body, labels: [topic.label] });
+      const created = await journal.mutate(() => archive.createPage({ title: topic.title, body: topic.body, labels: [topic.label] }));
       const shown = await archive.show(created.number);
       if (isRetiredDiscussion(created) || isRetiredDiscussion(shown) || shown.number !== created.number || shown.title !== topic.title || shown.body !== topic.body || JSON.stringify(shown.labels?.filter(label => /^(?:pm\/|global$)/.test(label))) !== JSON.stringify([topic.label])) {
         throw topicError('memory-readback-failed', 'The topic did not read back exactly. All local memory was kept.');
       }
+      await recordOwnedPage(home, opt.repository, shown);
+      await writeTopicCache(home, bound.id, opt.repository, shown);
       pages.push({ page: shown.number, title: topic.title, summary: topic.summary, files: [...new Set(topic.lines.map(point => point.file))] });
       for (const point of topic.lines) mapping.push({ ...archivePoint(run, bound.id, topic.label, point.file, point.line, lines[point.file][point.line - 1]!), page: shown.number });
       await journal({ ...evidence, state: 'writing' });
@@ -82,8 +107,8 @@ async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof
     for (const layer of LAYERS) {
       const removed = new Set(mapping.filter(point => point.file === layer).map(point => point.line));
       replacement[layer] = lines[layer].filter((_, i) => !removed.has(i + 1)).join('');
-      const indexes = pages.filter(page => page.files[0] === layer).map(page => indexLine(page.page, page.title, page.summary)).join('');
-      if (indexes) replacement[layer] += `${replacement[layer] && !replacement[layer].endsWith('\n') ? '\n' : ''}${indexes}`;
+      const indexes = pages.filter(page => page.files.includes(layer)).map(page => indexLine(page.page, page.title, page.summary)).join('');
+      replacement[layer] = organizeMemoryIndexes(indexes ? `${indexes}\n${replacement[layer]}` : replacement[layer]);
       noSecrets(replacement[layer]);
     }
     // The complete mapping names a verified page for every removed local line.
@@ -91,14 +116,12 @@ async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof
     await journal({ ...evidence, state: 'verified', replacement });
     await verifyPages();
     await unchanged(home, memory);
-    const paths = rolePaths(home, bound.id);
-    for (const layer of LAYERS) if (replacement[layer] !== memory[layer]) {
-      await verifyPages();
-      // Each write has its own comparison, preventing an unrelated editor from
-      // losing a change between publication of L2 and L3.
-      const current = await snapshot(home, bound.id);
-      if (current[layer] !== memory[layer]) throw topicError('memory-changed', 'Memory changed before replacement. Keep the journal to reconcile the verified pages.');
-      await writeNativeFile(paths[layer], replacement[layer]);
+    await replaceMemory(home, [memory], [replacement], { ...io, beforeReplace: verifyPages });
+    journal.changed();
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i]!, topic = topics[i]!;
+      await recordPointProof(home, opt.repository, { number: page.page, title: topic.title, body: topic.body }, topic.label,
+        mapping.filter(point => point.page === page.page));
     }
     await journal({ ...evidence, state: 'complete', replacement });
     return { pages: pages.length, removedLines: mapping.length, mapping: `native/memory-archive/${run}.json`, state: 'complete' };

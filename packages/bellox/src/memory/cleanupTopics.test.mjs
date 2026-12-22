@@ -8,6 +8,9 @@ import { createArchive } from '../../dist/archive/index.js';
 import { archiveMemory } from '../../dist/memory/archiveTopics.js';
 import { cleanupMemory } from '../../dist/memory/cleanupTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
+import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
+import { clearMemoryRun, inspectMemoryRun, recordOwnedPage } from '../../dist/memory/topics.js';
+import { writeTopicCache } from '../../dist/memory/topicCache.js';
 import { SHAREABLE_MARKER, TOPIC_MARKER, indexLine } from '../../dist/memory/topics.js';
 
 async function fixture(t) {
@@ -17,7 +20,7 @@ async function fixture(t) {
     googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
   await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   const paths = await ensureRoleFolder(home, { id: 'example', name: 'Example', role: 'Project manager', workspace: home });
-  const other = await ensureRoleFolder(home, { id: 'other', name: 'Other', role: 'Project manager', workspace: home });
+  const other = await ensureRoleFolder(home, { id: nativeMemoryRoleId('example'), name: 'Other', role: 'Project manager', workspace: home });
   const fake = await fakeGitHub(t);
   const archive = createArchive(fake.options);
   const bodies = [`${TOPIC_MARKER}\n[source:example:L2:1]\nAttempts: three.`, `${TOPIC_MARKER}\n[source:example:L3:4]\nException: stop on refusal.`];
@@ -164,7 +167,7 @@ async function sharedFixture(t, { roles = ['example', 'other'], shared = [true, 
     const files = await ensureRoleFolder(home, { id: role, name: role, role: 'Project manager', workspace: home });
     await writeFile(files.working, `${i ? secondText : 'Attempts: three.'}${shared[i] ? ` ${SHAREABLE_MARKER}` : ''}\n`);
     await archiveMemory(home, role, { archive, agent: async () => JSON.stringify({ topics: [{ title: `Private title for ${role}`,
-      summary: `Private summary for ${role}`, label: `pm/${role}`, lines: [{ file: 'working', line: 1 }] }] }) });
+      summary: `Private summary for ${role}`, label: `pm/${role}`, lines: [{ file: 'working', line: 1, prefix: `${i ? secondText : 'Attempts: three.'}${shared[i] ? ` ${SHAREABLE_MARKER}` : ''}`.slice(0, 40) }] }] }) });
     paths.push(files);
   }
   const io = { archive, agent: async () => JSON.stringify({ merges: [], retire: [], labels: [], global: [{ sources: [1, 2] }] }) };
@@ -334,4 +337,208 @@ test('normal merges require the same current label and cannot combine unlabeled 
   assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels/.test(call.operationName)), false);
   assert.match(await readFile(f.paths[0].longTerm, 'utf8'), /UWA #1/);
   assert.match(await readFile(f.paths[0].working, 'utf8'), /UWA #2/);
+});
+
+test('the complete plan rejects oversized merges before label writes or a pending journal', async t => {
+  const f = await fixture(t);
+  for (const page of f.fake.state.repositories[0].discussions) page.body = `${TOPIC_MARKER}\n${'detail '.repeat(1400)}`;
+  const extra = await f.archive.createPage({ title: 'Another topic', body: 'Owned detail', labels: ['pm/example'] });
+  await recordOwnedPage(f.home, 'example-org/archive-a', extra);
+  f.io.agent = async () => JSON.stringify({ merges: [{ target: 1, sources: [2] }], retire: [], labels: [{ page: 3, labels: ['pm/example'] }] });
+  const before = f.fake.state.calls.length;
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-invalid' });
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  await assert.rejects(readFile(join(f.home, 'native/memory-archive/current.json')), { code: 'ENOENT' });
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [], labels: [] });
+  assert.equal((await cleanupMemory(f.home, f.io)).state, 'unchanged');
+});
+
+test('index growth is rejected during full-plan validation before a remote merge', async t => {
+  const f = await fixture(t);
+  await f.archive.updatePage(1, { title: 'A'.repeat(256), body: f.bodies[0], labels: ['pm/example'] });
+  const original = await readFile(f.paths.working, 'utf8');
+  await writeFile(f.paths.working, `${original}${'x'.repeat(256 * 1024 - Buffer.byteLength(original) - 100)}\n`);
+  const before = f.fake.state.calls.length;
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-invalid' });
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  await assert.rejects(readFile(join(f.home, 'native/memory-archive/current.json')), { code: 'ENOENT' });
+});
+
+test('large archives rotate bounded successful batches without extra planning sessions per invocation', async t => {
+  const f = await fixture(t);
+  let indexes = await readFile(f.paths.working, 'utf8');
+  for (let i = 0; i < 105; i++) {
+    const page = await f.archive.createPage({ title: `Topic ${i}`, body: `${TOPIC_MARKER}\n${'detail '.repeat(1200)}`, labels: ['pm/example'] });
+    indexes += indexLine(page.number, page.title, 'Settings');
+  }
+  await writeFile(f.paths.working, indexes);
+  const seen = new Set(); let calls = 0;
+  f.io.agent = async text => {
+    calls++;
+    const evidence = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
+    assert.ok(evidence.pages.length <= 100);
+    assert.ok(Buffer.byteLength(JSON.stringify(evidence.pages)) < 610 * 1024);
+    for (const page of evidence.pages) { assert.equal(seen.has(page.number), false); seen.add(page.number); }
+    return JSON.stringify({ merges: [], retire: [], labels: [] });
+  };
+  let runs = 0, result;
+  do { result = await cleanupMemory(f.home, f.io); runs++; } while (result.remaining);
+  assert.ok(runs > 1);
+  assert.equal(calls, runs);
+  assert.equal(seen.size, 107);
+});
+
+test('another home cannot retire unindexed pages with the same authorized label', async t => {
+  const f = await fixture(t);
+  const foreign = await f.archive.createPage({ title: 'Other home topic', body: `${TOPIC_MARKER}\nOther home detail`, labels: ['pm/example'] });
+  f.io.agent = async text => {
+    assert.doesNotMatch(text, /Other home detail/);
+    return JSON.stringify({ merges: [], retire: [{ page: foreign.number, reason: 'No local reference' }], labels: [] });
+  };
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-invalid' });
+  assert.equal((await f.archive.show(foreign.number)).closed, false);
+});
+
+test('minimal ownership receipts permit retiring this home’s unindexed exact-body pages', async t => {
+  const f = await fixture(t);
+  const owned = await f.archive.createPage({ title: 'Owned file topic', body: 'Exact file content without a topic marker.', labels: ['pm/example'] });
+  await recordOwnedPage(f.home, 'example-org/archive-a', owned);
+  f.io.agent = async text => {
+    assert.match(text, /Exact file content without a topic marker/);
+    return JSON.stringify({ merges: [], retire: [{ page: owned.number, reason: 'No current index' }], labels: [] });
+  };
+  const result = await cleanupMemory(f.home, f.io);
+  assert.equal(result.retired, 1);
+  assert.match((await f.archive.show(owned.number)).body, /bellox-uwa-retired/);
+});
+
+test('cleanup publishes read-only target caches before indexes move and rolls back failed local replacements', async t => {
+  const f = await fixture(t);
+  f.io.writeMemory = async (path, text, phase) => {
+    if (phase === 'write') {
+      const cached = await readFile(join(f.paths.root, 'agentcontext', 'uwa', 'page-1.md'), 'utf8');
+      assert.ok(cached.includes(f.bodies[1]));
+      if (path === f.other.longTerm) throw new Error('local write refused');
+    }
+    await writeFile(path, text);
+  };
+  const before = await readFile(f.paths.working, 'utf8');
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-write-failed' });
+  assert.equal(await readFile(f.paths.working, 'utf8'), before);
+  assert.match(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
+  assert.doesNotMatch((await f.archive.show(2)).body, /bellox-uwa-retired/);
+});
+
+test('retirement size is checked before indexes are withdrawn or a journal is held', async t => {
+  const f = await fixture(t);
+  f.fake.state.repositories[0].discussions[1].body = 'x'.repeat(63700);
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: 2, reason: 'r'.repeat(500) }], labels: [] });
+  const before = await readFile(f.paths.working, 'utf8');
+  const calls = f.fake.state.calls.length;
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-invalid' });
+  assert.equal(await readFile(f.paths.working, 'utf8'), before);
+  assert.equal(f.fake.state.calls.slice(calls).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  await assert.rejects(readFile(join(f.home, 'native/memory-archive/current.json')), { code: 'ENOENT' });
+});
+
+test('cleanup rechecks the replacement under session locks before publishing indexes', async t => {
+  const f = await fixture(t);
+  f.io.beforeReplace = async () => { await f.archive.retirePage(1, 'Changed during cache publication'); };
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-page-changed' });
+  assert.match(await readFile(f.paths.working, 'utf8'), /UWA #2/);
+  assert.match(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
+  assert.doesNotMatch((await f.archive.show(2)).body, /bellox-uwa-retired/);
+});
+
+test('complete recovery evidence is bounded before any index or page change', async t => {
+  const f = await fixture(t);
+  const content = `${'x'.repeat(260000)}\n${indexLine(2, 'Shared reference', 'Detail')}`;
+  for (let i = 0; i < 17; i++) {
+    const files = await ensureRoleFolder(f.home, { id: `holder-${i}`, name: 'Saved role', role: 'Project manager', workspace: f.home });
+    await writeFile(files.working, content); await writeFile(files.longTerm, content);
+  }
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: 2, reason: 'Obsolete' }], labels: [] });
+  const before = f.fake.state.calls.length;
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-plan-too-large' });
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  await assert.rejects(readFile(join(f.home, 'native/memory-archive/current.json')), { code: 'ENOENT' });
+});
+
+test('retiring an owned unindexed page removes caches left before an interrupted index write', async t => {
+  const f = await fixture(t);
+  const page = await f.archive.createPage({ title: 'Unindexed cache', body: 'Cached detail', labels: ['pm/example'] });
+  await recordOwnedPage(f.home, 'example-org/archive-a', page);
+  const cache = await writeTopicCache(f.home, 'example', 'example-org/archive-a', page);
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: page.number, reason: 'No current index' }], labels: [] });
+  await cleanupMemory(f.home, f.io);
+  await assert.rejects(readFile(cache), { code: 'ENOENT' });
+  assert.equal((await f.archive.show(page.number)).closed, true);
+});
+
+test('verified retired ownership stops future reads but stale local references are still withdrawn', async t => {
+  const f = await fixture(t);
+  const page = await f.archive.createPage({ title: 'Owned orphan', body: 'Old detail', labels: ['pm/example'] });
+  await recordOwnedPage(f.home, 'example-org/archive-a', page);
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: page.number, reason: 'No current index' }], labels: [] });
+  await cleanupMemory(f.home, f.io);
+  let retiredReads = 0;
+  f.io.archive = { ...f.archive, show: async number => { if (number === page.number) retiredReads++; return f.archive.show(number); } };
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [], labels: [] });
+  await cleanupMemory(f.home, f.io);
+  assert.equal(retiredReads, 0);
+  await writeFile(f.paths.longTerm, indexLine(page.number, page.title, 'Old reference'));
+  await cleanupMemory(f.home, f.io);
+  assert.ok(retiredReads > 0);
+  assert.doesNotMatch(await readFile(f.paths.longTerm, 'utf8'), new RegExp(`UWA #${page.number}`));
+});
+
+test('long merge titles keep replacement indexes inside the native loaded prefix', async t => {
+  const f = await fixture(t);
+  await f.archive.updatePage(1, { title: 'A'.repeat(256), body: f.bodies[0], labels: ['pm/example'] });
+  const indexes = await readFile(f.paths.working, 'utf8');
+  const retained = `${'x'.repeat(64 * 1024 - Buffer.byteLength(indexes) - 20)}\n`;
+  await writeFile(f.paths.working, retained + indexes);
+  await cleanupMemory(f.home, f.io);
+  const result = await readFile(f.paths.working, 'utf8');
+  assert.match(result, /^- UWA #1/);
+  assert.ok(result.endsWith(retained));
+  assert.equal(result.match(/UWA #1/g).length, 2);
+  assert.ok(result.lastIndexOf('UWA #1') < 64 * 1024);
+});
+
+test('a replacement index prefix that cannot fit the native loaded window refuses before any write', async t => {
+  const f = await fixture(t);
+  await f.archive.updatePage(1, { title: 'A'.repeat(256), body: f.bodies[0], labels: ['pm/example'] });
+  const original = indexLine(1, 'Target', 'Settings') + indexLine(2, 'Source', 'c'.repeat(150)).repeat(250);
+  assert.ok(Buffer.byteLength(original) < 64 * 1024);
+  await writeFile(f.paths.working, original);
+  const before = f.fake.state.calls.length;
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-index-too-large' });
+  assert.equal(await readFile(f.paths.working, 'utf8'), original);
+  assert.equal(f.fake.state.calls.slice(before).some(call => /Ask|Update|AddLabels|RemoveLabels|Close/.test(call.operationName)), false);
+  await assert.rejects(readFile(join(f.home, 'native/memory-archive/current.json')), { code: 'ENOENT' });
+});
+
+test('a later pinned read completes the retired receipt after a lost reply and reviewed recovery', async t => {
+  const f = await fixture(t);
+  await recordOwnedPage(f.home, 'example-org/archive-a', await f.archive.show(2));
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: 2, reason: 'Obsolete' }], labels: [] });
+  f.io.archive = { ...f.archive, retirePage: async (number, reason) => {
+    await f.archive.retirePage(number, reason);
+    throw new Error('lost retirement reply');
+  } };
+  await assert.rejects(cleanupMemory(f.home, f.io), /lost retirement reply/);
+  const pending = await inspectMemoryRun(f.home);
+  assert.equal(pending.state, 'pending');
+  await clearMemoryRun(f.home, pending.run);
+  let retiredReads = 0;
+  f.io.archive = { ...f.archive, show: async number => { if (number === 2) retiredReads++; return f.archive.show(number); } };
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [], labels: [] });
+  await cleanupMemory(f.home, f.io);
+  assert.equal(retiredReads, 1);
+  retiredReads = 0;
+  await cleanupMemory(f.home, f.io);
+  assert.equal(retiredReads, 0);
+  assert.doesNotMatch(await readFile(f.paths.working, 'utf8'), /UWA #2/);
+  assert.doesNotMatch(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
 });
