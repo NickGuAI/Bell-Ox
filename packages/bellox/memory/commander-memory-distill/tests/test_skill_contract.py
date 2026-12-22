@@ -19,9 +19,14 @@ class SkillContractTests(unittest.TestCase):
                      "--before", "MAPPING", '"seat"', "same condition and limit"):
             self.assertIn(term, text)
 
-    def test_missing_shared_owner_preserves_seat_rules(self):
+    def test_uwa_readback_precedes_removal_and_hub_stays_owner_edited(self):
         text = SKILL.read_text(encoding="utf-8")
-        self.assertIn("Without an existing shared owner, keep the seat rules and report the gap.", text)
+        for term in ("no local shared-rules file", "Never write to the Hub", "--label global",
+                     "bellox archive page --file PAGE.json --json", '"labels":["global"]',
+                     "bellox archive show NUMBER --json", "exactly one index line per seat",
+                     "Nothing is removed", "until the page has been read back",
+                     "Hub Global Rules candidates", "leave completed MAPPING absent"):
+            self.assertIn(term, text)
 
 
 if __name__ == "__main__":

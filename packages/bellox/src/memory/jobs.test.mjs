@@ -16,6 +16,7 @@ import {
   reflectArguments,
   refuseUnsupportedPlatform,
   runMemoryJob,
+  supportsReflectionNode,
 } from '../../dist/memory/jobs.js';
 
 const posixOnly = process.platform === 'win32' && 'the memory jobs run on Linux and macOS';
@@ -51,7 +52,7 @@ process.exit(${pythonExit});
 }
 
 const home = join(tmpdir(), 'bellox-home');
-const context = (env, extra = {}) => ({ belloxHome: home, env, operatorHome: '/operator', platform: 'linux', ...extra });
+const context = (env, extra = {}) => ({ belloxHome: home, env, operatorHome: '/operator', platform: 'linux', nodeVersion: '24.0.0', ...extra });
 
 function rejectsCode(action, code) {
   assert.throws(action, (error) => {
@@ -96,6 +97,16 @@ test('reflect validates the optional model', () => {
   assert.deepEqual(reflectArguments({}), []);
   assert.deepEqual(reflectArguments({ model: 'gpt-test-model' }), ['--model', 'gpt-test-model']);
   rejectsCode(() => reflectArguments({ model: 'two words' }), 'bad-arguments');
+});
+
+test('reflection requires proxy-capable Node versions, while observe keeps its prerequisites', { skip: posixOnly }, () => {
+  for (const version of ['20.20.0', '22.20.0', '23.11.0']) {
+    assert.equal(supportsReflectionNode(version), false);
+    rejectsCode(() => planMemoryJob('reflect', {}, context({ PATH: '' }, { nodeVersion: version })), 'node-too-old');
+  }
+  for (const version of ['22.21.0', '22.22.1', '24.0.0', '26.0.0']) assert.equal(supportsReflectionNode(version), true);
+  const tools = fakeTools();
+  assert.doesNotThrow(() => planMemoryJob('observe', {}, context(tools.env, { nodeVersion: '20.20.0' })));
 });
 
 test('Windows is refused with the reason', () => {

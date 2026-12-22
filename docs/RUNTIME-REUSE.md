@@ -70,7 +70,7 @@ flowchart TB
 
 | Part | How | Where |
 | --- | --- | --- |
-| Memory observer | Adapted in `packages/bellox/memory/`; `bellox memory observe` runs it with the BellOx home. Reflection now uses one agent following cleanup and distillation skills, then reruns their checkers. | [MEMORY.md](MEMORY.md) |
+| Memory observer | Adapted in `packages/bellox/memory/`; `bellox memory observe` runs it with the BellOx home. Reflection now uses one agent following cleanup and distillation skills: repeated points go to read-back UWA pages labelled `global`, with a local index per seat. It then reruns the checkers; Hub Global Rules remain owner-edited. | [MEMORY.md](MEMORY.md) |
 | Role folder layout | `commanders/<role>/COMMANDER.md` and its three memory files, so memory stays in place. Reflection uses the same local seat roster exposed by `bellox commander list --json`. | [MEMORY.md](MEMORY.md) |
 | An installed HappyHerd | `bellox worker --via happyherd` runs the installed `happyherd` command to start, follow and archive one worker session. BellOx bundles none of it and never reads `~/.happyherd`. | [packages/bellox/README.md](../packages/bellox/README.md#workers) |
 

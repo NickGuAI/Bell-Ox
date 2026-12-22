@@ -27,7 +27,8 @@ The observer in `packages/bellox/memory/` came from the same pin, with a
 Claude Code harness added. Its `upstream-import.json` retains the observer's
 source mappings. The former reflector launcher and its tests are removed;
 reflection now uses BellOx adaptations of cleanup and distillation skills,
-with Python checkers. These are classified as adaptations, not unchanged
+with Python checkers. Distillation targets UWA pages labelled `global` and
+retains seat indexes; it never writes the owner's Hub Global Rules. These are classified as adaptations, not unchanged
 files from the pin. The [memory README](../packages/bellox/memory/README.md)
 lists what ships.
 

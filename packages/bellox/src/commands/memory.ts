@@ -32,7 +32,7 @@ Usage:
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
   bellox memory reflect [--model MODEL]
-      One agent cleans every seat in turn, then distills shared rules.
+      One agent cleans every seat in turn, then distills repeats into global UWA pages.
       The weekly schedule that bellox setup installs runs it, for every role.
 
 A session of OldBlue or of a project manager loads its own role's L2 and L3,

@@ -19,7 +19,7 @@
     },
     {
       "target": "packages/bellox/memory/commander-memory-distill/",
-      "reason": "Adds a portable shared-rule distillation skill and a backup/mapping check helper."
+      "reason": "Adds a portable UWA distillation skill with global labels, retained seat indexes and a backup/readback/mapping check helper."
     }
   ]
 }

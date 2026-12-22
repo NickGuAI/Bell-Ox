@@ -17,6 +17,7 @@ Tasks, project status, pending decisions, handoffs, assignments, dated events,
 IDs and counts are items. Remove them from L2/L3. Look up the Project's task
 records and the Hub; search L1 evidence on demand. Without a task record,
 report under "items without an owner"; write it nowhere else.
+Keep UWA index lines as owner pointers, not task items.
 
 - **L2 — `1-working-memory.md`:** rules for current Projects. Archived Projects'
   rules leave L2; general rules move to L3.
