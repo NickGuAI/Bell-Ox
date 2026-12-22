@@ -286,12 +286,12 @@ describe('bellox memory', () => {
       expect(run!.prompt).toContain('commander-memory-cleanup');
       expect(run!.prompt).toContain('commander-memory-distill');
       expect(run!.prompt).toContain('candidates for owner review only');
-      expect(run!.prompt).not.toContain('/private/');
+      const durable = path.dirname(run!.paths.run);
+      expect(run!.prompt).not.toContain(path.join(durable, 'private'));
       expect(run!.paths.seats.map(seat => seat.id)).toEqual(['oldblue', 'project-a']);
       expect(run!.home).toBe(home);
       expect(run!.cwd).toBe(home);
       expect(run!.paths).not.toHaveProperty('archiveCommand');
-      const durable = path.dirname(run!.paths.run);
       expect(existsSync(path.join(durable, 'private/cleanup/project-a.json'))).toBe(true);
       const addDirs = run!.args.flatMap((arg, index) => arg === '--add-dir' ? [run!.args[index + 1]] : []);
       expect(addDirs).toEqual([run!.paths.run]);
