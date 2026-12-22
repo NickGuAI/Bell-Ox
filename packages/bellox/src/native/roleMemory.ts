@@ -335,6 +335,52 @@ async function syncRetirementDirectory(path: string): Promise<void> {
   try { await handle.sync(); } finally { await handle.close(); }
 }
 
+/** The checker shares this raw, seat-named record. Exclusive creation never
+ * replaces an existing file; a partial, different or unsafe record vetoes removal.
+ */
+async function preserveRetiredActivity(home: string, roleId: string, block: string): Promise<string> {
+  const folder = join(home, 'native', 'retired-activity');
+  await nativeDirectory(folder, true, true);
+  const path = join(folder, `${roleId}.md`);
+  let created: Awaited<ReturnType<typeof open>> | undefined;
+  try { created = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  if (created) {
+    try { await created.writeFile(Buffer.from(block, 'utf8')); await created.sync(); }
+    finally { await created.close(); }
+  }
+  await verifyRetiredActivity(path, block);
+  await syncRetirementDirectory(folder);
+  await syncRetirementDirectory(dirname(folder));
+  return path;
+}
+
+async function verifyRetiredActivity(path: string, block: string): Promise<void> {
+  const expected = Buffer.from(block, 'utf8');
+  if (!(await readNativeFile(path, ACTIVITY_LIMIT_BYTES)).equals(expected)) throw unsafe();
+  const before = await lstat(path);
+  if ((before.mode & 0o777) !== 0o600) throw unsafe();
+  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== before.dev || opened.ino !== before.ino
+      || opened.size !== expected.length || (opened.mode & 0o777) !== 0o600
+      || (process.getuid && opened.uid !== process.getuid())) throw unsafe();
+    const actual = Buffer.alloc(expected.length + 1);
+    let size = 0;
+    while (size < actual.length) {
+      const read = await handle.read(actual, size, actual.length - size, size);
+      if (!read.bytesRead) break;
+      size += read.bytesRead;
+    }
+    const after = await handle.stat(), current = await lstat(path);
+    if (!actual.subarray(0, size).equals(expected) || after.size !== opened.size
+      || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs
+      || current.dev !== opened.dev || current.ino !== opened.ino || current.nlink !== 1) throw unsafe();
+    await handle.sync();
+  } finally { await handle.close(); }
+}
+
 /** Only withSessionLock calls this, inside the existing role lock. No new lock,
  * no role setup, no broad rewrite. Any uncertainty keeps the source and lets the
  * caller continue; ordinary loading still enforces its existing security rules.
@@ -347,15 +393,26 @@ export async function retireNativeRoleMemory(home: string, session: NativeSessio
     try {
       const path = paths[tier], before = await lstat(path);
       const bytes = await readNativeFile(path, RETIREMENT_READ_LIMIT);
-      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+      const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
       checkText(bytes);
       const activity = tier === 'working' ? legacyActivity(text, session) : undefined;
       if (tier === 'working' && (text.includes(ACTIVITY_BEGIN) || text.includes(ACTIVITY_END)) && !activity) continue;
       // Conflicting receipt evidence leaves the entire L2 untouched.
       if (activity && !await matchingActivityReceipts(home, activity)) continue;
+      // A retired seat's remaining L2 is user text, including old default lines.
+      // Never rewrite it on a later entry after preserving its activity block.
+      if (tier === 'working' && !activity) {
+        try {
+          const folder = join(home, 'native', 'retired-activity');
+          await nativeDirectory(folder);
+          await lstat(join(folder, `${paths.id}.md`));
+          continue;
+        } catch (error) { if (!missing(error)) throw error; }
+      }
+      const activityFile = activity ? await preserveRetiredActivity(home, paths.id, activity.block) : undefined;
       let updated = activity ? text.slice(0, activity.start) + text.slice(activity.end) : text;
       const defaults: string[] = [];
-      updated = updated.split('\n').map(line => {
+      if (!activity) updated = updated.split('\n').map(line => {
         const replacement = retiredDefaults[tier].get(line);
         if (replacement === undefined) return line;
         defaults.push(line);
@@ -366,7 +423,7 @@ export async function retireNativeRoleMemory(home: string, session: NativeSessio
       await nativeDirectory(folder, true, true);
       const sourceHash = retirementHash(text);
       const metadata = { version: 1, kind: 'native-memory-retirement', roleId: paths.id, owner,
-        source: tier, sourceHash, resultHash: retirementHash(updated), activity: activity?.block ?? null, defaults };
+        source: tier, sourceHash, resultHash: retirementHash(updated), activityHash: activity ? retirementHash(activity.block) : null, defaults };
       const record = JSON.stringify({ ...metadata, completed: false });
       const completed = JSON.stringify({ ...metadata, completed: true });
       if (Buffer.byteLength(record, 'utf8') > 32_768) continue;
@@ -389,6 +446,7 @@ export async function retireNativeRoleMemory(home: string, session: NativeSessio
       const after = await lstat(path);
       if (!latest.equals(bytes) || before.dev !== after.dev || before.ino !== after.ino
         || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) continue;
+      if (activityFile && activity) await verifyRetiredActivity(activityFile, activity.block);
       await writeNativeFile(path, updated);
       changed = true;
       await syncRetirementDirectory(dirname(path));

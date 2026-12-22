@@ -16,7 +16,8 @@ const block = `<!-- bellox:project-activity:v1 -->\n## Project activity (managed
 const oldWorking = 'After a completed step, record the current goal, accepted decisions, result references, unresolved blockers and the next action. Do not infer completion from a plan or a worker summary.';
 const oldLongTerm = 'Keep verified decisions and their reasons here, with dated evidence references. Keep temporary progress and blockers in working memory; observations remain on demand.';
 const oldRole = 'Keep curated project facts, decisions and handoffs in the working and long-term Markdown files.';
-const retired = () => join(home, 'native', 'retired-memory');
+const retired = () => join(home, 'native', 'retired-activity');
+const retirementReceipts = () => join(home, 'native', 'retired-memory');
 const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-retirement-test-'));
@@ -35,25 +36,31 @@ async function outcomeReceipt(value: string) {
 describe('one-time native memory retirement (execution deferred)', () => {
   it.each(['missing', 'pending', 'completed'])('preserves exact activity before removing it at the lock boundary (%s receipt)', async receiptState => {
     const paths = await ensureNativeRoleMemory(home, session);
-    const original = `User rule.\n${block}\nUser pointer.\n`;
+    const original = `${oldWorking}\nUser rule.\n${block}\nUser pointer.\n`;
     await writeFile(paths.working, original);
     if (receiptState !== 'missing') await outcomeReceipt(JSON.stringify({ version: 1, worker: true,
       projectCreated: false, completed: receiptState === 'completed' }));
     expect((await loadNativeRoleMemory(home, session)).context).not.toContain(block);
     expect(await readFile(paths.working, 'utf8')).toBe(original); // Loading alone never retires.
     await expect(enter()).resolves.toBe('ordinary action');
-    expect(await readFile(paths.working, 'utf8')).toBe('User rule.\n\nUser pointer.\n');
+    expect(await readFile(paths.working, 'utf8')).toBe(`${oldWorking}\nUser rule.\n\nUser pointer.\n`);
     const names = await readdir(retired());
-    expect(names).toHaveLength(1);
+    expect(names).toEqual([`${paths.id}.md`]);
     const preservedPath = join(retired(), names[0]!);
     const preserved = await readFile(preservedPath, 'utf8');
-    expect(JSON.parse(preserved)).toMatchObject({ roleId: paths.id, source: 'working',
-      sourceHash: hash(original), activity: block, defaults: [], completed: true });
-    expect(JSON.parse(preserved).owner).toBe(hash(JSON.stringify([paths.id, 'example', 'codex', 'fixture-thread', home])));
+    expect(preserved).toBe(block);
+    expect(preserved.endsWith('\n')).toBe(false);
+    const receipts = await readdir(retirementReceipts());
+    const metadata = JSON.parse(await readFile(join(retirementReceipts(), receipts[0]!), 'utf8'));
+    expect(metadata).toMatchObject({ roleId: paths.id, source: 'working',
+      sourceHash: hash(original), activityHash: hash(block), defaults: [], completed: true });
+    expect(metadata.activity).toBeUndefined();
+    expect(metadata.owner).toBe(hash(JSON.stringify([paths.id, 'example', 'codex', 'fixture-thread', home])));
     expect((await stat(preservedPath)).mode & 0o777).toBe(0o600);
     expect((await stat(retired())).mode & 0o777).toBe(0o700);
     await enter();
     expect(await readFile(preservedPath, 'utf8')).toBe(preserved);
+    expect(await readFile(paths.working, 'utf8')).toBe(`${oldWorking}\nUser rule.\n\nUser pointer.\n`);
     // A completed retirement does not remove text subsequently put back by a user.
     await writeFile(paths.working, original);
     await enter();
@@ -72,9 +79,8 @@ describe('one-time native memory retirement (execution deferred)', () => {
     expect(await readFile(paths.working, 'utf8')).toBe('');
     expect(await readFile(pmPaths.working, 'utf8')).toBe(block);
     const names = await readdir(retired());
-    expect(names).toHaveLength(1);
-    expect(JSON.parse(await readFile(join(retired(), names[0]!), 'utf8')))
-      .toMatchObject({ roleId: 'oldblue', activity: created, completed: true });
+    expect(names).toEqual(['oldblue.md']);
+    expect(await readFile(join(retired(), 'oldblue.md'), 'utf8')).toBe(created);
   });
 
   it('can retire a complete block from L2 larger than the normal turn load limit', async () => {
@@ -117,9 +123,10 @@ describe('one-time native memory retirement (execution deferred)', () => {
     });
     await enter();
     expect(await readFile(paths.working, 'utf8')).toBe(`${block}\nKeep.`);
-    const names = await readdir(retired());
+    expect(await readFile(join(retired(), `${paths.id}.md`), 'utf8')).toBe(block);
+    const names = await readdir(retirementReceipts());
     expect(names).toHaveLength(1);
-    const receipt = join(retired(), names[0]!);
+    const receipt = join(retirementReceipts(), names[0]!);
     expect(JSON.parse(await readFile(receipt, 'utf8')).completed).toBe(false);
     vi.restoreAllMocks();
     await enter();
@@ -133,18 +140,17 @@ describe('one-time native memory retirement (execution deferred)', () => {
     const write = files.writeNativeFile;
     vi.spyOn(files, 'writeNativeFile').mockImplementation(async (path, text) => {
       await write(path, text);
-      if (path.startsWith(retired())) await writeFile(paths.working, 'A new user note.');
+      if (path.startsWith(retirementReceipts())) await writeFile(paths.working, 'A new user note.');
     });
     await enter();
     expect(await readFile(paths.working, 'utf8')).toBe('A new user note.');
     vi.restoreAllMocks();
-    const names = await readdir(retired());
-    const receipt = join(retired(), names[0]!);
-    await writeFile(receipt, '{conflicting-owner-record');
+    const receipt = join(retired(), `${paths.id}.md`);
+    await writeFile(receipt, 'Different preserved bytes.');
     await writeFile(paths.working, block);
     await enter();
     expect(await readFile(paths.working, 'utf8')).toBe(block);
-    expect(await readFile(receipt, 'utf8')).toBe('{conflicting-owner-record');
+    expect(await readFile(receipt, 'utf8')).toBe('Different preserved bytes.');
   });
 
   it('replaces only exact retired default lines and leaves edited versions intact', async () => {
@@ -160,6 +166,6 @@ describe('one-time native memory retirement (execution deferred)', () => {
     expect(await readFile(paths.longTerm, 'utf8')).toContain('Current project rules and topic pointers belong in L2');
     expect(await readFile(paths.roleFile, 'utf8')).toContain('Native turns are read-only; scheduled memory jobs own ordinary updates.');
     expect(await readFile(paths.roleFile, 'utf8')).toContain(`${oldRole} User addition.`);
-    expect(await readdir(retired())).toHaveLength(3);
+    expect(await readdir(retirementReceipts())).toHaveLength(3);
   });
 });
