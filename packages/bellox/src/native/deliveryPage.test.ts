@@ -43,7 +43,7 @@ describe('native project presentation', () => {
     expect(paragraphs[review].paragraph.paragraphStyle).toMatchObject(template.lines[sourceReview]!.paragraphStyle ?? {});
     expect(paragraphs[review].paragraph.elements[0].textRun.textStyle).toMatchObject(template.lines[sourceReview]!.textStyle ?? {});
     expect(projectReviewRequests(tab, source.url)).toEqual([]);
-    expect(pageText(tab)).toMatch(/^PM: Sample 🚀 PM\. PM Doc: None\.\nProject: sample\n/);
+    expect(pageText(tab)).toMatch(/^PM: Sample 🚀 PM\. PM Doc: Pending setup\.\nProject: sample\n/);
     expect(pageText(tab)).toContain('Project Level Rules\nNone.\n');
     expect(pageText(tab)).toContain('Message to post\nNone.\n');
     expect(pageText(tab)).toContain('Workstreams\nSample 🚀\noutcome\nNone.\ncontext\nOriginal thread\ntodos\nNone.\n');
