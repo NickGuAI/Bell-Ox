@@ -113,30 +113,29 @@ describe('owner identity from the direct Docs comment write', () => {
     });
   }
 
-  it('requires a completed Hub and live owner membership, including when reusing proof', async () => {
+  it('requires a completed Hub; README edits cannot remove the authenticated owner, including when reusing proof', async () => {
     for (const hub of [null, { ...HUB, filled: false }]) {
       const home = await homeWithHub(hub), fake = fakeGwscli(scenario());
       await rejectsCode(bindOwnerIdentity(home, fake.gwscli), 'setup-required');
       assert.deepEqual(fake.calls(), []);
     }
     const home = await homeWithHub();
-    const removed = fakeGwscli(scenario({ 'docs read_doc': { stdout: { content: document(false) } } }));
-    await rejectsCode(bindOwnerIdentity(home, removed.gwscli), 'owner-removed');
     assert.equal(existsSync(identityPath(home)), false);
-    await bindOwnerIdentity(home, fakeGwscli(scenario()).gwscli);
+    const removed = fakeGwscli(scenario({ 'docs read_doc': { stdout: { content: document(false) } } }));
+    assert.deepEqual(await bindOwnerIdentity(home, removed.gwscli), { bound: true, reused: false });
     const bytes = readFileSync(identityPath(home), 'utf8');
-    await rejectsCode(bindOwnerIdentity(home, removed.gwscli), 'owner-removed');
-    assert.equal(requests(removed.calls()).length, 0);
+    assert.deepEqual(await bindOwnerIdentity(home, removed.gwscli), { bound: true, reused: true });
+    assert.equal(requests(removed.calls()).length, 1);
     assert.equal(readFileSync(identityPath(home), 'utf8'), bytes);
   });
 
-  it('rechecks owner membership after writing and keeps an uncertain receipt pending', async () => {
+  it('completes after a post-write README edit: README content cannot revoke the owner', async () => {
     const home = await homeWithHub();
     const fake = fakeGwscli(scenario({ 'docs read_doc': [
       { stdout: { content: document() } }, { stdout: { content: document(false) } },
     ] }));
-    await rejectsCode(bindOwnerIdentity(home, fake.gwscli), 'owner-removed');
-    assert.equal(saved(home).status, 'pending');
+    assert.deepEqual(await bindOwnerIdentity(home, fake.gwscli), { bound: true, reused: false });
+    assert.equal(saved(home).status, 'bound');
     assert.equal(requests(fake.calls()).length, 1);
   });
 
@@ -148,7 +147,7 @@ describe('owner identity from the direct Docs comment write', () => {
     assert.equal(requests(fake.calls()).length, 0);
   });
 
-  it('exposes only saved proof to access reads and never restores an owner removed from the README', async () => {
+  it('exposes only saved proof to access reads; README edits cannot remove the owner', async () => {
     const home = await homeWithHub();
     const fake = fakeGwscli(scenario());
     const before = await readAllowedAuthors(home, fake.gwscli);
@@ -161,7 +160,7 @@ describe('owner identity from the direct Docs comment write', () => {
     assert.deepEqual(bound.value.authors, ['Owner']);
     assert.equal(bound.value.owner, 'Owner');
     const removed = fakeGwscli(scenario({ 'docs read_doc': { stdout: { content: document(false) } } }));
-    assert.deepEqual((await readAllowedAuthors(home, removed.gwscli)).value.authors, []);
+    assert.deepEqual((await readAllowedAuthors(home, removed.gwscli)).value.authors, ['Owner']);
     assert.equal(requests(removed.calls()).length, 0);
     const wrong = fakeGwscli(scenario({ 'people get_user_profile': { stdout: { emailAddress: 'other@example.com', name: 'Owner' } } }));
     assert.equal((await readAllowedAuthors(home, wrong.gwscli)).error.kind, 'wrong-account');

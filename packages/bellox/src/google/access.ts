@@ -106,7 +106,11 @@ async function finishedHub(home: string): Promise<AccessResult<SavedHub>> {
   let hub: SavedHub | undefined;
   try { hub = await readHub(home); }
   catch (error) { if (error instanceof HubRecordError) return failure('damaged-record', error.message, error.hint); throw error; }
-  if (!hub?.filled) return failure('no-hub', `No completed ${HUB_TITLE} is recorded.`, 'Run bellox hub ensure to finish setup.');
+  if (!hub) {
+    return failure('no-hub', `No ${HUB_TITLE} is recorded yet, so no comment can give agents work.`,
+      'Run bellox hub ensure: it copies the Hub template into the BellOx Drive folder.');
+  }
+  if (!hub.filled) return failure('no-hub', `The ${HUB_TITLE} is copied, but its tabs are not all filled in yet.`, 'Run bellox hub ensure to finish it.');
   return { ok: true, value: hub };
 }
 export async function readAllowedAuthors(home: string, injected?: Gwscli): Promise<AccessResult<AllowedAuthors & { hub: SavedHub }>> {

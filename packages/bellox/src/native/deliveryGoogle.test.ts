@@ -24,7 +24,7 @@ describe('native Docs author and output boundaries', () => {
     const identity = { account: 'owner@example.test', user: 'users/100000000000000000001' };
     const docsAuthor = { displayName: 'Owner | Example Company', user: identity.user };
 
-    it('authorizes the exact bound user while the profile name remains on the README list', () => {
+    it('authorizes the exact bound user, never a display name without account evidence', () => {
       expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, ['Owner'], identity, 'Owner')).toBe(true);
       expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, ['Owner'])).toBe(false);
     });
@@ -51,14 +51,18 @@ describe('native Docs author and output boundaries', () => {
       expect(allowedPost({ postId: 'owner-post', author: candidate }, ['Owner'], identity, 'Owner')).toBe(false);
     });
 
-    it.each([{ names: [] }, { names: ['Collaborator'] }])('does not restore a removed owner via identity: %j', ({ names }) => {
-      expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, names, identity, 'Owner')).toBe(false);
+    it.each([{ names: [] }, { names: ['Collaborator'] }])('keeps the authenticated owner enabled whatever the README names: %j', ({ names }) => {
+      expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, names, identity, 'Owner')).toBe(true);
     });
 
-    it('requires an explicit collaborator identity grant with an owner binding present', () => {
+    it('requires a chip grant and verified profile proof for a collaborator with an owner binding present', () => {
+      const collaborator = { displayName: 'Collaborator', emailAddress: 'collaborator@example.test', me: false, user: 'users/200000000000000000001' };
+      const granted = { authors: ['Owner', 'Collaborator'], owner: 'Owner', source: 'readme' as const, ownerIdentity: identity, account: identity.account,
+        grants: [{ email: 'collaborator@example.test' }] };
       expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(false);
-      expect(allowedPost({ postId: 'collaborator-post', author: { displayName: 'Collaborator', emailAddress: 'collaborator@example.test', me: false } },
-        { authors: ['Owner', 'Collaborator'], owner: 'Owner', source: 'readme', ownerIdentity: identity, account: identity.account, grants: [{ email: 'collaborator@example.test' }] })).toBe(true);
+      expect(allowedPost({ postId: 'collaborator-post', author: collaborator }, granted)).toBe(false);
+      expect(allowedPost({ postId: 'collaborator-post', author: collaborator },
+        { ...granted, verifiedGuests: [{ user: collaborator.user, email: 'collaborator@example.test' }] })).toBe(true);
       expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator Extra' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(false);
     });
   });
