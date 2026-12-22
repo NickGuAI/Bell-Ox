@@ -228,7 +228,10 @@ before claiming that production journey works.
 
 ### Installed memory pilot
 
-The [BEAM-128K run](BEAM.md) used a real private GitHub Discussions repository
+The [BEAM-128K comparison](BEAM.md) measured project memory after consolidation
+against full history. It used an isolated archive and read-only project snapshots.
+
+The [earlier installed pilot](https://github.com/NickGuAI/Bell-Ox/blob/a0fabdd2c0ed48c4e393f0aaaaac63a84fdca743494e860766f81e5b50a84773/docs/BEAM.md) used a real private GitHub Discussions repository
 for memory topics. The installed archive module wrote 49 pages under two
 project labels. The installed loader and verified page cache supplied evidence
 for 40 questions. Customer Q&A submission, review and reuse through Workspace

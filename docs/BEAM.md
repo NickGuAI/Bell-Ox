@@ -1,123 +1,58 @@
-# BEAM-128K memory pilot
+# BellOx project memory on BEAM-128K
 
-**17/40 full-credit answers · 66.6% mean across ten abilities**
+**BellOx used 83.2% fewer tokens per answer and passed one more question out of 40.** Both systems used Claude Opus 5.5. One read the entire conversation for every question. The other used BellOx to organize the project once, consolidate its memory, and look up details as needed.
 
-[Evaluated source](https://github.com/NickGuAI/Bell-Ox/commit/672b31cae7e2a7d5021ebc9f94a2b3f79218afa69518ca57f738e908167de13d) · [BEAM conversations](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/chats/100K) · [Memory guide](MEMORY.md)
+![Original rubric. BellOx used 36,592 tokens per answer against 218,396 with full history. Pass@3 rose from 24 to 25 questions.](beam-memory.svg)
 
-This single run used the first two synthetic conversations in the 128K group,
-with all 20 questions in each. The source directory is named `100K`.
-The 388 messages used 132,613 and 132,737 tokens
-in the two serialized inputs. BellOx moved 130 lines to 49 private topic
-pages. The two managers' combined L2 and L3 load fell from 55,749 to 20,957 bytes
-(62.4% smaller). Reading selected details added 606.9 tokens
-per request on average.
+[中文结果图 · PNG](beam-128k-zh.png)
 
-The system earned full credit on all four knowledge-update questions.
-It earned full credit on one of four questions that required recognizing
-missing information and on none of the four event sequences. Each ability has only
-four examples, so these scores describe this sample.
+## How project memory works
 
-## What the managers remembered
+1. **Organize the project.** Before seeing the questions or grading keys, a project manager reads the conversation. It writes decisions to the project document, records durable facts in memory, and indexes topics in the [archive](UWA.md).
+2. **Consolidate.** The scheduled memory routines run once. Across both projects, working and long-term memory shrink from 11,790 to 6,132 tokens, measured with the o200k tokenizer. All 166 summaries remain in the archive. Original messages are available separately so the manager can recover details a summary left out.
+3. **Answer on demand.** The manager gets global rules, project rules, project records and compact memory. It decides whether to search or open project pages. Across 120 answers, it used no lookup for 70, one round for 40, and multiple rounds for 10.
 
-| Ability | Full credit | Score |
-|---|---:|---:|
-| Abstention | 1/4 | 25.0% |
-| Contradiction resolution | 0/4 | 62.5% |
-| Event ordering | 0/4 | 35.2% |
-| Information extraction | 2/4 | 87.5% |
-| Instruction following | 3/4 | 87.5% |
-| Knowledge update | 4/4 | 100.0% |
-| Multi-session reasoning | 2/4 | 68.8% |
-| Preference following | 3/4 | 87.5% |
-| Summarization | 0/4 | 62.3% |
-| Temporal reasoning | 2/4 | 50.0% |
-| **All ten** | **17/40** | **66.6%** |
+For example, a summary recorded that a sprint plan existed but omitted which tasks belonged to each week. The manager opened the original plan in all three attempts. This is why BellOx keeps the source alongside the summary.
 
-The run returned 40 answers. The blind judge graded 40 complete
-rubric sets. A missing answer or rating earns zero. Each criterion receives
-zero, half or full credit. For nine abilities the score averages the criterion
-credits within a question, then averages the questions. Event ordering uses
-normalized Kendall tau, following BEAM's reporting script. A full-credit
-answer meets every criterion. For ordering it must also have perfect event
-coverage and order. The mean gives each ability equal weight.
+## Accuracy and consistency
 
-Of 103 individual criteria, the judge marked
-57 satisfied and 25 partially satisfied. The judge flagged
-6 low-confidence criteria and 2 low-confidence event alignments.
-All ratings stand as returned. The event-coverage F1 was
-30.0% across the four ordering questions.
+Each question got three independent attempts. **Pass@3** counts a question once if any attempt earns full credit. **All three** counts it only if every attempt earns full credit. The mean score also gives partial credit.
 
-## What the agent loaded
+| Scoring | Measure | Claude with full history | Claude with BellOx |
+| --- | --- | ---: | ---: |
+| Original | Pass@3 | 24/40 | **25/40** |
+| Original | All three | 20/40 | **21/40** |
+| Original | Full-credit answers | 67/120 | **69/120** |
+| Original | Mean score | 79.49% | **80.37%** |
+| Revised | Pass@3 | 28/40 | **29/40** |
+| Revised | All three | 25/40 | 25/40 |
+| Revised | Full-credit answers | 79/120 | **81/120** |
+| Revised | Mean score | **87.39%** | 86.01% |
 
-| Measurement | Before reflection | After reflection | After archiving |
-|---|---:|---:|---:|
-| L2 working memory, bytes | 55,489 | 55,489 | 20,697 |
-| L3 durable memory, bytes | 260 | 260 | 260 |
-| **Total bytes for both managers** | **55,749** | **55,749** | **20,957** |
+On the original rubric, BellOx scored higher and answered more questions consistently. With the revised rubric, it kept its one-question Pass@3 lead. Both systems got 25 questions right every time, and full history earned more partial credit overall.
 
-| Context cost | Tokens |
-|---|---:|
-| First manager, local memory before → after | 5,988 → 1,838 |
-| Second manager, local memory before → after | 5,898 → 2,475 |
-| Retrieved passages across all questions | 24,275 |
-| Retrieved passages per question, median | 584.5 |
-| Retrieved passages per question, maximum | 1,177 |
+### Why there are two scores
 
-The 40 answers used 103 page selections across both managers.
-With 20 requests per manager, the local notes plus selected passages
-averaged 2,763.4 tokens per answer. The original
-working notes averaged 5,943.0 tokens per manager before reflection.
+We kept the original scores and reviewed the grading keys against the source conversations. Two reviewers worked from the questions, keys and source histories without the candidate answers. The local revision changes 42 of 103 criteria across 18 questions. It distinguishes proposals from completed work, corrects dates and event order, and clarifies which metric a number describes.
 
-Counts use `o200k_base` on each text segment. They
-exclude prompts, model output, preparation, routing, judging and transport
-metadata. They measure context size.
+For instance, the elapsed time between two milestones was 60 days, or eight weeks and four days. The original key asked for eight weeks. The revised key accepts the precise interval and requires dates consistent with the schedule being cited.
 
-## How the pilot worked
+The same blind judge rescored both systems' existing answers to the affected questions. The other 22 questions kept their original ratings. The change between rows reflects grading, including variation between judge calls. The models generated no new answers for this revision.
 
-1. **Freeze the notes.** A fresh model turn for each conversation saw the
-   full history alone. It wrote working notes for an isolated manager. Neither
-   the probes nor the grading keys were available to these turns.
-2. **Organize and archive.** The locally installed CLI ran `bellox memory reflect`.
-   The installed weekly archive module grouped details, wrote them under two
-   distinct project labels in one private GitHub Discussions repository and
-   verified each page before replacing local details with index entries. Search
-   returned 49 of 49 pages. The managers had 49 verified local page copies.
-3. **Answer once.** A catalogue turn per project assigned up to four pages
-   per question from titles and summaries. Each answer came from a fresh
-   turn with the question, the corresponding manager's rules and index,
-   and only the selected passages. Original histories and grading keys
-   stayed out of those turns.
-4. **Grade blind.** Separate turns received disjoint batches of ten questions,
-   answers and original rubrics, with no product name, chat history or
-   memory store. Separate Codex sessions with `gpt-6-astra` handled preparation, routing,
-   answering and grading. Answers used low reasoning effort and ratings
-   used medium effort.
+## Tokens per answer
 
-## Scope
+| API usage, averaged over 120 answers per system | Full history | BellOx |
+| --- | ---: | ---: |
+| Input | 217,631 | 35,906 |
+| Output | 765 | 686 |
+| **Input + output** | **218,396** | **36,592** |
 
-This small sample measures recall through the installed memory pipeline.
-The harness used a restricted GitHub CLI transport for the private repository
-and an isolated Codex planner. The archive first creates an empty topic,
-verifies its project label and fills it with content. The harness resumed
-one saved plan after a local pre-dispatch stop. No question, model plan or
-page creation was repeated. This pilot did not exercise credential onboarding,
-a system timer, a second tenant, or a live customer workspace. The same
-model family supplied answers and ratings. Batched grading and the small
-sample limit comparison with public benchmark results. There was no
-full-history comparison run, so the score cannot establish a change in
-accuracy.
+Input fell **83.5%**. Total answer tokens fell **83.2%**. The counts include system context, cache reads and writes, and repeated input across tool rounds. Each value is rounded independently. The comparison covers answering only. Initial ingestion, periodic consolidation and grading are outside these totals.
 
-The managers started from empty private directories. Reflection ran once and completed with all checks
-passing. Migration of existing installations, failed-run recovery,
-cross-project promotion and weekly duplicate cleanup were outside the
-measurement. The score applies to the [evaluated build](https://github.com/NickGuAI/Bell-Ox/commit/672b31cae7e2a7d5021ebc9f94a2b3f79218afa69518ca57f738e908167de13d).
-The additional safeguards for retired records, concurrent edits and lock
-handling in the integrated code have a separate source review.
+## Run details
 
-The public report contains aggregate measures only. The source and package
-review covered 108 package entries and checked the source changes for
-private identifiers, credential patterns and matching 14-word sequences from the evaluation. The archive
-review checked project labels, page ownership and the passages supplied to
-each manager. Checks found no exposed private markers, copied evaluation passages
-or cross-project page assignments in that scope. They cannot exclude all
-paraphrases or establish isolation between customers.
+- [Evaluated BellOx source](https://github.com/NickGuAI/Bell-Ox/commit/a0fabdd2c0ed48c4e393f0aaaaac63a84fdca743494e860766f81e5b50a84773) · [BEAM source conversations](https://github.com/mohammadtavakoli78/BEAM/tree/b2da22eac88bb0874c64665f13457eb99835774a/chats/100K) · [Memory guide](MEMORY.md)
+- The sample used the first two synthetic histories in the 128K group, 388 messages and all 20 questions per history. Each history represented one project. We ran one ingestion and one consolidation, then used frozen, read-only snapshots.
+- Both conditions used Claude Code with Claude Opus 5.5 at low effort, the same project rules and the same questions in fresh sessions. The full-history condition received all messages inline. The BellOx condition could read or search its authorized project pages, with credential-like values masked. The harness ran BellOx memory and context code with local stand-ins for Google Docs and GitHub Discussions.
+- A separate GPT-6 Astra judge at medium effort saw the question, answer and criteria without the system label. Each criterion earned zero, half or full credit. Ordering scores use normalized Kendall tau. Full credit on an ordering question also requires perfect coverage and order. The mean weights each of the ten abilities equally.
+- The figures describe this two-project sample. The earlier [single-run archive pilot](https://github.com/NickGuAI/Bell-Ox/blob/a0fabdd2c0ed48c4e393f0aaaaac63a84fdca743494e860766f81e5b50a84773/docs/BEAM.md) used a different model and protocol.

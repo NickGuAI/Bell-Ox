@@ -71,7 +71,7 @@ The [developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-
 
 The template was rendered in Google Docs. The [packaged journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) used simulated services. The [roadmap](ROADMAP.md#current-delivery) distinguishes that evidence from the earlier Mac trials and lists the remaining live work.
 
-[BEAM-128K memory pilot](docs/BEAM.md) · The installed source build scored 66.6% across ten abilities, with 17 of 40 answers earning full credit. The pilot used two synthetic histories and one private archive with separate project labels.
+[**BEAM-128K results**](docs/BEAM.md) · BellOx used **83.2% fewer tokens per answer** than the same Claude model reading the full history. With the original rubric, Pass@3 rose from 24 to 25 of 40 questions and the number answered perfectly all three times rose from 20 to 21. The report includes both original and revised scoring.
 
 ## Documents
 

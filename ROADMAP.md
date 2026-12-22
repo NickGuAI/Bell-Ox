@@ -19,7 +19,7 @@ The table below preserves the original development sequence and historical pull 
 
 ## Project memory and component coverage
 
-[BEAM-128K memory pilot](docs/BEAM.md) · 17/40 full-credit answers, 66.6% mean across ten abilities. The installed build used 49 verified GitHub Discussions pages in one private archive. System scheduling and customer data were outside this run.
+[**Consolidated project memory and on-demand retrieval**](docs/BEAM.md) · Tested on BEAM-128K. The manager records decisions and topics, consolidates memory, then retrieves source details as needed. On 40 questions, it used 83.2% fewer answer-time tokens and passed one more question at Pass@3 under both rubrics. The run used isolated storage.
 
 The [project preference path](docs/MEMORY.md#project-preferences) adds immediate owner corrections, a one-request exception and automatic reuse by the same manager. This extension is separate from the 21 components below. Real provider delivery of a saved preference remains unverified.
 

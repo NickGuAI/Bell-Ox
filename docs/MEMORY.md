@@ -35,7 +35,7 @@ the topic archive. Other user notes stay intact.
 
 ## Memory evaluation
 
-[BEAM-128K pilot](BEAM.md) · 17/40 full-credit answers, 66.6% mean across ten abilities. The run used two isolated managers and a private archive. It measured the context size before and after archiving and the cost of reading topic pages. It did not test system scheduling.
+[BEAM-128K evaluation](BEAM.md) · After consolidation, the two managers kept 48% fewer tokens in working and long-term memory. They looked up additional evidence for 50 of 120 answers. Answering used 83.2% fewer tokens than reading the full conversation every time.
 
 ## Project preferences
 

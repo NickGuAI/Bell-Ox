@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1260" height="700" viewBox="0 0 1260 700" font-family="sans-serif">
+<title>BellOx project memory vs full history on BEAM-128K, original rubric</title>
+<desc>BellOx uses 83.2 percent fewer tokens per answer than full history. Full history uses 218,396 tokens per answer and BellOx uses 36,592. With original scoring on the same 40 questions, Pass at 3 is 24 of 40 for full history and 25 of 40 for BellOx. Perfect all 3 times is 20 of 40 and 21 of 40. Mean score is 79.49 percent and 80.37 percent.</desc>
+<rect x="0" y="0" width="1260" height="700" fill="#ffffff"/>
+<g>
+<text x="60" y="62" font-size="24" font-weight="bold" fill="#00796b" letter-spacing="1">ORIGINAL RUBRIC</text>
+<text x="60" y="106" font-size="34" font-weight="bold" fill="#10213c">BellOx project memory vs full history on BEAM-128K</text>
+<text x="60" y="144" font-size="24" fill="#74839a">Claude Opus 5.5   /   40 questions   /   3 attempts each</text>
+</g>
+<line x1="60" y1="172" x2="1200" y2="172" stroke="#d5dae2" stroke-width="1"/>
+<g>
+<text x="60" y="232" font-size="44" font-weight="bold" fill="#00796b">83.2% fewer tokens per answer</text>
+<text x="60" y="307" font-size="24" font-weight="bold" fill="#10213c">Full history</text>
+<rect x="290" y="280" width="700" height="38" fill="#74839a"/>
+<text x="1005" y="307" font-size="24" font-weight="bold" fill="#10213c">218,396 tokens</text>
+<text x="60" y="369" font-size="24" font-weight="bold" fill="#00796b">BellOx</text>
+<rect x="290" y="342" width="117.3" height="38" fill="#00796b"/>
+<text x="422" y="369" font-size="24" font-weight="bold" fill="#10213c">36,592 tokens</text>
+<line x1="290" y1="270" x2="290" y2="390" stroke="#10213c" stroke-width="1.5"/>
+<text x="60" y="424" font-size="24" fill="#74839a">Input + output per answer. Excludes ingestion, consolidation and grading.</text>
+</g>
+<line x1="60" y1="452" x2="1200" y2="452" stroke="#d5dae2" stroke-width="1"/>
+<text x="60" y="496" font-size="26" font-weight="bold" fill="#10213c">Original scoring, same 40 questions</text>
+<line x1="430" y1="518" x2="430" y2="660" stroke="#d5dae2" stroke-width="1"/>
+<line x1="830" y1="518" x2="830" y2="660" stroke="#d5dae2" stroke-width="1"/>
+<g>
+<text x="60" y="550" font-size="26" font-weight="bold" fill="#10213c">Pass@3</text>
+<text x="60" y="598" font-size="24" fill="#74839a">Full history</text>
+<text x="400" y="598" font-size="28" font-weight="bold" fill="#74839a" text-anchor="end">24/40</text>
+<text x="60" y="644" font-size="24" font-weight="bold" fill="#00796b">BellOx</text>
+<text x="400" y="644" font-size="28" font-weight="bold" fill="#00796b" text-anchor="end">25/40</text>
+</g>
+<g>
+<text x="460" y="550" font-size="26" font-weight="bold" fill="#10213c">Perfect all 3 times</text>
+<text x="460" y="598" font-size="24" fill="#74839a">Full history</text>
+<text x="800" y="598" font-size="28" font-weight="bold" fill="#74839a" text-anchor="end">20/40</text>
+<text x="460" y="644" font-size="24" font-weight="bold" fill="#00796b">BellOx</text>
+<text x="800" y="644" font-size="28" font-weight="bold" fill="#00796b" text-anchor="end">21/40</text>
+</g>
+<g>
+<text x="860" y="550" font-size="26" font-weight="bold" fill="#10213c">Mean score</text>
+<text x="860" y="598" font-size="24" fill="#74839a">Full history</text>
+<text x="1200" y="598" font-size="28" font-weight="bold" fill="#74839a" text-anchor="end">79.49%</text>
+<text x="860" y="644" font-size="24" font-weight="bold" fill="#00796b">BellOx</text>
+<text x="1200" y="644" font-size="28" font-weight="bold" fill="#00796b" text-anchor="end">80.37%</text>
+</g>
+</svg>
