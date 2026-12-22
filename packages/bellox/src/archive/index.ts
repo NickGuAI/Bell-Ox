@@ -13,13 +13,18 @@ export type DiscussionRef = number | string | { owner: string; repository: strin
 export interface ArchiveComment { id: string; url: string; body: string; isAnswer: boolean; evidence?: AnswerEvidence; parentId?: string }
 export interface ArchiveDiscussion {
   id: string; number: number; url: string; title: string; body: string;
-  answer: ArchiveComment | null; reusable: boolean; labels?: string[];
+  answer: ArchiveComment | null; reusable: boolean; labels?: string[]; closed?: boolean;
 }
 export interface ArchiveThread extends ArchiveDiscussion { comments: ArchiveComment[] }
 export type ArchiveIdentity = { repositoryId: string; categoryId: string };
 export interface ArchiveOptions extends GitHubRepositoryOptions { category: string; identity?: ArchiveIdentity }
 export interface ArchivePageInput { title: string; body: string; labels: string[] }
 type Scope = ArchiveIdentity;
+export const RETIRED_MARKER = '<!-- bellox-uwa-retired -->';
+/** Closed and marker-retired pages remain readable for history, never reusable. */
+export function isRetiredDiscussion(page: Pick<ArchiveDiscussion, 'body' | 'closed'>): boolean {
+  return page.closed === true || page.body.includes(RETIRED_MARKER);
+}
 
 /** Knowledge labels have a deliberately small alphabet, separate from search syntax. */
 export function validateArchiveLabel(value: unknown): string {
@@ -158,15 +163,17 @@ export function createArchive(options: ArchiveOptions) {
   function summary(value: unknown, scope: Scope, expected?: number): ArchiveDiscussion {
     const item = checkDiscussion(value, scope, expected);
     const answer = item.answer === null ? null : comment(item.answer, scope, item);
+    if (typeof item.closed !== 'boolean') throw new ArchiveError('response');
     if (answer && !answer.isAnswer) throw new ArchiveError('response');
     return { id: id(item.id), number: integer(item.number), url: text(item.url), title: text(item.title), body: text(item.body),
-      answer, reusable: Boolean(answer?.evidence), labels: labelEntries(item).map((label) => label.name) };
+      answer, closed: item.closed, reusable: Boolean(answer?.evidence) && !isRetiredDiscussion({ body: text(item.body), closed: item.closed }), labels: labelEntries(item).map((label) => label.name) };
   }
   async function readPage(n: number, scope: Scope, work: Budget, after: string | null, replyAfter: string | null = null, first = limits.pageSize) {
     const data = await request('ArchiveShow', { owner, name: repository, number: n, first, after, replyAfter }, work);
     const repo = checkRepository(data.repository, scope.repositoryId);
     if (repo.discussion === null) throw new ArchiveError('not-found');
     const discussion = checkDiscussion(repo.discussion, scope, n);
+    if (typeof discussion.closed !== 'boolean') throw new ArchiveError('response');
     labelEntries(discussion);
     return discussion;
   }
@@ -184,7 +191,7 @@ export function createArchive(options: ArchiveOptions) {
     for (let page = 0; page < limits.maxPages; page++) {
       const item = await readPage(n, scope, work, after);
       const current = summary(item, scope, n);
-      if (initial && (current.id !== initial.id || current.title !== initial.title || current.body !== initial.body || JSON.stringify(current.labels) !== JSON.stringify(initial.labels) || current.answer?.id !== initial.answer?.id || current.answer?.body !== initial.answer?.body)) throw new ArchiveError('response');
+      if (initial && (current.id !== initial.id || current.closed !== initial.closed || current.title !== initial.title || current.body !== initial.body || JSON.stringify(current.labels) !== JSON.stringify(initial.labels) || current.answer?.id !== initial.answer?.id || current.answer?.body !== initial.answer?.body)) throw new ArchiveError('response');
       initial ??= current;
       const conn = connection(item.comments, 'edges');
       let previous = after;
@@ -204,7 +211,7 @@ export function createArchive(options: ArchiveOptions) {
           const reread = await readPage(n, scope, work, previous, replies.next, 1);
           if (reread.id !== item.id) throw new ArchiveError('scope');
           const snapshot = summary(reread, scope, n);
-          if (snapshot.title !== initial.title || snapshot.body !== initial.body || JSON.stringify(snapshot.labels) !== JSON.stringify(initial.labels) || snapshot.answer?.id !== initial.answer?.id || snapshot.answer?.body !== initial.answer?.body) throw new ArchiveError('response');
+          if (snapshot.closed !== initial.closed || snapshot.title !== initial.title || snapshot.body !== initial.body || JSON.stringify(snapshot.labels) !== JSON.stringify(initial.labels) || snapshot.answer?.id !== initial.answer?.id || snapshot.answer?.body !== initial.answer?.body) throw new ArchiveError('response');
           const parents = connection(reread.comments, 'edges').entries;
           if (parents.length !== 1) throw new ArchiveError('response');
           const nextParent = object(object(parents[0]).node);
@@ -236,6 +243,7 @@ export function createArchive(options: ArchiveOptions) {
       const query = `repo:${owner}/${repository} category:"${category}"${label ? ` label:"${label}"` : ''}${plain ? ` ${plain}` : ''}`;
       const items: ArchiveDiscussion[] = [];
       const seen = new Set<string>();
+      const observed = new Set<string>();
       let after: string | null = null;
       let total: number | undefined;
       for (let page = 0; page < limits.maxPages; page++) {
@@ -243,24 +251,33 @@ export function createArchive(options: ArchiveOptions) {
         const data = await request('ArchiveSearch', { query, first: limits.pageSize, after }, work);
         const search = object(data.search);
         if (!Number.isSafeInteger(search.discussionCount) || (search.discussionCount as number) < 0) throw new ArchiveError('response');
+        const conn = connection(search);
+        const current = conn.entries.map(raw => summary(raw, scope));
+        for (const item of current) {
+          if (label && !item.labels?.includes(label)) throw new ArchiveError('scope');
+          if (observed.has(item.id)) throw new ArchiveError('response');
+          observed.add(item.id);
+        }
         if (total !== undefined && total !== search.discussionCount) return { items, complete: false };
         total = search.discussionCount as number;
-        const conn = connection(search);
-        for (const raw of conn.entries) {
-          const item = summary(raw, scope);
-          if (label && !item.labels?.includes(label)) throw new ArchiveError('scope');
-          if (items.some((existing) => existing.id === item.id)) throw new ArchiveError('response');
-          items.push(item);
+        for (const item of current) {
+          if (!isRetiredDiscussion(item)) items.push(item);
         }
-        if (!conn.next) return { items, complete: total === items.length && total <= 1000 };
+        if (!conn.next) return { items, complete: total === observed.size && total <= 1000 };
         if (seen.has(conn.next)) throw new ArchiveError('response');
         seen.add(conn.next); after = conn.next;
       }
       return { items, complete: false };
   }
+  function active(value: ObjectValue): void {
+    if (typeof value.closed !== 'boolean') throw new ArchiveError('response');
+    if (isRetiredDiscussion({ body: text(value.body), closed: value.closed })) throw new ArchiveError('retired');
+  }
   function checkedPage(value: ArchivePageInput): ArchivePageInput {
     if (!value || Object.keys(value).some((key) => !['title', 'body', 'labels'].includes(key))) throw new ArchiveError('invalid-input');
-    return { title: input(value.title, 256), body: input(value.body, 60000), labels: knowledgeLabels(value.labels) };
+    const page = { title: input(value.title, 256), body: input(value.body, 60000), labels: knowledgeLabels(value.labels) };
+    if (isRetiredDiscussion(page)) throw new ArchiveError('retired');
+    return page;
   }
   function checkedLabel(value: unknown, name: string, scope: Scope) {
     const label = object(value);
@@ -287,12 +304,14 @@ export function createArchive(options: ArchiveOptions) {
     return ids;
   }
   async function applyLabels(before: ObjectValue, labels: string[], scope: Scope, work: Budget, prepared?: string[]): Promise<ArchiveThread> {
+    active(before);
     const existingLabels = labelEntries(before);
     const labelIds = prepared ?? await resolveLabels(labels, scope, work);
     const n = integer(before.number);
     const checkChanged = (value: unknown) => {
       const changed = summary(value, scope, n);
       if (changed.id !== before.id) throw new ArchiveError('scope');
+      if (isRetiredDiscussion(changed)) throw new ArchiveError('retired');
       return changed;
     };
     const added = await request('ArchiveAddLabels', { input: { labelableId: before.id, labelIds } }, work);
@@ -305,6 +324,7 @@ export function createArchive(options: ArchiveOptions) {
       checkChanged(object(removed.removeLabelsFromLabelable).labelable);
     }
     const after = await read(n, scope, work);
+    if (isRetiredDiscussion(after)) throw new ArchiveError('retired');
     if (after.id !== before.id || !labels.every((label) => after.labels?.includes(label)) ||
       after.labels?.some((label) => /^(?:global$|pm\/)/.test(label) && !labels.includes(label))) throw new ArchiveError('response');
     return after;
@@ -347,8 +367,10 @@ export function createArchive(options: ArchiveOptions) {
       const work = budget();
       const scope = await resolve(work);
       const before = await readPage(n, scope, work, null);
+      active(before);
       const labelIds = await resolveLabels(page.labels, scope, work);
-      await update(n, before, page.title, page.body, scope, work);
+      const changed = await update(n, before, page.title, page.body, scope, work);
+      if (isRetiredDiscussion(changed)) throw new ArchiveError('retired');
       const after = await applyLabels(before, page.labels, scope, work, labelIds);
       if (after.title !== page.title || after.body !== page.body) throw new ArchiveError('response');
       return after;
@@ -366,6 +388,7 @@ export function createArchive(options: ArchiveOptions) {
       const work = budget();
       const scope = await resolve(work);
       const before = await readPage(n, scope, work, null);
+      if (isRetiredDiscussion({ body: text(before.body), closed: before.closed as boolean })) return read(n, scope, work);
       const title = text(before.title, 256);
       const body = `<!-- bellox-uwa-retired -->\nRetired: ${why}\n\n${text(before.body)}`;
       if (body.length > 64000) throw new ArchiveError('invalid-input');
@@ -383,6 +406,7 @@ export function createArchive(options: ArchiveOptions) {
       const work = budget();
       const scope = await resolve(work);
       const discussion = await readPage(n, scope, work, null);
+      active(discussion);
       const data = await request('ArchiveAnswer', { input: { discussionId: discussion.id, body } }, work);
       return comment(object(data.addDiscussionComment).comment, scope, discussion);
     },
@@ -394,6 +418,7 @@ export function createArchive(options: ArchiveOptions) {
       const work = budget();
       const scope = await resolve(work);
       const before = await read(n, scope, work);
+      if (isRetiredDiscussion(before)) throw new ArchiveError('retired');
       const selected = before.comments.find((entry) => entry.id === commentId);
       if (!selected) throw new ArchiveError('not-found');
       if (!selected.evidence) throw new ArchiveError('evidence');
@@ -402,6 +427,7 @@ export function createArchive(options: ArchiveOptions) {
       const changed = summary(object(data.markDiscussionCommentAsAnswer).discussion, scope, n);
       if (changed.id !== before.id || changed.answer?.id !== commentId) throw new ArchiveError('not-accepted');
       const after = await read(n, scope, work);
+      if (isRetiredDiscussion(after)) throw new ArchiveError('retired');
       if (after.id !== before.id || after.answer?.id !== commentId || after.answer.body !== selected.body) throw new ArchiveError('not-accepted');
       return after;
     },

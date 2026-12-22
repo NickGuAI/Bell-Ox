@@ -124,22 +124,24 @@ In HappyHerd a side chat kept its parent's Commander and so loaded that Commande
 SHELL=/bin/sh
 HOME="<your home folder>"
 30 12 * * *  …  bellox memory observe --days 3   ──► native/memory-observe.log
-30 16 * * 1  …  bellox memory reflect && bellox memory cleanup --scheduled
+30 16 * * 1  …  bellox memory reflect && bellox memory archive --scheduled && bellox memory cleanup --scheduled
                                                ──► native/memory-reflect.log
 <your crontab's earlier HOME and SHELL lines>
 # bellox-native-memory:<the BellOx home, encoded>:end
 ```
 
 - Times are this machine's local time: observe every day at 12:30, reflect every Monday at 16:30. Midday, because cron skips a job while a laptop sleeps. Each observe covers the last three complete days, so one or two missed days are caught up; a day already observed adds nothing.
-- After a successful weekly reflect, `memory cleanup --scheduled` runs the
+- After a successful weekly reflect, `memory archive --scheduled` visits only
+  existing authorized seats, then `memory cleanup --scheduled` runs the
   `uwa-cleanup` skill in one agent session. Without memory opt-in it skips
   without reading memory, credentials or starting an agent. With opt-in it
   merges duplicate topic pages, fixes labels and indexes, and marks obsolete
-  or unreferenced pages retired without deleting them. Setup refreshes a
-  recognized older memory schedule in place; edited blocks still fail closed.
+  or unreferenced pages retired without deleting them. Setup preserves recognized
+  older memory schedules and reports that an explicit owner update is needed.
+  Edited blocks still fail closed.
 - Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. So the scheduled jobs find `python3` and the engine through the `PATH` saved at setup; `BELLOX_PYTHON` or an engine path such as `CODEX_BIN` set in your shell does not reach them. To change the `PATH`, run `bellox setup` again from a shell that has it.
 - Each run replaces its log in the BellOx home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
-- A BellOx home has one memory block. Running `bellox setup` again reads it back and changes nothing, or refreshes it in place when Node, BellOx or `PATH` moved. Other crontab entries, the Hub check's block among them, are kept unchanged.
+- A BellOx home has one memory block. Running `bellox setup` again reads a current-format block back and changes nothing, or refreshes it in place when Node, BellOx or `PATH` moved. Older blocks require the explicit update described above. Other crontab entries, the Hub check's block among them, are kept unchanged.
 - An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `bellox setup` again.
 - Linux and macOS only. On Windows this step stops with `scheduler-platform`, and the jobs refuse to run there.
 - `bellox setup --independent` installs no schedule.
@@ -269,7 +271,7 @@ agent exits → checks against command baselines → unlock → exit status
 | --- | --- |
 | `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
 | `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
-| `bellox memory archive <oldblue\|project-id> [--json]` | Move selected details to labelled topic pages after readback and a complete removed-line mapping. Requires owner memory opt-in. |
+| `bellox memory archive [<oldblue\|project-id> \| --scheduled] [--json]` | Move selected details to labelled topic pages after readback and a complete removed-line mapping. Requires owner memory opt-in. |
 | `bellox memory cleanup [--scheduled] [--json]` | Consolidate opted-in memory pages and their local indexes in one agent session; retire by marking, never delete. `--scheduled` skips when opt-in is absent. |
 | `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
 | `bellox memory reflect [--model MODEL] [--no-timeout]` | Run one cleanup and candidates-only distillation session, then check independently. |

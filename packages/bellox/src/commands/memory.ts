@@ -6,7 +6,7 @@
  * `reflect` run the observer and one skill-driven memory session
  * with checkers from the package's memory/ folder (src/memory/jobs.ts). See docs/MEMORY.md.
  */
-import { archiveMemory } from '../memory/archiveTopics.js';
+import { archiveMemory, archiveScheduledMemory } from '../memory/archiveTopics.js';
 import { cleanupMemory } from '../memory/cleanupTopics.js';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 
@@ -34,7 +34,9 @@ Usage:
       --days N covers the last N days (1 to 14). The daily schedule that
       bellox setup installs runs it with --days 3.
   bellox memory archive <oldblue|project-id> [--json]
+  bellox memory archive --scheduled [--json]
       Move detailed points to private topic pages after owner opt-in and readback.
+      --scheduled visits only already-existing seats with an allowed label.
   bellox memory cleanup [--scheduled] [--json]
       Merge topic pages, fix labels and indexes, and mark retired pages.
       --scheduled skips homes without memory archive opt-in.
@@ -150,10 +152,10 @@ export async function handleMemoryCommand(args: string[], platform: NodeJS.Platf
     return 0;
   }
   if (action === 'archive' || action === 'cleanup') {
-    const { values, positionals } = parse(rest, { json: { type: 'boolean' }, ...(action === 'cleanup' ? { scheduled: { type: 'boolean' as const } } : {}) });
-    noMorePositionals(positionals, action === 'archive' ? 1 : 0);
-    if (action === 'archive' && !positionals[0]) throw new MemoryJobError('bad-arguments', 'Name one memory role to archive.');
-    const result = action === 'archive' ? await archiveMemory(belloxHome(), positionals[0]!)
+    const { values, positionals } = parse(rest, { json: { type: 'boolean' }, scheduled: { type: 'boolean' } });
+    noMorePositionals(positionals, action === 'archive' && !values.scheduled ? 1 : 0);
+    if (action === 'archive' && !values.scheduled && !positionals[0]) throw new MemoryJobError('bad-arguments', 'Name one memory role to archive.');
+    const result = action === 'archive' ? values.scheduled ? await archiveScheduledMemory(belloxHome()) : await archiveMemory(belloxHome(), positionals[0]!)
       : await cleanupMemory(belloxHome(), {}, values.scheduled === true);
     console.log(values.json ? JSON.stringify(result) : `Memory ${action}: ${result.state}.`);
     return 0;

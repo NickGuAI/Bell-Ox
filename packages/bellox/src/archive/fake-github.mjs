@@ -16,7 +16,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
   const comment = (repo, discussion, entry) => ({ id: entry.id, url: entry.url, body: entry.body,
     isAnswer: discussion.answerId === entry.id, discussion: scope(repo, discussion) });
   const allComments = (discussion) => discussion.comments.flatMap((entry) => [entry, ...entry.replies]);
-  const summary = (repo, discussion) => ({ ...scope(repo, discussion), title: discussion.title, body: discussion.body,
+  const summary = (repo, discussion) => ({ ...scope(repo, discussion), title: discussion.title, body: discussion.body, closed: discussion.closed,
     labels: { nodes: discussion.labelIds.map((id) => repo.labels.find((label) => label.id === id)), pageInfo: { hasNextPage: false, endCursor: null } },
     answer: discussion.answerId ? comment(repo, discussion, allComments(discussion).find((entry) => entry.id === discussion.answerId)) : null });
   const paginate = (values, first, after, edges = false) => {
@@ -33,7 +33,7 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
   function seed(repo, { title = 'Fixture sum', body = 'What is 2 plus 3?', categoryId = repo.categories[0].id } = {}) {
     const number = repo.discussions.length + 1;
     const discussion = { id: `fixture-discussion-${++state.count}`, number,
-      url: `https://github.com/${repo.nameWithOwner}/discussions/${number}`, title, body, categoryId, labelIds: [], comments: [], answerId: null };
+      url: `https://github.com/${repo.nameWithOwner}/discussions/${number}`, title, body, closed: false, categoryId, labelIds: [], comments: [], answerId: null };
     repo.discussions.push(discussion);
     return discussion;
   }

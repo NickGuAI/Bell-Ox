@@ -31,7 +31,7 @@ Seat L2/L3 → one agent groups details → topic pages + source tags
                   │                         │ verified
                   └── keep principles ◄── mapping file → replace detail lines with indexes
 
-Weekly: reflect → one cleanup agent → merge + read back → update indexes → mark retired
+Weekly: reflect → archive authorized local seats → cleanup → verified indexes → retire
 ```
 
 Topic pages hold exact procedures, tool quirks, settings, numbers and edge
@@ -51,7 +51,11 @@ existing label with different case fails closed rather than combining two
 case-distinct Projects; BellOx does not rename a Project or invent an alias.
 The repository, private visibility and Q&A category checks still apply.
 This uses GitHub's [label mutations](https://docs.github.com/en/graphql/reference/issues#addlabelstolabelable)
-and [Discussion label filter](https://docs.github.com/en/search-github/searching-on-github/searching-discussions#search-by-label).
+and the [Discussion label filter](https://docs.github.com/en/search-github/searching-on-github/searching-discussions#search-by-label).
+`label:` is GitHub search syntax, not a GraphQL schema field. Every search/list
+result must actually carry the requested label, or the whole read fails closed.
+Discussion creation and label application are separate mutations:
+`CreateDiscussionInput` has no label field.
 The selected repository credential must allow creating repository labels and
 labelling Discussions; a denied operation fails without falling back to another credential.
 
@@ -67,12 +71,14 @@ repository and the exact labels allowed for memory:
 ```
 
 Without this opt-in, `bellox memory archive` refuses before reading memory or
-starting an agent. A Project's details cannot use a different Project's label.
+starting an agent. A Project seat can write only its own `pm/<project>` label,
+never `global` or another Project label. The coordinator seat uses `global`.
 No watched comment or model output can grant this permission. The existing
 native Workspace request approvals remain separate.
 
 ```sh
 bellox memory archive example --json
+bellox memory archive --scheduled --json
 bellox memory cleanup --json
 bellox archive list --label pm/example --json
 bellox archive search --label pm/example "retry settings" --json
@@ -93,13 +99,51 @@ The journal records an attempted write before dispatch; an unresolved attempt
 blocks automatic replay. Inspect the original repository with search/show
 before resolving a held run; do not blindly repeat a create.
 
-The packaged `uwa-cleanup` skill guides one cleanup session after weekly
-reflection. It merges duplicates, repairs labels and updates local indexes
-only after replacement pages read back. Obsolete or unreferenced pages are
-marked retired with a reason, never deleted. Cleanup checks all local seat
-indexes before retiring an unreferenced page; a partial listing is not proof
-that a page has no references. Remote pages can still be cited from outside
-this installation, so retirement preserves their content and history.
+Scheduled archive visits only existing local seats whose exact labels appear in
+`memory.labels`, using both native hashed role IDs and legacy role folders.
+Absent seats and unauthorized seats are skipped. Without memory opt-in, both
+scheduled archive and cleanup skip without starting an agent. The weekly chain
+uses `reflect && archive --scheduled && cleanup --scheduled`: a failure stops
+later steps. Existing generated older blocks are recognized and preserved;
+setup reports that the owner must explicitly update them, rather than silently
+changing their behavior. Self-managed or edited blocks are also left unchanged.
+
+The packaged `uwa-cleanup` skill uses one planning session. Ordinary merges
+require the same single knowledge label. Label repairs can restore a proven
+scope, but cannot add another Project label or promote a Project to `global`.
+
+```text
+Two or more authorized Projects: identical points, each explicitly shareable
+       ↓ verify original local archive receipts and all source points
+Create one global page → exact readback → replace every source index → retire sources
+```
+
+A point is shareable only when its nonempty original memory line explicitly
+declares that it applies beyond its Project, ending with this exact marker:
+
+```markdown
+Retry a transient fixture failure three times. <!-- uwa:shareable-beyond-project -->
+```
+
+The archive step derives per-point shareability from that original line,
+never from a model's proposed permission. The default is not shareable. Cleanup
+checks each point against a completed local archive receipt and its original
+line. Identical point text must occur on pages from at least two distinct
+Project labels in the same authorized repository; those labels and `global`
+must all be allowed. A model assertion, forged remote marker, missing receipt,
+modified page, or one Project repeated twice cannot authorize global promotion.
+The resulting global page contains the common points and source tags, not the
+Projects' arbitrary titles or summaries. It is written and read back before any
+source index is swapped or source page retired. This creates a real UWA page;
+it is separate from owner-approved Hub Global Rules candidates.
+
+Retirement preserves content and history, never deletes. Closed pages and pages
+with the retirement marker are excluded from list/search and cannot be update
+or merge targets. `show` can still open them as history, with `reusable: false`.
+Cleanup removes active index lines to obsolete or already-retired pages,
+retaining a non-index historical note where useful. It checks every local seat
+before retiring a source; incomplete listings do not prove the absence of
+references. Unknown writes remain held in the journal and are never replayed.
 
 **Status:** the private archive library, public lookup, offline launch example,
 `bellox archive` commands and the opt-in native watcher controller are implemented.

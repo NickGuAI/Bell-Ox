@@ -9,6 +9,7 @@ const MESSAGES = {
   'not-private': 'The archive repository must be private.',
   'category': 'The configured archive category must exist and support accepted answers.',
   'scope': 'The request or response is outside the configured archive scope.',
+  'retired': 'A retired discussion cannot be changed or reused.',
   'not-found': 'The discussion or comment was not found in this archive.',
   'response': 'The archive returned an invalid response.',
   'request': 'The archive request failed. Check access and service availability before retrying.',

@@ -152,3 +152,84 @@ test('labels fit the fifty-character repository limit; oversized IDs fail before
   const longest = `pm/${'X'.repeat(47)}`;
   assert.deepEqual((await archive.createPage({ ...page, labels: [longest] })).labels, [longest]);
 });
+
+for (const retirement of ['marker', 'closed']) {
+  test(`${retirement} retirement is excluded from search/list without claiming incomplete results`, async t => {
+    const fake = await fakeGitHub(t, { pageSize: 1 });
+    const archive = createArchive(fake.options);
+    await archive.createPage(page);
+    await archive.createPage({ ...page, title: 'Fixture active procedure' });
+    const stored = fake.state.repositories[0].discussions[0];
+    if (retirement === 'marker') await archive.retirePage(1, 'Obsolete fixture setting.');
+    else stored.closed = true;
+    for (const result of [await archive.list('pm/example'), await archive.search('fixture', { label: 'pm/example' }), await archive.search('fixture')]) {
+      assert.equal(result.complete, true);
+      assert.deepEqual(result.items.map(item => item.number), [2]);
+    }
+    assert.equal((await archive.show(1)).reusable, false);
+    const calls = fake.state.calls.length;
+    await rejects(archive.updatePage(1, page), 'retired');
+    await rejects(archive.setLabels(1, ['global']), 'retired');
+    await archive.retirePage(1, 'Already retired.');
+    assert.equal(fake.state.calls.slice(calls).some(call => /^mutation /.test(call.query)), false);
+    const incomplete = createArchive({ ...fake.options, limits: { maxPages: 1 } });
+    assert.deepEqual(await incomplete.list('pm/example'), { items: [], complete: false });
+  });
+}
+
+test('a retired accepted answer is history only and cannot be answered or accepted again', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  const answer = { conclusion: 'Fixture answer', evidence: ['Fixture source'], check: 'Fixture check', applicability: 'Fixture only', limits: 'Fixture bound' };
+  const comment = await archive.answer(1, answer);
+  const verification = { verified: true, verifier: 'fixture', check: 'Fixture check' };
+  await archive.accept(1, comment.id, verification);
+  await archive.retirePage(1, 'Obsolete fixture.');
+  assert.equal((await archive.show(1)).reusable, false);
+  const before = fake.state.calls.length;
+  await rejects(archive.answer(1, answer), 'retired');
+  await rejects(archive.accept(1, comment.id, verification), 'retired');
+  assert.equal(fake.state.calls.slice(before).some(call => /^mutation /.test(call.query)), false);
+});
+
+test('label verification applies to list and search even when a result is retired', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  await archive.retirePage(1, 'Obsolete fixture.');
+  fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveSearch') data.data.search.nodes[0].labels.nodes = [];
+  };
+  await rejects(archive.list('pm/example'), 'scope');
+  await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
+});
+
+test('unknown closed state fails; create inputs never carry labels into CreateDiscussionInput', async t => {
+  const fake = await fakeGitHub(t);
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  const created = fake.state.calls.find(call => call.operationName === 'ArchiveAsk');
+  assert.deepEqual(Object.keys(created.variables.input).sort(), ['body', 'categoryId', 'repositoryId', 'title']);
+  assert.ok(fake.state.calls.some(call => call.operationName === 'ArchiveAddLabels'));
+  fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveShow') delete data.data.repository.discussion.closed;
+  };
+  await rejects(archive.updatePage(1, page), 'response');
+  await rejects(archive.show(1), 'response');
+});
+
+test('count drift never bypasses label checks on a later search or list page', async t => {
+  const fake = await fakeGitHub(t, { pageSize: 1 });
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  await archive.createPage({ ...page, title: 'Fixture second procedure' });
+  fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveSearch' && request.variables.after) {
+      data.data.search.discussionCount++;
+      data.data.search.nodes[0].labels.nodes = [];
+    }
+  };
+  await rejects(archive.list('pm/example'), 'scope');
+  await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
+});

@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGitHub } from '../archive/fake-github.mjs';
 import { createArchive } from '../../dist/archive/index.js';
-import { archiveMemory } from '../../dist/memory/archiveTopics.js';
+import { archiveMemory, archiveScheduledMemory } from '../../dist/memory/archiveTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
+import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
+import { archivePoint, SHAREABLE_MARKER, verifiedPagePoints } from '../../dist/memory/topics.js';
 
 const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
   googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
@@ -29,14 +31,14 @@ test('exact source lines leave memory only after real fake GitHub page reads bac
   let readbacks = 0;
   const show = f.archive.show;
   f.io.archive = { ...f.archive, show: async ref => {
-    assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+    if (!readbacks) assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
     readbacks++;
     return show(ref);
   } };
   const result = await archiveMemory(f.home, 'example', f.io);
   assert.equal(result.removedLines, 2);
   assert.equal(f.calls(), 1);
-  assert.equal(readbacks, 1);
+  assert.equal(readbacks, 4);
   assert.equal(await readFile(f.paths.working, 'utf8'), 'Keep the principle.\n- UWA #1 | Retry settings | covers: Exact attempts and exceptions\n');
   assert.equal(await readFile(f.paths.longTerm, 'utf8'), 'Keep a repeated rule.\n');
   const page = await f.archive.show(1);
@@ -116,4 +118,119 @@ test('an unsupported long project label stops before provider, memory or network
   await assert.rejects(archiveMemory(f.home, 'x'.repeat(48), f.io), { code: 'memory-label-unsupported' });
   assert.equal(f.calls(), 0);
   assert.equal(f.fake.state.calls.length, 0);
+});
+
+test('a project cannot choose global even when the owner allows both labels', async t => {
+  const f = await fixture(t);
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    assert.deepEqual(input.labels, ['pm/example']);
+    return JSON.stringify({ topics: [{ ...plan.topics[0], label: 'global' }] });
+  };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
+  assert.equal(f.fake.state.calls.length, 0);
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+});
+test('shareable point evidence comes from its exact original source line, never neighboring lines or model fields', async t => {
+  const f = await fixture(t);
+  await writeFile(f.paths.working, `Keep the principle.\nRetries: exactly three. ${SHAREABLE_MARKER}\n`);
+  const result = await archiveMemory(f.home, 'example', f.io);
+  const page = await f.archive.show(1);
+  const proof = await verifiedPagePoints(f.home, config.memory.repository, page);
+  assert.ok(proof);
+  assert.equal(proof.label, 'pm/example');
+  assert.deepEqual(proof.points.map(point => point.shareable), [true, false]);
+  const mapping = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+  assert.deepEqual(mapping.mapping.map(point => point.shareable), [true, false]);
+  assert.ok(mapping.mapping.every(point => point.id.startsWith(mapping.run)));
+  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, { ...page, body: page.body.replace('"shareable":false', '"shareable":true') }), undefined);
+  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, { ...page, closed: true }), undefined);
+  assert.equal(await verifiedPagePoints(f.home, 'example-org/archive-b', page), undefined);
+  mapping.original.working = mapping.original.working.replace(SHAREABLE_MARKER, '');
+  await writeFile(join(f.home, result.mapping), JSON.stringify(mapping));
+  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, page), undefined);
+});
+test('model supplied shareability is rejected and a marker on another line does not authorize this point', async t => {
+  const f = await fixture(t);
+  f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: 2, shareable: true }] }] });
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
+  assert.equal(f.fake.state.calls.length, 0);
+  await writeFile(f.paths.working, `${SHAREABLE_MARKER}\nRetries: exactly three.\n`);
+  f.io.agent = async () => JSON.stringify(plan);
+  await archiveMemory(f.home, 'example', f.io);
+  const proof = await verifiedPagePoints(f.home, config.memory.repository, await f.archive.show(1));
+  assert.deepEqual(proof.points.map(point => point.shareable), [false, false]);
+});
+test('retired create responses never authorize removing local lines', async t => {
+  const f = await fixture(t);
+  f.io.archive = { ...f.archive, createPage: async input => ({ ...await f.archive.createPage(input), closed: true }) };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-readback-failed' });
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+  assert.match(await readFile(f.paths.longTerm, 'utf8'), /Exception: stop/);
+});
+test('scheduled archive skips absent opt-in and absent authorized seats without creating startup state', async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-scheduled-empty-')));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const io = { agent: async () => { assert.fail('No provider should run'); } };
+  assert.equal((await archiveScheduledMemory(home, io)).state, 'disabled');
+  assert.deepEqual(await readdir(home), []);
+  await writeFile(join(home, 'archive.json'), JSON.stringify({ ...config, memory: { ...config.memory, labels: ['pm/missing'] } }));
+  assert.equal((await archiveScheduledMemory(home, io)).seats, 0);
+  assert.deepEqual(await readdir(home), ['archive.json']);
+});
+test('scheduled archive visits only existing opted-in legacy and native seats, with no unauthorized source read', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.home, 'archive.json'), JSON.stringify({ ...config, memory: { ...config.memory, labels: ['pm/example', 'pm/missing'] } }));
+  const native = await ensureRoleFolder(f.home, { id: nativeMemoryRoleId('example'), name: 'Native example', role: 'Project manager', workspace: f.home });
+  await writeFile(native.working, 'Keep the principle.\nRetries: exactly three.\n');
+  await writeFile(native.longTerm, 'Exception: stop on refusal.\nKeep the rule.\n');
+  const unauthorized = await ensureRoleFolder(f.home, { id: 'other', name: 'Other', role: 'Project manager', workspace: f.home });
+  await writeFile(unauthorized.working, 'password=fixture-private-value\n');
+  const result = await archiveScheduledMemory(f.home, f.io);
+  assert.equal(result.seats, 2);
+  assert.equal(result.pages, 2);
+  assert.equal(f.calls(), 2);
+  assert.equal(f.fake.state.repositories[0].discussions.length, 2);
+  assert.equal(await readFile(unauthorized.working, 'utf8'), 'password=fixture-private-value\n');
+  assert.equal((await readdir(join(f.home, 'commanders'))).includes('missing'), false);
+});
+test('scheduled archive stops on failure before visiting later authorized seats', async t => {
+  const f = await fixture(t);
+  await writeFile(join(f.home, 'archive.json'), JSON.stringify({ ...config, memory: { ...config.memory, labels: ['pm/example', 'pm/later'] } }));
+  const later = await ensureRoleFolder(f.home, { id: 'later', name: 'Later', role: 'Project manager', workspace: f.home });
+  await writeFile(later.working, 'Keep later detail.\n');
+  f.io.archive = { ...f.archive, createPage: async input => { await f.archive.createPage(input); throw new Error('unclear'); } };
+  await assert.rejects(archiveScheduledMemory(f.home, f.io));
+  assert.equal(f.calls(), 1);
+  assert.equal(await readFile(later.working, 'utf8'), 'Keep later detail.\n');
+});
+
+test('only a nonempty point followed by an exact trailing marker grants shareability', () => {
+  for (const text of [SHAREABLE_MARKER, `   ${SHAREABLE_MARKER}\n`, `The syntax is \`${SHAREABLE_MARKER}\`.\n`, `${SHAREABLE_MARKER} then more text.\n`]) {
+    assert.equal(archivePoint('fixture-run', 'example', 'pm/example', 'working', 1, text).shareable, false);
+  }
+  assert.equal(archivePoint('fixture-run', 'example', 'pm/example', 'working', 1, `Retry exactly three times. ${SHAREABLE_MARKER}\n`).shareable, true);
+});
+
+test('an earlier topic retiring while a later topic is created prevents all local replacement', async t => {
+  const f = await fixture(t);
+  f.io.agent = async () => JSON.stringify({ topics: [
+    { ...plan.topics[0], lines: [{ file: 'working', line: 2 }] },
+    { ...plan.topics[0], title: 'Refusal exception', lines: [{ file: 'longTerm', line: 1 }] },
+  ] });
+  f.io.archive = { ...f.archive, createPage: async input => {
+    const page = await f.archive.createPage(input);
+    if (page.number === 2) await f.archive.retirePage(1, 'Retired during fixture maintenance');
+    return page;
+  } };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-readback-failed' });
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
+  assert.match(await readFile(f.paths.longTerm, 'utf8'), /Exception: stop/);
+});
+
+test('a readback with an unexpected global scope keeps project memory local', async t => {
+  const f = await fixture(t);
+  f.io.archive = { ...f.archive, show: async ref => ({ ...await f.archive.show(ref), labels: ['pm/example', 'global'] }) };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-readback-failed' });
+  assert.match(await readFile(f.paths.working, 'utf8'), /Retries: exactly three/);
 });

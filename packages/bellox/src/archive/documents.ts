@@ -4,7 +4,7 @@ const category = 'id name isAnswerable';
 const scope = `id number url repository { ${repository} } category { ${category} }`;
 const comment = `id url body isAnswer discussion { ${scope} }`;
 const labels = 'labels(first: 100) { nodes { id name } pageInfo { hasNextPage endCursor } }';
-const discussion = `${scope} title body ${labels} answer { ${comment} }`;
+const discussion = `${scope} title body closed ${labels} answer { ${comment} }`;
 const page = 'pageInfo { hasNextPage endCursor }';
 
 export const documents = {

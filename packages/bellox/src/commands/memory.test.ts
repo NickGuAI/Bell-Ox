@@ -228,6 +228,9 @@ describe('bellox memory', () => {
 
   it('refuses archive without owner opt-in and skips an unconfigured scheduled cleanup', async () => {
     await expect(handleMemoryCommand(['archive', 'project-a'])).rejects.toMatchObject({ code: 'setup-required' });
+    await expect(handleMemoryCommand(['archive', '--scheduled', '--json'])).resolves.toBe(0);
+    expect(JSON.parse(output.pop()!)).toMatchObject({ state: 'disabled' });
+    await expect(handleMemoryCommand(['archive', 'project-a', '--scheduled'])).rejects.toMatchObject({ code: 'bad-arguments' });
     await expect(handleMemoryCommand(['cleanup', '--scheduled', '--json'])).resolves.toBe(0);
     expect(JSON.parse(output.pop()!)).toMatchObject({ state: 'disabled' });
   });

@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredArchive, readArchiveConfig, type ArchiveCommandIO } from '../archive/command.js';
-import type { createArchive } from '../archive/index.js';
+import type { ArchiveDiscussion, createArchive } from '../archive/index.js';
 import { checkText } from '../backup/snapshot.js';
 import { withNativeLock } from '../native/lock.js';
 import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
@@ -14,6 +14,8 @@ import { NativeError } from '../native/store.js';
 import { isRoleId, rolePaths } from './roles.js';
 
 export const TOPIC_MARKER = '<!-- bellox-memory-topic -->';
+/** Only an affirmative marker on this exact original line enables later promotion. */
+export const SHAREABLE_MARKER = '<!-- uwa:shareable-beyond-project -->';
 export const MEMORY_LIMIT = 256 * 1024;
 export type Layer = 'working' | 'longTerm';
 export const LAYERS: Layer[] = ['working', 'longTerm'];
@@ -24,6 +26,71 @@ export interface TopicIO extends ArchiveCommandIO {
   agent?: (prompt: string) => Promise<string>;
 }
 export interface MemorySnapshot { id: string; working: string; longTerm: string }
+export interface TopicPoint {
+  id: string; source: string; role: string; label: string; file: Layer; line: number; text: string; shareable: boolean;
+}
+/** Metadata is derived from source bytes, never accepted from a model verdict. */
+export function archivePoint(run: string, role: string, label: string, file: Layer, line: number, text: string): TopicPoint {
+  return { id: `${run}:${file}:${line}`, source: `${role}:${file === 'working' ? 'L2' : 'L3'}:${line}`,
+    role, label, file, line, text, shareable: text.trimEnd().endsWith(SHAREABLE_MARKER)
+      && text.trimEnd().slice(0, -SHAREABLE_MARKER.length).trim().length > 0 };
+}
+export function renderTopicPoint(point: TopicPoint): string {
+  const { text, ...metadata } = point;
+  return `<!-- bellox-memory-point:${JSON.stringify(metadata)} -->\n[source:${point.source}]\n${text}`;
+}
+/** Original topic pages require completed local write evidence, exact remote
+ * bytes and source-line proof. A page's own metadata is never authorization.
+ * Legacy, modified, retired or cleanup-authored pages have no such proof here.
+ */
+export async function verifiedPagePoints(home: string, repository: string, page: ArchiveDiscussion): Promise<{ label: string; points: TopicPoint[] } | undefined> {
+  if (!page.body.startsWith(TOPIC_MARKER) || page.body.includes('<!-- bellox-uwa-retired -->')
+    || ('closed' in page && page.closed === true)) return undefined;
+  const markers = [...page.body.matchAll(/^<!-- bellox-memory-point:(\{[^\r\n]*\}) -->$/gm)];
+  if (!markers.length || markers.length > 10000) return undefined;
+  try {
+    const points: TopicPoint[] = [], ids = new Set<string>();
+    let label: string | undefined, expectedBody: string | undefined;
+    const journals = new Map<string, Record<string, unknown>>();
+    for (const marker of markers) {
+      const metadata = record(JSON.parse(marker[1]!), ['id', 'source', 'role', 'label', 'file', 'line', 'shareable']);
+      const id = typeof metadata.id === 'string' ? metadata.id : '';
+      const parsed = /^([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):(working|longTerm):([1-9]\d*)$/.exec(id);
+      if (!parsed || ids.has(id)) return undefined;
+      ids.add(id);
+      const [, run, file, lineNumber] = parsed;
+      let journal = journals.get(run!);
+      if (!journal) {
+        const bytes = await readNativeFile(join(home, 'native', 'memory-archive', `${run}.json`), 4 * 1024 * 1024);
+        checkText(bytes);
+        journal = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>;
+        journals.set(run!, journal);
+      }
+      if (journal.operation !== 'archive' || journal.state !== 'complete' || journal.run !== run || journal.repository !== repository
+        || !Array.isArray(journal.mapping) || !Array.isArray(journal.topics) || typeof journal.role !== 'string') return undefined;
+      const original = journal.original as MemorySnapshot;
+      if (!original || original.id !== journal.role || typeof original[file as Layer] !== 'string') return undefined;
+      const line = Number(lineNumber), text = sourceLines(original[file as Layer])[line - 1];
+      if (text === undefined) return undefined;
+      const matches = journal.mapping.filter(value => value && typeof value === 'object' && (value as TopicPoint).id === id) as (TopicPoint & { page: number })[];
+      if (matches.length !== 1) return undefined;
+      const mapped = matches[0]!;
+      if (mapped.page !== page.number || typeof mapped.label !== 'string') return undefined;
+      const point = archivePoint(run!, journal.role, mapped.label, file as Layer, line, text);
+      if (Object.entries(point).some(([key, value]) => mapped[key as keyof TopicPoint] !== value)) return undefined;
+      const expected = { id: point.id, source: point.source, role: point.role, label: point.label, file: point.file, line: point.line, shareable: point.shareable };
+      if (Object.keys(expected).some(key => metadata[key] !== expected[key as keyof typeof expected])) return undefined;
+      const topic = journal.topics.find(value => value && typeof value === 'object'
+        && (value as { title?: string; body?: string }).title === page.title && (value as { body?: string }).body === page.body) as { body: string; label: string } | undefined;
+      if (!topic || topic.label !== point.label || (expectedBody !== undefined && expectedBody !== topic.body)) return undefined;
+      if (label !== undefined && label !== point.label) return undefined;
+      if (!page.body.includes(renderTopicPoint(point))) return undefined;
+      label = point.label; expectedBody = topic.body; points.push(point);
+    }
+    if (!label || (page.labels ?? []).some(value => /^(?:pm\/|global$)/.test(value) && value !== label)) return undefined;
+    return { label, points };
+  } catch { return undefined; }
+}
 export const topicError = (code: string, message: string) => new NativeError(code, message);
 export const invalidPlan = () => topicError('memory-plan-invalid', 'The memory plan is invalid. Local memory was kept unchanged.');
 export function record(value: unknown, keys: readonly string[]): Record<string, unknown> {

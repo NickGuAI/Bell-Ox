@@ -13,18 +13,18 @@ export const MEMORY_JOBS = {
   reflect: { schedule: '30 16 * * 1', when: 'on Mondays at 16:30', command: 'memory reflect', log: 'memory-reflect.log' },
 } as const;
 
-export const MEMORY_SCHEDULE_SUMMARY = `observe ${MEMORY_JOBS.observe.when}, reflect then archive cleanup ${MEMORY_JOBS.reflect.when} (this machine's time)`;
+export const MEMORY_SCHEDULE_SUMMARY = `observe ${MEMORY_JOBS.observe.when}, reflect, archive, then cleanup ${MEMORY_JOBS.reflect.when} (this machine's time)`;
 type MemoryJobName = keyof typeof MEMORY_JOBS;
 type Launch = Pick<CronLaunch, 'cli' | 'executable' | 'path' | 'userHome'>;
 
-function memoryJob(job: MemoryJobName, home: string, launch: Launch, legacy = false): string {
+function memoryJob(job: MemoryJobName, home: string, launch: Launch, version: 'current' | 'cleanup-only' | 'legacy' = 'current'): string {
   // The same clean environment and bounded private log as the Hub check.
   const { schedule, command, log } = MEMORY_JOBS[job];
   const run = `/usr/bin/env -i HOME=${quote(launch.userHome)} PATH=${quote(launch.path)} SHELL=/bin/sh BELLOX_HOME_DIR=${quote(home)} ${quote(launch.executable)} ${quote(launch.cli)}`;
   // Group before piping: testing the pipeline would test tail's exit status,
   // and could start cleanup even when reflection failed.
-  const commands = job === 'reflect' && !legacy
-    ? `{ ${run} ${command} && ${run} memory cleanup --scheduled; }`
+  const commands = job === 'reflect' && version !== 'legacy'
+    ? `{ ${run} ${command}${version === 'current' ? ` && ${run} memory archive --scheduled` : ''} && ${run} memory cleanup --scheduled; }`
     : `${run} ${command}`;
   return `${schedule} umask 077; cd ${quote(home)} && ${commands} 2>&1 | /usr/bin/tail -c ${CRON_LOG_BYTES} > ${quote(`${home}/native/${log}`)}`;
 }
@@ -35,7 +35,7 @@ const OBSERVE = new RegExp(`^${literal(MEMORY_JOBS.observe.schedule)} umask 077;
 
 /** Recognize the complete generated block, so setup refreshes it in place after
  * Node, BellOx or PATH moved, and refuses anything edited or added inside it. */
-function ownedMemoryBlock(lines: readonly string[], home: string, tag: string): boolean {
+function ownedMemoryBlock(lines: readonly string[], home: string, tag: string): 'current' | 'cleanup-only' | 'legacy' | false {
   if (lines.length !== 8 || lines[0] !== tag || lines[1] !== 'SHELL=/bin/sh' || lines[7] !== `${tag}:end`
     || !/^\s*HOME\s*=/.test(lines[5]!) || !/^\s*SHELL\s*=/.test(lines[6]!)) return false;
   const match = OBSERVE.exec(lines[3]!);
@@ -47,8 +47,11 @@ function ownedMemoryBlock(lines: readonly string[], home: string, tag: string): 
     const launch = { userHome: userHome!, executable: executable!, cli: cli!, path };
     // Re-rendering both jobs from one set of values checks the folder, the
     // home, the logs and that the two jobs start the same installation.
-    return lines[2] === cronHome(userHome!) && lines[3] === memoryJob('observe', home, launch)
-      && (lines[4] === memoryJob('reflect', home, launch) || lines[4] === memoryJob('reflect', home, launch, true));
+    if (lines[2] !== cronHome(userHome!) || lines[3] !== memoryJob('observe', home, launch)) return false;
+    for (const version of ['current', 'cleanup-only', 'legacy'] as const) {
+      if (lines[4] === memoryJob('reflect', home, launch, version)) return version;
+    }
+    return false;
   } catch { return false; }
 }
 
@@ -67,8 +70,14 @@ export async function scheduleNativeMemory(home: string, options: CronOptions = 
   const { reused } = await installCronBlock({
     tag, userHome: launch.userHome,
     jobs: [memoryJob('observe', home, launch), memoryJob('reflect', home, launch)],
-    owned: lines => ownedMemoryBlock(lines, home, tag),
-    untagged: line => line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && / memory (?:observe|reflect|cleanup)(?:\s|$)/.test(line),
+    owned: lines => {
+      const version = ownedMemoryBlock(lines, home, tag);
+      if (version && version !== 'current') {
+        throw new NativeError('scheduler-upgrade-required', 'The existing memory schedule is recognized and was kept unchanged. To adopt weekly archiving, review the memory block with crontab -e and add memory archive --scheduled after successful reflect and before cleanup. You can run bellox memory archive --scheduled followed by bellox memory cleanup --scheduled manually meanwhile.');
+      }
+      return version === 'current';
+    },
+    untagged: line => line.includes(`BELLOX_HOME_DIR=${quote(home)}`) && / memory (?:observe|reflect|archive|cleanup)(?:\s|$)/.test(line),
     names: { block: 'memory cron block', job: 'memory job' },
   }, launch.run);
   return { scheduled: true, reused, scheduler: 'cron', observe: MEMORY_JOBS.observe.schedule, reflect: MEMORY_JOBS.reflect.schedule };
