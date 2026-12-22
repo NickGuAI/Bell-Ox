@@ -9,8 +9,12 @@ export function hubPageRequests(lines: readonly HubLine[], tabId: string): objec
   let final = 1;
   const positions = lines.map(line => {
     const depth = line.depth ?? 0;
+    const hasControlCharacter = Array.from(line.text).some(character => {
+      const code = character.charCodeAt(0);
+      return code < 0x20 && code !== 0x09;
+    });
     if (!Number.isInteger(depth) || depth < 0 || depth > 8 || (depth > 0 && !line.bulletPreset)
-      || /[\r\n\u0000-\u0008\u000b-\u001f]/.test(line.text)
+      || hasControlCharacter
       || (line.bulletPreset && line.text.startsWith('\t'))) {
       throw new Error('Hub lines must be single paragraphs with explicit list depths.');
     }
