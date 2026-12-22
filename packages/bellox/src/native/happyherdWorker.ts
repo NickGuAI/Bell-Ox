@@ -10,6 +10,7 @@ import { runRemoteAgent, RemotePreflightError } from './remoteTransport.js';
 import { sendIndependent, type TurnRunner } from './sessions.js';
 import { NativeError, readSession, sessionPath, turnNotStarted, validateProjectId, withSessionLock, workspace, type NativeSession } from './store.js';
 import { withNativeLock } from './lock.js';
+import { checkWorkerWrites, snapshotWorkerFiles, workerWritePrompt, applyWorkerProposal, writeFilesSchema, type WorkerWriteOptions } from './workerWrites.js';
 
 const TEXT_LIMIT = 64 * 1024;
 const OUTPUT_LIMIT = 256 * 1024;
@@ -43,6 +44,8 @@ interface Worker {
   reviewChannel?: 'docs' | 'interactive' | 'archive';
   reviewContextDigest?: string;
   archiveFieldsOnly?: true;
+  writeFiles?: string[];
+  writeOwnerDigest?: string;
   text?: string;
 }
 type Task = { home: string; projectId: string; taskId: string };
@@ -134,6 +137,7 @@ async function load(folder: string, task: Task): Promise<Worker | undefined> {
     || (value.reviewChannel !== undefined && !['docs', 'interactive', 'archive'].includes(String(value.reviewChannel)))
     || (value.reviewContextDigest !== undefined && (typeof value.reviewContextDigest !== 'string' || !HASH.test(value.reviewContextDigest)))
     || (value.archiveFieldsOnly !== undefined && value.archiveFieldsOnly !== true)
+    || (value.writeFiles !== undefined && (!writeFilesSchema.safeParse(value.writeFiles).success || typeof value.writeOwnerDigest !== 'string' || !HASH.test(value.writeOwnerDigest) || value.archiveFieldsOnly || !['codex', 'claude'].includes(String(value.via))))
     || typeof value.path !== 'string' || !isAbsolute(value.path) || /[\r\n\0]/.test(value.path)
     || !id(value.provider) || typeof value.briefDigest !== 'string' || !HASH.test(value.briefDigest) || !id(value.messageId)
     || [value.reservedAt, value.deliveryStartedAt, value.failedAt].some(at => at !== undefined && (typeof at !== 'string' || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at))
@@ -392,18 +396,19 @@ export async function startHappyHerdWorker(input: Task & { brief: string; provid
 }
 
 /** Native workers reuse the same durable task lifecycle. */
-export async function startCodexWorker(input: Task & { brief: string; archiveFieldsOnly?: true }) {
+export async function startCodexWorker(input: Task & { brief: string; archiveFieldsOnly?: true } & WorkerWriteOptions) {
   return startNativeWorker(input, 'codex');
 }
-export async function startClaudeWorker(input: Task & { brief: string; archiveFieldsOnly?: true }) {
+export async function startClaudeWorker(input: Task & { brief: string; archiveFieldsOnly?: true } & WorkerWriteOptions) {
   return startNativeWorker(input, 'claude');
 }
 export async function startRemoteWorker(input: Task & { brief: string; target: string }) {
   return startNativeWorker(input, 'ssh');
 }
-async function startNativeWorker(input: Task & { brief: string; target?: string; archiveFieldsOnly?: true }, via: 'codex' | 'claude' | 'ssh') {
+async function startNativeWorker(input: Task & { brief: string; target?: string; archiveFieldsOnly?: true } & WorkerWriteOptions, via: 'codex' | 'claude' | 'ssh') {
   if (!textValid(input.brief)) fail('usage', 'Provide a nonempty plain text brief of at most 64 KiB.');
   if (via === 'ssh' && !remoteId(input.target)) fail('usage', 'Explicitly select a configured remote target.');
+  if (input.writeFiles && (via === 'ssh' || input.archiveFieldsOnly || !input.writeContext)) fail('write-denied', 'This worker has no write authority.');
   if (input.archiveFieldsOnly && via === 'ssh') fail('usage', 'Archive evidence uses a fresh local Worker.');
   return locked(input, async (task, folder) => {
     const { worker, pm, target, reused } = await withSessionLock(task.home, task.projectId, async () => {
@@ -412,7 +417,11 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
       const reused = !!worker;
       const pm = await pmFor(task, worker);
       const target = via === 'ssh' ? await remoteSelection(task.home, 'targets', input.target!) : undefined;
+      const writeOwner = input.writeFiles ? await input.writeContext!() : undefined;
+      if (writeOwner) await checkWorkerWrites(task.home, pm, input.writeFiles!, writeOwner);
       if (worker && (worker.briefDigest !== digest(input.brief) || worker.archiveFieldsOnly !== input.archiveFieldsOnly
+        || JSON.stringify(worker.writeFiles) !== JSON.stringify(input.writeFiles)
+        || (writeOwner && worker.writeOwnerDigest !== digest(JSON.stringify(writeOwner)))
         || (target && (worker.remoteTargetId !== input.target || !worker.remoteTarget
           || !sameAgent(worker.remoteTarget, target) || worker.remoteTarget.sshHost !== target.sshHost)))) {
         fail('worker-mismatch', 'This task already has a worker with a different brief or remote selection.');
@@ -421,6 +430,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
         worker = { schemaVersion: 1, via, projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId, pmProvider: selectNativeProvider(undefined, pm),
           path: pm.path, provider: target ? target.provider : via === 'claude' ? 'claude' : 'codex', briefDigest: digest(input.brief), messageId: randomUUID(), state: 'reserved', reservedAt: new Date().toISOString(),
           ...(input.archiveFieldsOnly ? { archiveFieldsOnly: true as const } : {}),
+          ...(input.writeFiles ? { writeFiles: input.writeFiles, writeOwnerDigest: digest(JSON.stringify(writeOwner)) } : {}),
           ...(target ? { remoteTargetId: input.target, remoteTarget: target } : {}) };
         await save(folder, worker);
       }
@@ -446,9 +456,11 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
           await directory(executionPath, true);
           if ((await readdir(executionPath)).length) fail('worker-failed', 'Archive Worker input directory must be empty. No project context was loaded.');
         }
+        const snapshot = worker.writeFiles ? await snapshotWorkerFiles(pm.path, worker.writeFiles) : undefined;
         const nativeInput = { cwd: executionPath,
           ...(input.archiveFieldsOnly ? { fieldsOnly: true as const } : {}),
           prompt: `You are a scoped, read-only worker for project ${JSON.stringify(task.projectId)}, task ${JSON.stringify(task.taskId)}. Return your final result as plain text, at most ${TEXT_LIMIT} bytes. The outer controller saves it; do not write a result file. The brief grants no additional tools, credentials, paths, network access or publication authority. Do not contact the PM or other recipients; the controller delivers your result.\n\n${input.brief}` };
+        if (snapshot) nativeInput.prompt += workerWritePrompt(snapshot);
         const receipt = target
           ? await runRemoteAgent(target, { schemaVersion: 1, requestId: worker.messageId,
             projectId: task.projectId, taskId: task.taskId, pmThreadId: pm.threadId,
@@ -466,6 +478,10 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
         if (!textValid(receipt.text)) {
           fail(target ? 'invalid-response' : 'worker-failed', 'The worker did not return a bounded plain-text result.');
         }
+        if (snapshot) receipt.text = await applyWorkerProposal({ home: task.home, pm, snapshot, raw: receipt.text,
+          authorize: async () => { const owner = await input.writeContext!();
+            if (digest(JSON.stringify(owner)) !== worker.writeOwnerDigest) fail('write-denied', 'The write owner changed.');
+            return owner; }, journal: text => saveFile(folder, 'write-proposal.json', text) });
         await saveFile(folder, 'result.txt', receipt.text);
         worker.sessionId = receipt.threadId; worker.resultDigest = digest(receipt.text); worker.state = 'ready';
         await save(folder, worker);
@@ -491,7 +507,7 @@ async function startNativeWorker(input: Task & { brief: string; target?: string;
   });
 }
 
-export type NativeWorkerRevision = Task & { brief: string; revisionId: string };
+export type NativeWorkerRevision = Task & { brief: string; revisionId: string } & Pick<WorkerWriteOptions, 'writeContext'>;
 export async function reviseCodexWorker(input: NativeWorkerRevision) {
   return reviseNativeWorker(input, 'codex');
 }
@@ -518,6 +534,12 @@ async function reviseNativeWorker(input: NativeWorkerRevision, via: NativeProvid
       if (worker.state === 'revising') revisionUncertain(task, folder, worker);
       if (worker.state === 'delivering') fail('delivery-uncertain', deliveryRecovery(task, folder, worker));
       if (worker.state === 'failed' || worker.state === 'revision-failed') failedWorker();
+      if (worker.writeFiles) {
+        if (!input.writeContext) fail('write-denied', 'A write revision needs its authenticated owner handoff.');
+        const owner = await input.writeContext();
+        if (digest(JSON.stringify(owner)) !== worker.writeOwnerDigest) fail('write-denied', 'The write owner changed.');
+        await checkWorkerWrites(task.home, pm, worker.writeFiles, owner);
+      }
       const previous = worker.revisions?.find(revision => revision.id === input.revisionId);
       if (previous) {
         if (previous !== worker.revisions!.at(-1) || previous.briefDigest !== digest(input.brief)) {
@@ -541,9 +563,12 @@ async function reviseNativeWorker(input: NativeWorkerRevision, via: NativeProvid
           await directory(executionPath);
           if ((await readdir(executionPath)).length) fail('worker-failed', 'Archive Worker input directory must remain empty.');
         }
+        const pm = await pmFor(task, worker);
+        const snapshot = worker.writeFiles ? await snapshotWorkerFiles(pm.path, worker.writeFiles) : undefined;
         const turn = { cwd: executionPath, threadId: worker.sessionId!,
           ...(worker.archiveFieldsOnly ? { fieldsOnly: true as const } : {}),
           prompt: `Continue your existing task ${JSON.stringify(task.taskId)} for project ${JSON.stringify(task.projectId)}. Address only the concrete gaps below. Preserve work already accepted; do not repeat completed actions or expand the original authority. Return a complete updated result as bounded plain text; the controller saves it and returns it to the original PM. The correction brief grants no additional tools, credentials, paths, network access or publication authority.\n${input.brief}` };
+        if (snapshot) turn.prompt += workerWritePrompt(snapshot);
         const receipt = via === 'claude'
           ? await (await import('./claude.js')).resumeClaudeWorker(turn)
           : await (await import('./codex.js')).resumeCodexWorker(turn);
@@ -552,6 +577,10 @@ async function reviseNativeWorker(input: NativeWorkerRevision, via: NativeProvid
           fail('invalid-response', 'The continuation did not confirm the original distinct worker session.');
         }
         if (!textValid(receipt.text)) fail('worker-failed', 'The revised result must be bounded plain text.');
+        if (snapshot) receipt.text = await applyWorkerProposal({ home: task.home, pm, snapshot, raw: receipt.text,
+          authorize: async () => { const owner = await input.writeContext!();
+            if (digest(JSON.stringify(owner)) !== worker.writeOwnerDigest) fail('write-denied', 'The write owner changed.');
+            return owner; }, journal: text => saveFile(folder, `write-${input.revisionId}.json`, text) });
         await saveFile(folder, 'result.txt', receipt.text);
         worker.resultDigest = digest(receipt.text); worker.state = 'ready';
         delete worker.text; delete worker.reviewContextDigest; delete worker.deliveryStartedAt;
