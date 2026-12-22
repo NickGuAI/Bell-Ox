@@ -1,6 +1,6 @@
 # BellOx
 
-BellOx is an agent layer that you run from a terminal and from comments in Google Docs. It was built from the runtime of [HappyHerd](https://github.com/NickGuAI/HappyHerd) and now runs without it: no HappyHerd app, sync server or daemon.
+BellOx is the open-source edition of OldBlue and HH Hub: a super agent, project managers and a Google Docs Hub. It uses the existing Hub layout as a reusable [Hub template](hub/README.md), with no real project data. It runs independently of HappyHerd and needs no private source Doc.
 
 - **OldBlue, the super agent.** One per installation: it answers on your Hub, a Google Doc, creates a manager for each Project and routes work between them.
 - **A manager per Project.** It keeps the Project's context, takes your comments on the Project's page and answers in the same thread.
@@ -18,15 +18,15 @@ Use Node.js 24 on macOS or Linux. Choose one package.
 npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.0-next.1/bellox-0.0.0-next.1.tgz
 ```
 
-**This source revision**, including the standalone launcher and remote Claude Code support, from a clean checkout at the repository root
+**Source candidate 0.0.0-next.2**, from a clean checkout at the repository root
 
 ```sh
 npm ci
 npm pack --workspace bellox
-npm install --global --foreground-scripts ./bellox-0.0.0-next.1.tgz
+npm install --global --foreground-scripts ./bellox-0.0.0-next.2.tgz
 ```
 
-The source build still carries the preview version number. Keep its commit ID with the tarball so you can tell which build you installed. The project has not published this preview on the npm registry.
+The source candidate is release preparation, not a published release. Keep its commit ID with the tarball. The published preview above uses the earlier Hub layout.
 
 Sign in to Codex or Claude Code, make sure cron is available and run `bellox setup`. Open the Hub link and leave your first request on **Projects**. See [onboarding](docs/ONBOARDING.md) for what setup creates and how to resume.
 
@@ -60,7 +60,7 @@ BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or
 
 ```text
  install  ──→  bellox setup  ──→  comment  ──→  OldBlue / manager  ──→  worker  ──→  reply in the thread
- candidate     └──────── implemented; targeted tests run; full journey acceptance in progress ──────────┘
+ candidate     └──────── source prepared; current candidate acceptance remains pending ──────────────┘
 ```
 
 The [roadmap](ROADMAP.md#task-points) separates the published preview from source changes. The original Mac trial covered a real Workspace comment, worker, PM review, one reply in the original thread, follow-up and restore across earlier builds. The published preview preserved a pending archive request on upgrade. A live operating-system trigger, the complete two-repository archive journey and the desktop integrations remain outside those results.

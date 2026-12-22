@@ -4,8 +4,11 @@
 
 The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) shipped on 21 December 2026. It supports a persistent Hub, OldBlue and project managers, and a Workspace request can wait for archive authorization across watcher cycles. Use the [install instructions](README.md#install) to choose the release asset or build this revision.
 
+The replacement Hub template belongs to **source candidate `0.0.0-next.2`**, which is not yet published. The preview above retains its earlier layout. The public copy entry will appear in the versioned [GitHub Release notes](https://github.com/NickGuAI/Bell-Ox/releases) after public review; [hub/README.md](hub/README.md) describes the bundled template. Candidate verification and release acceptance remain pending.
+
 | Path | In this source revision | Evidence boundary |
 | --- | --- | --- |
+| Hub | The existing HH Hub layout, sanitized for reuse by OldBlue and project managers; bundled native pages with no private source Doc dependency | Unreleased candidate; earlier trials do not establish acceptance of the replacement template. |
 | Install and resume | A single native launcher, Google permission lookup, Codex or Claude Code and one saved engine per role | Earlier Mac trials created a project from Docs, dispatched work, replied once and resumed the same PM. |
 | Remote work | Both sides must opt in to the same SSH identity, workspace, provider and existing thread. | The route has offline coverage. A live return from a second machine remains open. |
 | Memory | Local Markdown, scheduled observation and reflection, Drive backup and restore | Restore ran against real Drive. The scheduler has offline coverage. |
@@ -28,11 +31,11 @@ These records span revisions. Full private contribution and reuse, a real schedu
 
 ## What BellOx is
 
-1. **Position.** HappyHerd is the interface layer. BellOx is the bot layer and works without the HappyHerd interface. One command line tool runs across platforms and coding agents. A Superagent, OldBlue, coordinates one project manager per project. Managers keep context and start short-lived workers. Commander personas stay in HappyHerd.
+1. **Position.** BellOx is the open-source edition of OldBlue + HH Hub and runs independently of the HappyHerd app and runtime. One command line tool runs across platforms and coding agents. A Superagent, OldBlue, coordinates one project manager per project. Managers keep context and start short-lived workers. Commander personas stay in HappyHerd.
 2. **Command line tool.** Install the TypeScript CLI from a [release asset or source tarball](README.md#install), then run `bellox setup`. It manages roles, sessions, memory, approved remote work, backup and restore.
 3. **Native Codex.** BellOx can be set up inside a Codex environment. It creates the OldBlue session and one session per project manager, and managers start Codex sessions to carry out tasks.
 4. **Google Workspace first.** Google's official Workspace CLI is the only Google route. Work is dispatched by comments in Google Docs. The Hub's README lists who may trigger an agent. By default only the owner can. Mentioning a person adds them, and a background job updates the list.
-5. **Hub template.** Based on the Hub used with HappyHerd. A template that anyone can copy. After setup, OldBlue copies it and hands the user the link.
+5. **Hub template.** Publish the existing HH Hub as a sanitized, copyable [template](hub/README.md), with no real project data or private Doc dependency. New Hubs have README, Post Office and Projects at the top level. Global Rules are within Projects; `template` and active Project pages are children of Projects. Existing Hubs retain their layout. `bellox setup` renders the bundled template directly into the user's Drive; OldBlue hands back the Hub link. This replacement is part of the unreleased candidate, not the published preview.
 6. **Memory.** The memory system that HappyHerd Commanders use, extracted for OldBlue and project managers. Local Markdown files. Asynchronous backup to, and restore from, one BellOx folder in the user's Google Drive, with the same Google sign-in. No dependence on the user's GitHub and no FUSE mount. A private GitHub repository is an optional second store.
 7. **Release.** This repository holds the tool, the onboarding instructions, the memory system, the skills with their documents, and the Hub template. A run on a clean machine, from install to a reply dispatched by a Docs comment, is required before a release. The release, README, onboarding and Hub handover are kept in step.
 8. **HappyHerd.** No migration for now. HappyHerd points its users to BellOx. Usage tracking and default uploads are removed from HappyHerd, and that is stated.

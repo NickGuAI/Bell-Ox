@@ -81,14 +81,14 @@ const ownerAuthor = { user: 'users/123456789012345678901', displayName: 'Owner |
 const folderType = 'application/vnd.google-apps.folder';
 const hubId = 'fixture-hub';
 const hubLink = `https://docs.google.com/document/d/${hubId}/edit`;
-// The same Docs conversion responses used by commands/hub.test.ts. The call
-// assertions below require the product to create the Doc and fill its tabs.
+// Only the product creates and fills the Hub. The fixture starts a newly
+// created native document with one empty tab and applies its API requests.
 const tab = (tabId, title, content) => ({
   tabProperties: { tabId, title },
   documentTab: { body: { content: [{ sectionBreak: {} },
     { startIndex: 1, paragraph: { elements: [{ startIndex: 1, textRun: { content } }] } }] } },
 });
-const document = (...tabs) => ({ stdout: { content: { documentId: hubId, revisionId: '1', tabs } } });
+const tabsOf = tabs => (tabs ?? []).flatMap(tab => [tab, ...tabsOf(tab.childTabs)]);
 // Human comments intentionally have no agent label. Only external Google data
 // is supplied here: the harness never seeds a PM, session or watcher record.
 const humanRequest = 'Start Project A and calculate 2 + 3 using one worker. I quote "Example-agent: note" here as a person.';
@@ -98,21 +98,10 @@ const comment = (id, author, content) => ({
   headPost: { postId: `post-${id}`, author: { ...author }, content,
     createTime: '2026-01-02T00:00:01Z' },
 });
-const readme = tab('t.0', 'README', 'Who may trigger agents\n');
-// Names are resolved by Google on reads; setup must send only the email.
-readme.documentTab.body.content.push({ paragraph: { bullet: { listId: 'fixture-list' },
-  elements: [{ person: { personProperties: { name: 'Owner', email: owner } } }] } });
-const projects = tab('t.1', 'Projects', 'Projects\n');
 // An unassigned tab must never be guessed as a PM destination.
 const unassignedTabId = 't.unassigned';
 const unassigned = tab(unassignedTabId, 'Unassigned', '\n');
 unassigned.documentTab.commentAnchors = { 'anchor-unassigned': {} };
-projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {},
-  'anchor-name-only': {}, 'anchor-wrong-user': {} };
-const hubComments = { stdout: { content: { documentId: hubId, revisionId: '1',
-  tabs: [readme, projects, tab('t.2', 'Global Rules', 'Global Rules\nFollow the owner scope.\n'), unassigned],
-  comments: [],
-} } };
 writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
   'drive search_files': { stdout: { files: [] } },
@@ -120,10 +109,6 @@ writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
     { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
     { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
   ],
-  'docs read_doc': [document(tab('t.0', 'Tab 1', '{{OWNER}}\n')),
-    document(readme, tab('t.1', 'Projects', '\n'), tab('t.2', 'Global Rules', '\n')),
-    hubComments],
-  'docs update_doc': [{ stdout: { replies: [] } }, { stdout: { replies: [] } }, { insertComment: true }],
 }));
 const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
 const networkGuard = join(repository, 'scripts/e2e-network-guard.cjs');
@@ -333,23 +318,35 @@ try {
   assert.equal(creates.length, 2, 'Setup must create exactly one Drive folder and one Hub');
   assert.ok(creates[0].includes(`--contentMimeType=${folderType}`));
   assert.ok(creates[1].includes('--parentId=fixture-folder'));
-  assert.ok(creates[1].includes('--contentMimeType=text/markdown'));
+  assert.ok(creates[1].includes('--contentMimeType=application/vnd.google-apps.document'));
   const setupUpdates = googleCalls().filter(call => call[0] === 'docs' && call[1] === 'update_doc')
     .flatMap(call => call.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))));
+  const documentFile = join(paths.google, 'document.json');
+  const setupDocument = readJson(documentFile);
+  const readme = setupDocument.tabs.find(tab => tab.tabProperties.title === 'README');
+  const projects = setupDocument.tabs.find(tab => tab.tabProperties.title === 'Projects');
+  assert.deepEqual(setupDocument.tabs.map(tab => tab.tabProperties.title), ['README', 'Post Office', 'Projects']);
+  assert.deepEqual(projects.childTabs.map(tab => tab.tabProperties.title), ['template']);
+  const ownerChip = readme.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
+    .find(element => element.person);
   assert.deepEqual(setupUpdates.filter(request => request.insertPerson).map(request => request.insertPerson), [
-    { personProperties: { email: owner }, location: { index: 1, tabId: 't.0' } },
+    { personProperties: { email: owner }, location: { index: ownerChip.startIndex, tabId: readme.tabProperties.tabId } },
   ], 'Setup must insert the owner by email without sending a name');
   assert.equal(setupUpdates.filter(request => request.insertComment).length, 1, 'New setup binds the owner with one useful comment');
-  for (const title of ['Projects', 'Global Rules']) {
+  for (const title of ['Post Office', 'Projects', 'template']) {
     assert.ok(setupUpdates.some(request => request.addDocumentTab?.tabProperties.title === title));
   }
-  for (const tabId of ['t.1', 't.2']) {
-    assert.ok(setupUpdates.some(request => request.insertText?.location.tabId === tabId && request.insertText.text.trim()));
+  for (const tab of tabsOf(setupDocument.tabs)) {
+    assert.ok(setupUpdates.some(request => request.insertText?.location.tabId === tab.tabProperties.tabId && request.insertText.text.trim()));
   }
   assert.deepEqual(turns().map(turn => turn.kind), ['initialize']);
 
-  const documentFile = join(paths.google, 'document.json');
-  writeFileSync(documentFile, JSON.stringify({ ...hubComments.stdout.content, revisionId: '1' }));
+  // Add external comments and an unrelated tab to the actual setup result;
+  // never replace the Hub content or fabricate a resolved owner chip.
+  projects.documentTab.commentAnchors = { 'anchor-human': {}, 'anchor-denied': {}, 'anchor-bot': {},
+    'anchor-name-only': {}, 'anchor-wrong-user': {} };
+  setupDocument.tabs.push(unassigned);
+  writeFileSync(documentFile, JSON.stringify(setupDocument));
   assert.deepEqual(JSON.parse(await cli(['access', 'list', '--json'])), {
     authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { id: hubId, link: hubLink },
   });
@@ -412,7 +409,9 @@ try {
   };
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const injectComments = comments => {
-    const doc = readJson(documentFile); doc.comments = comments; writeFileSync(documentFile, JSON.stringify(doc));
+    const doc = readJson(documentFile);
+    doc.comments = [...setupDocument.comments, ...comments];
+    writeFileSync(documentFile, JSON.stringify(doc));
   };
   const visitorAuthor = { user: 'users/987654321098765432109', displayName: 'Visitor' };
   const denied = comment('denied', visitorAuthor, deniedRequest);
@@ -451,11 +450,12 @@ try {
   assert.equal(request.accepted, true); assert.ok(request.posted); assert.equal(request.outcomeRecorded, true);
   privateFile(pmFile); privateFile(watchFile);
   assert.equal(statSync(join(belloxHome, 'native')).mode & 0o777, 0o700);
-  const pmTab = readJson(documentFile).tabs.find(tab => tab.tabProperties.tabId === route.tabId);
+  const pmTab = readJson(documentFile).tabs.find(tab => tab.tabProperties.title === 'Projects')
+    .childTabs.find(tab => tab.tabProperties.tabId === route.tabId);
   assert.ok(pmTab, 'The product must create its project page');
   const page = pmTab.documentTab.body.content.flatMap(block => block.paragraph?.elements ?? [])
     .map(element => element.textRun?.content ?? '').join('');
-  assert.match(page, /^PM: Project A PM\.\nProject: project-a\n/);
+  assert.match(page, /^PM: Project A PM\.[^\n]*PM Doc[^\n]*\nProject: project-a\n/m);
   for (const section of ['Project Level Rules', 'Inbox', 'Workstreams', 'Completed']) assert.ok(page.includes(section));
   const workerRoot = join(belloxHome, 'native/happyherd-workers');
   const workers = readdirSync(workerRoot).map(name => join(workerRoot, name, 'worker.json'));

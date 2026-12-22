@@ -7,7 +7,7 @@ bellox setup → Projects comment → OldBlue → Project tab + native PM
 Project comment → same PM → answer, or worker → PM acceptance → reply
 ```
 
-After setup, ask OldBlue to create a Project in a comment on the Hub's Projects tab. BellOx creates or reuses its PM and replies with the Project tab's link. To use an existing local workspace, register it first:
+After setup, ask OldBlue to create a Project in a comment on the Hub's Projects tab. BellOx creates or reuses its PM and replies with the Project tab's link. New Hubs put Project pages under Projects, using the [shared template](../hub/README.md); legacy Hubs keep their existing placement. The PM identity and PM Doc field remain on the page. BellOx does not provision a separate PM Doc. To use an existing local workspace, register it first:
 
 ```sh
 bellox setup --independent --project example --path /absolute/workspace
