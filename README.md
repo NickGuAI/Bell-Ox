@@ -10,15 +10,24 @@ BellOx is the open-source edition of OldBlue and HH Hub: a super agent, project 
 
 ## Install
 
-Use Node.js 24 on macOS or Linux. Choose one package.
-
-**Published [developer preview v0.0.0-next.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1)** from GitHub Releases
+Use Node.js 24 on macOS or Linux. Install [BellOx 0.0.0-next.2](https://www.npmjs.com/package/bellox/v/0.0.0-next.2) from npm.
 
 ```sh
-npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.0-next.1/bellox-0.0.0-next.1.tgz
+npm install --global bellox@0.0.0-next.2
 ```
 
-**Source candidate 0.0.0-next.2**, from a clean checkout at the repository root
+The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) includes a link to copy the blank Hub. Setup creates a Hub for you, so you can skip the manual copy.
+
+<details>
+<summary>Install the same preview from GitHub or build from source</summary>
+
+From GitHub Releases
+
+```sh
+npm install --global --foreground-scripts https://github.com/NickGuAI/Bell-Ox/releases/download/v0.0.0-next.2/bellox-0.0.0-next.2.tgz
+```
+
+From a clean checkout at the repository root
 
 ```sh
 npm ci
@@ -26,7 +35,7 @@ npm pack --workspace bellox
 npm install --global --foreground-scripts ./bellox-0.0.0-next.2.tgz
 ```
 
-The source candidate is release preparation, not a published release. Keep its commit ID with the tarball. The published preview above uses the earlier Hub layout.
+</details>
 
 Sign in to Codex or Claude Code, make sure cron is available and run `bellox setup`. Open the Hub link and leave your first request on **Projects**. See [onboarding](docs/ONBOARDING.md) for what setup creates and how to resume.
 
@@ -58,12 +67,9 @@ BellOx carries no HappyHerd runtime: no sync server, daemon, tracked sessions or
 
 ## Status
 
-```text
- install  ──→  bellox setup  ──→  comment  ──→  OldBlue / manager  ──→  worker  ──→  reply in the thread
- candidate     └──────── source prepared; current candidate acceptance remains pending ──────────────┘
-```
+The [developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) uses the same [HH Hub template](hub/README.md) for setup and new project pages. Existing Hubs keep their layout.
 
-The [roadmap](ROADMAP.md#task-points) separates the published preview from source changes. The original Mac trial covered a real Workspace comment, worker, PM review, one reply in the original thread, follow-up and restore across earlier builds. The published preview preserved a pending archive request on upgrade. A live operating-system trigger, the complete two-repository archive journey and the desktop integrations remain outside those results.
+The template was rendered in Google Docs. The [packaged journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) used simulated services. The [roadmap](ROADMAP.md#current-delivery) distinguishes that evidence from the earlier Mac trials and lists the remaining live work.
 
 ## Documents
 

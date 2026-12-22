@@ -2,7 +2,7 @@
 
 The path of a new user, from installing BellOx to the first reply that a comment in a Google Doc brings back. Each step links the document that owns it and gives its state. Back to the [README](../README.md).
 
-This guide covers source candidate `0.0.0-next.2`, the open-source OldBlue + HH Hub. The Hub layout is bundled; setup needs no private source Doc or HappyHerd installation. The [GitHub preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) predates the new launcher, automatic engine selection, Claude Code over SSH and scheduled memory jobs. See [installation options](../README.md#install).
+This guide covers [BellOx 0.0.0-next.2](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2). Setup uses the bundled OldBlue and HH Hub template. The [installation guide](../README.md#install) covers npm, GitHub and source builds.
 
 ```text
  Before setup              bellox setup                      After setup
@@ -17,11 +17,11 @@ This guide covers source candidate `0.0.0-next.2`, the open-source OldBlue + HH 
 
 No BellOx account, server, daemon or second terminal takes part in this path.
 
-**Implemented** describes the current code, not a claim that every step has passed real-account acceptance. Earlier targeted results do not verify this candidate; [CI.md](CI.md) describes the coverage and its limits. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later, and macOS supports Node.js 20 or later.
+**Implemented** describes what the CLI does. [CI.md](CI.md) identifies the steps covered by automated checks and the limits of that evidence.
 
 | # | Step | Owner | State |
 | --- | --- | --- | --- |
-| 1 | Install Node.js 24 and the GitHub preview or a source build | [Install](../README.md#install) | The installation source identifies the build. The source candidate is not yet a published release; retain its commit ID with the package. |
+| 1 | Install Node.js 24 and BellOx | [Install](../README.md#install) | [0.0.0-next.2 on npm](https://www.npmjs.com/package/bellox/v/0.0.0-next.2) and [GitHub](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) |
 | 2 | Install Codex or Claude Code and sign in to it. Bare setup uses the one it finds: Codex when it is installed, otherwise Claude Code. With both installed, `--provider claude` picks Claude Code | [BellOx package README](../packages/bellox/README.md) | Implemented: BellOx starts the installed tool with your sign-in and edits no profile. Workers started from comments use their manager's engine |
 | 3 | On Linux or macOS, have cron running for your user | [The Hub check](HUB-WATCH.md#schedule) | Implemented: Windows is not supported; there, setup stops at the Hub check (step 8) |
 | 4 | Run `bellox setup`, or bare `bellox`. It does steps 5 to 8. Options: `--account EMAIL`, `--provider codex\|claude`, `--credentials FILE`, `--json` | [Setup](COMMANDS.md#setup) | Implemented: running it again reuses everything it made, keeps a saved OldBlue untouched and refreshes only its own crontab block |
