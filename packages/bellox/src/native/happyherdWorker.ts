@@ -8,7 +8,7 @@ import { guardNativeLaunch } from './resource.js';
 import { agentIdentity, remoteId, remoteSelection, sameAgent, validateRemoteAgent, type RemoteTarget } from './remoteConfig.js';
 import { runRemoteAgent, RemotePreflightError } from './remoteTransport.js';
 import { sendIndependent, type TurnRunner } from './sessions.js';
-import { NativeError, readSession, sessionPath, validateProjectId, withSessionLock, workspace, type NativeSession } from './store.js';
+import { NativeError, readSession, sessionPath, turnNotStarted, validateProjectId, withSessionLock, workspace, type NativeSession } from './store.js';
 import { withNativeLock } from './lock.js';
 
 const TEXT_LIMIT = 64 * 1024;
@@ -715,7 +715,10 @@ async function finishWorker(input: FinishInput & { target?: string }, via: Route
         worker.text = delivered.text; worker.state = 'delivered';
         await save(folder, worker);
       } catch (error) {
-        if (error instanceof NativeError && ['busy', 'owner-mismatch', 'setup-required', 'workspace-mismatch', 'RESOURCE_LIMIT_EXCEEDED', 'resource-config', 'unsupported-platform'].includes(error.code)) {
+        // A controller review runner can refuse before any PM turn starts; that
+        // delivery never happened and stays retryable, never uncertain.
+        if ((error instanceof NativeError && ['busy', 'owner-mismatch', 'setup-required', 'workspace-mismatch', 'RESOURCE_LIMIT_EXCEEDED', 'resource-config', 'unsupported-platform'].includes(error.code))
+          || turnNotStarted(error)) {
           worker.state = readyState; await save(folder, worker); throw error;
         }
         fail('delivery-uncertain', deliveryRecovery(task, folder, worker));

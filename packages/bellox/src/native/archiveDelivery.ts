@@ -215,7 +215,9 @@ export async function deliverNativeArchive(input: Input): Promise<boolean> {
     return result;
   }, result => { receipt.authorized = { approved: result.approved };
     request.archivePlan = { provider: result.provider, review: result.review, reviewReason: result.reviewReason, reviewProvider: result.reviewProvider }; });
-  const plan = request.archivePlan ?? { provider: approval.provider, review: 'self', reviewReason: 'Existing authorized archive task' };
+  // Archives authorized before planning existed keep their original engine and self-check.
+  const plan: NonNullable<DeliveryRequest['archivePlan']> = request.archivePlan
+    ?? { provider: approval.provider, review: 'self', reviewReason: 'Existing authorized archive task' };
   const start = input.start ?? (plan.provider === 'claude' ? startClaudeWorker : startCodexWorker);
   const finish = input.finish ?? (plan.provider === 'claude' ? finishClaudeWorker : finishCodexWorker);
   if (!receipt.authorized!.approved) return archiveFailure('archive-not-approved');

@@ -99,7 +99,7 @@ and private PM Doc integration require the combined review and authorized run.
 
 | Task point | Module folders | What CI proves | Tests |
 | --- | --- | --- | --- |
-| g. Who may trigger | `packages/bellox/src/google/` | Current source uses owner identity plus unique native-chip guest grants and verified profile email. `access sync` is read-only. Earlier display-name/automatic-addition fixtures do not establish this changed behavior; independent review and runtime validation remain separate gates. | `packages/bellox/src/google/access.test.mjs`, `packages/bellox/src/commands/access.test.ts` |
+| g. Who may trigger | `packages/bellox/src/google/` | Current source uses owner identity plus unique native-chip guest grants and verified profile email. The fake-gwscli fixtures check that the former display-name list forms grant no guest and never disable the authenticated owner; chip order and source on the single owner-bearing line; a guest admitted only with both a chip grant and a verified profile proof; a read-only `access sync` that writes no Hub line and keeps no ledger; and README edits that cannot revoke the owner. Live Google People verification is not exercised; independent review and runtime validation remain separate gates. | `packages/bellox/src/google/access.test.mjs`, `packages/bellox/src/commands/access.test.ts` |
 
 ### h. Memory
 

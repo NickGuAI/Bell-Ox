@@ -696,7 +696,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
     expect(document.comments[0].replies[0].content).not.toContain('private provider failure');
-    expect(document.comments[0].replies[0].content).toContain('uncertain execution must be reconciled');
+    expect(document.comments[0].replies[0].content).toContain('new reply in this thread');
     document.comments[0].replies.push(post('retry', 'Please try again.'));
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     await withDeliveryStore(home, async () => {

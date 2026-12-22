@@ -171,13 +171,15 @@ export async function advanceProjectWorkflow(input: Input): Promise<boolean> {
     request.reply = flow.blocked; request.accepted = false;
     await input.sync('blocked'); await save(); return true;
   }
-  await input.sync('working');
+  // One coarse phase per pass, synced before any queued execution; each task's
+  // own state is in the record's assignments. Alternating phases within a pass
+  // would rewrite the Hub row twice and grow an anchored row's update trail.
+  await input.sync(flow.tasks.some(t => !t.work.accepted && t.work.result !== undefined && !t.work.revision) ? 'review' : 'working');
   for (const item of flow.tasks) {
     if (flow.blocked) break;
     if (item.work.accepted || !item.dependsOn.every(key => flow.tasks.find(t => t.key === key)?.work.accepted)) continue;
     if (item.work.failed) { await replan(item, false); continue; }
     if (!await ready(item.work, item.key)) continue;
-    await input.sync('review');
     if (item.review === 'independent') {
       if (!item.reviewer) {
         item.reviewer = { taskId: `${item.work.taskId}-review-${item.work.round ?? 0}`,
