@@ -4,16 +4,16 @@ import { mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGitHub } from '../archive/fake-github.mjs';
-import { createArchive } from '../../dist/archive/index.js';
+import { canonicalTopicBody, canonicalTopicTitle, createArchive, RETIRED_MARKER } from '../../dist/archive/index.js';
 import { archiveMemory } from '../../dist/memory/archiveTopics.js';
 import { cleanupMemory } from '../../dist/memory/cleanupTopics.js';
 import { ensureRoleFolder } from '../../dist/memory/roles.js';
 import { nativeMemoryRoleId } from '../../dist/native/roleMemory.js';
-import { clearMemoryRun, inspectMemoryRun, recordOwnedPage } from '../../dist/memory/topics.js';
+import { clearMemoryRun, inspectMemoryRun, recordOwnedPage, verifiedPagePoints } from '../../dist/memory/topics.js';
 import { writeTopicCache } from '../../dist/memory/topicCache.js';
 import { SHAREABLE_MARKER, TOPIC_MARKER, indexLine } from '../../dist/memory/topics.js';
 
-async function fixture(t) {
+async function fixture(t, fakeOptions = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-cleanup-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
@@ -21,7 +21,7 @@ async function fixture(t) {
   await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   const paths = await ensureRoleFolder(home, { id: 'example', name: 'Example', role: 'Project manager', workspace: home });
   const other = await ensureRoleFolder(home, { id: nativeMemoryRoleId('example'), name: 'Other', role: 'Project manager', workspace: home });
-  const fake = await fakeGitHub(t);
+  const fake = await fakeGitHub(t, fakeOptions);
   const archive = createArchive(fake.options);
   const bodies = [`${TOPIC_MARKER}\n[source:example:L2:1]\nAttempts: three.`, `${TOPIC_MARKER}\n[source:example:L3:4]\nException: stop on refusal.`];
   await archive.createPage({ title: 'Retry settings', body: bodies[0], labels: ['pm/example'] });
@@ -154,10 +154,11 @@ test('a missing label with ambiguous owner indexes cannot be promoted or restore
   assert.deepEqual((await f.archive.show(2)).labels, []);
 });
 
-async function sharedFixture(t, { roles = ['example', 'other'], shared = [true, true], secondText = 'Attempts: three.' } = {}) {
+async function sharedFixture(t, { roles = ['example', 'other'], shared = [true, true], secondText = 'Attempts: three.',
+  fakeOptions = {}, lineEnding = '\n', tail = '' } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-shareable-')));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const fake = await fakeGitHub(t), archive = createArchive(fake.options);
+  const fake = await fakeGitHub(t, fakeOptions), archive = createArchive(fake.options);
   const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
     googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: [...new Set(roles.map(role => `pm/${role}`)), 'global'] } };
   await writeFile(join(home, 'archive.json'), JSON.stringify(config));
@@ -165,9 +166,13 @@ async function sharedFixture(t, { roles = ['example', 'other'], shared = [true, 
   for (let i = 0; i < roles.length; i++) {
     const role = roles[i];
     const files = await ensureRoleFolder(home, { id: role, name: role, role: 'Project manager', workspace: home });
-    await writeFile(files.working, `${i ? secondText : 'Attempts: three.'}${shared[i] ? ` ${SHAREABLE_MARKER}` : ''}\n`);
-    await archiveMemory(home, role, { archive, agent: async () => JSON.stringify({ topics: [{ title: `Private title for ${role}`,
-      summary: `Private summary for ${role}`, label: `pm/${role}`, lines: [{ file: 'working', line: 1, prefix: `${i ? secondText : 'Attempts: three.'}${shared[i] ? ` ${SHAREABLE_MARKER}` : ''}`.slice(0, 40) }] }] }) });
+    await writeFile(files.working, `${i ? secondText : 'Attempts: three.'}${shared[i] ? ` ${SHAREABLE_MARKER}` : ''}${tail}${lineEnding}`);
+    await archiveMemory(home, role, { archive, agent: async prompt => {
+      const input = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1));
+      const { n, prefix } = input.lines.working[0];
+      return JSON.stringify({ topics: [{ title: `Private title for ${role}`, summary: `Private summary for ${role}`,
+        label: `pm/${role}`, lines: [{ file: 'working', n, prefix }] }] });
+    } });
     paths.push(files);
   }
   const io = { archive, agent: async () => JSON.stringify({ merges: [], retire: [], labels: [], global: [{ sources: [1, 2] }] }) };
@@ -399,12 +404,12 @@ test('another home cannot retire unindexed pages with the same authorized label'
   assert.equal((await f.archive.show(foreign.number)).closed, false);
 });
 
-test('minimal ownership receipts permit retiring this home’s unindexed exact-body pages', async t => {
+test('minimal ownership receipts permit retiring this home’s unindexed topic pages', async t => {
   const f = await fixture(t);
-  const owned = await f.archive.createPage({ title: 'Owned file topic', body: 'Exact file content without a topic marker.', labels: ['pm/example'] });
+  const owned = await f.archive.createPage({ title: 'Owned topic', body: 'Owned topic content without a marker.', labels: ['pm/example'] });
   await recordOwnedPage(f.home, 'example-org/archive-a', owned);
   f.io.agent = async text => {
-    assert.match(text, /Exact file content without a topic marker/);
+    assert.match(text, /Owned topic content without a marker/);
     return JSON.stringify({ merges: [], retire: [{ page: owned.number, reason: 'No current index' }], labels: [] });
   };
   const result = await cleanupMemory(f.home, f.io);
@@ -541,4 +546,89 @@ test('a later pinned read completes the retired receipt after a lost reply and r
   assert.equal(retiredReads, 0);
   assert.doesNotMatch(await readFile(f.paths.working, 'utf8'), /UWA #2/);
   assert.doesNotMatch(await readFile(f.other.longTerm, 'utf8'), /UWA #2/);
+});
+
+test('cleanup publishes canonical merged and retired text while retaining original remote bytes in its journal', async t => {
+  const f = await fixture(t, { trimDiscussionWhitespace: true });
+  const originals = [
+    { title: '  Retry settings \t', body: 'Attempts: three.\r\nKeep internal spacing.\r\n \t' },
+    { title: '  Retry exceptions \t', body: 'Exception: stop on refusal.\r\n \t' },
+  ];
+  for (let i = 0; i < originals.length; i++) Object.assign(f.fake.state.repositories[0].discussions[i], originals[i]);
+  const expected = canonicalTopicBody(`${originals[0].body}\n\n## Merged page 2\n\n${originals[1].body}`);
+  let readback = false;
+  f.io.archive = { ...f.archive, show: async number => {
+    const page = await f.archive.show(number);
+    if (number === 1 && page.body === expected && !readback) {
+      assert.match(await readFile(f.paths.working, 'utf8'), /UWA #2/);
+      readback = true;
+    }
+    return page;
+  } };
+  const result = await cleanupMemory(f.home, f.io);
+  assert.equal(readback, true);
+  const merged = await f.archive.show(1), retired = await f.archive.show(2);
+  assert.equal(merged.title, canonicalTopicTitle(originals[0].title));
+  assert.equal(merged.body, expected);
+  assert.equal(retired.title, canonicalTopicTitle(originals[1].title));
+  assert.equal(retired.body, canonicalTopicBody(`${RETIRED_MARKER}\nRetired: Merged into page 1\n\n${originals[1].body}`));
+  const evidence = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+  for (let i = 0; i < originals.length; i++) {
+    const original = evidence.originalPages.find(page => page.number === i + 1);
+    assert.equal(original.title, originals[i].title);
+    assert.equal(original.body, originals[i].body);
+  }
+});
+
+test('canonical global publication accepts only proved identical shareable raw CRLF points', async t => {
+  const f = await sharedFixture(t, { fakeOptions: { trimDiscussionWhitespace: true }, lineEnding: '\r\n', tail: ' \t' });
+  const before = await verifiedPagePoints(f.home, 'example-org/archive-a', await f.archive.show(1));
+  assert.equal(before.points[0].text, `Attempts: three. ${SHAREABLE_MARKER} \t\r\n`);
+  const result = await cleanupMemory(f.home, f.io);
+  assert.equal(result.global, 1);
+  const page = await f.archive.show(3);
+  assert.deepEqual(page.labels, ['global']);
+  assert.equal(page.body, canonicalTopicBody(page.body));
+  assert.doesNotMatch(page.body, /\r/);
+  assert.match(page.body, /source:example:L2:1/);
+  assert.match(page.body, /source:other:L2:1/);
+  for (const files of f.paths) assert.match(await readFile(files.working, 'utf8'), /UWA #3/);
+});
+
+test('text changes beyond canonical whitespace are refused before merged or global indexes move', async t => {
+  for (const mode of ['merge', 'global']) {
+    const f = mode === 'merge' ? await fixture(t, { trimDiscussionWhitespace: true })
+      : await sharedFixture(t, { fakeOptions: { trimDiscussionWhitespace: true }, lineEnding: '\r\n' });
+    const target = mode === 'merge' ? 1 : 3;
+    f.fake.state.transform = (data, request) => {
+      if (request.operationName === 'ArchiveUpdate' && data.data?.updateDiscussion?.discussion?.number === target) {
+        data.data.updateDiscussion.discussion.body += '\nUnexpected content.';
+      }
+    };
+    await assert.rejects(cleanupMemory(f.home, f.io));
+    f.fake.state.transform = undefined;
+    if (mode === 'merge') {
+      assert.match(await readFile(f.paths.working, 'utf8'), /UWA #2/);
+      assert.equal((await f.archive.show(2)).closed, false);
+    } else {
+      for (let i = 0; i < f.paths.length; i++) {
+        assert.match(await readFile(f.paths[i].working, 'utf8'), new RegExp(`UWA #${i + 1}`));
+        assert.equal((await f.archive.show(i + 1)).closed, false);
+      }
+    }
+  }
+});
+
+test('retirement rejects altered readback even when the original source text remains as a substring', async t => {
+  const f = await fixture(t, { trimDiscussionWhitespace: true });
+  f.io.agent = async () => JSON.stringify({ merges: [], retire: [{ page: 2, reason: 'Obsolete' }], labels: [] });
+  f.io.archive = { ...f.archive, retirePage: async (number, reason) => {
+    const retired = await f.archive.retirePage(number, reason);
+    f.fake.state.repositories[0].discussions[number - 1].body += '\nUnexpected content.';
+    return retired;
+  } };
+  await assert.rejects(cleanupMemory(f.home, f.io), { code: 'memory-readback-failed' });
+  const pending = await inspectMemoryRun(f.home);
+  assert.equal(pending.state, 'pending');
+  assert.doesNotMatch(await readFile(f.paths.working, 'utf8'), /UWA #2/);
 });

@@ -21,6 +21,13 @@ export interface ArchiveOptions extends GitHubRepositoryOptions { category: stri
 export interface ArchivePageInput { title: string; body: string; labels: string[] }
 type Scope = ArchiveIdentity;
 export const RETIRED_MARKER = '<!-- bellox-uwa-retired -->';
+/** Canonicalize outgoing topic text once; remote readback is compared verbatim. */
+export function canonicalTopicTitle(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trim();
+}
+export function canonicalTopicBody(value: string): string {
+  return value.replace(/\r\n?/g, '\n').trimEnd();
+}
 /** Closed and marker-retired pages remain readable for history, never reusable. */
 export function isRetiredDiscussion(page: Pick<ArchiveDiscussion, 'body' | 'closed'>): boolean {
   return page.closed === true || page.body.includes(RETIRED_MARKER);
@@ -275,7 +282,7 @@ export function createArchive(options: ArchiveOptions) {
   }
   function checkedPage(value: ArchivePageInput): ArchivePageInput {
     if (!value || Object.keys(value).some((key) => !['title', 'body', 'labels'].includes(key))) throw new ArchiveError('invalid-input');
-    const page = { title: input(value.title, 256), body: input(value.body, 60000), labels: knowledgeLabels(value.labels) };
+    const page = { title: canonicalTopicTitle(input(value.title, 256)), body: canonicalTopicBody(input(value.body, 60000)), labels: knowledgeLabels(value.labels) };
     if (isRetiredDiscussion(page)) throw new ArchiveError('retired');
     return page;
   }
@@ -439,13 +446,14 @@ export function createArchive(options: ArchiveOptions) {
       const before = await readPage(n, scope, work, null);
       const existing = labelEntries(before);
       const knowledge = existing.filter(label => /^(?:pm\/|global$)/.test(label.name));
-      if (before.closed === true && existing.some(label => label.name === 'retired') && !knowledge.length) return read(n, scope, work);
-      const title = text(before.title, 256);
-      const body = isRetiredDiscussion({ body: text(before.body), closed: before.closed as boolean }) ? text(before.body)
-        : `${RETIRED_MARKER}\nRetired: ${why}\n\n${text(before.body)}`;
+      const title = canonicalTopicTitle(text(before.title, 256));
+      const body = canonicalTopicBody(isRetiredDiscussion({ body: text(before.body), closed: before.closed as boolean }) ? text(before.body)
+        : `${RETIRED_MARKER}\nRetired: ${why}\n\n${text(before.body)}`);
       if (body.length > 64000) throw new ArchiveError('invalid-input');
+      if (before.closed === true && existing.some(label => label.name === 'retired') && !knowledge.length
+        && title === before.title && body === before.body) return read(n, scope, work);
       const retiredLabel = await ensureLabel('retired', scope, work);
-      if (body !== before.body) await update(n, before, title, body, scope, work);
+      if (title !== before.title || body !== before.body) await update(n, before, title, body, scope, work);
       const added = await request('ArchiveAddLabels', { input: { labelableId: before.id, labelIds: [retiredLabel] } }, work);
       if (summary(object(added.addLabelsToLabelable).labelable, scope, n).id !== before.id) throw new ArchiveError('scope');
       if (knowledge.length) {

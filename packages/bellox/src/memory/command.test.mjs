@@ -38,7 +38,7 @@ test('bellox memory archive succeeds through the public router, actual configure
       assert.ok(f.fake.state.calls.some(call => call.operationName === 'ArchiveScope'));
       assert.match(prompt, /"n":2,"text":"Retries: exactly three/);
       return JSON.stringify({ topics: [{ title: 'Retry settings', summary: 'Exact retry count', label: 'pm/example',
-        lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }] }] });
+        lines: [{ file: 'working', n: 2, prefix: 'Retries: exactly three.' }] }] });
     },
   });
   assert.equal(code, 0);

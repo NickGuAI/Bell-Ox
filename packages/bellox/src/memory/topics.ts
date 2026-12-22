@@ -3,7 +3,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { configuredArchive, readArchiveConfig, type ArchiveCommandIO } from '../archive/command.js';
-import type { ArchiveDiscussion, createArchive } from '../archive/index.js';
+import { canonicalTopicBody, type ArchiveDiscussion, type createArchive } from '../archive/index.js';
 import { checkText } from '../backup/snapshot.js';
 import { nativeDirectory, readNativeFile } from '../native/nativeMemoryFiles.js';
 import { readNativeRole } from '../native/roleCommands.js';
@@ -43,6 +43,13 @@ export function renderTopicPoint(point: TopicPoint): string {
   const metadata = { id: point.id, source: point.source, role: point.role, label: point.label, file: point.file, line: point.line, shareable: point.shareable };
   return `<!-- bellox-memory-point:${JSON.stringify(metadata)} -->\n[source:${point.source}]\n${point.text}`;
 }
+/** Only the trusted source rendering is canonicalized. The remote page must
+ * still match its stored body digest or completed journal byte for byte.
+ */
+function containsTopicPoint(body: string, point: TopicPoint): boolean {
+  const rendered = renderTopicPoint(point);
+  return body.includes(rendered) || body.includes(canonicalTopicBody(rendered));
+}
 /** Original topic pages require completed local write evidence, exact remote
  * bytes and source-line proof. A page's own metadata is never authorization.
  * Legacy, modified, retired or cleanup-authored pages have no such proof here.
@@ -59,7 +66,7 @@ export async function verifiedPagePoints(home: string, repository: string, page:
       const run = point.id.split(':')[0]!;
       const expected = archivePoint(run, point.role, point.label, point.file, point.line, point.text);
       if (ids.has(point.id) || point.label !== compact.label || Object.entries(expected).some(([key, value]) => point[key as keyof TopicPoint] !== value)
-        || !page.body.includes(renderTopicPoint(point))) return undefined;
+        || !containsTopicPoint(page.body, point)) return undefined;
       ids.add(point.id);
     }
     return compact.points.length ? compact : undefined;
@@ -102,7 +109,7 @@ export async function verifiedPagePoints(home: string, repository: string, page:
         && (value as { title?: string; body?: string }).title === page.title && (value as { body?: string }).body === page.body) as { body: string; label: string } | undefined;
       if (!topic || topic.label !== point.label || (expectedBody !== undefined && expectedBody !== topic.body)) return undefined;
       if (label !== undefined && label !== point.label) return undefined;
-      if (!page.body.includes(renderTopicPoint(point))) return undefined;
+      if (!containsTopicPoint(page.body, point)) return undefined;
       label = point.label; expectedBody = topic.body; points.push(point);
     }
     if (!label || (page.labels ?? []).some(value => /^(?:pm\/|global$)/.test(value) && value !== label)) return undefined;
@@ -190,7 +197,7 @@ export async function askAgent(home: string, skill: 'memory-archive' | 'uwa-clea
     : (await import('../native/codex.js')).runCodexWorker;
   return parsePlan((await run({ cwd: home, prompt, fieldsOnly: true })).text);
 }
-export const memoryLinePrefix = (text: string): string => text.trimEnd().slice(0, 40);
+export const memoryLinePrefix = (text: string): string => Array.from(text.trimEnd()).slice(0, 40).join('');
 export function managedMemoryLines(text: string): Set<number> {
   const lines = sourceLines(text), protectedLines = new Set<number>();
   let inside = false, seen = false;

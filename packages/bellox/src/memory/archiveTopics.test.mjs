@@ -12,20 +12,23 @@ import { archivePoint, allSnapshots, inspectMemoryRun, clearMemoryRun, organizeM
 
 const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
   googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
-const plan = { topics: [{ title: 'Retry settings', summary: 'Exact attempts and exceptions', label: 'pm/example', lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }, { file: 'longTerm', line: 1, prefix: 'Exception: stop on refusal.' }] }] };
-async function fixture(t) {
+const plan = { topics: [{ title: 'Retry settings', summary: 'Exact attempts and exceptions', label: 'pm/example', lines: [{ file: 'working', n: 2, prefix: 'Retries: exactly three.' }, { file: 'longTerm', n: 1, prefix: 'Exception: stop on refusal.' }] }] };
+async function fixture(t, fakeOptions) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-topic-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   const paths = await ensureRoleFolder(home, { id: 'example', name: 'Example', role: 'Project manager', workspace: home });
   await writeFile(paths.working, 'Keep the principle.\nRetries: exactly three.\n');
   await writeFile(paths.longTerm, 'Exception: stop on refusal.\nKeep a repeated rule.\n');
-  const fake = await fakeGitHub(t);
+  const fake = await fakeGitHub(t, fakeOptions);
   const archive = createArchive(fake.options);
   let calls = 0;
   const io = { archive, agent: async prompt => {
     calls++; const input = JSON.parse(prompt.split('\n').at(-1));
-    return JSON.stringify({ topics: plan.topics.map(topic => ({ ...topic, lines: topic.lines.map(point => ({ ...point, prefix: memoryLinePrefix(input.lines[point.file].find(line => line.n === point.line).text) })) })) });
+    return JSON.stringify({ topics: plan.topics.map(topic => ({ ...topic, lines: topic.lines.map(point => {
+      const chosen = input.lines[point.file].find(line => line.n === point.n);
+      return { file: point.file, n: chosen.n, prefix: chosen.prefix };
+    }) })) });
   } };
   return { home, paths, fake, archive, io, calls: () => calls };
 }
@@ -96,8 +99,8 @@ test('duplicate, foreign-label, invalid-line and index-line plans never write', 
   const original = plan.topics[0];
   for (const topic of [
     { ...original, label: 'pm/another' },
-    { ...original, lines: [{ file: 'working', line: 999 }] },
-    { ...original, lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }, { file: 'working', line: 2, prefix: 'Retries: exactly three.' }] },
+    { ...original, lines: [{ file: 'working', n: 999 }] },
+    { ...original, lines: [{ file: 'working', n: 2, prefix: 'Retries: exactly three.' }, { file: 'working', n: 2, prefix: 'Retries: exactly three.' }] },
   ]) {
     f.io.agent = async () => JSON.stringify({ topics: [topic] });
     await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
@@ -155,7 +158,7 @@ test('shareable point evidence comes from its exact original source line, never 
 });
 test('model supplied shareability is rejected and a marker on another line does not authorize this point', async t => {
   const f = await fixture(t);
-  f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: 2, shareable: true }] }] });
+  f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n: 2, shareable: true }] }] });
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
   assert.ok(f.fake.state.calls.every(call => call.operationName === 'ArchiveScope'));
   await writeFile(f.paths.working, `${SHAREABLE_MARKER}\nRetries: exactly three.\n`);
@@ -226,8 +229,8 @@ test('only a nonempty point followed by an exact trailing marker grants shareabi
 test('an earlier topic retiring while a later topic is created prevents all local replacement', async t => {
   const f = await fixture(t);
   f.io.agent = async () => JSON.stringify({ topics: [
-    { ...plan.topics[0], lines: [{ file: 'working', line: 2, prefix: 'Retries: exactly three.' }] },
-    { ...plan.topics[0], title: 'Refusal exception', lines: [{ file: 'longTerm', line: 1, prefix: 'Exception: stop on refusal.' }] },
+    { ...plan.topics[0], lines: [{ file: 'working', n: 2, prefix: 'Retries: exactly three.' }] },
+    { ...plan.topics[0], title: 'Refusal exception', lines: [{ file: 'longTerm', n: 1, prefix: 'Exception: stop on refusal.' }] },
   ] });
   f.io.archive = { ...f.archive, createPage: async input => {
     const page = await f.archive.createPage(input);
@@ -249,20 +252,123 @@ test('numbered input and an exact echoed prefix prevent off-by-one removal', asy
   const f = await fixture(t);
   f.io.agent = async prompt => {
     const input = JSON.parse(prompt.split('\n').at(-1));
-    assert.deepEqual(input.lines.working[1], { n: 2, text: 'Retries: exactly three.\n' });
-    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: 1, prefix: 'Retries: exactly three.' }] }] });
+    assert.deepEqual(input.lines.working[1], { n: 2, text: 'Retries: exactly three.\n', prefix: 'Retries: exactly three.' });
+    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n: 1, prefix: 'Retries: exactly three.' }] }] });
   };
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
   assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
   assert.equal(f.fake.state.repositories[0].discussions.length, 0);
   assert.equal(await readFile(f.paths.working, 'utf8'), 'Keep the principle.\nRetries: exactly three.\n');
 });
+test('Unicode prefixes are supplied as whole code points and copied verbatim with n', async t => {
+  const f = await fixture(t);
+  const prefix = `${'界'.repeat(39)}🚀`, selected = `${prefix} retry detail. \t\r\n`;
+  await writeFile(f.paths.working, `Keep the principle.\n${selected}`);
+  await writeFile(f.paths.longTerm, 'Keep a repeated rule.\n');
+  assert.equal(memoryLinePrefix(selected), prefix);
+  assert.equal(Array.from(memoryLinePrefix(selected)).length, 40);
+  assert.equal(memoryLinePrefix('🚀🚀 detail. \t\r\n'), '🚀🚀 detail.');
+  f.io.agent = async prompt => {
+    const input = JSON.parse(prompt.split('\n').at(-1));
+    const chosen = input.lines.working.find(line => line.n === 2);
+    assert.deepEqual(chosen, { n: 2, text: selected, prefix });
+    return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n: chosen.n, prefix: chosen.prefix }] }] });
+  };
+  const result = await archiveMemory(f.home, 'example', f.io);
+  assert.equal(result.removedLines, 1);
+  const journal = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+  assert.equal(journal.mapping[0].text, selected);
+  assert.equal(journal.mapping[0].line, 2);
+  assert.ok((await f.archive.show(1)).body.endsWith(`${prefix} retry detail.`));
+});
+test('truncated astral prefixes, renamed n and cross-file echoes fail before writes', async t => {
+  const f = await fixture(t);
+  const selected = `${'界'.repeat(39)}🚀 retry detail.\n`, original = `Keep the principle.\n${selected}`;
+  await writeFile(f.paths.working, original);
+  for (const point of [
+    { file: 'working', n: 2, prefix: selected.trimEnd().slice(0, 40) },
+    { file: 'working', line: 2, prefix: memoryLinePrefix(selected) },
+    { file: 'working', n: '2', prefix: memoryLinePrefix(selected) },
+    { file: 'working', n: 2, prefix: plan.topics[0].lines[1].prefix },
+    { file: 'longTerm', n: 1, prefix: memoryLinePrefix(selected) },
+  ]) {
+    f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [point] }] });
+    await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
+    assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
+  }
+  assert.equal(f.fake.state.repositories[0].discussions.length, 0);
+  assert.equal(await readFile(f.paths.working, 'utf8'), original);
+});
+test('server whitespace trimming agrees with canonical text while CRLF source proof stays exact', async t => {
+  const f = await fixture(t, { trimDiscussionWhitespace: true });
+  const selected = `Retries: exactly three. ${SHAREABLE_MARKER} \t\r\n`;
+  const finalSelected = 'Exception: stop on refusal. \t\r\n';
+  const originals = { working: `Keep the principle.\r\n${selected}`, longTerm: `${finalSelected}Keep a repeated rule.\r\n` };
+  await writeFile(f.paths.working, originals.working);
+  await writeFile(f.paths.longTerm, originals.longTerm);
+  const agent = f.io.agent;
+  f.io.agent = async prompt => {
+    const result = JSON.parse(await agent(prompt));
+    result.topics[0].title = '  Retry settings  ';
+    return JSON.stringify(result);
+  };
+  f.io.archive = { ...f.archive, createPage: async input => {
+    assert.equal(input.title, 'Retry settings');
+    assert.equal(input.body.includes('\r'), false);
+    assert.equal(input.body, input.body.trimEnd());
+    const names = await readdir(join(f.home, 'native', 'memory-archive'));
+    const intent = JSON.parse(await readFile(join(f.home, 'native', 'memory-archive', names.find(name => /^[a-f0-9-]{36}\.json$/.test(name))), 'utf8'));
+    assert.equal(intent.topics[0].body, input.body);
+    assert.equal(intent.topics[0].title, input.title);
+    assert.equal(intent.original.working, originals.working);
+    return f.archive.createPage(input);
+  } };
+  const result = await archiveMemory(f.home, 'example', f.io);
+  const page = await f.archive.show(1);
+  assert.equal(result.removedLines, 2);
+  assert.equal(page.title, 'Retry settings');
+  assert.ok(page.body.endsWith('Exception: stop on refusal.'));
+  const journal = JSON.parse(await readFile(join(f.home, result.mapping), 'utf8'));
+  assert.equal(journal.original.working, originals.working);
+  assert.equal(journal.original.longTerm, originals.longTerm);
+  assert.deepEqual(journal.mapping.map(point => point.text), [selected, finalSelected]);
+  assert.equal(journal.topics[0].body, page.body);
+  const proof = await verifiedPagePoints(f.home, config.memory.repository, page);
+  assert.deepEqual(proof.points.map(point => point.text), [selected, finalSelected]);
+  assert.deepEqual(proof.points.map(point => point.shareable), [true, false]);
+  for (const body of [`${page.body}\n`, page.body.replace('exactly three.', 'exactly four.')]) {
+    assert.equal(await verifiedPagePoints(f.home, config.memory.repository, { ...page, body }), undefined);
+  }
+  const proofFolder = join(f.home, 'native', 'memory-archive', 'proofs');
+  for (const name of await readdir(proofFolder)) await rm(join(proofFolder, name));
+  assert.deepEqual(await verifiedPagePoints(f.home, config.memory.repository, page), proof);
+  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, { ...page, body: `${page.body}\n` }), undefined);
+});
+test('a real server content change fails exact canonical readback and keeps both local layers', async t => {
+  const f = await fixture(t, { trimDiscussionWhitespace: true });
+  const originals = await Promise.all([f.paths.working, f.paths.longTerm].map(path => readFile(path, 'utf8')));
+  f.fake.state.transform = (data, request) => {
+    if (request.operationName === 'ArchiveUpdate') {
+      const discussion = f.fake.state.repositories[0].discussions[0];
+      discussion.body = discussion.body.replace('Retries: exactly three.', 'Retries: exactly four.');
+      data.data.updateDiscussion.discussion.body = discussion.body;
+    }
+    return data;
+  };
+  await assert.rejects(archiveMemory(f.home, 'example', f.io));
+  assert.deepEqual(await Promise.all([f.paths.working, f.paths.longTerm].map(path => readFile(path, 'utf8'))), originals);
+  assert.equal((await inspectMemoryRun(f.home)).state, 'pending');
+  assert.equal(await verifiedPagePoints(f.home, config.memory.repository, await f.archive.show(1)), undefined);
+});
 test('all managed activity lines including markers and heading are unselectable', async t => {
   const f = await fixture(t);
   const text = '<!-- bellox:project-activity:v1 -->\n## Project activity (managed by BellOx)\n- A managed fixture activity.\n<!-- /bellox:project-activity:v1 -->\n';
   await writeFile(f.paths.working, text);
   for (let n = 1; n <= 4; n++) {
-    f.io.agent = async () => JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', line: n, prefix: memoryLinePrefix(text.split('\n')[n - 1]) }] }] });
+    f.io.agent = async prompt => {
+      const input = JSON.parse(prompt.split('\n').at(-1));
+      return JSON.stringify({ topics: [{ ...plan.topics[0], lines: [{ file: 'working', n, prefix: input.lines.working.find(line => line.n === n).prefix }] }] });
+    };
     await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-plan-invalid' });
     assert.equal(await readFile(f.paths.working, 'utf8'), text);
   }
@@ -281,7 +387,7 @@ test('indexes stay within the loaded first 64 KiB and accompany removals in both
 test('the entire index size plan fails before journal or mutation', async t => {
   const f = await fixture(t);
   await writeFile(f.paths.working, Array.from({ length: 30 }, (_, i) => `Detail ${i}.\n`).join(''));
-  f.io.agent = async () => JSON.stringify({ topics: Array.from({ length: 30 }, (_, i) => ({ title: `${i}${'界'.repeat(253)}`, summary: '界'.repeat(500), label: 'pm/example', lines: [{ file: 'working', line: i + 1, prefix: `Detail ${i}.` }] })) });
+  f.io.agent = async () => JSON.stringify({ topics: Array.from({ length: 30 }, (_, i) => ({ title: `${i}${'界'.repeat(253)}`, summary: '界'.repeat(500), label: 'pm/example', lines: [{ file: 'working', n: i + 1, prefix: `Detail ${i}.` }] })) });
   await assert.rejects(archiveMemory(f.home, 'example', f.io), { code: 'memory-index-too-large' });
   assert.equal((await inspectMemoryRun(f.home)).state, 'idle');
   assert.equal(f.fake.state.repositories[0].discussions.length, 0);
@@ -406,7 +512,7 @@ test('repeated archives keep all existing index bytes in the loaded prefix and p
     f.io.agent = async prompt => {
       const input = JSON.parse(prompt.split('\n').at(-1));
       const chosen = input.lines.working.find(line => line.text === `Detail round ${round}.\n`);
-      return JSON.stringify({ topics: [{ title: `Round ${round}`, summary: 'Round details', label: 'pm/example', lines: [{ file: 'working', line: chosen.n, prefix: memoryLinePrefix(chosen.text) }] }] });
+      return JSON.stringify({ topics: [{ title: `Round ${round}`, summary: 'Round details', label: 'pm/example', lines: [{ file: 'working', n: chosen.n, prefix: chosen.prefix }] }] });
     };
     await archiveMemory(f.home, 'example', f.io);
     const current = await readFile(f.paths.working, 'utf8');

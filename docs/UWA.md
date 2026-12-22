@@ -108,12 +108,18 @@ the page before answering from its details; the index is only a pointer.
 The packaged `memory-archive` skill guides one agent session. Code copies the
 selected source lines into pages, checks for secrets and verifies page content
 and labels by reading them back. Repository, category and credential checks
-precede the provider. Numbered `{n,text}` evidence and an echoed 40-character
-line prefix prevent accidental line-number drift. The managed activity block
-is never selectable. Each topic body is at most 16,000 characters; all planned
+precede the provider. Each source line arrives as `{n,text,prefix}`; the program
+precomputes up to 40 Unicode code points for `prefix` without splitting surrogate
+pairs. The agent copies `n` and `prefix` exactly, never counting or computing them.
+The selected file and layer must match, and both echoed fields are checked strictly.
+The managed activity block is never selectable. Each topic body is at most 16,000 characters; all planned
 bodies and replacements are validated before a journal or remote mutation. A private mapping records every removed line
 and its destination before local replacement. An unclear write, incomplete
 readback, secret finding or changed source leaves the local text intact.
+Before publication, titles are trimmed and title/body line endings become LF;
+trailing whitespace at the end of a body is removed. Readback must equal that
+canonical outgoing text exactly. The journal and mapping retain the original
+local lines unchanged.
 Indexes are placed at the top of every affected layer, within its first 64 KiB.
 Each layer's detail removal and index insertion are one write. Both layers are
 compared and replaced under the same session lock used by Hub activity; a failed
@@ -137,29 +143,7 @@ bellox memory archive clear --reviewed-run <run-id> --json
 Clear only the exact run you reviewed and reconciled. Clearing acknowledges the
 hold; it never repeats a provider, changes memory, or retries a remote write.
 An active operation remains locked. Unknown writes require readback, not a
-blind repeat of `archive page` or `memory archive`.
-
-The provider-free page command is available to an existing reflection session:
-
-```sh
-bellox archive page --file topic.json --json
-```
-
-Input is exactly `{"title":"Shared rule","body":"Exact source-backed content","labels":["global"]}`.
-One allowed knowledge label is required; title is at most 256 characters and
-body at most 16,000. It uses the same owner memory opt-in and secret check, starts
-no provider, creates the page, verifies labels and exact content by readback,
-then prints one flat JSON receipt:
-
-```json
-{"number":42,"url":"https://github.com/example-org/archive-a/discussions/42","title":"Shared rule","body":"Exact source-backed content","labels":["global"]}
-```
-
-`archive show 42 --json` supplies an independent flat readback. The command
-never removes source memory. Distill's checker requires that receipt and an
-index in every source seat before it can replace repeated points; any unavailable,
-failed or unclear command keeps the source. Hub must-follow candidates remain
-report-only. This command adds no provider session to reflection.
+blind repeat of `memory archive`.
 
 Scheduled archive visits only existing local seats whose exact labels appear in
 `memory.labels`, using both native hashed role IDs and legacy role folders.

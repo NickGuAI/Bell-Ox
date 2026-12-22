@@ -51,7 +51,10 @@ use, a useful procedure or a page's age.
 A valid global action writes a real page labelled `global` and reads it back.
 Only then do all source indexes move and source pages retire. The command
 copies proved detail points and source tags, not model-written summaries or
-private page titles. An uncertain write keeps Project indexes and pages.
+private page titles. Publication uses LF line endings, trims outer title
+whitespace and trailing body whitespace, and checks the exact result on
+readback. Original source text stays unchanged in the journal and proof.
+An uncertain write keeps Project indexes and pages.
 
 Retire an unreferenced page, or an obsolete page supported by supplied evidence.
 Give a specific short reason. Do not infer expiry from age alone. Retirement

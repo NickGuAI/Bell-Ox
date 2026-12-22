@@ -173,7 +173,6 @@ Setup and JSON payload examples: [UWA.md](UWA.md#using-the-commands).
 | --- | --- | --- | --- |
 | `bellox archive search` | Narrow by label, then search literal terms in the configured private archive; preserve incomplete results and accepted-answer evidence. | `bellox archive search [--label pm/PROJECT\|global] "plain terms" [--json]` | New (o), registered. |
 | `bellox archive list` | List pages within one label in the pinned repository/category. | `bellox archive list --label pm/PROJECT\|global [--json]` | New (o), incomplete results remain explicit. |
-| `bellox archive page` | Create one topic from `{title,body,labels}`, verify readback and print a flat page receipt without starting a provider. | `bellox archive page --file INPUT.json [--json]` | Requires owner memory opt-in; does not remove seat memory. |
 | `bellox archive ask` | Create a question with constraints and required evidence. | `bellox archive ask --file PATH [--json]` | New (o), registered. |
 | `bellox archive answer` | Post an evidence-bearing answer in the configured repository. | `bellox archive answer <discussion> --file PATH [--json]` | New (o), registered. |
 | `bellox archive accept` | Mark the answer only with explicit verification, then read back accepted state. | `bellox archive accept <discussion> <comment-id> --file PATH [--json]` | New (o), registered. |

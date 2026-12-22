@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { documents } from '../../dist/archive/documents.js';
 
 /** Stateful HTTP fixture. It has no live-service fallback, and fails unexpected requests. */
-export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 100 } = {}) {
+export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 100, trimDiscussionWhitespace = false } = {}) {
   const repositories = ['a', 'b'].map((suffix) => ({
     id: `fixture-repo-${suffix}`, nameWithOwner: `example-org/archive-${suffix}`, isPrivate: true, visibility: 'PRIVATE',
     default_branch: 'main', files: new Map(), labels: [], categories: [{ id: `fixture-category-${suffix}`, name: 'Q&A', isAnswerable: true }], discussions: [],
@@ -129,7 +129,8 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
       const repo = repositories.find((item) => item.discussions.some((discussion) => discussion.id === vars.input.discussionId));
       if (!allowed(repo)) return denied();
       const discussion = repo.discussions.find((item) => item.id === vars.input.discussionId);
-      discussion.title = vars.input.title; discussion.body = vars.input.body;
+      discussion.title = trimDiscussionWhitespace ? vars.input.title.trim() : vars.input.title;
+      discussion.body = trimDiscussionWhitespace ? vars.input.body.trimEnd() : vars.input.body;
       return { data: { updateDiscussion: { discussion: summary(repo, discussion) } } };
     }
     if (operationName === 'ArchiveAsk') {
@@ -137,7 +138,8 @@ export async function fakeGitHub(t, { token = 'fixture-token-broad', pageSize = 
       const repo = repositories.find((item) => item.id === vars.input.repositoryId);
       if (!allowed(repo)) return denied();
       assert.ok(repo.categories.some((item) => item.id === vars.input.categoryId && item.isAnswerable));
-      return { data: { createDiscussion: { discussion: summary(repo, seed(repo, vars.input)) } } };
+      const content = trimDiscussionWhitespace ? { ...vars.input, title: vars.input.title.trim(), body: vars.input.body.trimEnd() } : vars.input;
+      return { data: { createDiscussion: { discussion: summary(repo, seed(repo, content)) } } };
     }
     if (operationName === 'ArchiveAnswer') {
       keys(vars.input, ['discussionId', 'body']);

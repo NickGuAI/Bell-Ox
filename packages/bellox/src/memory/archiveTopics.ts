@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { nativeMemoryRoleId } from '../native/roleMemory.js';
 import { readNativeRole } from '../native/roleCommands.js';
-import { isRetiredDiscussion, validateArchiveLabel, type ArchiveDiscussion } from '../archive/index.js';
+import { canonicalTopicBody, canonicalTopicTitle, isRetiredDiscussion, validateArchiveLabel, type ArchiveDiscussion } from '../archive/index.js';
 import { rolePaths } from './roles.js';
 import { missingNativeFile, nativeDirectory, nativeRegular } from '../native/nativeMemoryFiles.js';
 import { archivePoint, renderTopicPoint, askAgent, indexLine, invalidPlan, LAYERS, maintenance, memoryOptIn, noSecrets, record, resolveMemoryRole,
@@ -30,29 +30,32 @@ async function archiveBoundMemory(home: string, bound: Awaited<ReturnType<typeof
     const lines = { working: sourceLines(memory.working), longTerm: sourceLines(memory.longTerm) };
     const protectedLines = { working: managedMemoryLines(memory.working), longTerm: managedMemoryLines(memory.longTerm) };
     await archive.identity();
-    const numbered = Object.fromEntries(LAYERS.map(layer => [layer, lines[layer].map((text, i) => ({ n: i + 1, text }))]));
+    const numbered = Object.fromEntries(LAYERS.map(layer => [layer,
+      lines[layer].map((text, i) => ({ n: i + 1, text, prefix: memoryLinePrefix(text) })),
+    ])) as Record<Layer, { n: number; text: string; prefix: string }[]>;
     const raw = record(await askAgent(home, 'memory-archive', { labels, lines: numbered }, io, bound.provider), ['topics']);
     if (!Array.isArray(raw.topics) || raw.topics.length > 30) throw invalidPlan();
     const used = new Set<string>();
     const titles = new Set<string>();
     const topics: Topic[] = raw.topics.map(value => {
       const item = record(value, ['title', 'summary', 'label', 'lines']);
-      const title = shortText(item.title), summary = shortText(item.summary, 500), label = shortText(item.label);
+      const title = canonicalTopicTitle(shortText(item.title)), summary = shortText(item.summary, 500), label = shortText(item.label);
       if (!labels.includes(label) || titles.has(title.toLowerCase()) || !Array.isArray(item.lines) || !item.lines.length) throw invalidPlan();
       titles.add(title.toLowerCase());
       const assigned = item.lines.map(value => {
-        const point = record(value, ['file', 'line', 'prefix']);
-        const file = point.file as Layer, line = point.line as number;
+        const point = record(value, ['file', 'n', 'prefix']);
+        const file = point.file as Layer, line = point.n as number;
         if (!LAYERS.includes(file) || !Number.isSafeInteger(line) || line < 1 || line > lines[file].length) throw invalidPlan();
-        const text = lines[file][line - 1]!;
-        if (point.prefix !== memoryLinePrefix(text) || protectedLines[file].has(line)) throw invalidPlan();
+        const chosen = numbered[file][line - 1]!;
+        const text = chosen.text;
+        if (point.n !== chosen.n || point.prefix !== chosen.prefix || protectedLines[file].has(line)) throw invalidPlan();
         const key = `${file}:${line}`;
         if (used.has(key) || !text.trim() || text.includes('UWA #') || text.includes('<!-- bellox-memory-point:')) throw invalidPlan();
         used.add(key);
         return { file, line };
       });
-      const body = `${TOPIC_MARKER}\n# ${title}\n\n${summary}\n\n${assigned.map(point =>
-        renderTopicPoint(archivePoint(run, bound.id, label, point.file, point.line, lines[point.file][point.line - 1]!))).join('\n')}`;
+      const body = canonicalTopicBody(`${TOPIC_MARKER}\n# ${title}\n\n${summary}\n\n${assigned.map(point =>
+        renderTopicPoint(archivePoint(run, bound.id, label, point.file, point.line, lines[point.file][point.line - 1]!))).join('\n')}`);
       if (body.length > 16000) throw invalidPlan();
       noSecrets(body);
       return { title, summary, label, lines: assigned, body };

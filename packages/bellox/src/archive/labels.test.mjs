@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createArchive } from '../../dist/archive/index.js';
+import { canonicalTopicBody, canonicalTopicTitle, createArchive } from '../../dist/archive/index.js';
 import { fakeGitHub } from './fake-github.mjs';
 
 const page = { title: 'Fixture build procedure', body: '- Run the fixture check. [L3:4]', labels: ['pm/example'] };
@@ -295,3 +295,67 @@ test('count drift never bypasses label checks on a later search or list page', a
   await rejects(archive.list('pm/example'), 'scope');
   await rejects(archive.search('fixture', { label: 'pm/example' }), 'scope');
 });
+
+
+test('topic canonicalization preserves content spacing and only normalizes line endings and outer whitespace', () => {
+  assert.equal(canonicalTopicTitle(' \tFixture\r\nheading\rtext  '), 'Fixture\nheading\ntext');
+  assert.equal(canonicalTopicBody('\r\nfirst  inner spaces\rnext line  \r\nlast\r\n \t'), '\nfirst  inner spaces\nnext line  \nlast');
+});
+
+test('topic create and update send canonical text before a server trims whitespace', async t => {
+  const fake = await fakeGitHub(t, { trimDiscussionWhitespace: true });
+  const archive = createArchive(fake.options);
+  const content = { ...page, title: '  Fixture title  ', body: '\r\n- Keep  inner spaces.\r\n- Keep a code break  \r\nlast\r \n' };
+  const created = await archive.createPage(content);
+  const expected = { title: 'Fixture title', body: '\n- Keep  inner spaces.\n- Keep a code break  \nlast' };
+  assert.equal(created.title, expected.title);
+  assert.equal(created.body, expected.body);
+  const publication = fake.state.calls.find(call => call.operationName === 'ArchiveUpdate');
+  assert.equal(publication.variables.input.title, expected.title);
+  assert.equal(publication.variables.input.body, expected.body);
+  const create = fake.state.calls.find(call => call.operationName === 'ArchiveAsk');
+  assert.equal(create.variables.input.body.includes('inner spaces'), false);
+  const labelReadback = fake.state.calls.findIndex(call => call.operationName === 'ArchiveShow');
+  assert.ok(labelReadback > fake.state.calls.findIndex(call => call.operationName === 'ArchiveAddLabels'));
+  assert.ok(labelReadback < fake.state.calls.indexOf(publication));
+  const updated = await archive.updatePage(created.number, { ...page, title: '\t Updated fixture \n', body: 'next\rline\r\nlast\n\n' });
+  assert.equal(updated.title, 'Updated fixture');
+  assert.equal(updated.body, 'next\nline\nlast');
+  const lastPublication = fake.state.calls.filter(call => call.operationName === 'ArchiveUpdate').at(-1);
+  assert.equal(lastPublication.variables.input.title, updated.title);
+  assert.equal(lastPublication.variables.input.body, updated.body);
+});
+
+test('retirement canonicalizes a legacy page with CRLF before exact publication and readback', async t => {
+  const fake = await fakeGitHub(t, { trimDiscussionWhitespace: true });
+  const archive = createArchive(fake.options);
+  await archive.createPage(page);
+  const stored = fake.state.repositories[0].discussions[0];
+  stored.title = ' Legacy fixture title \r\n';
+  stored.body = 'Legacy detail.\r\nSecond line.\rTail.\r\n';
+  const retired = await archive.retirePage(1, 'No longer current.');
+  assert.equal(retired.title, 'Legacy fixture title');
+  assert.equal(retired.body, '<!-- bellox-uwa-retired -->\nRetired: No longer current.\n\nLegacy detail.\nSecond line.\nTail.');
+  assert.equal(retired.closed, true);
+  assert.deepEqual(retired.labels, ['retired']);
+  const publication = fake.state.calls.filter(call => call.operationName === 'ArchiveUpdate').at(-1);
+  assert.equal(publication.variables.input.title, retired.title);
+  assert.equal(publication.variables.input.body, retired.body);
+  const before = fake.state.calls.length;
+  await archive.retirePage(1, 'No longer current.');
+  assert.equal(fake.state.calls.slice(before).some(call => /^mutation /.test(call.query)), false);
+});
+
+for (const alteration of [body => body + '\n', body => body.replace('fixture', 'different'), body => body.replace('Run the', 'Run  the')]) {
+  test('canonical topic readback refuses even small unexpected response changes', async t => {
+    const fake = await fakeGitHub(t, { trimDiscussionWhitespace: true });
+    const archive = createArchive(fake.options);
+    await archive.createPage(page);
+    fake.state.transform = (data, request) => {
+      if (request.operationName === 'ArchiveUpdate') data.data.updateDiscussion.discussion.body = alteration(data.data.updateDiscussion.discussion.body);
+    };
+    await rejects(archive.updatePage(1, { ...page, body: page.body + '\r\n' }), 'response');
+    await rejects(archive.createPage({ ...page, body: page.body + '\r\n' }), 'page-closed');
+    assert.equal(fake.state.repositories[0].discussions[1].closed, true);
+  });
+}

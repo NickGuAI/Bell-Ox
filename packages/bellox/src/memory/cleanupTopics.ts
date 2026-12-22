@@ -1,4 +1,4 @@
-import { isRetiredDiscussion, RETIRED_MARKER, type ArchiveDiscussion } from '../archive/index.js';
+import { canonicalTopicBody, canonicalTopicTitle, isRetiredDiscussion, RETIRED_MARKER, type ArchiveDiscussion } from '../archive/index.js';
 import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -137,8 +137,8 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
       const label = scopes.get(target)!;
       if ([target, ...sources].some(number => scopes.get(number) !== label
         || JSON.stringify(managedLabels(pages.get(number)!)) !== JSON.stringify([label]))) throw invalidPlan();
-      const title = shortText(pages.get(target)!.title);
-      const body = pages.get(target)!.body + sources.map(number => `\n\n## Merged page ${number}\n\n${pages.get(number)!.body}`).join('');
+      const title = shortText(canonicalTopicTitle(pages.get(target)!.title));
+      const body = canonicalTopicBody(pages.get(target)!.body + sources.map(number => `\n\n## Merged page ${number}\n\n${pages.get(number)!.body}`).join(''));
       if (body.length > 16000) throw invalidPlan();
       noSecrets(body);
       return { target, sources, body, title, label };
@@ -170,8 +170,8 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
       if (first.some(text => !text.replace(/<!-- uwa:shareable-beyond-project -->/g, '').trim())
         || proofs.some(proof => JSON.stringify(knowledge(proof!)) !== JSON.stringify(first)) || globalKnowledge.has(JSON.stringify(first))) throw invalidPlan();
       globalKnowledge.add(JSON.stringify(first));
-      const body = `${TOPIC_MARKER}\n# Shared knowledge\n\n` + first.map(text =>
-        `${proofs.flatMap(proof => proof!.points.filter(point => point.text === text).map(point => `[source:${point.source}]`)).join('\n')}\n${text}`).join('\n');
+      const body = canonicalTopicBody(`${TOPIC_MARKER}\n# Shared knowledge\n\n` + first.map(text =>
+        `${proofs.flatMap(proof => proof!.points.filter(point => point.text === text).map(point => `[source:${point.source}]`)).join('\n')}\n${text}`).join('\n'));
       if (body.length > 16000) throw invalidPlan();
       noSecrets(body); global.push({ sources, body });
     }
@@ -182,7 +182,7 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
     const previewIndexes = async (sources: number[], target: ArchiveDiscussion | null, reason: string) => {
       for (const number of sources) {
         const page = pages.get(number);
-        if (page && `${RETIRED_MARKER}\nRetired: ${reason}\n\n${page.body}`.length > 64000) throw invalidPlan();
+        if (page && canonicalTopicBody(`${RETIRED_MARKER}\nRetired: ${reason}\n\n${page.body}`).length > 64000) throw invalidPlan();
       }
       for (const memory of preview) {
         const hasReference = LAYERS.some(layer => sourceLines(memory[layer]).some(line => {
@@ -205,7 +205,7 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
       referencedPages(preview);
     };
     for (const number of retiredIndexes.keys()) await previewIndexes([number], null, 'topic is retired');
-    for (const merge of merges) await previewIndexes(merge.sources, { ...pages.get(merge.target)!, body: merge.body }, `Merged into page ${merge.target}`);
+    for (const merge of merges) await previewIndexes(merge.sources, { ...pages.get(merge.target)!, title: merge.title, body: merge.body }, `Merged into page ${merge.target}`);
     for (const dedupe of global) await previewIndexes(dedupe.sources, { ...pages.get(dedupe.sources[0]!)!,
       number: Number.MAX_SAFE_INTEGER, url: `https://github.com/${opt.repository}/discussions/${Number.MAX_SAFE_INTEGER}`,
       title: 'Shared knowledge', body: dedupe.body, labels: ['global'] }, `Shared knowledge in page ${Number.MAX_SAFE_INTEGER}`);
@@ -222,7 +222,8 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
     const edits: { role: string; file: string; line: number; before: string; after: string; page: number | null }[] = [];
     const affected = new Set(previewEdits.map(edit => edit.role));
     const evidence = { version: 1, operation: 'cleanup', repository: opt.repository, run,
-      original: memories.filter(memory => affected.has(memory.id)), merges, retire, labels, global, edits };
+      original: memories.filter(memory => affected.has(memory.id)), originalPages: [...touched].map(number => pages.get(number)!),
+      merges, retire, labels, global, edits };
     checkJournalSize({ ...evidence, state: 'indexes-verified', edits: previewEdits });
     await journal({ ...evidence, state: 'writing' });
     const current: MemorySnapshot[] = memories.map(memory => ({ ...memory }));
@@ -280,8 +281,9 @@ export async function cleanupMemory(home: string, io: TopicIO = {}, scheduled = 
         if (!samePage(before, expected)) throw topicError('memory-page-changed', 'A source topic changed. Keep the journal to reconcile its references.');
         const written = await journal.mutate(() => archive.retirePage(source, reason));
         const retired = await archive.show(source);
+        const expectedBody = canonicalTopicBody(`${RETIRED_MARKER}\nRetired: ${reason}\n\n${expected.body}`);
         if (!samePage(retired, written) || !isRetiredDiscussion(retired) || retired.number !== source || retired.id !== expected.id
-          || retired.title !== expected.title || !retired.body.includes(expected.body)) throw topicError('memory-readback-failed', 'Retirement readback failed. Content and journal were retained.');
+          || retired.title !== canonicalTopicTitle(expected.title) || retired.body !== expectedBody) throw topicError('memory-readback-failed', 'Retirement readback failed. Content and journal were retained.');
         await recordRetiredPage(home, opt.repository, retired);
       }
     };

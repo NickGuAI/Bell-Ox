@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { parseArgs } from 'node:util';
 import { belloxHome } from '../artifacts/record.js';
-import { checkText } from '../backup/snapshot.js';
 import { CredentialError, createCredentialStore, validateCredentialName } from '../credentials/store.js';
 import { createGwscli, type Gwscli } from '../google/gwscli.js';
 import { fileStore, type FolderStore } from '../google/managedFolder.js';
@@ -19,7 +18,6 @@ Usage:
   bellox archive list --label pm/PROJECT|global [--json]
   bellox archive show <discussion> [--json]
   bellox archive ask --file <path|-> [--json]
-  bellox archive page --file <path|-> [--json]
   bellox archive answer <discussion> --file <path|-> [--json]
   bellox archive accept <discussion> <comment-id> --file <path|-> [--json]
   bellox archive public <terms> [--json]
@@ -35,8 +33,6 @@ discussion URL in the configured archive. --file reads one JSON object, at most
 evidenceRequired. answer requires conclusion, evidence (a nonempty string array),
 check, applicability, limits. accept requires verified: true, verifier, check;
 acceptance is read back before success. No verification is inferred.
-page requires title, body and labels, and the owner's memory.repository and
-memory.labels opt-in. It starts no provider and returns verified page readback.
 
 Settings live in archive.json in the BellOx home (BELLOX_HOME_DIR or ~/.bellox):
 owner, repository, category, credentialName, googleAccount. Credentials must
@@ -58,9 +54,6 @@ const MESSAGES = {
   'setup-required': 'Archive setup is required. Configure archive.json and provision the selected named credential in the encrypted Google store, with its local credentials.key. See docs/UWA.md.',
   'invalid-config': 'Archive settings are invalid. Use only the documented archive.json fields and separate public credential settings.',
   input: 'Cannot read archive input. Supply one valid JSON object of at most 128 KiB with only the required fields.',
-  'memory-opt-in-required': 'Topic page writes require the owner archive.json memory.repository and memory.labels opt-in.',
-  'memory-label-not-allowed': 'The owner has not allowed the requested memory labels.',
-  'memory-secret': 'Topic page input contains possible secrets or invalid text. Nothing was sent.',
   failed: 'The archive operation failed.',
 } as const;
 export class CommandError extends Error {
@@ -248,14 +241,14 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
   try {
     const { values, positionals } = parse(args);
     const [action, term, commentId] = positionals;
-    const actions = ['search', 'list', 'show', 'ask', 'page', 'answer', 'accept', 'public'];
+    const actions = ['search', 'list', 'show', 'ask', 'answer', 'accept', 'public'];
     if (!action || action === 'help' || values.help) {
       if (positionals.length > 1 || (action && action !== 'help' && !actions.includes(action)) || values.file !== undefined || values.label !== undefined) throw usage();
       print(json ? JSON.stringify({ help: ARCHIVE_HELP }) : ARCHIVE_HELP);
       return 0;
     }
-    const writes = ['ask', 'page', 'answer', 'accept'].includes(action);
-    const count = ['ask', 'page', 'list'].includes(action) ? 1 : action === 'accept' ? 3 : 2;
+    const writes = ['ask', 'answer', 'accept'].includes(action);
+    const count = ['ask', 'list'].includes(action) ? 1 : action === 'accept' ? 3 : 2;
     if (!actions.includes(action) || positionals.length !== count ||
       (writes ? !values.file?.trim() : values.file !== undefined) || positionals.some((part) => !part.trim())) throw usage();
     if ((values.label !== undefined && !['search', 'list'].includes(action)) || (action === 'list' && values.label === undefined)) throw usage();
@@ -264,21 +257,11 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
     if (action === 'accept' && !/^[A-Za-z0-9_=-]{1,256}$/.test(commentId!)) throw usage();
 
     const home = io.home ?? belloxHome(io.env);
-    // Page input may itself be seat memory. Authorize before opening the file.
-    const pageSettings = action === 'page' ? await readArchiveConfig(home) : undefined;
-    if (pageSettings && !pageSettings.memory) throw new CommandError('memory-opt-in-required');
 
     let input: Record<string, unknown> | undefined;
     if (writes) {
       input = await payload(values.file!, io.stdin ?? process.stdin);
       if (action === 'ask') fields(input, { title: 256, question: 16000, constraints: 16000, evidenceRequired: 16000 });
-      else if (action === 'page') {
-        fields(input, { title: 256, body: 16000 }, ['labels']);
-        if (!Array.isArray(input.labels) || input.labels.length !== 1) throw new CommandError('input');
-        try { input.labels.forEach(validateArchiveLabel); } catch { throw new CommandError('input'); }
-        if (input.labels.some(label => !pageSettings!.memory!.labels.includes(label))) throw new CommandError('memory-label-not-allowed');
-        try { checkText(Buffer.from(JSON.stringify(input))); } catch { throw new CommandError('memory-secret'); }
-      }
       else if (action === 'answer') {
         fields(input, { conclusion: 16000, check: 8000, applicability: 4000, limits: 4000 }, ['evidence']);
         if (!Array.isArray(input.evidence) || input.evidence.length < 1 || input.evidence.length > 20 ||
@@ -289,19 +272,6 @@ export async function handleArchiveCommand(args: readonly string[], io: ArchiveC
       }
     }
 
-    if (action === 'page') {
-      const archive = await configuredArchive(home, io, pageSettings!.memory);
-      await archive.identity();
-      const created = await archive.createPage(input as unknown as Parameters<typeof archive.createPage>[0]);
-      const shown = await archive.show(created.number);
-      if (shown.closed || shown.body !== input!.body || shown.title !== input!.title
-        || JSON.stringify(shown.labels?.filter(label => /^(?:pm\/|global$)/.test(label))) !== JSON.stringify(input!.labels)) throw new ArchiveError('response');
-      const { recordOwnedPage } = await import('../memory/topics.js');
-      await recordOwnedPage(home, pageSettings!.memory!.repository, shown);
-      const receipt = { number: shown.number, url: shown.url, title: shown.title, body: shown.body, labels: shown.labels };
-      print(json ? JSON.stringify(receipt) : discussionText(shown));
-      return 0;
-    }
     const settings = await readArchiveConfig(home);
     const publicSearch = action === 'public';
     // Public refusal happens even before constructing the Google adapter or opening its key.
