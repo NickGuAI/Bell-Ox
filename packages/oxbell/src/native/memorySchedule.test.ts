@@ -197,7 +197,7 @@ describe('the generated memory job lines', () => {
       // Only the four set variables, plus what the stand-in's own shell adds.
       const shellOwn = new Set(['PWD', 'OLDPWD', 'SHLVL', '_', '__CF_USER_TEXT_ENCODING']);
       expect(readFileSync(join(root, 'env'), 'utf8').trim().split('\n').filter(line => !shellOwn.has(line.split('=')[0]!)))
-        .toEqual([`OXBELL_HOME_DIR=${selected}`, `HOME=${root}`, 'PATH=/usr/bin:/bin', 'SHELL=/bin/sh']);
+        .toEqual([`OXBELL_HOME_DIR=${selected}`, `HOME=${root}`, 'PATH=/usr/bin:/bin', 'SHELL=/bin/sh'].sort());
       const log = join(selected, 'native', MEMORY_JOBS[job].log);
       expect(readFileSync(log, 'utf8')).toBe('run output\n'.repeat(job === 'reflect' ? 4 : 1));
       expect(statSync(log).mode & 0o777).toBe(0o600);
