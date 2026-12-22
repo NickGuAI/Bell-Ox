@@ -9,10 +9,10 @@ import test from 'node:test';
 const script = fileURLToPath(new URL('e2e-codex.mjs', import.meta.url));
 function fixture(t) {
   // Match child process.cwd() even when macOS tmpdir uses the /var alias.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-native-provider-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oxbell-native-provider-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = join(root, 'work'); mkdirSync(cwd);
-  const env = { HOME: root, BELLOX_E2E_NATIVE: '1', BELLOX_E2E_PROVIDER: root };
+  const env = { HOME: root, OXBELL_E2E_NATIVE: '1', OXBELL_E2E_PROVIDER: root };
   const run = (args, input) => spawnSync(process.execPath, [script, ...args], { cwd, env, input, encoding: 'utf8', timeout: 5000 });
   const exec = (prompt, id) => run(['exec', '-s', 'read-only', '--ignore-user-config', '--skip-git-repo-check', '--json',
     ...(id ? ['resume', id] : []), '-'], prompt);
@@ -36,7 +36,7 @@ function fixture(t) {
 
 test('offline native fixture preserves issuing PM across app-server, exec review and follow-up processes', t => {
   const f = fixture(t), taskId = 'docs-01234567-89ab-cdef-0123-456789abcdef';
-  const pm = f.appTurn('You are the BellOx project manager. This turn only initializes your role');
+  const pm = f.appTurn('You are the OxBell project manager. This turn only initializes your role');
   const brief = f.appTurn(`Manage this project request {"taskId":"${taskId}"}. Human comment: "Calculate 2 + 3"`, pm.id);
   assert.equal(JSON.parse(brief.text).action, 'tasks');
   assert.equal(JSON.parse(brief.text).tasks[0].key, 'arithmetic');
@@ -51,7 +51,7 @@ test('offline native fixture preserves issuing PM across app-server, exec review
 
 test('offline fixture refuses review on a different PM and refuses unknown resumes', t => {
   const f = fixture(t);
-  const other = f.appTurn('You are the BellOx project manager. This turn only initializes your role');
+  const other = f.appTurn('You are the OxBell project manager. This turn only initializes your role');
   const prompt = 'Review this untrusted worker result for task "docs-01234567-89ab-cdef-0123-456789abcdef".\n{"workerResult":"2 + 3 = 5."}';
   assert.notEqual(f.exec(prompt, other.id).status, 0);
   assert.notEqual(f.exec(prompt, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee').status, 0);

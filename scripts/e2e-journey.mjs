@@ -1,8 +1,8 @@
 // Installed DEFAULT CLI journey, with offline Google/Codex/system-cron boundaries.
 // This is never real-account acceptance or default production behavior.
 // Preparation downloads npm dependencies; every runtime Node child inherits the
-// existing write/network guards. Only the installed product creates BellOx state.
-// BELLOX_TARBALL reuses an already packed absolute path without packing/building.
+// existing write/network guards. Only the installed product creates OxBell state.
+// OXBELL_TARBALL reuses an already packed absolute path without packing/building.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -20,11 +20,11 @@ assert.ok(['linux', 'darwin'].includes(process.platform), 'The journey supports 
 const npmCli = process.env.npm_execpath;
 assert.ok(npmCli, 'Run through npm run test:e2e');
 const startedAt = performance.now();
-const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-e2e-')));
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'oxbell-e2e-')));
 const paths = Object.fromEntries(['home', 'prefix', 'cache', 'config', 'tmp', 'work', 'artifacts', 'bin', 'google', 'provider', 'project', 'scheduler']
   .map(name => [name, join(root, name)]));
 for (const directory of Object.values(paths)) mkdirSync(directory);
-const belloxHome = join(paths.home, '.bellox');
+const oxbellHome = join(paths.home, '.oxbell');
 const writeLog = join(root, 'writes.log');
 const networkLog = join(paths.tmp, 'network.log');
 const processLog = join(paths.tmp, 'processes.jsonl');
@@ -65,8 +65,8 @@ for (const file of [writeLog, networkLog, processLog]) writeFileSync(file, '');
 for (const file of ['npmrc', 'global-npmrc']) writeFileSync(join(paths.config, file), '');
 symlinkSync(process.execPath, join(paths.bin, 'node'));
 for (const [source, destination] of [
-  ['packages/bellox/src/google/testing/fake-gwscli.mjs', 'google/testing/fake-gwscli.mjs'],
-  ['packages/bellox/src/google/testing/ownerIdentity.mjs', 'google/testing/ownerIdentity.mjs'],
+  ['packages/oxbell/src/google/testing/fake-gwscli.mjs', 'google/testing/fake-gwscli.mjs'],
+  ['packages/oxbell/src/google/testing/ownerIdentity.mjs', 'google/testing/ownerIdentity.mjs'],
   ['scripts/e2e-google.mjs', 'e2e-google.mjs'],
   ['scripts/e2e-codex.mjs', 'e2e-codex.mjs'],
   ['scripts/e2e-native-codex.mjs', 'e2e-native-codex.mjs'],
@@ -107,8 +107,8 @@ writeFileSync(join(paths.google, 'scenario.json'), JSON.stringify({
   'people get_user_profile': { stdout: { emailAddress: owner, name: 'Owner' } },
   'drive search_files': { stdout: { files: [] } },
   'drive create_file': [
-    { stdout: { id: 'fixture-folder', title: 'BellOx', mimeType: folderType, parentId: 'root', owner, trashed: false } },
-    { stdout: { id: hubId, title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
+    { stdout: { id: 'fixture-folder', title: 'OxBell', mimeType: folderType, parentId: 'root', owner, trashed: false } },
+    { stdout: { id: hubId, title: 'OxBell Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder', trashed: false } },
   ],
 }));
 const writeGuard = join(repository, 'scripts/clean-install-guard.cjs');
@@ -122,10 +122,10 @@ const env = {
   npm_config_audit: 'false', npm_config_fund: 'false', CHECKPOINT_DISABLE: '1',
   UV_THREADPOOL_SIZE: '2', GOMAXPROCS: '2', HAPPYHERD_DISABLE_CAFFEINATE: '1',
   NODE_OPTIONS: `--require ${JSON.stringify(processTracker)} --require ${JSON.stringify(writeGuard)}`,
-  BELLOX_WRITE_ROOTS: JSON.stringify(Object.entries(paths).filter(([key]) => key !== 'home').map(([, value]) => value)),
-  BELLOX_WRITE_LOG: writeLog, BELLOX_NETWORK_LOG: networkLog, FAKE_GWSCLI_DIR: paths.google,
-  BELLOX_E2E_PROVIDER: paths.provider, BELLOX_E2E_NATIVE: '1',
-  BELLOX_E2E_SCHEDULER: paths.scheduler,
+  OXBELL_WRITE_ROOTS: JSON.stringify(Object.entries(paths).filter(([key]) => key !== 'home').map(([, value]) => value)),
+  OXBELL_WRITE_LOG: writeLog, OXBELL_NETWORK_LOG: networkLog, FAKE_GWSCLI_DIR: paths.google,
+  OXBELL_E2E_PROVIDER: paths.provider, OXBELL_E2E_NATIVE: '1',
+  OXBELL_E2E_SCHEDULER: paths.scheduler,
 };
 const children = [];
 const cancellation = new globalThis.AbortController();
@@ -165,7 +165,7 @@ function diagnostics(text) {
   // Synthetic account credentials are still secrets: omit them from failures.
   for (const name of ['agent.key', 'access.key', 'account-recovery.json']) {
     try {
-      const value = readJson(join(belloxHome, name));
+      const value = readJson(join(oxbellHome, name));
       for (const secret of [value.token, value.secret, value.encryption?.machineKey, value.encryption?.publicKey]) {
         if (typeof secret === 'string' && secret) text = text.replaceAll(secret, '[redacted]');
       }
@@ -208,7 +208,7 @@ async function run(label, executable, args, options = {}) {
     throw new Error(`${error.message}\n${diagnostics(record.stdout + '\n' + record.stderr)}`, { cause: error });
   }
 }
-const cli = args => run(`bellox ${args.join(' ')}`, join(paths.prefix, 'bin/bellox'), args);
+const cli = args => run(`oxbell ${args.join(' ')}`, join(paths.prefix, 'bin/oxbell'), args);
 function registeredTargets() {
   const live = new Set();
   const groups = new Set(children.filter(record => validPid(record.child.pid)).map(record => -record.child.pid));
@@ -262,35 +262,35 @@ async function cleanup() {
 }
 let failure;
 try {
-  let tarball = process.env.BELLOX_TARBALL;
+  let tarball = process.env.OXBELL_TARBALL;
   if (tarball !== undefined) {
-    assert.ok(isAbsolute(tarball), 'BELLOX_TARBALL must be an absolute path');
-    assert.ok(statSync(tarball).isFile(), 'BELLOX_TARBALL must name a packed file');
+    assert.ok(isAbsolute(tarball), 'OXBELL_TARBALL must be an absolute path');
+    assert.ok(statSync(tarball).isFile(), 'OXBELL_TARBALL must name a packed file');
     console.log('[e2e] Reuse the supplied packed package');
   } else {
     const packed = JSON.parse(await run('Pack the built package', process.execPath,
-      [npmCli, 'pack', '--workspace', 'bellox', '--ignore-scripts', '--json', '--pack-destination', paths.artifacts],
+      [npmCli, 'pack', '--workspace', 'oxbell', '--ignore-scripts', '--json', '--pack-destination', paths.artifacts],
       { cwd: repository }));
     assert.equal(packed.length, 1);
     tarball = join(paths.artifacts, packed[0].filename);
   }
   // This is preparation, like npm ci: npm lifecycle scripts run normally.
-  await run('Install packed bellox in a clean prefix (lifecycle scripts enabled)', process.execPath,
+  await run('Install packed oxbell in a clean prefix (lifecycle scripts enabled)', process.execPath,
     [npmCli, 'install', '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball],
     { timeout: 300_000 });
-  assert.ok(!existsSync(belloxHome), 'Installation must not initialize a BellOx home');
+  assert.ok(!existsSync(oxbellHome), 'Installation must not initialize a OxBell home');
   assert.deepEqual(readdirSync(paths.home), process.platform === 'darwin' ? ['Library'] : []);
-  const installed = join(paths.prefix, 'lib/node_modules/bellox');
-  assert.ok(realpathSync(join(paths.prefix, 'bin/bellox')).startsWith(`${installed}/`));
+  const installed = join(paths.prefix, 'lib/node_modules/oxbell');
+  assert.ok(realpathSync(join(paths.prefix, 'bin/oxbell')).startsWith(`${installed}/`));
   // Native setup must work without an account, enrollment or listening service.
   env.NODE_OPTIONS += ` --require ${JSON.stringify(networkGuard)} --require ${JSON.stringify(join(repository, 'scripts/e2e-scheduler.cjs'))}`;
-  env.BELLOX_WRITE_ROOTS = JSON.stringify([belloxHome, paths.tmp, paths.google, paths.provider,
+  env.OXBELL_WRITE_ROOTS = JSON.stringify([oxbellHome, paths.tmp, paths.google, paths.provider,
     paths.project, paths.scheduler, join(paths.home, '.codex')]);
-  assert.equal((await cli(['--version'])).trim(), `bellox version: ${readJson(join(repository, 'packages/bellox/package.json')).version}`);
-  assert.ok(!existsSync(belloxHome), 'Version must not initialize a home');
+  assert.equal((await cli(['--version'])).trim(), `oxbell version: ${readJson(join(repository, 'packages/oxbell/package.json')).version}`);
+  assert.ok(!existsSync(oxbellHome), 'Version must not initialize a home');
   const noLegacyState = () => {
     for (const name of ['agent.key', 'access.key', 'account-recovery.json', 'server-data', 'daemon.state.json']) {
-      assert.ok(!existsSync(join(belloxHome, name)), `Default CLI must not create ${name}`);
+      assert.ok(!existsSync(join(oxbellHome, name)), `Default CLI must not create ${name}`);
     }
   };
   const providerCalls = () => existsSync(join(paths.provider, 'calls.jsonl'))
@@ -307,13 +307,13 @@ try {
   assert.equal(setup.oldblue.session.role, 'oldblue');
   assert.equal(setup.oldblue.session.provider, 'codex');
   assert.equal(setup.pm, null, 'Setup must not fabricate a project before a request');
-  assert.deepEqual(readJson(join(belloxHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'BellOx' });
-  assert.deepEqual(readJson(join(belloxHome, 'google/hub.json')), { account: owner, id: hubId, filled: true });
-  assert.deepEqual(readJson(join(belloxHome, 'google/owner-identity.json')), {
+  assert.deepEqual(readJson(join(oxbellHome, 'google/drive-folder.json')), { account: owner, id: 'fixture-folder', name: 'OxBell' });
+  assert.deepEqual(readJson(join(oxbellHome, 'google/hub.json')), { account: owner, id: hubId, filled: true });
+  assert.deepEqual(readJson(join(oxbellHome, 'google/owner-identity.json')), {
     version: 1, account: owner, hubId, status: 'bound', user: ownerAuthor.user,
     commentId: 'fixture-owner-binding', postId: 'fixture-owner-post',
   });
-  for (const name of ['google/drive-folder.json', 'google/hub.json', 'google/owner-identity.json', 'native/oldblue.json']) privateFile(join(belloxHome, name));
+  for (const name of ['google/drive-folder.json', 'google/hub.json', 'google/owner-identity.json', 'native/oldblue.json']) privateFile(join(oxbellHome, name));
   noLegacyState();
   const creates = googleCalls().filter(call => call[0] === 'drive' && call[1] === 'create_file');
   assert.equal(creates.length, 2, 'Setup must create exactly one Drive folder and one Hub');
@@ -357,22 +357,22 @@ try {
   const entries = cron.split('\n').filter(line => line.startsWith('* * * * * '));
   assert.equal(entries.length, 1, 'Setup must install exactly one finite Docs schedule');
   assert.match(entries[0], /hub watch --once --json/);
-  assert.ok(entries[0].includes(`${quote(join(paths.prefix, 'bin/bellox'))} hub watch --once --json`),
+  assert.ok(entries[0].includes(`${quote(join(paths.prefix, 'bin/oxbell'))} hub watch --once --json`),
     'The scheduled entry must use the installed CLI whose package target was verified');
   assert.ok(entries[0].includes(`HOME='${paths.home}'`));
-  assert.ok(entries[0].includes(`BELLOX_HOME_DIR='${belloxHome}'`));
+  assert.ok(entries[0].includes(`OXBELL_HOME_DIR='${oxbellHome}'`));
   // The memory jobs get their own block; the reuse checks below cover it too.
-  const memoryTag = `# bellox-native-memory:${Buffer.from(belloxHome).toString('base64url')}`;
+  const memoryTag = `# oxbell-native-memory:${Buffer.from(oxbellHome).toString('base64url')}`;
   const cronLines = cron.split('\n');
   const memoryStart = cronLines.indexOf(memoryTag);
   assert.ok(memoryStart >= 0 && cronLines.lastIndexOf(memoryTag) === memoryStart, 'Setup must install exactly one memory jobs block');
   assert.equal(cronLines[memoryStart + 7], `${memoryTag}:end`);
   const memoryJobs = cronLines.slice(memoryStart + 3, memoryStart + 5);
   assert.match(memoryJobs[0], /^30 12 \* \* \* .* memory observe --days 3 2>&1 /);
-  assert.match(memoryJobs[1], /^30 16 \* \* 1 .* memory reflect && .* memory archive --scheduled && .* memory cleanup --scheduled; } 2>&1 /);
+  assert.match(memoryJobs[1], /^30 16 \* \* 1 .* memory reflect && .* memory archive --scheduled && .* memory cleanup --scheduled && .* backup now --scheduled; } 2>&1 /);
   for (const job of memoryJobs) {
-    assert.ok(job.includes(`${quote(join(paths.prefix, 'bin/bellox'))} memory `), 'The memory jobs must use the installed CLI');
-    assert.ok(job.includes(`BELLOX_HOME_DIR='${belloxHome}'`));
+    assert.ok(job.includes(`${quote(join(paths.prefix, 'bin/oxbell'))} memory `), 'The memory jobs must use the installed CLI');
+    assert.ok(job.includes(`OXBELL_HOME_DIR='${oxbellHome}'`));
   }
   const scheduled = JSON.parse(await cli(['hub', 'watch', '--json']));
   assert.equal(scheduled.reused, true);
@@ -391,14 +391,14 @@ try {
   // Exercise the product-generated command, including its installed entry and
   // clean environment. Add ONLY offline boundary/guard variables to env -i;
   // this does not claim cron daemon execution or real provider acceptance.
-  const fixtureKeys = ['NODE_OPTIONS', 'BELLOX_WRITE_ROOTS', 'BELLOX_WRITE_LOG', 'BELLOX_NETWORK_LOG',
-    'FAKE_GWSCLI_DIR', 'BELLOX_E2E_PROVIDER', 'BELLOX_E2E_NATIVE', 'BELLOX_E2E_SCHEDULER',
+  const fixtureKeys = ['NODE_OPTIONS', 'OXBELL_WRITE_ROOTS', 'OXBELL_WRITE_LOG', 'OXBELL_NETWORK_LOG',
+    'FAKE_GWSCLI_DIR', 'OXBELL_E2E_PROVIDER', 'OXBELL_E2E_NATIVE', 'OXBELL_E2E_SCHEDULER',
     'TMPDIR', 'TMP', 'TEMP', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME'];
   const cronCommand = entries[0].slice('* * * * * '.length);
   assert.equal(cronCommand.split('/usr/bin/env -i ').length, 2);
   const guardedCommand = cronCommand.replace('/usr/bin/env -i ',
     `/usr/bin/env -i ${fixtureKeys.map(key => `${key}=${quote(env[key])}`).join(' ')} `);
-  const watchLog = join(belloxHome, 'native/docs-watch.log');
+  const watchLog = join(oxbellHome, 'native/docs-watch.log');
   const scheduledPass = async label => {
     await run(label, '/bin/sh', ['-c', guardedCommand]);
     // Each scheduled pass replaces the bounded log with its latest result.
@@ -424,7 +424,7 @@ try {
   const ignored = [denied, nameOnly, wrongUser, bot, unassignedComment];
   injectComments(ignored);
   assert.equal((await scheduledPass('Scheduled refusal pass')).processed, 0);
-  const watchFile = join(belloxHome, 'native/docs-watch.json');
+  const watchFile = join(oxbellHome, 'native/docs-watch.json');
   // A refusal may leave the initial store unmaterialized. It must never create a delivery.
   if (existsSync(watchFile)) {
     const refused = readJson(watchFile);
@@ -432,7 +432,7 @@ try {
     assert.deepEqual(refused.routes, []);
   }
   assert.equal(turns().length, 1, 'Denied, impersonated, bot and unassigned posts cannot launch a task');
-  assert.ok(!existsSync(join(belloxHome, 'native/pm-project-a.json')));
+  assert.ok(!existsSync(join(oxbellHome, 'native/pm-project-a.json')));
   assert.ok(readJson(documentFile).comments.every(thread => thread.replies.length === 0));
 
   const human = comment('human', ownerAuthor, humanRequest);
@@ -443,18 +443,18 @@ try {
   const state = readJson(watchFile);
   assert.equal(state.routes.length, 1); assert.equal(state.requests.length, 1);
   const route = state.routes[0], request = state.requests[0];
-  const pmFile = join(belloxHome, 'native/pm-project-a.json');
+  const pmFile = join(oxbellHome, 'native/pm-project-a.json');
   const pm = readJson(pmFile);
   assert.equal(route.projectId, 'project-a'); assert.equal(route.threadId, pm.threadId);
   assert.equal(route.path, pm.path); assert.equal(pm.provider, 'codex');
-  assert.equal(pm.path, join(belloxHome, 'native/projects/project-a'));
+  assert.equal(pm.path, join(oxbellHome, 'native/projects/project-a'));
   assert.notEqual(pm.threadId, setup.oldblue.session.threadId);
   assert.equal(request.content, humanRequest, 'The full human comment and interior quote must survive delivery');
   assert.equal(request.commentId, 'thread-human'); assert.equal(request.postId, 'post-human');
   assert.equal(request.threadId, pm.threadId); assert.equal(request.workerStarted, true);
   assert.equal(request.accepted, true); assert.ok(request.posted); assert.equal(request.outcomeRecorded, true);
   privateFile(pmFile); privateFile(watchFile);
-  assert.equal(statSync(join(belloxHome, 'native')).mode & 0o777, 0o700);
+  assert.equal(statSync(join(oxbellHome, 'native')).mode & 0o777, 0o700);
   const pmTab = readJson(documentFile).tabs.find(tab => tab.tabProperties.title === 'Projects')
     .childTabs.find(tab => tab.tabProperties.tabId === route.tabId);
   assert.ok(pmTab, 'The product must create its project page');
@@ -488,7 +488,7 @@ try {
     'todos', 'None.', 'work-items', 'Review', 'Responses and results: original thread.',
     'In Flight', 'None.', 'Completed', 'None.', 'Not started', 'None.',
   ]);
-  const workerRoot = join(belloxHome, 'native/happyherd-workers');
+  const workerRoot = join(oxbellHome, 'native/happyherd-workers');
   const workers = readdirSync(workerRoot).map(name => join(workerRoot, name, 'worker.json'));
   assert.equal(workers.length, 1);
   const worker = readJson(workers[0]); privateFile(workers[0]);
@@ -502,7 +502,7 @@ try {
   assert.deepEqual(replies()[0].author, ownerAuthor, 'Reply reconciliation must accept the proven user resource without me/email');
   assert.ok(replies()[0].content.startsWith('project-a-PM-agent: 2 + 3 = 5.\n'));
   assert.ok(replies()[0].content.includes(`${hubLink}?tab=${encodeURIComponent(route.tabId)}`));
-  assert.ok(replies()[0].content.endsWith(`[bellox-native:${request.id}]`));
+  assert.ok(replies()[0].content.endsWith(`[oxbell-native:${request.id}]`));
   assert.equal((await scheduledPass('Repeated schedule does not create another project, worker or reply')).posted, 0);
   assert.equal(replies().length, 1); assert.equal(turns().length, 7);
 
@@ -531,12 +531,12 @@ try {
   }
   // Native memory is captured by the actual product; the provider does not
   // fabricate an observer append or write any product-owned state.
-  const roleFolders = readdirSync(join(belloxHome, 'commanders'));
+  const roleFolders = readdirSync(join(oxbellHome, 'commanders'));
   assert.equal(roleFolders.length, 2);
   const pmRole = roleFolders.find(name => name !== 'oldblue');
   // Repeated deliveries keep their machine receipts; L2/L3 contain no activity.
   // The on-demand L1 observer does not run during this scheduled journey.
-  const receiptFolder = join(belloxHome, 'native/outcomes');
+  const receiptFolder = join(oxbellHome, 'native/outcomes');
   const expectedReceipts = followed.requests.map(item => {
     assert.equal(item.outcomeRecorded, true);
     const key = createHash('sha256').update(JSON.stringify(['native-outcome-v1', item.projectId, item.id])).digest('hex');
@@ -551,18 +551,18 @@ try {
   for (const role of ['oldblue', pmRole]) {
     for (const tier of ['1-working-memory.md', '2-long-term-memory.md']) {
       const memoryRelative = `commanders/${role}/agentcontext/memory/${tier}`;
-      const memory = readFileSync(join(belloxHome, memoryRelative), 'utf8');
+      const memory = readFileSync(join(oxbellHome, memoryRelative), 'utf8');
       assert.ok(memory.trim(), 'Each native role must retain its curated memory');
-      privateFile(join(belloxHome, memoryRelative));
-      assert.ok(!memory.includes('<!-- bellox:project-activity:v1 -->'), 'Delivery activity must stay outside L2/L3');
+      privateFile(join(oxbellHome, memoryRelative));
+      assert.ok(!memory.includes('<!-- oxbell:project-activity:v1 -->'), 'Delivery activity must stay outside L2/L3');
       memories.set(memoryRelative, memory);
     }
-    assert.equal(readFileSync(join(belloxHome, `commanders/${role}/agentcontext/memory/0-observations.jsonl`), 'utf8'), '');
+    assert.equal(readFileSync(join(oxbellHome, `commanders/${role}/agentcontext/memory/0-observations.jsonl`), 'utf8'), '');
   }
   writeFileSync(join(paths.google, 'upload-outage'), 'Deliberate offline upload outage\n');
   const backup = JSON.parse(await cli(['backup', 'now', '--json']));
   assert.equal(backup.queued, true); assert.equal(backup.uploaded, false);
-  const queued = readJson(join(belloxHome, 'backup/queue', `${backup.snapshotId}.json`));
+  const queued = readJson(join(oxbellHome, 'backup/queue', `${backup.snapshotId}.json`));
   assert.equal(queued.account, owner);
   const snapshot = JSON.parse(gunzipSync(Buffer.from(queued.archive, 'base64')).toString('utf8'));
   for (const [memoryRelative, memory] of memories) {
@@ -579,7 +579,7 @@ try {
   failure = error;
   // These logs belong only to the disposable fixture. Preserve bounded,
   // redacted diagnostics before cleanup so a failed stage remains reviewable.
-  const logs = join(belloxHome, 'logs');
+  const logs = join(oxbellHome, 'logs');
   if (existsSync(logs)) for (const name of readdirSync(logs).filter(name => name.endsWith('.log')).sort().slice(-3)) {
     console.error(`[e2e] Fixture log ${name}:\n${diagnostics(readFileSync(join(logs, name), 'utf8'))}`);
   }

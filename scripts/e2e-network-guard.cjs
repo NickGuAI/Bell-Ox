@@ -9,7 +9,7 @@ const net = require('node:net');
 const dgram = require('node:dgram');
 const dns = require('node:dns');
 const { syncBuiltinESMExports } = require('node:module');
-const log = fs.openSync(process.env.BELLOX_NETWORK_LOG, 'a');
+const log = fs.openSync(process.env.OXBELL_NETWORK_LOG, 'a');
 
 function loopback(host, allowName = true) {
   if (typeof host !== 'string') return false;
@@ -28,7 +28,7 @@ function check(protocol, host, allowName = true) {
   if (loopback(host, allowName)) return;
   const message = `Blocked non-loopback ${protocol} connection to ${String(host)}`;
   fs.appendFileSync(log, `${JSON.stringify({ protocol, host: String(host) })}\n`);
-  throw Object.assign(new Error(message), { code: 'BELLOX_NETWORK_BLOCKED' });
+  throw Object.assign(new Error(message), { code: 'OXBELL_NETWORK_BLOCKED' });
 }
 
 function checkedLookup(lookup, protocol) {

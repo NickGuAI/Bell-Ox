@@ -126,7 +126,7 @@ test('in an import manifest a worker label fails; the reason without it passes',
   for (const line of [
     '        "reason": "Keeps the fixture home apart. Adds one check."',
     '        "reason": "Hashes SHA-256 and UTF-8 bytes; B2B, Base64, AB12, B-tree and HTTP2 are not labels."',
-    '        "path": "packages/bellox/src/index.ts",',
+    '        "path": "packages/oxbell/src/index.ts",',
   ]) assert.deepEqual(manifestKinds(line), [], line);
 });
 
@@ -189,7 +189,7 @@ test('added lines keep their file and new line number', () => {
 const script = fileURLToPath(new URL('hygiene.mjs', import.meta.url));
 
 function repository() {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-hygiene-'));
   const run = (args, identity = at('1+bot', 'users.noreply.github.com')) => execFileSync('git', [
     '-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args,
   ], {
@@ -441,7 +441,7 @@ const writeIn = (directory) => (path, text) => {
 
 for (const [headFormat, upstreamFormat] of [['sha1', 'sha1'], ['sha256', 'sha1'], ['sha1', 'sha256'], ['sha256', 'sha256']]) {
 test(`the command exempts unchanged files and scans edits (${headFormat} head, ${upstreamFormat} upstream)`, () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-import-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-hygiene-import-'));
   try {
     const upstreamDir = join(directory, 'upstream');
     const repo = join(directory, 'repo');

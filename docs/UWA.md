@@ -18,7 +18,7 @@ UWA shares verified answers between agents working for one customer. People
 give work and acceptance criteria in Google Workspace pages and comments,
 then review results, request changes and accept the work there. They never
 need GitHub. Each agent keeps its own memory; UWA holds shared questions,
-evidence, accepted answers and opt-in memory topic pages. BellOx runs no central knowledge service.
+evidence, accepted answers and opt-in memory topic pages. OxBell runs no central knowledge service.
 
 ## Memory topic pages and labels
 
@@ -48,7 +48,7 @@ Project label suffixes accept letters, digits, dots, underscores and hyphens,
 up to 47 characters. Longer Project IDs remain local: memory archive refuses
 before reading their memory or starting a provider. Case is preserved. An
 existing label with different case fails closed rather than combining two
-case-distinct Projects; BellOx does not rename a Project or invent an alias.
+case-distinct Projects; OxBell does not rename a Project or invent an alias.
 The repository, private visibility and Q&A category checks still apply.
 This uses GitHub's [label mutations](https://docs.github.com/en/graphql/reference/issues#addlabelstolabelable)
 and the [Discussion label filter](https://docs.github.com/en/search-github/searching-on-github/searching-discussions#search-by-label).
@@ -78,23 +78,23 @@ repository and the exact labels allowed for memory:
 }
 ```
 
-Without this opt-in, `bellox memory archive` refuses before reading memory or
+Without this opt-in, `oxbell memory archive` refuses before reading memory or
 starting an agent. A Project seat can write only its own `pm/<project>` label,
 never `global` or another Project label. The coordinator seat uses `global`.
 No watched comment or model output can grant this permission. The existing
 native Workspace request approvals remain separate.
 
 ```sh
-bellox memory archive example --json
-bellox memory archive --scheduled --json
-bellox memory cleanup --json
-bellox archive list --label pm/example --json
-bellox archive search --label pm/example "retry settings" --json
-bellox archive search --label global "tool limits" --json
-bellox archive show 42 --json
+oxbell memory archive example --json
+oxbell memory archive --scheduled --json
+oxbell memory cleanup --json
+oxbell archive list --label pm/example --json
+oxbell archive search --label pm/example "retry settings" --json
+oxbell archive search --label global "tool limits" --json
+oxbell archive show 42 --json
 ```
 
-For terminal use, open an indexed page with `bellox archive show <page-number>`.
+For terminal use, open an indexed page with `oxbell archive show <page-number>`.
 Native seats use their existing read tools on
 `commanders/<memory-role-id>/agentcontext/uwa/page-<page-number>.md`; both the
 Project seat and coordinator receive the exact local path in their guidance.
@@ -151,10 +151,10 @@ source-point proofs survive pruning so global sharing remains verifiable.
 Inspect a held run without printing its private source text:
 
 ```sh
-bellox memory archive inspect --json
+oxbell memory archive inspect --json
 # Review the reported local journal, both memory layers and remote pages.
-bellox archive show 42 --json
-bellox memory archive clear --reviewed-run <run-id> --json
+oxbell archive show 42 --json
+oxbell memory archive clear --reviewed-run <run-id> --json
 ```
 
 Clear only the exact run you reviewed and reconciled. Clearing acknowledges the
@@ -219,7 +219,7 @@ before retiring a source; incomplete listings do not prove the absence of
 references. Unknown writes remain held in the journal and are never replayed.
 
 **Status:** the private archive library, public lookup, offline launch example,
-`bellox archive` commands and the opt-in native watcher controller are implemented.
+`oxbell archive` commands and the opt-in native watcher controller are implemented.
 The controller requires a trusted local approval for each exact Workspace request;
 global `archive.json` settings and role-memory advice do not enable it. Offline
 regressions are not installed-product acceptance against live Google/GitHub.
@@ -231,7 +231,7 @@ before claiming that production journey works.
 The [BEAM-128K comparison](BEAM.md) measured project memory after consolidation
 against full history. It used an isolated archive and read-only project snapshots.
 
-The [earlier installed pilot](https://github.com/NickGuAI/Bell-Ox/blob/a0fabdd2c0ed48c4e393f0aaaaac63a84fdca743494e860766f81e5b50a84773/docs/BEAM.md) used a real private GitHub Discussions repository
+The [earlier installed pilot](https://github.com/NickGuAI/OxBell/blob/a0fabdd2c0ed48c4e393f0aaaaac63a84fdca743494e860766f81e5b50a84773/docs/BEAM.md) used a real private GitHub Discussions repository
 for memory topics. The installed archive module wrote 49 pages under two
 project labels. The installed loader and verified page cache supplied evidence
 for 40 questions. Customer Q&A submission, review and reuse through Workspace
@@ -243,13 +243,14 @@ are a separate workflow.
 | --- | --- |
 | Repository | One customer-owned, dedicated private repository, named by owner and repository; resolve and retain its repository ID for checks. |
 | Category | One existing Q&A category in that repository; verify that it supports accepted answers. |
-| Credential | A named token in [BellOx credentials](CREDENTIALS.md), controlled and revocable by the customer. Configuration contains its name, never its value. |
+| Credential | A named token in [OxBell credentials](CREDENTIALS.md), controlled and revocable by the customer. Configuration contains its name, never its value. |
 | Access | Customer grants only that repository: Discussions read/write; memory workflows also need Issues read/write for repository labels (see permissions above). No organization-wide token fallback. |
 | Public lookup | Separate read-only client and explicit request; it never receives the private archive token, saved private query or conversation. |
 
-The customer supplies the existing repository, category and restricted
-credential. BellOx does not create repositories, enable Discussions, alter
-account permissions or start a sign-in flow. A missing repository, public
+Interactive `oxbell setup` guides the customer through supplying an existing
+private repository, Q&A category and restricted named credential. This step can
+be skipped. The customer creates the repository and enables Discussions in
+GitHub. OxBell does not alter account permissions. A missing repository, public
 repository, wrong category or unavailable permission stops the operation.
 GitHub fine-grained tokens can select individual repositories and permissions;
 a classic token with broad repository scope does not meet this setup contract.
@@ -268,7 +269,7 @@ The library scope checks and GitHub's repository permissions are both required.
 
 ## Private archive operations
 
-The TypeScript library lives under `packages/bellox/src/archive/`. It
+The TypeScript library lives under `packages/oxbell/src/archive/`. It
 uses fixed GraphQL documents and variables through an injected transport;
 callers cannot provide GraphQL text, a different endpoint or repository scope
 per operation. Production uses GitHub's HTTPS GraphQL endpoint without
@@ -346,8 +347,8 @@ person's task on their behalf.
 
 ## Using the private library
 
-The entry point is [`createArchive`](../packages/bellox/src/archive/index.ts).
-Pass the existing BellOx credential store as `credentials`; the client resolves
+The entry point is [`createArchive`](../packages/oxbell/src/archive/index.ts).
+Pass the existing OxBell credential store as `credentials`; the client resolves
 only the named credential through `withValues`. Creating the client makes no
 service call. Operations check the configured repository and category.
 
@@ -393,7 +394,7 @@ membership reads and malformed responses fail instead of authorizing a write.
 ## Using the commands
 
 ```text
-bellox archive → validate command and local settings → named Google credential
+oxbell archive → validate command and local settings → named Google credential
                          │ missing                          │
                          ▼                                  ▼
                    setup-required                  one private repository
@@ -403,11 +404,11 @@ archive public → local sensitivity guard → separate named public credential
 
 The router registers `search`, `list`, `ask`, `answer`, `accept`, `show` and `public`;
 see the [command table](COMMANDS.md#uwa-agent-archive). It handles this group
-without logging arguments or starting a provider. `bellox archive --help` and
+without logging arguments or starting a provider. `oxbell archive --help` and
 each operation's `--help` need no setup.
 
-Place non-secret settings in `archive.json` inside the BellOx home
-(`BELLOX_HOME_DIR`, otherwise `~/.bellox`). This file names credentials; never
+Place non-secret settings in `archive.json` inside the OxBell home
+(`OXBELL_HOME_DIR`, otherwise `~/.oxbell`). This file names credentials; never
 put token values in it. Example with synthetic names:
 
 ```json
@@ -425,18 +426,17 @@ put token values in it. Example with synthetic names:
 ```
 
 The customer supplies the existing private repository and Q&A category, a
-repository-restricted token in the [Google-backed BellOx credential store](CREDENTIALS.md),
+repository-restricted token in the [Google-backed OxBell credential store](CREDENTIALS.md),
 and the matching local `credentials.key`. The adapter uses the selected
 `googleAccount` and managed-folder record `google/drive-folder.json` in the
-same BellOx home. Missing settings or a missing local credential key stop with
-`setup-required` before Google or GitHub access. The command does not sign in,
-create a GitHub repository, enable Discussions or start a setup wizard.
+same OxBell home. Missing settings or a missing local credential key stop with
+`setup-required` before Google or GitHub access. Interactive `oxbell setup` guides
+configuration and separately asks for memory upload consent.
 
-The router's `bellox credentials` command now uses the Google-backed Sheet
-handler. Its Google account and managed-folder setup integration remains
-pending, so credential-management operations currently return `setup-required`;
-see [Credentials](CREDENTIALS.md#what-to-type). UWA consumes an already
-provisioned store through `src/credentials/store.ts`.
+The `oxbell credentials` command uses the Google account and managed folder
+selected by setup. The UWA guide stores tokens through this encrypted store
+and writes only the credential name into `archive.json`.
+See [Credentials](CREDENTIALS.md#what-to-type).
 
 Public lookup requires its own credential name, distinct from the private
 one, and an explicit `privateTerms` list (which may be empty). A public-only
@@ -446,12 +446,12 @@ Customer provisioning must still ensure that the public credential itself is
 separate and has only the intended access.
 
 ```sh
-bellox archive search "fixture sum" --json
-bellox archive ask --file question.json --json
-bellox archive answer 1 --file answer.json --json
-bellox archive accept 1 fixture-comment --file verification.json --json
-bellox archive show 1 --json
-bellox archive public "discussion pagination" --json
+oxbell archive search "fixture sum" --json
+oxbell archive ask --file question.json --json
+oxbell archive answer 1 --file answer.json --json
+oxbell archive accept 1 fixture-comment --file verification.json --json
+oxbell archive show 1 --json
+oxbell archive public "discussion pagination" --json
 ```
 
 Use the discussion number and comment ID returned by the preceding commands.
@@ -501,7 +501,7 @@ Owner: archive enable (hold only) → requests → authorize one held ticket
                             person reviews/accepts
 ```
 
-The existing installed `bellox hub watch --once --json` path calls this controller.
+The existing installed `oxbell hub watch --once --json` path calls this controller.
 It uses the saved original PM and real native Worker lifecycle. There is no
 replacement PM, manually supplied Worker result, or hand-posted GitHub answer.
 People continue to request, review, request changes and accept in Workspace.
@@ -509,7 +509,7 @@ Archive verification never claims human acceptance. The PM selects an available 
 
 ### Supported owner authorization
 
-First complete ordinary BellOx Google setup, establish the project and its Hub
+First complete ordinary OxBell Google setup, establish the project and its Hub
 page, and provision the existing named credential using the supported credentials
 commands. The customer's private repository and Q&A category must already exist.
 This feature does not create repositories, enable Discussions, change sharing,
@@ -522,8 +522,8 @@ provision credentials or install another watcher.
    provider** for a selected task.
 
    ```sh
-   bellox pm list --json
-   bellox archive enable --project sample --json
+   oxbell pm list --json
+   oxbell archive enable --project sample --json
    ```
 
 2. In that project's existing Workspace page, the person starts a request with
@@ -542,7 +542,7 @@ provision credentials or install another watcher.
 3. The owner discovers the saved task later:
 
    ```sh
-   bellox archive requests --project sample --json
+   oxbell archive requests --project sample --json
    ```
 
    Each entry has a stable local `ticket` such as `uwa-…`, a safe preview, the
@@ -576,7 +576,7 @@ provision credentials or install another watcher.
    ```
 
    ```sh
-   bellox archive authorize --project sample --request TICKET_FROM_LIST --file owner-projection.json --json
+   oxbell archive authorize --project sample --request TICKET_FROM_LIST --file owner-projection.json --json
    ```
 
    Authorization holds the existing watch lock, checks the saved source against
@@ -593,13 +593,13 @@ provision credentials or install another watcher.
    Human acceptance is never inferred from an archive answer or owner grant.
 
 The command-managed configuration lives under
-`BELLOX_HOME_DIR/native/archive-intake/` and `native/archive-approvals/`, with
+`OXBELL_HOME_DIR/native/archive-intake/` and `native/archive-approvals/`, with
 private file/directory permissions. The intake setting only permits holding
 marked requests on the original project. Do not edit product receipts. To revoke
 all outstanding grants for this project while retaining the holds and receipts:
 
 ```sh
-bellox archive revoke --project sample --json
+oxbell archive revoke --project sample --json
 ```
 
 A revoked task stays held; it never falls back to ordinary dispatch. Before any
@@ -632,14 +632,14 @@ only verified reuse is needed.
 
 The existing Hub owner identity proof must already exist, with the owner still
 allowed on the README. Current setup supplies it; older Hubs have the existing
-`bellox access bind-owner` procedure described in [GOOGLE.md](GOOGLE.md#who-wrote-a-comment).
+`oxbell access bind-owner` procedure described in [GOOGLE.md](GOOGLE.md#who-wrote-a-comment).
 Preauthorization never creates or repairs that proof, changes access, provisions
 credentials or changes the customer's repository. Only the trusted local owner
 runs these configuration commands; neither comments nor models can grant topics.
 
 ```sh
-bellox archive enable --project sample --json
-bellox archive preauthorize --project sample --topic fixture-sum --file owner-projection.json --json
+oxbell archive enable --project sample --json
+oxbell archive preauthorize --project sample --topic fixture-sum --file owner-projection.json --json
 ```
 
 `fixture-sum` is the human-facing topic name: lowercase letters/digits with single
@@ -692,8 +692,8 @@ reply is attempted. `requests` keeps the invalidation reason and reports
 `stopNotice: posted` when the notice is confirmed. Human acceptance stays separate.
 
 ```sh
-bellox archive requests --project sample --json
-bellox archive revoke --project sample --topic fixture-sum --json
+oxbell archive requests --project sample --json
+oxbell archive revoke --project sample --topic fixture-sum --json
 ```
 
 `requests` lists the active topic and held/blocked source links, including marked
@@ -702,7 +702,7 @@ binding to show its blocked reason. No automatic rebind is offered. Revoking a
 named topic leaves one-shot grants intact; omitting `--topic` revokes both kinds.
 Regranting creates a new grant for future posts; old held/revoked posts stay blocked.
 The command-managed topic file is `native/archive-topics/<projectId>.json` in the
-same BellOx home. Do not edit it or delivery receipts.
+same OxBell home. Do not edit it or delivery receipts.
 
 | Blocked reason | Meaning |
 | --- | --- |
@@ -728,7 +728,7 @@ Google account and credential-folder ID, private repository ID and answer-capabl
 Q&A category ID. A renamed/replaced repository or category, changed credential
 account/folder, changed source/route/PM, public visibility or lost permissions
 stops further work. The credentials use the same
-`google/drive-folder.json` selection as `bellox credentials`, with its
+`google/drive-folder.json` selection as `oxbell credentials`, with its
 `selectedFolder` explicitly supplied. Reads cannot rediscover/create a folder,
 credential Sheet or local key. A folder rename retains its existing ID.
 
@@ -806,14 +806,14 @@ After the parent reviews, integrates and installs this revision, the existing
 operator invocation is:
 
 ```sh
-BELLOX_HOME_DIR='/absolute/already-configured-bellox-home' bellox hub watch --once --json
+OXBELL_HOME_DIR='/absolute/already-configured-oxbell-home' oxbell hub watch --once --json
 ```
 
 This performs the actual service pass, including its existing README sync and
 queued-backup behavior. It is not an offline check. The implementation task did
 not run it, install a package or claim real acceptance.
 
-Focused offline regression, from `packages/bellox` with dependencies installed:
+Focused offline regression, from `packages/oxbell` with dependencies installed:
 
 ```sh
 ../../node_modules/.bin/vitest run --config vitest.native-archive.config.ts src/native/archiveDelivery.test.ts -t 'scope correction:'
@@ -861,7 +861,7 @@ repository's publication hygiene scanner is not this guard: its fixture
 allowances would let sensitive-looking queries through. Nothing is posted
 publicly by itself, including after a successful public lookup.
 
-The entry point is [`createPublicLookup`](../packages/bellox/src/archive/public.ts).
+The entry point is [`createPublicLookup`](../packages/oxbell/src/archive/public.ts).
 It accepts its own settings, rejects private archive configuration and has no
 credential-store import or environment-token fallback. GitHub GraphQL requires
 authentication; the caller supplies a dedicated public-read adapter, never the
@@ -918,8 +918,8 @@ internal content and rejects any unexpected operation.
 
 ## Offline launch proof
 
-The [launch test](../packages/bellox/src/archive/launch.test.mjs) composes the
-real archive clients, [Workspace adapter](../packages/bellox/src/google/) and
+The [launch test](../packages/oxbell/src/archive/launch.test.mjs) composes the
+real archive clients, [Workspace adapter](../packages/oxbell/src/google/) and
 [Hub watcher](HUB-WATCH.md) with offline fakes for both services. One saved
 Workspace conversation supplies the watcher's structured Docs view and the
 adapter's comment view. The real watcher handles author checks, routing,
@@ -951,8 +951,8 @@ fake credential able to see both repositories, and separately test the
 repository-restricted credential. Fake Workspace owns requests, replies and
 review events. All names, IDs, credentials and evidence are made up.
 
-Following [fake Drive](../packages/bellox/src/backup/testing/fake-drive.mjs) and
-[fake Vercel](../packages/bellox/src/artifacts/fake-vercel.mjs), the example
+Following [fake Drive](../packages/oxbell/src/backup/testing/fake-drive.mjs) and
+[fake Vercel](../packages/oxbell/src/artifacts/fake-vercel.mjs), the example
 inspects real adapter output, fake request logs and saved service state. The
 Workspace fake and watcher bridge reject unexpected commands. GitHub calls
 reach only the loopback HTTP fakes. Temporary Workspace/watcher state, child
@@ -975,8 +975,8 @@ On Linux or macOS, use Node 20 or later and Python 3.9 or later available as
 
 ```sh
 npm ci
-npm exec --workspace bellox -- tsc -p tsconfig.modules.json
-node --test --test-concurrency=1 packages/bellox/src/archive/launch.test.mjs
+npm exec --workspace oxbell -- tsc -p tsconfig.modules.json
+node --test --test-concurrency=1 packages/oxbell/src/archive/launch.test.mjs
 ```
 
 Expect two passing tests: the same complete example with a fake credential
@@ -1001,7 +1001,7 @@ existing adapters, not live API interoperability or deployed session wiring.
 | 2 | Private archive library and fake GraphQL tests for search, ask, answer, accept, show and two-repository isolation. |
 | 3 | Separate public read-only lookup and sensitivity-guard tests. |
 | 4 | Offline end-to-end launch test in CI and a short executable walkthrough here. |
-| 5 | Registered and tested `bellox archive ...` after [CLI pull request 15](https://github.com/NickGuAI/Bell-Ox/pull/15) merged; missing customer settings stop with `setup-required`. |
+| 5 | Registered and tested `oxbell archive ...` after [CLI pull request 15](https://github.com/NickGuAI/OxBell/pull/15) merged; missing customer settings stop with `setup-required`. |
 
 Each change starts from freshly fetched main and passes focused local checks
 and the existing GitHub Actions matrix before acceptance. Extend only UWA's

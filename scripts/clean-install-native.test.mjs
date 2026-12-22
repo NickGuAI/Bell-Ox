@@ -8,15 +8,15 @@ import { assertNativePackage } from './clean-install.mjs';
 // Source only until verification is authorized. Importing the installer exposes
 // its package contract without starting npm, building or launching any CLI.
 function fixture(t) {
-  const installed = mkdtempSync(join(tmpdir(), 'bellox-native-contract-'));
+  const installed = mkdtempSync(join(tmpdir(), 'oxbell-native-contract-'));
   t.after(() => rmSync(installed, { recursive: true, force: true }));
   const write = (file, text = '// installed fixture\n') => {
     mkdirSync(dirname(join(installed, file)), { recursive: true });
     writeFileSync(join(installed, file), text);
   };
-  const manifest = { name: 'bellox', version: '0.0.0-test', bin: { bellox: './bin/bellox.mjs' }, dependencies: { tar: '1.0.0' } };
+  const manifest = { name: 'oxbell', version: '0.0.0-test', bin: { oxbell: './bin/oxbell.mjs' }, dependencies: { tar: '1.0.0' } };
   write('package.json', JSON.stringify(manifest));
-  for (const file of ['bin/bellox.mjs', 'dist/native/cli.js', 'dist/memory/roster.js',
+  for (const file of ['bin/oxbell.mjs', 'dist/native/cli.js', 'dist/memory/roster.js',
     'dist/native/command.js', 'dist/native/setup.js', 'dist/native/workerCommand.js',
     'dist/native/sessions.js', 'dist/native/store.js', 'dist/native/codex.js', 'dist/native/claude.js',
     'dist/native/provider.js', 'dist/native/roleCommandsRouter.js', 'dist/native/roleCommands.js',
@@ -44,7 +44,7 @@ test('rejects the HappyHerd runtime bundle', t => {
   assert.throws(() => assertNativePackage(installed), /must not ship the HappyHerd runtime bundle/);
 });
 
-for (const file of ['bin/bellox.mjs', 'dist/native/cli.js', 'dist/memory/roster.js', 'dist/native/command.js',
+for (const file of ['bin/oxbell.mjs', 'dist/native/cli.js', 'dist/memory/roster.js', 'dist/native/command.js',
   'dist/native/claude.js', 'dist/native/roleCommandsRouter.js', 'dist/native/watch.js']) {
   test(`rejects incomplete native discovery: ${file}`, t => {
     const { installed } = fixture(t);
@@ -80,7 +80,7 @@ test('rejects a generated Prisma client even with no Prisma package manifest', t
 
 test('rejects a package that exposes a substitute command instead of the public shim', t => {
   const { installed, manifest, write } = fixture(t);
-  manifest.bin.bellox = './source-only.mjs';
+  manifest.bin.oxbell = './source-only.mjs';
   write('package.json', JSON.stringify(manifest));
-  assert.throws(() => assertNativePackage(installed), /bin\/bellox.mjs/);
+  assert.throws(() => assertNativePackage(installed), /bin\/oxbell.mjs/);
 });

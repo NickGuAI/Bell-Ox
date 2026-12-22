@@ -13,7 +13,7 @@ const binary = Buffer.concat([Buffer.from('雪 café\r\n'), Buffer.from([0, 255,
 const unicode = Buffer.from('Éclair 雪\r\nsecond line\n');
 
 function fixture(t, headFormat, upstreamFormat) {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-import-format-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-import-format-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const upstream = join(directory, 'upstream');
   const head = join(directory, 'head');
@@ -241,14 +241,14 @@ test('mapped CLI omissions and changed files require an accurate classification 
   assert.equal(run().status, 0);
 });
 
-test('removed paths take out every upstream file below them, keep BellOx files, and stay out', (t) => {
+test('removed paths take out every upstream file below them, keep OxBell files, and stay out', (t) => {
   const { head, git, run, manifest, writeManifest } = fixture(t, 'sha256', 'sha1');
   const rejected = (message) => {
     const result = run();
     assert.notEqual(result.status, 0, result.output);
     assert.match(result.output, message);
   };
-  // A single file, and a whole runtime package whose BellOx addition stays.
+  // A single file, and a whole runtime package whose OxBell addition stays.
   git('rm', '--quiet', 'packages/cli/kept.txt', 'packages/demo/binary.bin', 'packages/demo/unicode.txt', 'packages/demo/changed.txt');
   manifest.runtimeImport.changedPaths = manifest.runtimeImport.changedPaths.filter(({ path }) => path !== 'packages/demo/changed.txt');
   manifest.removedPaths = [

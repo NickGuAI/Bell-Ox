@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const args = process.argv.slice(2);
-const root = process.env.BELLOX_E2E_PROVIDER;
+const root = process.env.OXBELL_E2E_PROVIDER;
 assert.ok(root, 'The provider stand-in requires its disposable fixture directory');
 const log = event => appendFileSync(join(root, 'calls.jsonl'), JSON.stringify(event) + '\n');
 const emit = value => process.stdout.write(JSON.stringify(value) + '\n');
@@ -30,7 +30,7 @@ function requirePmContext(instructions, cwd) {
   assert.ok(roleId, 'Delivered PM context must identify Project A PM and its role ID');
   assert.deepEqual(identity(selected), { name: 'Project A PM', workspace: cwd });
   const contextPath = /^Commander AgentContext directory: (.+)$/m.exec(instructions)?.[1];
-  assert.equal(contextPath, join(process.env.HOME, '.bellox/commanders', roleId, 'agentcontext'));
+  assert.equal(contextPath, join(process.env.HOME, '.oxbell/commanders', roleId, 'agentcontext'));
   for (const instruction of [
     'The watcher alone posts the answer in the original thread',
     'For a matching reply envelope return the answer body only; the watcher adds this label.',
@@ -39,7 +39,7 @@ function requirePmContext(instructions, cwd) {
   ]) assert.ok(selected.includes(instruction), `Delivered PM context lacks: ${instruction}`);
   return { roleId, contextPath, workspace: cwd };
 }
-if (process.env.BELLOX_E2E_NATIVE === '1') {
+if (process.env.OXBELL_E2E_NATIVE === '1') {
   await import('./e2e-native-codex.mjs');
 } else if (args.includes('--version')) {
   console.log('codex-cli 0.153.0');
@@ -86,9 +86,9 @@ if (process.env.BELLOX_E2E_NATIVE === '1') {
     assert.equal(records[1].payload.role, 'user');
     assert.equal(records[2].payload.role, 'assistant');
     const request = records[1].payload.content[0].text;
-    const token = /<bellox-hub-reply id="([a-f0-9]{32})">/.exec(request)?.[1];
+    const token = /<oxbell-hub-reply id="([a-f0-9]{32})">/.exec(request)?.[1];
     assert.ok(token && request.includes('2 + 3'));
-    assert.equal(records[2].payload.content[0].text, `<bellox-hub-reply id="${token}">${body}</bellox-hub-reply>`);
+    assert.equal(records[2].payload.content[0].text, `<oxbell-hub-reply id="${token}">${body}</oxbell-hub-reply>`);
     const role = one(roster.filter(role => role.workspace === meta.payload.cwd), 'unambiguous observer role');
     assert.equal(role.id, meta.payload.commander_id, 'Native evidence must belong to the delivered PM context');
     assert.equal(role.name, 'Project A PM');
@@ -118,7 +118,7 @@ if (process.env.BELLOX_E2E_NATIVE === '1') {
     if (message.id === undefined) continue;
     const { id, method, params } = message;
     log({ method, threadId: params?.threadId, input: params?.input });
-    if (method === 'initialize') reply(id, { userAgent: 'bellox-e2e-codex' });
+    if (method === 'initialize') reply(id, { userAgent: 'oxbell-e2e-codex' });
     else if (method === 'model/list') reply(id, { data: [{ id: 'fixture-codex', model: 'fixture-codex',
       displayName: 'Fixture Codex', description: 'Offline stand-in', hidden: false, isDefault: true,
       supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: 'Fixture' }],
@@ -137,12 +137,12 @@ if (process.env.BELLOX_E2E_NATIVE === '1') {
       assert.ok(context, 'No reply is possible without actual delivered PM context');
       assert.equal(params.threadId, thread.id);
       const prompt = params.input.filter(item => item.type === 'text').map(item => item.text).join('\n');
-      const token = /<bellox-hub-reply id="([a-f0-9]{32})">/.exec(prompt)?.[1];
+      const token = /<oxbell-hub-reply id="([a-f0-9]{32})">/.exec(prompt)?.[1];
       assert.ok(token, 'The actual watcher must deliver its request envelope');
       assert.ok(prompt.includes('return the answer body only'));
       assert.ok(prompt.includes('2 + 3'));
       assert.ok(!prompt.includes('unlisted visitor'));
-      const answer = `<bellox-hub-reply id="${token}">${body}</bellox-hub-reply>`;
+      const answer = `<oxbell-hub-reply id="${token}">${body}</oxbell-hub-reply>`;
       const turn = { id: randomUUID(), status: 'inProgress', items: [] };
       const timestamp = new Date().toISOString();
       const nativeFolder = join(process.env.HOME, '.codex/sessions');

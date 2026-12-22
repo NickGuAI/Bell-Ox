@@ -13,7 +13,7 @@ const row = (area, name) => `| ${area}. ${name} | \`packages/demo/src/${name}/\`
 const table = '| Task point | Module folders | What CI proves | Tests |\n| --- | --- | --- | --- |';
 
 test('unrelated manifest paths and CI area rows merge with plain Git and pass both verifiers', (t) => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-metadata-merge-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-metadata-merge-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const upstream = join(directory, 'upstream');
   const head = join(directory, 'head');

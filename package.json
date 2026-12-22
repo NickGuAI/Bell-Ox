@@ -1,9 +1,9 @@
 {
-  "name": "bellox-workspace",
+  "name": "oxbell-workspace",
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/bellox"
+    "packages/oxbell"
   ],
   "engines": {
     "node": ">=20"

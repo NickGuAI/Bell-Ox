@@ -185,7 +185,7 @@ test('a planted module folder without a row, or a stale path in the map, fails a
 const script = fileURLToPath(new URL('sync-guard.mjs', import.meta.url));
 
 test('the map is checked in the merge result, so a branch cut before the map passes', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-merge-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-sync-guard-merge-'));
   const identity = '1+bot@users.noreply.github.com';
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
   const git = (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args],
@@ -227,7 +227,7 @@ test('the map is checked in the merge result, so a branch cut before the map pas
 });
 
 test('the command reads the change and the map from git; the escape waives only the two rules', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-sync-guard-'));
   const identity = '1+bot@users.noreply.github.com';
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };
   const git = (...args) => execFileSync('git', ['-c', 'init.defaultBranch=main', '-c', 'commit.gpgsign=false', ...args],
@@ -291,7 +291,7 @@ test('the command reads the change and the map from git; the escape waives only 
 });
 
 test('the command runs when started through a symbolic link, and does not pass silently', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-sync-guard-link-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-sync-guard-link-'));
   const repo = join(directory, 'repo');
   const identity = '1+bot@users.noreply.github.com';
   const env = { ...process.env, GIT_AUTHOR_NAME: 'Bot', GIT_AUTHOR_EMAIL: identity, GIT_COMMITTER_NAME: 'Bot', GIT_COMMITTER_EMAIL: identity };

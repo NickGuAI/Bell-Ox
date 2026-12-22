@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const guard = fileURLToPath(new URL('e2e-network-guard.cjs', import.meta.url));
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'bellox-network-guard-'));
+  const root = mkdtempSync(join(tmpdir(), 'oxbell-network-guard-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const log = join(root, 'network.jsonl');
   const run = (source, before = '') => spawnSync(process.execPath, ['--input-type=module', '-e', `
@@ -24,7 +24,7 @@ function fixture(t) {
     ${before}
     createRequire(import.meta.url)(${JSON.stringify(guard)});
     ${source}
-  `], { env: { ...process.env, BELLOX_NETWORK_LOG: log }, encoding: 'utf8', timeout: 15_000 });
+  `], { env: { ...process.env, OXBELL_NETWORK_LOG: log }, encoding: 'utf8', timeout: 15_000 });
   return { run, entries: () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) };
 }
 
@@ -107,7 +107,7 @@ test('external IPs and names are logged and rejected before any socket or DNS at
     const result = run(`
       let caught;
       try { ${attempt}; } catch (error) { caught = error; }
-      assert.equal(caught?.code || caught?.cause?.code, 'BELLOX_NETWORK_BLOCKED');
+      assert.equal(caught?.code || caught?.cause?.code, 'OXBELL_NETWORK_BLOCKED');
     `, before);
     assert.ifError(result.error);
     assert.equal(result.status, 0, `${attempt}\n${result.stderr}`);
@@ -122,12 +122,12 @@ test('a localhost lookup cannot redirect TCP or UDP outside loopback', t => {
     const lookup = (host, options, callback) => callback(null,
       options.all ? [{ address: '203.0.113.1', family: 4 }] : host === '0.0.0.0' ? host : '203.0.113.1', 4);
     const socket = net.connect({ port: 443, host: 'localhost', lookup });
-    assert.equal((await once(socket, 'error'))[0].code, 'BELLOX_NETWORK_BLOCKED');
+    assert.equal((await once(socket, 'error'))[0].code, 'OXBELL_NETWORK_BLOCKED');
     socket.destroy();
     const udp = dgram.createSocket({ type: 'udp4', lookup });
     try {
       const error = await new Promise(resolve => udp.send('fixture', 123, 'localhost', resolve));
-      assert.equal(error.code, 'BELLOX_NETWORK_BLOCKED');
+      assert.equal(error.code, 'OXBELL_NETWORK_BLOCKED');
     } finally { udp.close(); }
   `);
   assert.ifError(result.error);

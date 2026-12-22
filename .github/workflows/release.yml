@@ -48,7 +48,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Pack once, then install and run that tarball from a clean prefix
-        run: npm run pack:check --workspace bellox -- --keep "$PWD/artifacts"
+        run: npm run pack:check --workspace oxbell -- --keep "$PWD/artifacts"
       - name: Verify the release tarball is the checked one
         id: artifacts
         run: |
@@ -157,7 +157,7 @@ jobs:
         if: ${{ steps.npm.outputs.enabled == 'true' }}
         env:
           TARBALL: ${{ needs.prepare.outputs.tarball }}
-        run: npm run pack:check --workspace bellox -- --tarball "$PWD/released/$TARBALL"
+        run: npm run pack:check --workspace oxbell -- --tarball "$PWD/released/$TARBALL"
       - name: Publish the released tarball with provenance
         if: ${{ steps.npm.outputs.enabled == 'true' }}
         env:

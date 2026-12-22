@@ -19,7 +19,7 @@ let upstreamListing;
 try {
   upstreamListing = git(['ls-tree', '-r', '-z', commit, '--', ...sources]);
 } catch {
-  const upstream = mkdtempSync(join(tmpdir(), 'bellox-import-upstream-'));
+  const upstream = mkdtempSync(join(tmpdir(), 'oxbell-import-upstream-'));
   try {
     git(['init', '--quiet', '--bare', `--object-format=${gitObjectFormat(commit)}`, upstream]);
     git(['-C', upstream, 'fetch', '--quiet', '--depth=1', '--filter=blob:none', repository, commit]);
@@ -34,7 +34,7 @@ const classified = rows => new Set(rows.map(({ path, reason }) => {
 }));
 const changed = classified([...runtimeImport.changedPaths, ...cliImport.changedPaths]);
 const omitted = classified(cliImport.omittedPaths);
-// Each removed path takes out every pinned upstream file at or below it. BellOx's
+// Each removed path takes out every pinned upstream file at or below it. OxBell's
 // own files may still live below it, listed as changed.
 const removed = classified(manifest.removedPaths ?? []);
 const removedBy = path => [...removed].find(prefix => path === prefix || path.startsWith(`${prefix}/`));

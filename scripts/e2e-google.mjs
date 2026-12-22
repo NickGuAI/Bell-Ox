@@ -147,7 +147,7 @@ const readDocument = () => JSON.parse(readFileSync(file, 'utf8'));
 
 if (!existsSync(file)) {
   await import('./google/testing/fake-gwscli.mjs');
-  if (process.env.BELLOX_E2E_NATIVE === '1' && command === 'drive create_file'
+  if (process.env.OXBELL_E2E_NATIVE === '1' && command === 'drive create_file'
     && value('contentMimeType') === 'application/vnd.google-apps.document' && !process.exitCode) {
     const scenario = JSON.parse(readFileSync(join(root, 'scenario.json'), 'utf8'));
     const created = [scenario[command]].flat().find(reply => reply.stdout?.mimeType === value('contentMimeType'));
@@ -158,23 +158,23 @@ if (!existsSync(file)) {
         paragraph: { elements: [{ startIndex: 1, endIndex: 2, textRun: { content: '\n' } }] } }] } },
     }] }));
   }
-} else if (service === 'docs' && process.env.BELLOX_E2E_NATIVE !== '1') {
+} else if (service === 'docs' && process.env.OXBELL_E2E_NATIVE !== '1') {
   // The runtime PM's Docs fixture left with the HappyHerd runtime.
-  throw new Error('The journey runs the native Docs fixture: set BELLOX_E2E_NATIVE=1.');
+  throw new Error('The journey runs the native Docs fixture: set OXBELL_E2E_NATIVE=1.');
 } else {
   let reply;
   if (command === 'people get_user_profile') reply = { stdout: { emailAddress: 'owner@example.com', name: 'Owner' } };
-  else if (command === 'drive search_files' && process.env.BELLOX_E2E_NATIVE === '1') {
+  else if (command === 'drive search_files' && process.env.OXBELL_E2E_NATIVE === '1') {
     assert.ok(value('query')?.includes("parentId = 'fixture-folder'"));
     const metadata = existsSync(metadataFile) ? JSON.parse(readFileSync(metadataFile, 'utf8')) : undefined;
     reply = { stdout: { files: metadata && value('query').includes(metadata.title) ? [metadata] : [] } };
-  } else if (command === 'drive get_file_permissions' && process.env.BELLOX_E2E_NATIVE === '1') {
+  } else if (command === 'drive get_file_permissions' && process.env.OXBELL_E2E_NATIVE === '1') {
     assert.ok(['fixture-folder', 'fixture-hub', 'fixture-pm'].includes(value('fileId')));
     reply = { stdout: { permissions: [{ type: 'user', role: 'owner', emailAddress: 'owner@example.com' }] } };
-  } else if (command === 'drive create_file' && process.env.BELLOX_E2E_NATIVE === '1') {
+  } else if (command === 'drive create_file' && process.env.OXBELL_E2E_NATIVE === '1') {
     assert.equal(value('contentMimeType'), 'application/vnd.google-apps.document');
     assert.equal(value('parentId'), 'fixture-folder');
-    assert.match(value('title'), /^BellOx PM project-a \[[a-f0-9]{24}\]$/);
+    assert.match(value('title'), /^OxBell PM project-a \[[a-f0-9]{24}\]$/);
     assert.ok(!existsSync(metadataFile), 'The journey must create only one private PM Doc');
     const metadata = { id: 'fixture-pm', title: value('title'), mimeType: value('contentMimeType'),
       parentId: 'fixture-folder', owner: 'owner@example.com', trashed: false };
@@ -222,7 +222,7 @@ if (!existsSync(file)) {
         const tab = tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === range.tabId);
         assert.equal(tab?.tabProperties.title, 'README');
         assert.ok(Number.isSafeInteger(range.startIndex) && range.startIndex >= 1 && range.endIndex > range.startIndex);
-        assert.match(content, /^BellOx-agent: /);
+        assert.match(content, /^OxBell-agent: /);
         const receipt = ownerCommentReceipt(content, String(Number(document.revisionId) + 1));
         const thread = receipt.replies[0].api_replies[0].insertComment.commentThread;
         document.comments ??= [];
@@ -243,10 +243,10 @@ if (!existsSync(file)) {
     writeFileSync(file, JSON.stringify(document));
     reply = { stdout: { documentId: document.documentId, replies,
       writeControl: { requiredRevisionId: document.revisionId } } };
-  } else if (command === 'drive get_file_metadata' && process.env.BELLOX_E2E_NATIVE === '1') {
+  } else if (command === 'drive get_file_metadata' && process.env.OXBELL_E2E_NATIVE === '1') {
     const id = value('fileId');
     assert.ok(['fixture-folder', 'fixture-hub', 'fixture-pm'].includes(id));
-    reply = id === 'fixture-pm' ? { stdout: JSON.parse(readFileSync(metadataFile, 'utf8')) } : { stdout: { id, title: id === 'fixture-folder' ? 'BellOx' : 'BellOx Hub',
+    reply = id === 'fixture-pm' ? { stdout: JSON.parse(readFileSync(metadataFile, 'utf8')) } : { stdout: { id, title: id === 'fixture-folder' ? 'OxBell' : 'OxBell Hub',
       mimeType: `application/vnd.google-apps.${id === 'fixture-folder' ? 'folder' : 'document'}`,
       parentId: id === 'fixture-folder' ? 'root' : 'fixture-folder', owner: 'owner@example.com', trashed: false } };
   } else if (command === 'drive add_comment_reply') {
@@ -254,16 +254,16 @@ if (!existsSync(file)) {
     assert.equal(value('fileId'), document.documentId);
     const thread = document.comments.find(thread => thread.commentId === value('commentId'));
     assert.ok(thread);
-    if (process.env.BELLOX_E2E_NATIVE === '1') {
-      const marker = /\[bellox-native:[a-f0-9-]+\]$/.exec(value('replyContent'))?.[0];
+    if (process.env.OXBELL_E2E_NATIVE === '1') {
+      const marker = /\[oxbell-native:[a-f0-9-]+\]$/.exec(value('replyContent'))?.[0];
       assert.ok(marker, 'Every reply needs its native request marker');
       assert.ok(!document.comments.some(item => item.replies.some(post => post.content?.includes(marker))),
         'The product must not post the same request twice, even in another thread');
     } else assert.equal(thread.replies.length, 0, 'The product must not post twice');
-    const author = process.env.BELLOX_E2E_NATIVE === '1'
+    const author = process.env.OXBELL_E2E_NATIVE === '1'
       ? { ...(await import('./google/testing/ownerIdentity.mjs')).OWNER_AUTHOR }
       : { displayName: 'Owner', me: true };
-    const post = { postId: process.env.BELLOX_E2E_NATIVE === '1' ? `fixture-posted-${thread.replies.length}` : 'fixture-posted-answer', content: value('replyContent'),
+    const post = { postId: process.env.OXBELL_E2E_NATIVE === '1' ? `fixture-posted-${thread.replies.length}` : 'fixture-posted-answer', content: value('replyContent'),
       author, createTime: new Date().toISOString() };
     thread.replies.push(post);
     writeFileSync(file, JSON.stringify(document));
@@ -271,12 +271,12 @@ if (!existsSync(file)) {
   } else if (service === 'drive' && existsSync(join(root, 'upload-outage'))) {
     reply = { code: 1, stderr: 'Error: UNAVAILABLE: deliberate fixture upload outage' };
   } else if (command === 'drive get_file_metadata') {
-    // A repeated bellox setup checks the saved BellOx folder and Hub by ID.
+    // A repeated oxbell setup checks the saved OxBell folder and Hub by ID.
     const id = value('fileId');
     const document = JSON.parse(readFileSync(file, 'utf8'));
     const files = {
-      'fixture-folder': { title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', parentId: 'root', owner: 'owner@example.com' },
-      [document.documentId]: { title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder' },
+      'fixture-folder': { title: 'OxBell', mimeType: 'application/vnd.google-apps.folder', parentId: 'root', owner: 'owner@example.com' },
+      [document.documentId]: { title: 'OxBell Hub', mimeType: 'application/vnd.google-apps.document', parentId: 'fixture-folder' },
     };
     reply = files[id] ? { stdout: { id, ...files[id], trashed: false } } : { code: 1, stderr: `Error: NOT_FOUND: File not found: ${id}.` };
   } else throw new Error(`Unexpected journey Google command ${command}`);
