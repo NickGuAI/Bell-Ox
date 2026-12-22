@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import stat
 import sys
 
 MEMORY = Path("agentcontext/memory")
@@ -62,16 +63,49 @@ def candidate_lines(data):
 
 
 def activity_block(data):
-    """Return one ordered retired block, absence, or damaged ordinary text."""
+    """Recognize only the exact native layout; ambiguous text stays ordinary."""
     begin, end = data.find(ACTIVITY_BEGIN), data.find(ACTIVITY_END)
     if begin == end == -1:
         return None
     if data.count(ACTIVITY_BEGIN) != 1 or data.count(ACTIVITY_END) != 1 or end < begin:
         return "damaged"
-    return begin, end + len(ACTIVITY_END), data[begin + len(ACTIVITY_BEGIN):end]
+    body = data[begin + len(ACTIVITY_BEGIN):end]
+    heading = b"\n## Project activity (managed by BellOx)\n"
+    finish = end + len(ACTIVITY_END)
+    if ((begin and data[begin - 1:begin] != b"\n")
+            or (finish < len(data) and data[finish:finish + 1] != b"\n")
+            or not body.startswith(heading) or not body.endswith(b"\n")):
+        return "damaged"
+    entries = body[len(heading):-1].split(b"\n")
+    if not entries or any(not ACTIVITY_ENTRY.fullmatch(line) for line in entries):
+        return "damaged"
+    return begin, finish, body
 
 
-def check_activity(before, after):
+def retirement_record(home, seat, block):
+    """The native controller's fixed local record is the only removal proof."""
+    if home is None or seat is None:
+        raise CheckFailure("The retired activity block disappeared without --home and a native retirement record.")
+    home, seat = home.absolute(), seat.absolute()
+    if (not re.fullmatch(r"oldblue|pm-[a-f0-9]{64}", seat.name)
+            or seat != home / "commanders" / seat.name):
+        raise CheckFailure("The retired activity block needs the matching native seat and home.")
+    record = home / "native" / "retired-activity" / (seat.name + ".md")
+    current = Path(record.anchor)
+    try:
+        for index, part in enumerate(record.parts[1:]):
+            current /= part
+            mode = current.lstat().st_mode
+            last = index == len(record.parts) - 2
+            if stat.S_ISLNK(mode) or (not last and not stat.S_ISDIR(mode)) or (last and not stat.S_ISREG(mode)):
+                raise CheckFailure("The native retirement record must be a regular file without symbolic links in its path.")
+    except OSError as error:
+        raise CheckFailure("The native retirement record is unavailable (" + type(error).__name__ + ").") from error
+    if read_bytes(record, "native retirement record") != block:
+        raise CheckFailure("The native retirement record does not match the baseline activity block exactly.")
+
+
+def check_activity(before, after, home=None, seat=None):
     original = activity_block(before)
     if original is None or original == "damaged":
         return  # Pre-existing damaged markers are ordinary memory text.
@@ -80,16 +114,9 @@ def check_activity(before, after):
         raise CheckFailure("The retired activity block was partially changed.")
     start, end, body = original
     if current is None:
-        outside = b" ".join((before[:start] + before[end:]).split())
-        remaining = b" ".join(after.split())
-        body_lines = {b" ".join(line.split()) for line in body.splitlines() if line.strip()}
-        for line in body.splitlines():
-            entry = ACTIVITY_ENTRY.fullmatch(line)
-            if entry:
-                body_lines.add(b" ".join(entry.group("visible").split()))
-        activity_ids = set(re.findall(rb"<!-- activity:([a-f0-9]{64}) -->", body))
-        if any(remaining.count(text) > outside.count(text) for text in body_lines | activity_ids):
-            raise CheckFailure("The retired activity block was only partly removed.")
+        retirement_record(home, seat, before[start:end])
+        if after != before[:start] + before[end:]:
+            raise CheckFailure("The retired activity block disappeared with changed surrounding L2 text.")
         return
     current_body = current[2]
     if current_body == body:
@@ -107,6 +134,7 @@ def main(argv=None):
     parser.add_argument("seat", type=Path)
     parser.add_argument("before_hashes", type=Path)
     parser.add_argument("backup_dir", type=Path)
+    parser.add_argument("--home", type=Path)
     parser.add_argument("--before", action="store_true")
     args = parser.parse_args(argv)
     try:
@@ -181,7 +209,7 @@ def main(argv=None):
                 if len(data) > ceiling or emptied:
                     raise CheckFailure("Size: " + name + " exceeds its baseline-aware ceiling or emptied previously nonempty memory.")
                 if name == WRITABLE[1]:
-                    check_activity(originals[name], data)
+                    check_activity(originals[name], data, args.home, args.seat)
             try:
                 text = data.decode("utf-8")
                 if "\0" in text:

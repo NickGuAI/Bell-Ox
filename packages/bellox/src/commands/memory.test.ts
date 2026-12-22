@@ -106,7 +106,7 @@ process.stdin.on('end', () => {
     if (result.status !== 0) { process.stderr.write(result.stderr); process.exit(9); }
   };
   for (const seat of paths.seats) {
-    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup];
+    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup, '--home', paths.home];
     check([...args, '--before']);
     check(args);
   }
@@ -115,7 +115,7 @@ process.stdin.on('end', () => {
     fs.writeFileSync(path.join(seat.directory, 'agentcontext/memory/0-observations.jsonl'), '{"text":"changed"}\\n');
     fs.unlinkSync(seat.before);
     fs.rmSync(seat.backup, { recursive: true });
-    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup];
+    const args = [paths.cleanupCheck, seat.directory, seat.before, seat.backup, '--home', paths.home];
     check([...args, '--before']);
     check(args);
   }
@@ -178,7 +178,7 @@ function completedReflectionRuns(count: number): string[] {
     mkdirSync(path.join(run, 'private'), { recursive: true, mode: 0o700 });
     writeFileSync(path.join(run, 'private/provider.json'), JSON.stringify({ version: 1, state: 'finished', startedAt }), { mode: 0o600 });
     writeFileSync(path.join(run, 'outcome.json'), JSON.stringify({ providerStarted: true, checksPassed: true,
-      checkFailures: [], restored: [], restorationFailures: [], exitCode: 0 }), { mode: 0o600 });
+      checkFailures: [], recoveryReported: [], exitCode: 0 }), { mode: 0o600 });
     return run;
   });
 }
@@ -407,7 +407,9 @@ describe('bellox memory', () => {
       expect(run!.prompt).toContain('commander-memory-cleanup');
       expect(run!.prompt).toContain('commander-memory-distill');
       expect(run!.prompt).toContain('retired activity block');
-      expect(run!.prompt).toContain('damaged or unmatched markers are ordinary text');
+      expect(run!.prompt).toContain('Damaged or unmatched markers are ordinary user text');
+      expect(run!.prompt).toContain('Never edit or remove the retired activity block');
+      expect(run!.prompt).toContain('--home home');
       expect(run!.prompt).toContain('candidates for owner review only');
       const durable = path.dirname(run!.paths.run);
       const providerRecord = JSON.parse(readFileSync(path.join(durable, 'private/provider.json'), 'utf8'));
@@ -489,7 +491,7 @@ describe('bellox memory', () => {
       expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed');
     });
 
-    it('restores all four files of a failed seat and keeps the failed state', async () => {
+    it('leaves all four edited files untouched and reports their original backup locations', async () => {
       await seedReflectionSeats();
       const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
       const names = ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md'];
@@ -501,23 +503,26 @@ describe('bellox memory', () => {
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       const durable = path.dirname(runs()[0]!.paths.run);
       for (const [index, name] of names.entries()) {
-        expect(readFileSync(path.join(memory, name))).toEqual(originals[index]);
-        expect(readFileSync(path.join(durable, 'private/failed/oldblue', name), 'utf8')).toBe('');
+        expect(readFileSync(path.join(memory, name), 'utf8')).toBe('');
+        const backup = path.join(durable, 'private/cleanup/oldblue-backup', name);
+        expect(readFileSync(backup)).toEqual(originals[index]);
+        expect(errors.mock.calls.flat().join(' ')).toContain(backup);
       }
-      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue)');
-      expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ checksPassed: false, checkFailures: ['oldblue'] });
+      expect(errors.mock.calls.flat().join(' ')).toContain('Manual recovery (oldblue)');
+      expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ checksPassed: false, checkFailures: ['oldblue', 'distill'] });
     });
 
-    it('removes a candidate created during failed cleanup and never prunes the failed run', async () => {
+    it('retains edited live memory and a new candidate, and never prunes the failed run', async () => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', 'bad-memory');
-      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       const durable = path.dirname(runs()[0]!.paths.run);
       const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
-      expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
-      expect(existsSync(path.join(memory, 'RULE_CANDIDATES.md'))).toBe(false);
-      expect(readFileSync(path.join(durable, 'private/failed/oldblue/RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
+      expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toBe('x'.repeat(65537));
+      expect(readFileSync(path.join(memory, 'RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
+      expect(readFileSync(path.join(durable, 'private/cleanup/oldblue-backup/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
+      expect(errors.mock.calls.flat().join(' ')).toContain('absent before this run; no baseline copy exists');
       const storage = `${home}.memory-reflect`;
       // Make the actual failed snapshot older than every eligible run so a
       // policy that counted failures toward the five-run ceiling would remove it.
@@ -529,29 +534,30 @@ describe('bellox memory', () => {
       expect(trigger()).toHaveLength(1);
       const newest = path.dirname(trigger()[0]!.paths.run);
       expect(readdirSync(storage).sort()).toEqual([failed, ...completed.slice(1), newest].map(run => path.basename(run)).sort());
-      expect(readFileSync(path.join(failed, 'private/failed/oldblue/RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
+      expect(readFileSync(path.join(failed, 'private/cleanup/oldblue-backup/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
     });
 
-    it('restores only OldBlue candidates on distill failure and keeps valid cleanup', async () => {
+    it('leaves OldBlue candidates and valid cleanup untouched on distill failure', async () => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', 'distill-failure');
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
       expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toContain('- Keep this valid cleanup.');
-      expect(existsSync(path.join(memory, 'RULE_CANDIDATES.md'))).toBe(false);
-      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue candidates)');
+      expect(readFileSync(path.join(memory, 'RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
+      expect(errors.mock.calls.flat().join(' ')).toContain('Manual recovery (oldblue/RULE_CANDIDATES.md)');
       expect(JSON.parse(readFileSync(path.join(path.dirname(runs()[0]!.paths.run), 'outcome.json'), 'utf8')).checkFailures).toEqual(['distill']);
     });
 
-    it.each(['tamper-backup', 'unsafe-parent', 'linked-target'])('refuses unsafe restoration for %s and retains the run', async outcome => {
+    it.each(['tamper-backup', 'unsafe-parent', 'linked-target'])('reports manual recovery for %s without changing live files', async outcome => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', outcome);
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       const text = readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8');
       expect(text).toBe(outcome === 'linked-target' ? 'x'.repeat(65537) : 'Current text must remain\n');
-      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restoration failed (oldblue)');
+      expect(errors.mock.calls.flat().join(' ')).toContain('Manual recovery (oldblue)');
+      if (outcome === 'linked-target') expect(errors.mock.calls.flat().join(' ')).toContain('symbolic link; not followed');
       expect(existsSync(path.join(path.dirname(runs()[0]!.paths.run), 'outcome.json'))).toBe(true);
     });
 
@@ -584,8 +590,8 @@ describe('bellox memory', () => {
         await expect(execution.pending).resolves.toBe(124);
         await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
         expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
-        expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
-        expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue)');
+        expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('');
+        expect(errors.mock.calls.flat().join(' ')).toContain('Manual recovery (oldblue)');
         expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
       } finally { await execution.cleanup(); }
     });
@@ -701,7 +707,7 @@ describe('bellox memory', () => {
       expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ providerStarted: false, checksPassed: false });
     });
 
-    it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('finishes postchecks and restoration on %s', async signal => {
+    it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('finishes postchecks and leaves edited live files untouched on %s', async signal => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', 'bad-memory');
       vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -719,7 +725,7 @@ describe('bellox memory', () => {
       expect(code).toBe({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
       expect(descendantStopped(checker!.pid!)).toBe(true);
       expect(runs()).toHaveLength(1);
-      expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
+      expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('x'.repeat(65537));
       expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
     });
 

@@ -205,9 +205,10 @@ strict sandbox and blocks writes outside the home and agent run folder.
 Both engines can read files their account can access; Claude's enforcement
 depends on its installed version. Reflection writes no UWA page or Hub rule.
 Keep its output and retained backups private. The checkers detect mechanical
-violations; they do not establish semantic rule retention. Failed checks restore
-the affected seat's memory from verified private backups. Fake-process tests do
-not prove live model behavior.
+violations; they do not establish semantic rule retention. Failed checks retain
+the original private baselines and report differences for manual recovery;
+they never overwrite live memory. Fake-process tests do not prove live model
+behavior.
 
 The observer still works on a private copy for each saved session, with its
 existing sandbox and transcript scope described below.
@@ -261,12 +262,27 @@ agent exits → checks against command baselines → unlock → exit status
   A file already above that ceiling may stay the same size or shrink, but may
   not grow. Cleanup must not delete text merely to fit the ceiling.
 - Every UWA index line stays byte for byte, without merging or rewording.
-  A valid retired activity block between BellOx's HTML markers may stay intact,
-  gain entries appended at its end, or be removed wholly with both markers and
-  all its contents. Partial edits fail. Unmatched or repeated markers are
-  detected before the agent starts and treated as ordinary text.
+  The agent never edits and never removes the retired activity block. Only the
+  native controller moves it to a local record. Unchanged blocks and native
+  entries appended at the end pass; partial edits fail. Damaged, hand-edited or
+  ambiguous blocks, including unmatched or repeated markers, are detected
+  before the agent starts and kept as ordinary user text, without a preflight
+  error. A pass never deletes user content to make a check pass.
   Cleanup removes only whole L1 lines: low-tier lines older than 90 days, or
   lines already merged into a rule. It never edits the role file.
+- Whole-block disappearance passes only with a matching local record at
+  `native/retired-activity/<roleId>.md` under the private BellOx home.
+  `<roleId>` is exactly the seat directory name: `oldblue` or `pm-` followed by
+  64 lowercase hexadecimal characters. There is one record per native seat.
+  The file must be regular, with no link anywhere on its path. Its raw UTF-8
+  bytes must equal the baseline block from the first opening-marker byte
+  through the last closing-marker byte, with no trailing LF or wrapper.
+  L2 bytes before and after the removed block must be unchanged. A missing,
+  different or linked record fails the check. The command passes the home with
+  `--home HOME`; the checker reads the local record only for this comparison,
+  never into a prompt or run backup. The local record belongs in neither Drive
+  backup nor UWA. The native controller owns migration and preserves L2 when
+  a record already exists with different bytes.
 - Distillation finds rules stated by at least two seats with the same condition
   and limit. It writes each repeat once with source seats and exact lines to
   `commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under `## 待批阅`,
@@ -300,12 +316,11 @@ agent exits → checks against command baselines → unlock → exit status
 - Backups live beside the resolved home in `<home>.memory-reflect/`; the newest
   five runs that started an agent and passed their checks are retained, along
   with every failed-check or incomplete run. The path is printed at start and
-  finish. Failed checks restore that seat's L1, L2, L3 and candidates file from
-  verified private backups and report the restore. A candidates-only distill
-  failure restores OldBlue's candidates without undoing other successful seat
-  cleanup. Readable failed versions remain in the run's `private/failed/` folder.
-  Unsafe or unavailable restore targets are reported; their run stays
-  for recovery. Files outside those four memory files are not restored.
+  finish. After a failed check the command never writes, replaces or deletes
+  live L1, L2, L3 or candidates, so concurrent user edits survive. It names the
+  differing files for each failed seat and the original private baseline and
+  backup paths for manual recovery. Missing, linked or unreadable files are
+  reported. The failed run and its baseline remain; no automatic restore runs.
 
 ## Commands
 

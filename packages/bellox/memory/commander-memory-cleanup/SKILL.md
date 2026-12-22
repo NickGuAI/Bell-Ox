@@ -1,11 +1,11 @@
 ---
 name: commander-memory-cleanup
-description: Use when cleaning BellOx seat memory without losing rules or valuable details.
+description: Use when cleaning BellOx seat memory without losing rules or details.
 ---
 
 # Clean seat memory
 
-Rules stay → task flow leaves → valuable details await archive.
+Rules stay → task flow leaves → details await archive.
 
 ## Three kinds
 
@@ -34,17 +34,17 @@ same condition and limit. Keep doubtful rules.
 L2 (`1-working-memory.md`): current Project rules; L3
 (`2-long-term-memory.md`): general rules. The 65,536-byte ceiling is not a
 target. Previously empty files may stay empty; oversized files may stay but
-never grow. Never force shrinkage that loses information.
+never grow. Never force shrinkage losing information.
 
-Retired activity block: `<!-- bellox:project-activity:v1 -->` through
-`<!-- /bellox:project-activity:v1 -->` may stay unchanged or be removed whole,
-contents and markers together. Only native entries appended at the end may
-extend it. Damaged, unmatched or repeated markers are ordinary text.
+Retired activity block (`<!-- bellox:project-activity:v1 -->` through
+`<!-- /bellox:project-activity:v1 -->`): never edit or remove it. Only the
+native controller moves it; disappearance requires its fixed local retirement
+record and unchanged surrounding L2. Keep damaged/ambiguous marker text unchanged.
+Native entries may append.
 
 ## Pass and gate
 
-Use the supplied roster or `bellox commander list --json`: OldBlue and
-Project managers.
+Roster: supplied, or `bellox commander list --json`; OldBlue and Project managers.
 Seat: `$BELLOX_HOME_DIR/commanders/<id>/`; home defaults to `~/.bellox`.
 Memory and `RULE_CANDIDATES.md` belong in `agentcontext/memory/`.
 Keep existing candidates pending or processed, with every tick unchanged. Only Hub Global Rules candidates
@@ -56,7 +56,7 @@ older than 90 days, or lines already merged into a rule; never edit/add lines.
 Never change `COMMANDER.md`, another seat or the Hub; never write secrets.
 
 Before every pass run the [checker](scripts/check_memory.py), Python 3.9+:
-`python3 scripts/check_memory.py SEAT_DIR BEFORE_HASHES BACKUP_DIR --before`.
+`python3 scripts/check_memory.py SEAT_DIR BEFORE_HASHES BACKUP_DIR --home HOME --before`.
 Use fresh paths outside the seat; L1/L2/L3 and existing candidates are backed up.
 After editing, omit `--before`. Failure means unfinished.
 
