@@ -298,3 +298,32 @@ export function recordRowRequests(doc: Raw, tab: Raw, key: string, status: strin
   const group = recordGroup(tab, phase, undefined, selection);
   return { text, requests: insertRecord(tabId, group.end, text, prefix, source, group.paragraph) };
 }
+
+/** Private PM actions are short linked lines, never lifecycle mirrors. Insert
+ * without deleting human text, placeholders, comment anchors or named ranges. */
+export function pmActionRequests(tab: Raw, text: string, source: string): object[] {
+  if (!text.trim() || text !== text.trim() || [...text].length > 50 || [...text].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127 || c === '\u2028' || c === '\u2029')) {
+    return fail('record-notice', 'Use one action line of at most 50 characters.');
+  }
+  const rows = recordRows(tab);
+  const headings = rows.filter(row => row.text === 'PM actions');
+  if (headings.length > 1 || (headings[0] && headings[0].style !== 'HEADING_3')) {
+    return fail('record-layout', 'The PM actions heading is ambiguous; it was preserved.');
+  }
+  const tabId = string(record(tab.tabProperties).tabId);
+  // Older private Docs get a small dedicated section before Workstreams.
+  const index = headings[0]?.end ?? rows.find(row => row.text === 'Workstreams' || row.text === 'Workstream-1')?.start;
+  if (!tabId || index === undefined || !validIndex(index)) return fail('record-layout', 'The private Doc has no safe action insertion point.');
+  const heading = headings.length ? '' : 'PM actions\n';
+  const start = index + heading.length;
+  const range = { tabId, startIndex: index, endIndex: start + text.length };
+  return [
+    { insertText: { location: { tabId, index }, text: `${heading}${text}\n` } },
+    { deleteParagraphBullets: { range } },
+    ...plainStyle(tabId, index, start + text.length),
+    ...(heading ? [{ updateParagraphStyle: { range: { tabId, startIndex: index, endIndex: start - 1 },
+      paragraphStyle: { namedStyleType: 'HEADING_3' }, fields: 'namedStyleType' } }] : []),
+    { updateTextStyle: { range: { tabId, startIndex: start, endIndex: start + text.length },
+      textStyle: { link: { url: source } }, fields: 'link' } },
+  ];
+}
