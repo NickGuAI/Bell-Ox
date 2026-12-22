@@ -2,7 +2,7 @@
 
 ```text
 cron, every minute → bellox hub watch --once → read the Hub and its comments → check each author
-   ├─ Projects tab    → OldBlue → an answer, or a new Project: its PM, a private folder, its own tab
+   ├─ Projects tab    → OldBlue → an answer, or a new Project: its PM, a private local folder, its own tab
    └─ a Project's tab → its PM  → an answer, or one read-only worker → PM review → accept
                       → one reply in the original thread, marked as an agent's reply
 ```
@@ -10,10 +10,11 @@ cron, every minute → bellox hub watch --once → read the Hub and its comments
 `bellox hub watch` sends Hub comments to OldBlue and the project managers (PMs)
 and posts their accepted answers. It runs the sessions directly in Codex or
 Claude Code; no BellOx server, daemon or long-running process is involved.
-Earlier native builds have targeted results; acceptance of source candidate
-`0.0.0-next.2` remains pending. The complete real-user journey and desktop
-integration are not yet proved. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later,
-and macOS is supported with Node.js 20 or later.
+
+The [packaged journey](CI.md) for `0.0.0-next.2` covers comment delivery with
+simulated services. Live setup and desktop integration remain unconfirmed
+for this version. Use Node.js 24. Linux requires Node.js 20.8 or later.
+macOS supports Node.js 20 or later.
 
 ## Schedule
 

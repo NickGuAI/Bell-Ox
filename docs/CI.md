@@ -18,11 +18,11 @@ no HappyHerd runtime: no sync server, daemon, agent runners or their commands.
 The private root package manages the one workspace, `packages/bellox`, and is
 never published.
 
-Source candidate `0.0.0-next.2` aligns the packaged Hub and project pages with
-the existing HH Hub template. Candidate verification and publication remain
-pending; earlier results do not verify this version. The rows below describe
-test coverage, not a claim that every matrix cell or the complete real-user
-journey has passed. Real desktop behavior and public installation remain unproved.
+[0.0.0-next.2](https://github.com/NickGuAI/Bell-Ox/actions/runs/50938368132) packages the shared HH Hub and project template.
+The [install-to-reply journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) uses simulated services.
+Two Google Docs rendered with the shared template matched its text and list
+depths. Full live setup, comment delivery and desktop behavior on this
+version remain outside that evidence.
 
 ## What a pull request adds
 
@@ -159,7 +159,7 @@ retention, command handlers and restore limits, including the retention setting,
 
 Use a maintained Node.js release and its bundled npm. Development tooling needs
 Node 20.19+, Node 22.13+, or Node 24+. Node 24 is recommended for this
-candidate. The native CLI requires Node 20.8+ on Linux; macOS supports
+preview. The native CLI requires Node 20.8+ on Linux; macOS supports
 Node 20+. Start from a fresh clone:
 
 ```sh
@@ -283,8 +283,7 @@ Google, Codex and the system scheduler are offline fixtures.
 `scripts/e2e-google.mjs` models empty native tabs, Google-assigned tab IDs,
 parent/child placement, UTF-16 style ranges, nested bullets, owner chips,
 revision-guarded edits and reply markers. The existing journey consumes the
-Hub that setup writes and locates project pages under Projects. These fixture
-changes remain unexecuted for this candidate. `scripts/e2e-native-codex.mjs`
+Hub that setup writes and locates project pages under Projects. `scripts/e2e-native-codex.mjs`
 models persistent app-server threads (start, resume, read, name, list), a
 read-only worker and the same PM's review. `scripts/e2e-scheduler.cjs` intercepts only the system
 `crontab` call, in a disposable OS home, so no real cron job is touched; the

@@ -1,10 +1,8 @@
 # BellOx commands
 
-Every command BellOx has, and every command of the HappyHerd command line tool it
-was built from that it no longer has. Each row gives what the command does, its
-usage and its state in source candidate `0.0.0-next.2`. The published
-`0.0.0-next.1` preview predates the replacement Hub template; see
-[installation options](../README.md#install). Back to the [roadmap](../ROADMAP.md).
+This reference covers the commands in BellOx `0.0.0-next.2` and the
+HappyHerd commands that stay separate. See the
+[installation guide](../README.md#install) and [roadmap](../ROADMAP.md).
 
 ## The `bellox` command
 

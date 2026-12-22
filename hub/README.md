@@ -1,6 +1,6 @@
 # Hub template
 
-The default `bellox setup` creates the BellOx Drive folder and makes the Hub there itself: see [Onboarding](../docs/ONBOARDING.md).
+[Copy the blank Hub from the release notes](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) to explore the layout. For regular use, run `bellox setup`. It creates the BellOx folder and Hub in Drive and gives you the link. See [Onboarding](../docs/ONBOARDING.md).
 
 The Hub is one Google Doc with tabs: the user gives work by commenting on it, and each Project's PM keeps its own page there. Its layout is the Hub used with OldBlue, with the owner's projects, people, links and private rules taken out. It keeps that Hub's pages, headings, colors, borders, shading and list levels.
 
