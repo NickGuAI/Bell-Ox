@@ -1067,8 +1067,32 @@
         "reason": "Native default path: shared OldBlue handover instructions for native setup and Projects comments."
       },
       {
+        "path": "packages/bellox/src/native/pmBacklog.test.ts",
+        "reason": "Tests for ordered handoff, reservations and identity boundaries in busy PM conversations."
+      },
+      {
+        "path": "packages/bellox/src/native/pmBacklog.ts",
+        "reason": "Prepare queued project comments in a separate native conversation for the original PM."
+      },
+      {
         "path": "packages/bellox/src/native/projectAgreements.ts",
         "reason": "Native project delivery: records bounded owner preferences for the bound project manager."
+      },
+      {
+        "path": "packages/bellox/src/native/projectContext.ts",
+        "reason": "Supply the selected source text, authorized thread and bound project context for project decisions."
+      },
+      {
+        "path": "packages/bellox/src/native/projectRecords.test.ts",
+        "reason": "Exercise quiet PM action notices, duplicate prevention, protected document edits and project progress."
+      },
+      {
+        "path": "packages/bellox/src/native/projectRecords.ts",
+        "reason": "Bind the private PM document and persist project progress and concise action notices by source."
+      },
+      {
+        "path": "packages/bellox/src/native/projectWorkflow.ts",
+        "reason": "Schedule independent tasks, reuse native sessions for corrections and return accepted results to the project PM."
       },
       {
         "path": "packages/bellox/src/native/provider.test.ts",
@@ -1193,6 +1217,18 @@
       {
         "path": "packages/bellox/src/native/workerCommand.ts",
         "reason": "Native default path: the worker start, result and accept commands, routed before the legacy entry loads."
+      },
+      {
+        "path": "packages/bellox/src/native/workerWriteHelper.ts",
+        "reason": "Apply selected file changes with descriptor-relative system operations and checked file preconditions."
+      },
+      {
+        "path": "packages/bellox/src/native/workerWrites.test.ts",
+        "reason": "Exercise native file grants, path boundaries, revocation and safe retries."
+      },
+      {
+        "path": "packages/bellox/src/native/workerWrites.ts",
+        "reason": "Bind the project write grant to owner identity and enforce named file scope for native worker proposals."
       },
       {
         "path": "packages/bellox/src/resourceGuard/index.test.mjs",

@@ -572,6 +572,21 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
         const enqueue: WorkflowEnqueue = (action, commit, eligible, failed) => {
           const source = { id: request.id, content: request.content, threadId: request.threadId,
             projectId: request.projectId, path: request.path, provider: providerOf(request) };
+          // Work runs outside the original pass. Persist a revoked topic on the
+          // current receipt even if the source is restored before the next poll.
+          const validateJobSource = async (owner: DeliveryRequest, persist: () => Promise<void>) => {
+            if (owner.archiveTopic && owner.archiveBlocked && archiveTopicInvalidated(owner.archiveBlocked)) {
+              return safe(owner.archiveBlocked, 'The original topic authorization was invalidated.');
+            }
+            try { await live(); }
+            catch (error) {
+              if (owner.archiveTopic && error instanceof NativeError && archiveTopicInvalidated(error.code)) {
+                owner.archiveBlocked = error.code;
+                await persist();
+              }
+              throw error;
+            }
+          };
           jobs.push(async () => {
             const permitted = await receipt(async latest => {
               const current = await latest.read(hub.id, hub.account);
@@ -585,7 +600,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
               if (!route || !bound || route.tabId !== bound.tabId || route.path !== bound.path || !sameBinding(route, bound)) {
                 return safe('route-changed', 'The queued task project binding changed.');
               }
-              await live(); return true;
+              await validateJobSource(owner, () => latest.save(current)); return true;
             });
             if (!permitted) return;
             let result: unknown;
@@ -610,12 +625,12 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
             }
             // The next pass reads the whole Hub. Revalidate a topic's own
             // source first so read failures stay scoped to its existing grant.
-            if (request.archiveTopic) await live();
-            if (commit) await receipt(async latest => {
+            if (request.archiveTopic || commit) await receipt(async latest => {
               const current = await latest.read(hub.id, hub.account);
               const owner = current.requests.find(r => r.id === source.id);
               if (!owner || owner.threadId !== source.threadId || owner.content !== source.content) return safe('owner-mismatch', 'The completed task owner changed.');
-              commit(owner); await latest.save(current);
+              if (request.archiveTopic) await validateJobSource(owner, () => latest.save(current));
+              if (commit) { commit(owner); await latest.save(current); }
             });
             return result;
           });
