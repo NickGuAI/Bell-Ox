@@ -39,13 +39,13 @@ test('invalid versions cannot inject output, paths, or tags', () => {
 });
 
 test('release artifacts must be the one checked tarball with its recorded checksum', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-release-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-release-'));
   try {
-    const filename = 'bellox-1.2.3.tgz';
+    const filename = 'oxbell-1.2.3.tgz';
     writeFileSync(join(directory, filename), 'abc');
     writeFileSync(join(directory, 'SHA256SUMS'),
       `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  ${filename}\n`);
-    const pack = [{ name: 'bellox', version: '1.2.3', filename }];
+    const pack = [{ name: 'oxbell', version: '1.2.3', filename }];
     assert.deepEqual(releaseArtifacts(pack, '1.2.3', directory), { tarball: filename });
     assert.throws(() => releaseArtifacts([], '1.2.3', directory), /exactly one/);
     assert.throws(() => releaseArtifacts(pack, '1.2.4', directory), /does not match/);
@@ -55,7 +55,7 @@ test('release artifacts must be the one checked tarball with its recorded checks
     writeFileSync(join(directory, filename), 'abd');
     assert.throws(() => releaseArtifacts(pack, '1.2.3', directory), /SHA256SUMS does not match/);
     writeFileSync(join(directory, filename), 'abc');
-    writeFileSync(join(directory, 'bellox-1.2.2.tgz'), 'abc');
+    writeFileSync(join(directory, 'oxbell-1.2.2.tgz'), 'abc');
     assert.throws(() => releaseArtifacts(pack, '1.2.3', directory), /must contain only/);
   } finally {
     rmSync(directory, { recursive: true, force: true });

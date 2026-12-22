@@ -1,12 +1,12 @@
 # Memory
 
 OldBlue and each project manager have separate working and long-term
-memory. BellOx loads the manager's own notes at the start of each turn.
+memory. OxBell loads the manager's own notes at the start of each turn.
 The daily observer collects evidence. The weekly reflection job runs one
 agent on OldBlue's configured engine (Codex or Claude Code) to clean up
 each manager's notes and identify repeated rules.
 
-`bellox setup` installs the [schedule](#the-schedule). The Hub check backs
+`oxbell setup` installs the [schedule](#the-schedule). The Hub check backs
 up the approved files. See [Onboarding](ONBOARDING.md) and the
 [roadmap](../ROADMAP.md).
 
@@ -20,14 +20,14 @@ up the approved files. See [Onboarding](ONBOARDING.md) and the
 | Private topic pages | Read the relevant, verified page copy for the manager's authorized label. See [private archive](UWA.md). |
 | Delivery state | Use the local project record. Delivery receipts are stored separately in `native/outcomes/`. |
 
-After a confirmed reply, BellOx records the outcome once. A retry can finish a
+After a confirmed reply, OxBell records the outcome once. A retry can finish a
 pending receipt without dispatching another worker or sending another reply.
 These machine-local flags track completion, worker use and project creation.
 A restore on a different machine uses the original Hub reply and its marker
 to reconcile the delivery. The local receipts stay on the original machine.
 
 When a manager has a complete, recognizable activity block from an earlier
-installation, BellOx first saves its exact bytes in a private local record
+installation, OxBell first saves its exact bytes in a private local record
 under `native/retired-activity/<roleId>.md`. It moves the block out of L2 only
 when the preserved bytes match. A damaged block, an ambiguous entry or a
 conflicting destination stays in place. The record remains local and outside
@@ -39,7 +39,7 @@ the topic archive. Other user notes stay intact.
 
 ## Project preferences
 
-On a Project tab, start a comment with a direct instruction. BellOx checks the owner and the saved manager, then updates the preference before the manager answers or prepares a worker brief. There is no approval step and no need to wait for the next memory job.
+On a Project tab, start a comment with a direct instruction. OxBell checks the owner and the saved manager, then updates the preference before the manager answers or prepares a worker brief. There is no approval step and no need to wait for the next memory job.
 
 | Owner comment | Effect on this Project |
 | --- | --- |
@@ -48,14 +48,14 @@ On a Project tab, start a comment with a direct instruction. BellOx checks the o
 | 这次不用。 | Skip the latest preference once. The saved setting resumes on the next request. |
 | 恢复上一条约定。 | Undo the last saved change. Replaying the same request cannot undo another change. |
 
-The parser recognizes explicit Chinese and English preferences for sources, format, length, language and visuals. For instance, “From now on, include sources.” and “Always respond in English.” set independent preferences. Use a complete instruction first. Other wording stays in the ordinary conversation. The manager receives the preferences as guidance for its decision and its review. BellOx does not check whether a model actually supplied a good citation.
+The parser recognizes explicit Chinese and English preferences for sources, format, length, language and visuals. For instance, “From now on, include sources.” and “Always respond in English.” set independent preferences. Use a complete instruction first. Other wording stays in the ordinary conversation. The manager receives the preferences as guidance for its decision and its review. OxBell does not check whether a model actually supplied a good citation.
 
-The private local ledger is separate from the scheduled Markdown layers below. Its key binds the account, Hub, Project and saved manager thread. It stores fixed choices and source receipts. It does not copy the comment text into the ledger. A different Project or a replacement manager cannot load it. Guest posts, archive operations and model output cannot set preferences. Only the task brief goes to the worker. Preferences cannot authorize actions or change access. BellOx does not import a HappyHerd Commander or personal history. The local ledger is outside the existing Markdown backup.
+The private local ledger is separate from the scheduled Markdown layers below. Its key binds the account, Hub, Project and saved manager thread. It stores fixed choices and source receipts. It does not copy the comment text into the ledger. A different Project or a replacement manager cannot load it. Guest posts, archive operations and model output cannot set preferences. Only the task brief goes to the worker. Preferences cannot authorize actions or change access. OxBell does not import a HappyHerd Commander or personal history. The local ledger is outside the existing Markdown backup.
 
 ## The three layers
 
 Optional detail storage: `L2/L3 → labelled UWA topic pages → local page indexes`.
-With the owner's separate archive memory opt-in, `bellox memory archive <oldblue|project-id>`
+With the owner's separate archive memory opt-in, `oxbell memory archive <oldblue|project-id>`
 uses one agent session to group exact procedures, settings, numbers and edge
 cases into topic pages. Important information and repeated rules, patterns and
 principles stay local. Each removed line must have a verified page readback and
@@ -63,13 +63,13 @@ a mapping entry; uncertain writes keep the source text. Labels are `pm/<project>
 and `global`. Old activity blocks, including damaged or edited blocks, stay local
 and are excluded from archive and cleanup agent input. See [configuration, safety gates and reading pages](UWA.md#memory-topic-pages-and-labels).
 
-Open an index's page with `bellox archive show <page-number>`. Search within a
-Project with `bellox archive search --label pm/<project> "terms"`, or use
+Open an index's page with `oxbell archive show <page-number>`. Search within a
+Project with `oxbell archive search --label pm/<project> "terms"`, or use
 `--label global` for shared knowledge. The index alone does not contain the detail.
 
 ```mermaid
 flowchart LR
-    T["Each role's own saved session<br/>(its Claude Code or Codex transcripts)"] -->|"every day<br/>bellox memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
+    T["Each role's own saved session<br/>(its Claude Code or Codex transcripts)"] -->|"every day<br/>oxbell memory observe"| L1["L1 observations<br/>0-observations.jsonl"]
     L1 -->|"weekly cleanup<br/>verified seat rules"| L2["L2 working memory<br/>1-working-memory.md"]
     L1 -->|"weekly cleanup<br/>verified seat rules"| L3["L3 long-term memory<br/>2-long-term-memory.md"]
     L2 -->|"repeated rules"| C["OldBlue RULE_CANDIDATES.md<br/>待批阅"]
@@ -96,7 +96,7 @@ One L1 line:
 ## Where the files are
 
 ```text
-~/.bellox/commanders/                     (BELLOX_HOME_DIR moves ~/.bellox)
+~/.oxbell/commanders/                     (OXBELL_HOME_DIR moves ~/.oxbell)
 ├─ oldblue/                               OldBlue
 │  ├─ COMMANDER.md                        role file: name, id, workspace folder
 │  └─ agentcontext/memory/
@@ -110,8 +110,8 @@ One L1 line:
       └─ (the same three files)
 ```
 
-- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer and BellOx's memory loader can keep reading them.
-- `COMMANDER.md` here is a short role file that BellOx writes: the role's name, workspace and duties, and no persona. The role's ID is its folder name. No HappyHerd Commander file is copied.
+- The internal folder and file names (`commanders/`, `COMMANDER.md`) are kept from HappyHerd so that its observer and OxBell's memory loader can keep reading them.
+- `COMMANDER.md` here is a short role file that OxBell writes: the role's name, workspace and duties, and no persona. The role's ID is its folder name. No HappyHerd Commander file is copied.
 - The role file starts with the block the loader reads. The `workspace` must be an absolute folder; the observer uses it to tell which sessions belong to the role.
 
   ```yaml
@@ -119,7 +119,7 @@ One L1 line:
   identity_and_scope:
     name: OldBlue
     workspace: /absolute/folder
-    role: BellOx super agent
+    role: OxBell super agent
   ---
   ```
 
@@ -136,30 +136,30 @@ Worker or reviewer of that PM ► nothing                    starts fresh, with 
 
 A session of OldBlue or of a project manager is bound to its role and loads only that role's L2 and L3. A worker or reviewer loads no memory: it starts blank and knows only its brief ([roles](../roles/README.md)). Its session still runs in the Project's folder, so the observer can file its evidence under that Project's L1, and what is worth keeping reaches the manager through the handoff.
 
-In HappyHerd a side chat kept its parent's Commander and so loaded that Commander's memory. BellOx's native workers have no role, so a worker or reviewer loads no memory.
+In HappyHerd a side chat kept its parent's Commander and so loaded that Commander's memory. OxBell's native workers have no role, so a worker or reviewer loads no memory.
 
 ## What runs when
 
 | When | What runs | Reads | Writes | Limits |
 | --- | --- | --- | --- | --- |
-| A session of OldBlue or a project manager starts or resumes | BellOx's native session runner (`src/native/roleMemory.ts`) | Its L2 and L3 | Nothing. The memory goes into that turn's input as background notes, never as instructions. | 64 KiB per memory file. L1 is not loaded. |
-| Every day at 12:30, by the [schedule](#the-schedule) | `bellox memory observe --days 3` runs `memory-observer.py` once for each role with a saved session: one agent on [OldBlue's engine](#the-engine), in a private copy | That role's own saved session: its transcripts, found by file name, from the last three complete days; that role's L1. No other session is opened | New lines at the end of that role's L1, after BellOx checks them | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. A role without a saved session is not observed. |
-| Every Monday at 16:30, by the [schedule](#the-schedule) | `bellox memory reflect`: one agent cleans every seat, then reports repeated rules as Hub candidates | L2/L3, rules and selected L1 evidence | Cleanup edits seat memory; distill writes only OldBlue's `RULE_CANDIDATES.md` | Independent backups before the agent; checks after exit; one run per home; 18,000-second time limit. Failures exit non-zero. |
-| When asked | `bellox memory list`, `bellox memory show` | The files | Nothing | |
+| A session of OldBlue or a project manager starts or resumes | OxBell's native session runner (`src/native/roleMemory.ts`) | Its L2 and L3 | Nothing. The memory goes into that turn's input as background notes, never as instructions. | 64 KiB per memory file. L1 is not loaded. |
+| Every day at 12:30, by the [schedule](#the-schedule) | `oxbell memory observe --days 3` runs `memory-observer.py` once for each role with a saved session: one agent on [OldBlue's engine](#the-engine), in a private copy | That role's own saved session: its transcripts, found by file name, from the last three complete days; that role's L1. No other session is opened | New lines at the end of that role's L1, after OxBell checks them | Run by hand: one day by default, at most 14. A day already observed adds nothing, so the scheduled three days catch up a run missed while the machine was off. A role without a saved session is not observed. |
+| Every Monday at 16:30, by the [schedule](#the-schedule) | `oxbell memory reflect`: one agent cleans every seat, then reports repeated rules as Hub candidates | L2/L3, rules and selected L1 evidence | Cleanup edits seat memory; distill writes only OldBlue's `RULE_CANDIDATES.md` | Independent backups before the agent; checks after exit; one run per home; 18,000-second time limit. Failures exit non-zero. |
+| When asked | `oxbell memory list`, `oxbell memory show` | The files | Nothing | |
 
 ## The schedule
 
-`bellox setup` installs the two jobs right after the [Hub check](HUB-WATCH.md#schedule), as one more block in your user's crontab, under the same rules:
+`oxbell setup` installs the two jobs right after the [Hub check](HUB-WATCH.md#schedule), as one more block in your user's crontab, under the same rules:
 
 ```text
-# bellox-native-memory:<the BellOx home, encoded>
+# oxbell-native-memory:<the OxBell home, encoded>
 SHELL=/bin/sh
 HOME="<your home folder>"
-30 12 * * *  …  bellox memory observe --days 3   ──► native/memory-observe.log
-30 16 * * 1  …  bellox memory reflect && bellox memory archive --scheduled && bellox memory cleanup --scheduled
+30 12 * * *  …  oxbell memory observe --days 3   ──► native/memory-observe.log
+30 16 * * 1  …  oxbell memory reflect && oxbell memory archive --scheduled && oxbell memory cleanup --scheduled
                                                ──► native/memory-reflect.log
 <your crontab's earlier HOME and SHELL lines>
-# bellox-native-memory:<the BellOx home, encoded>:end
+# oxbell-native-memory:<the OxBell home, encoded>:end
 ```
 
 - Times are this machine's local time: observe every day at 12:30, reflect every Monday at 16:30. Midday, because cron skips a job while a laptop sleeps. Each observe covers the last three complete days, so one or two missed days are caught up; a day already observed adds nothing.
@@ -171,22 +171,22 @@ HOME="<your home folder>"
   or locally owned unreferenced pages as retired without deleting them. Setup preserves recognized
   older memory schedules and reports that an explicit owner update is needed.
   Edited blocks still fail closed.
-- Each job starts Node and BellOx by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `BELLOX_HOME_DIR`, like the Hub check. So the scheduled jobs find `python3` and the engine through the `PATH` saved at setup; `BELLOX_PYTHON` or an engine path such as `CODEX_BIN` set in your shell does not reach them. To change the `PATH`, run `bellox setup` again from a shell that has it.
-- Each run replaces its log in the BellOx home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
-- A BellOx home has one memory block. Running `bellox setup` again reads a current-format block back and changes nothing, or refreshes it in place when Node, BellOx or `PATH` moved. Older blocks require the explicit update described above. Other crontab entries, the Hub check's block among them, are kept unchanged.
-- An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `bellox setup` again.
+- Each job starts Node and OxBell by their absolute paths in a clean environment with only `HOME`, `PATH`, `SHELL` and `OXBELL_HOME_DIR`, like the Hub check. So the scheduled jobs find `python3` and the engine through the `PATH` saved at setup; `OXBELL_PYTHON` or an engine path such as `CODEX_BIN` set in your shell does not reach them. To change the `PATH`, run `oxbell setup` again from a shell that has it.
+- Each run replaces its log in the OxBell home's `native/` folder with the last 64 KiB of its output. The observer's log can quote session text: keep it private. Logs are not backed up.
+- A OxBell home has one memory block. Running `oxbell setup` again reads a current-format block back and changes nothing, or refreshes it in place when Node, OxBell or `PATH` moved. Older blocks require the explicit update described above. Other crontab entries, the Hub check's block among them, are kept unchanged.
+- An edited, incomplete or duplicated block, or an untagged memory job for the same home, stops this step with `scheduler-mismatch` and is left unchanged. Setup still prints the Hub link, reports the error and exits 1; repair the block with `crontab -e`, then run `oxbell setup` again.
 - Linux and macOS only. On Windows this step stops with `scheduler-platform`, and the jobs refuse to run there.
-- `bellox setup --independent` installs no schedule.
-- **To stop the memory jobs,** delete the block, from its first line to its `:end` line, with `crontab -e`. The Hub check keeps running. Setup keeps your choice: `native/memory-schedule.json` in the BellOx home records whether it installed the block, so when the block is gone, later setups record "off" and leave it out. To turn the jobs on again, delete that file and run `bellox setup`.
+- `oxbell setup --independent` installs no schedule.
+- **To stop the memory jobs,** delete the block, from its first line to its `:end` line, with `crontab -e`. The Hub check keeps running. Setup keeps your choice: `native/memory-schedule.json` in the OxBell home records whether it installed the block, so when the block is gone, later setups record "off" and leave it out. To turn the jobs on again, delete that file and run `oxbell setup`.
 
 ## What the memory jobs need
 
 | Need | Why |
 | --- | --- |
-| Python 3.9 or later as `python3` on `PATH`, or named by `BELLOX_PYTHON` | The observer and the two skill checkers use Python. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
+| Python 3.9 or later as `python3` on `PATH`, or named by `OXBELL_PYTHON` | The observer and the two skill checkers use Python. CI runs them on 3.9 (macOS), 3.10 (Linux) and the newest Python 3. |
 | The engine OldBlue was set up with, installed and signed in: Codex (`codex`, or `CODEX_BIN`) or Claude Code (`claude`, or `CLAUDE_BIN`) | Each job's semantic work is done by agents on that engine; see [the engine](#the-engine). If it is not found, the job stops before running anything and names the engine to install. Sign in through the engine itself: the agents get a short list of variables, so a key or token held only in an environment variable does not reach them. |
 | For Claude Code on Linux: `bubblewrap` and `socat` (`bwrap` and `socat` on `PATH`) | Claude Code runs the agents' shell in its sandbox and refuses to start without it, so a Claude Code job checks for both first and names what is missing (`sandbox-missing`). macOS needs nothing more. |
-| Linux or macOS | The memory jobs support POSIX provider execution only. On Windows, sessions still load memory, but `bellox memory observe` and `reflect` refuse with this reason before running anything, and exit with an error. |
+| Linux or macOS | The memory jobs support POSIX provider execution only. On Windows, sessions still load memory, but `oxbell memory observe` and `reflect` refuse with this reason before running anything, and exit with an error. |
 
 Loading memory at session start needs none of these.
 
@@ -195,12 +195,12 @@ Loading memory at session start needs none of these.
 ```text
 native/oldblue.json  provider: claude ──► the memory agents run on Claude Code
                      provider: codex, none saved, or no OldBlue ──► on Codex
-BELLOX_MEMORY_HARNESS=codex|claude, set in your shell, overrides both for a job you run;
+OXBELL_MEMORY_HARNESS=codex|claude, set in your shell, overrides both for a job you run;
 the scheduled jobs do not see it
 ```
 
 Reflection uses one `codex exec --ephemeral` or `claude --print
---no-session-persistence` process, with the BellOx home as its working folder
+--no-session-persistence` process, with the OxBell home as its working folder
 and access to its own external run folder for checks. `--model` is passed to that
 one process; otherwise the engine chooses its own default. The short input
 names the home, seats, both skills and the checker paths. There is no output
@@ -234,13 +234,13 @@ find that session's transcripts by file name     Claude Code: projects/<folder>/
    ▼
 private copy: those transcripts + the role's file + its L1 ──► observer agent works there
    ▼
-BellOx checks: L1 only grew; each new line is one observation of that session
+OxBell checks: L1 only grew; each new line is one observation of that session
    ├─ yes, and live L1 unchanged meanwhile ──► append the new lines to the role's L1
    └─ otherwise ──► L1 unchanged, run reported as failed
 ```
 
 - One run per role, one role at a time. A role is OldBlue or a native project manager with a saved session; anything else is not observed. Files of that session last changed before the window are left out.
-- BellOx copies only the active role’s session into the observer’s working folder. Codex can read other files it can name. BellOx asks Claude Code to restrict reads to the working folder, but this has not been confirmed on a live installation. Run the observer only under an account whose file access you trust.
+- OxBell copies only the active role’s session into the observer’s working folder. Codex can read other files it can name. OxBell asks Claude Code to restrict reads to the working folder, but this has not been confirmed on a live installation. Run the observer only under an account whose file access you trust.
 - New lines must be exactly one observation each, with the fields below, `source` `session-observer:<engine>:<date>` and `refs` naming that session. A pair already in L1 is dropped, so a rerun adds nothing.
 - The agent adds lines only. It never edits, merges, reorders or deletes a line, and leaves out sub-agents, tool output, status polling, secrets and credentials, and never copies a transcript. If the session contains only automation instructions or status polls, the observer may produce no observations.
 
@@ -279,7 +279,7 @@ agent exits → checks against command baselines → unlock → exit status
   Cleanup removes only whole L1 lines: low-tier lines older than 90 days, or
   lines already merged into a rule. It never edits the role file.
 - Whole-block disappearance passes only with a matching local record at
-  `native/retired-activity/<roleId>.md` under the private BellOx home.
+  `native/retired-activity/<roleId>.md` under the private OxBell home.
   `<roleId>` is exactly the seat directory name: `oldblue` or `pm-` followed by
   64 lowercase hexadecimal characters. There is one record per native seat.
   The file must be regular, with no link anywhere on its path. Its raw UTF-8
@@ -299,7 +299,7 @@ agent exits → checks against command baselines → unlock → exit status
 - Only these Hub **Global Rules** candidates need the owner's approval on the
   Hub. A local checkbox alone cannot approve a Hub rule. After the owner puts
   the same rule on the Hub, a later cleanup may replace seat copies with a
-  one-line pointer. Existing candidates survive, pending or processed. BellOx
+  one-line pointer. Existing candidates survive, pending or processed. OxBell
   has no local shared-rules file; reflection never writes to the Hub.
 - The command takes every seat baseline and a `commanders/**` baseline before
   starting the agent. Its private baselines are outside the agent's writable
@@ -334,13 +334,13 @@ agent exits → checks against command baselines → unlock → exit status
 
 | Command | What it does |
 | --- | --- |
-| `bellox memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
-| `bellox memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
-| `bellox memory archive [<oldblue\|project-id> \| --scheduled] [--json]` | Move selected details to labelled topic pages after readback and a complete removed-line mapping. Requires owner memory opt-in. |
-| `bellox memory archive inspect` / `clear --reviewed-run RUN` | Inspect and explicitly clear a reconciled held topic run without replay; see [UWA.md](UWA.md). |
-| `bellox memory cleanup [--scheduled] [--json]` | Consolidate opted-in memory pages and their local indexes in one agent session; retire by closing and relabelling, never delete. `--scheduled` skips when opt-in is absent. |
-| `bellox memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
-| `bellox memory reflect [--model MODEL] [--no-timeout]` | Run one cleanup and candidates-only distillation session, then check independently. |
+| `oxbell memory list [--json]` | The memory of OldBlue and of each Project's manager, with the size of each file. |
+| `oxbell memory show <oldblue\|project-id> [--json]` | One role's L2 and L3, with the file paths. |
+| `oxbell memory archive [<oldblue\|project-id> \| --scheduled] [--json]` | Move selected details to labelled topic pages after readback and a complete removed-line mapping. Requires owner memory opt-in. |
+| `oxbell memory archive inspect` / `clear --reviewed-run RUN` | Inspect and explicitly clear a reconciled held topic run without replay; see [UWA.md](UWA.md). |
+| `oxbell memory cleanup [--scheduled] [--json]` | Consolidate opted-in memory pages and their local indexes in one agent session; retire by closing and relabelling, never delete. `--scheduled` skips when opt-in is absent. |
+| `oxbell memory observe [DATE \| --since DATE --until DATE \| --days N]` | Run the observer now: one day by default, at most 14. `--days N` covers the last N complete days, as the schedule does with 3. |
+| `oxbell memory reflect [--model MODEL] [--no-timeout]` | Run one cleanup and candidates-only distillation session, then check independently. |
 
 ## Where the code comes from
 
@@ -348,7 +348,7 @@ The observer and its tests came from HappyHerd at
 [`dc23a56`](https://github.com/NickGuAI/HappyHerd/tree/dc23a567f14af0d3bca765f29104b3738ba6f206),
 under the same MIT licence, with a Claude Code harness added. The former
 reflector launcher and its tests have been deleted. The cleanup and distill
-skills and Python checkers are adapted for BellOx seats, its home and the
+skills and Python checkers are adapted for OxBell seats, its home and the
 Project's task records and Hub. They are not unchanged upstream files.
-[The memory package](../packages/bellox/memory/README.md) lists their tests and
+[The memory package](../packages/oxbell/memory/README.md) lists their tests and
 source classification.

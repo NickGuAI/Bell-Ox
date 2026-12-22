@@ -11,7 +11,7 @@ Local files remain the working copy. Drive is the default snapshot store; no
 GitHub account or FUSE mount is needed. A private GitHub repository is optional.
 
 **Availability:** packing, the background queue, checked restore, retention
-and command handlers are implemented, and `bellox backup` runs them. `now`
+and command handlers are implemented, and `oxbell backup` runs them. `now`
 uploads its snapshot right away; a failed upload waits for a later pass: the
 next `now` or `archive`, or for Drive the next Hub check pass. `now`, `archive`, `list` and `restore` use the selected store.
 Drive uses the Google account that setup saved; `status` works offline.
@@ -27,15 +27,15 @@ snapshots and are never removed by snapshot retention.
 ## Choose a store
 
 ```text
-backup store → Drive (default) → BellOx/backups and BellOx/archive
-             → GitHub         → .bellox/backups and .bellox/archive
+backup store → Drive (default) → OxBell/backups and OxBell/archive
+             → GitHub         → .oxbell/backups and .oxbell/archive
                                  in one chosen private repository
 ```
 
 ```sh
-bellox backup store --json
-bellox backup store github --repository example-org/backups --credential backup-github --json
-bellox backup store drive --json
+oxbell backup store --json
+oxbell backup store github --repository example-org/backups --credential backup-github --json
+oxbell backup store drive --json
 ```
 
 `store` without a destination reads the choice offline. Missing settings mean
@@ -43,20 +43,20 @@ Drive, so existing users need no GitHub tool or account. Selecting Drive is
 also offline and keeps setup's saved Google account and folder.
 
 GitHub selection uses the same named credential mechanism as the agents'
-archive: first provision `backup-github` in BellOx's encrypted Google credential
+archive: first provision `backup-github` in OxBell's encrypted Google credential
 store, with its local key, under the Google account saved by setup. The credential
 must have repository Contents read/write permission, preferably limited to the
-chosen repository. No Discussions permission is needed for file transfers. BellOx reads repository
+chosen repository. No Discussions permission is needed for file transfers. OxBell reads repository
 metadata, refuses public or internal visibility and foreign replies, and saves
 its name, ID, default branch, credential name and Google account in `backup/store.json`. It
 never saves a token there, creates a repository, or starts sign-in. Credential
 lookup only reads existing Google files; it cannot initialize a missing Sheet. A failed
 check leaves the previous choice untouched. Discussions need not be enabled;
-`bellox archive` and `archive.json` are separate and remain unchanged.
+`oxbell archive` and `archive.json` are separate and remain unchanged.
 
-GitHub stores snapshots in `.bellox/backups` and finished work in `.bellox/archive`
+GitHub stores snapshots in `.oxbell/backups` and finished work in `.oxbell/archive`
 on the default branch saved at selection. The repository must have an initialized,
-writable branch; branch rules and token permissions still apply. BellOx checks
+writable branch; branch rules and token permissions still apply. OxBell checks
 repository ID, full name, private visibility and the pinned branch before transfers,
 and checks them again immediately before each create or retention delete. It never
 follows returned download URLs or redirects, overwrites an existing file, or writes
@@ -93,8 +93,8 @@ checks and Drive behavior below are unchanged.
 
 ## What a snapshot contains
 
-Paths below are relative to the BellOx home: `~/.bellox` by default, or
-`BELLOX_HOME_DIR` when set. This is the complete file allowlist.
+Paths below are relative to the OxBell home: `~/.oxbell` by default, or
+`OXBELL_HOME_DIR` when set. This is the complete file allowlist.
 
 | Included path | Contents |
 | --- | --- |
@@ -110,7 +110,7 @@ Paths below are relative to the BellOx home: `~/.bellox` by default, or
 Missing optional records are omitted. The snapshot preserves file bytes,
 not original timestamps, permissions or file ownership.
 
-Each `bellox-<snapshot-id>.json.gz` archive contains a manifest with its format
+Each `oxbell-<snapshot-id>.json.gz` archive contains a manifest with its format
 version, ID, UTC creation time, machine name (the hostname by default), and
 every included path, byte size and SHA-256 hash. File contents are encoded in
 compressed JSON. Anyone with access to the archive can read the included
@@ -144,11 +144,11 @@ all local writers.
 Account saved by setup → backup's Google adapter → check gwscli's signed-in account
 (google/drive-folder.json)                         │ match
                                                    ▼
-                                       managed BellOx folder / backups
+                                       managed OxBell folder / backups
 ```
 
 With Drive selected, `now`, `archive`, `list` and `restore` use the account that
-`bellox drive ensure --account EMAIL` saved in `google/drive-folder.json`, read
+`oxbell drive ensure --account EMAIL` saved in `google/drive-folder.json`, read
 without contacting Google. Backup has no account selector or sign-in of its
 own. Without a saved account these commands stop with `setup-required` and name
 the setup commands;
@@ -156,9 +156,9 @@ a damaged record stops them with `selection-damaged` and names the file to fix.
 The shared authentication and account check are described in [Google](GOOGLE.md).
 A pending snapshot remains bound to the account selected when it was queued.
 
-Uploads find or create `backups` inside the managed `BellOx` Drive folder. The
+Uploads find or create `backups` inside the managed `OxBell` Drive folder. The
 user does not choose a backup folder. A saved managed-folder ID is reused after
-rename or move; without it, BellOx searches for the managed folder at the top
+rename or move; without it, OxBell searches for the managed folder at the top
 of My Drive. Folder lookup refuses duplicates; uploads and restore refuse
 ambiguous snapshot matches. Listing can show those duplicate IDs. Listing
 and restore only read Drive and never create missing folders.
@@ -167,12 +167,12 @@ and restore only read Drive and never create missing folders.
 
 | Command | Result |
 | --- | --- |
-| `bellox backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository and pins its default branch. |
-| `bellox backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for a later pass. |
-| `bellox backup list [--json]` | List candidate snapshot IDs and store file IDs (Git blob SHAs on GitHub). Listing does not download or verify their contents. |
-| `bellox backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
-| `bellox backup archive <path>... [--project PROJECT_ID] [--json]` | Capture only the named paths, queue them durably, then upload them to the archive area; unchanged work is reused. |
-| `bellox backup status [--json]` | Read local pending count, last successful upload and last failure with its time and reason. Works offline without sign-in. |
+| `oxbell backup store [drive\|github --repository OWNER/REPO --credential NAME] [--json]` | Read or select the backup store. Drive is the default; GitHub selection checks a private repository and pins its default branch. |
+| `oxbell backup now [--json]` | Capture a snapshot, save a durable queue entry, then upload it once. A failed upload stays queued for a later pass. |
+| `oxbell backup list [--json]` | List candidate snapshot IDs and store file IDs (Git blob SHAs on GitHub). Listing does not download or verify their contents. |
+| `oxbell backup restore <snapshot-id> --to <folder> [--overwrite] [--json]` | Download, check and restore one snapshot. |
+| `oxbell backup archive <path>... [--project PROJECT_ID] [--json]` | Capture only the named paths, queue them durably, then upload them to the archive area; unchanged work is reused. |
+| `oxbell backup status [--json]` | Read local pending count, last successful upload and last failure with its time and reason. Works offline without sign-in. |
 
 With `--json`, each command prints one JSON document; errors have `error` and
 `code`. Exit codes are 0 for success, 1 for an operational error and 2 for
@@ -213,22 +213,22 @@ The agents’ Q&A Discussions commands remain separate.
 `archive` follows the selected backup store and shares its durable queue.
 
 ```sh
-bellox backup archive ./report.pdf ./deliverables --project project-demo --json
+oxbell backup archive ./report.pdf ./deliverables --project project-demo --json
 ```
 
 Each named file is uploaded with its original bytes. Each named folder becomes
 one standard `.tar.gz` bundle containing that folder and its descendants,
-including empty folders. No sibling paths or BellOx memory are added. BellOx
+including empty folders. No sibling paths or OxBell memory are added. OxBell
 reads the source and leaves it in place; retries use the captured queue bytes,
 so later edits or removal of the source do not change an already queued upload.
 
-Drive destinations are `BellOx/archive/<name>-<content-hash>` for files and
-`BellOx/archive/<name>-<content-hash>.tar.gz` for folders. `--project PROJECT_ID`
+Drive destinations are `OxBell/archive/<name>-<content-hash>` for files and
+`OxBell/archive/<name>-<content-hash>.tar.gz` for folders. `--project PROJECT_ID`
 inserts that ID between `archive` and the uploaded name. GitHub uses the same
-names under `.bellox/archive` in the selected repository and pinned branch. The ID starts with a
+names under `.oxbell/archive` in the selected repository and pinned branch. The ID starts with a
 letter or digit and contains only letters, digits, underscores and hyphens,
 up to 128 characters. It groups the archive without creating a local Project.
-The saved BellOx folder ID is reused, including after a rename or move. Names
+The saved OxBell folder ID is reused, including after a rename or move. Names
 are sanitized and shortened for storage; receipts retain the original name.
 
 Unchanged names, contents and Project reuse the queued job or successful local
@@ -278,7 +278,7 @@ repeating a completed removal.
 On GitHub, the repository ID, pinned branch, exact snapshot path and recorded
 blob SHA must still match. Retention removes that file from the branch tip with
 a new commit; **older commits still contain the bytes**. This is snapshot-list
-retention, not erasure or repository-size reclamation. BellOx does not rewrite Git
+retention, not erasure or repository-size reclamation. OxBell does not rewrite Git
 history. Failed or dropped deletes are retried. A content 404 does not prove a
 completed deletion: the receipt stays eligible for rechecking on later passes.
 After a lost delete reply, an absent file is left alone; if it reappears with the
@@ -295,25 +295,25 @@ older snapshots. Local upload history remains even when retention trashes a file
 
 On the new machine:
 
-1. Install BellOx and its Google prerequisites. Use [Google setup](GOOGLE.md#how-you-sign-in)
+1. Install OxBell and its Google prerequisites. Use [Google setup](GOOGLE.md#how-you-sign-in)
    and select the same account that owns the snapshots. For GitHub, recover the
    named credential/key and select the same private repository with `backup store
    github --repository OWNER/REPO --credential NAME`. Backup never starts a sign-in
    flow itself.
-2. Stop BellOx's writers first: remove or pause the crontab block, and let a
+2. Stop OxBell's writers first: remove or pause the crontab block, and let a
    running command finish. Restore does not stop them for you.
 3. List snapshots and choose an ID. Choose a missing or empty destination with
    an existing parent, on a filesystem that supports hard links. Replace
    `SNAPSHOT_ID` below with the ID from `list`:
 
    ```sh
-   bellox backup list --json
-   bellox backup restore SNAPSHOT_ID --to ./bellox-restored --json
+   oxbell backup list --json
+   oxbell backup restore SNAPSHOT_ID --to ./oxbell-restored --json
    ```
 
 4. Inspect the restored files. Recover project files and credentials separately;
    role files may still name workspace paths from the old machine. Set
-   `BELLOX_HOME_DIR` to the restored folder when adopting it as the working home,
+   `OXBELL_HOME_DIR` to the restored folder when adopting it as the working home,
    and complete that machine's setup before restarting work.
 
 Restore checks the complete archive, every size and hash, allowed paths, role
@@ -332,13 +332,13 @@ on another mounted filesystem.
 
 A reported write failure rolls back when paths remain unchanged. If another
 writer changes a file or directory, restore preserves that writer's data and
-reports `rollback-incomplete` with a retained `.bellox-restore-*` recovery folder.
+reports `rollback-incomplete` with a retained `.oxbell-restore-*` recovery folder.
 Keep that folder and the verified snapshot: `old-N` holds a prior file and
 `new-N` holds snapshot bytes, indexed by `manifest.files[N]`. Stop all writers
 before inspecting and recovering files manually. A process or machine crash
 can also leave staging and partial changes; automatic crash recovery is not
 implemented. Restore is not an atomic switch of the entire home.
 
-The [backup tests](../packages/bellox/src/backup) run offline against the fake
+The [backup tests](../packages/oxbell/src/backup) run offline against the fake
 adapter on the [CI matrix](CI.md). No live Google sign-in or restore was used to
 validate this implementation.

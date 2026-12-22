@@ -1,7 +1,7 @@
 # Credentials
 
 ```text
-Your terminal ──value──► BellOx ──encrypted row──► BellOx / credentials (Google Sheet)
+Your terminal ──value──► OxBell ──encrypted row──► OxBell / credentials (Google Sheet)
                            ▲
                  local credentials.key
                            │
@@ -9,26 +9,26 @@ Your terminal ──value──► BellOx ──encrypted row──► BellOx / 
                                                  stdin / stdout / stderr inherited
 ```
 
-The Sheet contains names and encrypted values. BellOx creates it on first use,
+The Sheet contains names and encrypted values. OxBell creates it on first use,
 including `list`, inside the managed Drive folder saved by Google setup. It
 uses that folder ID without searching for or adopting another folder. It
 requires the folder and Sheet to have only the signed-in user as owner; shared or unrecognized
-permissions stop the operation. BellOx does not change sharing settings.
+permissions stop the operation. OxBell does not change sharing settings.
 
 ## Where things live
 
 | Item | Location | Contents |
 | --- | --- | --- |
-| Sheet | Managed BellOx Drive folder, named `credentials` | Names and authenticated encrypted records |
-| Key | `~/.bellox/credentials.key`, or `credentials.key` in `BELLOX_HOME_DIR` | Random 32-byte local encryption key |
-| Value during use | BellOx memory, then the chosen child's environment | Decrypted during an operation |
+| Sheet | Managed OxBell Drive folder, named `credentials` | Names and authenticated encrypted records |
+| Key | `~/.oxbell/credentials.key`, or `credentials.key` in `OXBELL_HOME_DIR` | Random 32-byte local encryption key |
+| Value during use | OxBell memory, then the chosen child's environment | Decrypted during an operation |
 
 Each value is encrypted using Node's built-in AES-256-GCM with a fresh random
-nonce. BellOx generates the key locally and never sends it to Google. On macOS
+nonce. OxBell generates the key locally and never sends it to Google. On macOS
 and Linux the key file is owner-only; Windows protection depends on the user
 profile's filesystem permissions. Keep the key out of Drive sync and backups
 uploaded to Google. Keep a separate secure offline copy for recovery: losing
-it makes the stored credentials unusable. BellOx does not replace a missing
+it makes the stored credentials unusable. OxBell does not replace a missing
 key for an existing store, and JavaScript memory is not guaranteed to be
 securely erased after use.
 
@@ -41,30 +41,30 @@ not an isolation boundary against that agent.
 
 ## What to type
 
-The CLI uses the Google account and managed BellOx folder selected by
-`bellox drive ensure --account EMAIL`. Without that selection,
+The CLI uses the Google account and managed OxBell folder selected by
+`oxbell drive ensure --account EMAIL`. Without that selection,
 operations return `setup-required` before any Google call or value input. A
 damaged selection returns `failed` with a recovery instruction and leaves the
 record in place. Help works without setup.
 
 Follow [Google setup](GOOGLE.md#how-you-sign-in). Its one sign-in, which
-`bellox setup` runs for you, includes `drive get_file_permissions`, the command
+`oxbell setup` runs for you, includes `drive get_file_permissions`, the command
 that checks the folder's and the Sheet's sharing. If you signed in before that
 command joined the list, run the `gwscli auth login` line from
 [Google setup](GOOGLE.md#how-you-sign-in) once more, in your own terminal,
-before your first `bellox credentials` command; rerunning `bellox setup` does
+before your first `oxbell credentials` command; rerunning `oxbell setup` does
 not repeat a sign-in that still works. The credentials handler never starts a
 sign-in flow itself.
 
 ```sh
-bellox setup
-bellox drive ensure --account you@example.com
-bellox credentials add service-token
-bellox credentials list
-bellox credentials list --json
-bellox credentials run --env SERVICE_TOKEN=service-token -- your-tool
-bellox credentials run --json --env SERVICE_TOKEN=service-token -- your-tool
-bellox credentials remove service-token
+oxbell setup
+oxbell drive ensure --account you@example.com
+oxbell credentials add service-token
+oxbell credentials list
+oxbell credentials list --json
+oxbell credentials run --env SERVICE_TOKEN=service-token -- your-tool
+oxbell credentials run --json --env SERVICE_TOKEN=service-token -- your-tool
+oxbell credentials remove service-token
 ```
 
 `add` reads a hidden terminal prompt or piped standard input. Never put the
@@ -81,23 +81,23 @@ fails; remove it first to replace its value.
 
 `run` accepts repeated `--env VARIABLE=name` mappings. It starts the executable
 directly, without a shell, and puts values only in that child's environment;
-it does not change BellOx's parent environment. The child inherits stdin,
-stdout and stderr, so terminal interaction and normal tool output work. BellOx
+it does not change OxBell's parent environment. The child inherits stdin,
+stdout and stderr, so terminal interaction and normal tool output work. OxBell
 returns the child's exit status. Child programs can still write files, print
 values or send network requests; choose commands you trust.
 
 `--json` goes before `--` on `run`. When the child writes output, stdout contains
-that output followed by BellOx's single status object after the child finishes.
-BellOx's own results and errors contain names, status or fixed messages, never
+that output followed by OxBell's single status object after the child finishes.
+OxBell's own results and errors contain names, status or fixed messages, never
 credential values; the child's output passes through unchanged.
 
-| Command with `--json` | BellOx output |
+| Command with `--json` | OxBell output |
 | --- | --- |
 | `add` | `{"added":true}` |
 | `list` | `{"names":["service-token"]}` (or an empty names array) |
 | `remove` | `{"removed":true}` |
 | `run` | `{"exitCode":0}` (with the actual child exit code) |
-| BellOx error | `{"error":"...","code":"..."}`; no raw error or supplied value |
+| OxBell error | `{"error":"...","code":"..."}`; no raw error or supplied value |
 
 There is no reveal command. Wrong or missing keys fail closed, including on
 `list` and `remove`. Removal clears the active entry; Google revision history

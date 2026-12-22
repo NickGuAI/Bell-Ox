@@ -10,7 +10,7 @@ import { runInNewContext } from 'node:vm';
 const guard = fileURLToPath(new URL('clean-install-guard.cjs', import.meta.url));
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'bellox-write-guard-'));
+  const root = mkdtempSync(join(tmpdir(), 'oxbell-write-guard-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const allowed = join(root, 'allowed');
   const outside = join(root, 'outside');
@@ -26,7 +26,7 @@ function fixture(t) {
     `const allowed = ${JSON.stringify(allowed)}, outside = ${JSON.stringify(outside)};`,
     source,
   ].join('\n')], {
-    env: { ...process.env, BELLOX_WRITE_ROOTS: JSON.stringify([allowed]), BELLOX_WRITE_LOG: log },
+    env: { ...process.env, OXBELL_WRITE_ROOTS: JSON.stringify([allowed]), OXBELL_WRITE_LOG: log },
     encoding: 'utf8',
   });
   return { root, allowed, outside, log, run };
@@ -119,10 +119,10 @@ test('Windows namespace aliases use native realpath and keep prefix writes allow
     runInNewContext(readFileSync(guard, 'utf8'), {
       require: name => ({ 'node:fs': fs, 'node:path': win32,
         'node:module': { syncBuiltinESMExports() {} }, 'node:url': { fileURLToPath } })[name],
-      process: { platform: 'win32', env: { BELLOX_WRITE_ROOTS: JSON.stringify([prefix]), BELLOX_WRITE_LOG: 'fixture.log' } },
+      process: { platform: 'win32', env: { OXBELL_WRITE_ROOTS: JSON.stringify([prefix]), OXBELL_WRITE_LOG: 'fixture.log' } },
       URL, Buffer,
     });
-    const target = win32.join(prefix, 'node_modules', 'bellox', 'node_modules', 'socket.io', 'new.js');
+    const target = win32.join(prefix, 'node_modules', 'oxbell', 'node_modules', 'socket.io', 'new.js');
     fs.writeFileSync(win32.toNamespacedPath(target), 'ok');
     fs.writeFileSync(target.toUpperCase(), 'ok');
     assert.equal(writes.length, 2);
@@ -137,10 +137,10 @@ test('Windows namespace aliases use native realpath and keep prefix writes allow
     assert.deepEqual(resolutions, plainResolutions, 'plain and already-namespaced paths must resolve identically');
     for (const deepDenied of [win32.join(home, ...deepTail, 'new.js'), win32.join(prefix, 'escape', ...deepTail, 'new.js')]) {
       assert.ok(deepDenied.length > 260);
-      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(deepDenied), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(deepDenied), 'bad'), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
     }
-    for (const target of [win32.join(home, '.bellox', 'new'), win32.join(sibling, 'new'), win32.join(prefix, 'escape', 'new')]) {
-      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    for (const target of [win32.join(home, '.oxbell', 'new'), win32.join(sibling, 'new'), win32.join(prefix, 'escape', 'new')]) {
+      assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
     }
     assert.equal(writes.length, 4, 'denied paths must never reach the filesystem');
     assert.equal(violations.length, 5);
@@ -186,7 +186,7 @@ test('Windows deleted-object resolutions use an allowed lexical path without adm
   runInNewContext(readFileSync(guard, 'utf8'), {
     require: name => ({ 'node:fs': fs, 'node:path': win32,
       'node:module': { syncBuiltinESMExports() {} }, 'node:url': { fileURLToPath } })[name],
-    process: { platform: 'win32', env: { BELLOX_WRITE_ROOTS: JSON.stringify([prefix]), BELLOX_WRITE_LOG: 'fixture.log' } },
+    process: { platform: 'win32', env: { OXBELL_WRITE_ROOTS: JSON.stringify([prefix]), OXBELL_WRITE_LOG: 'fixture.log' } },
     URL, Buffer,
   });
   for (const target of [inside, win32.toNamespacedPath(inside), missing]) fs.writeFileSync(target, 'ok');
@@ -195,7 +195,7 @@ test('Windows deleted-object resolutions use an allowed lexical path without adm
     ...['other-volume', 'lookalike', 'nested', 'escape', 'deleted-link'].map(name => win32.join(prefix, name)),
     win32.join(prefix, 'escape', 'deleted')];
   for (const target of denied) {
-    assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'BELLOX_WRITE_OUTSIDE_HOME' }, target);
+    assert.throws(() => fs.writeFileSync(win32.toNamespacedPath(target), 'bad'), { code: 'OXBELL_WRITE_OUTSIDE_HOME' }, target);
   }
   assert.equal(writes.length, 3, 'denied paths never reach the filesystem');
   assert.equal(violations.length, denied.length);
@@ -209,7 +209,7 @@ test('native Windows namespaced global install paths permit writes and cleanup b
   const result = run(`
     import assert from 'node:assert/strict';
     import { join, toNamespacedPath } from 'node:path';
-    const target = toNamespacedPath(join(allowed, 'node_modules', 'bellox', 'node_modules', 'socket.io'));
+    const target = toNamespacedPath(join(allowed, 'node_modules', 'oxbell', 'node_modules', 'socket.io'));
     fs.mkdirSync(target, { recursive: true });
     await fs.promises.writeFile(join(target, 'new.js'), 'ok');
     fs.rmSync(target, { recursive: true });
@@ -225,15 +225,15 @@ test('native Windows namespaced global install paths permit writes and cleanup b
     assert.equal(fs.readFileSync(join(namespacedTarget, 'new.js'), 'utf8'), 'ok');
     fs.rmSync(namespacedTarget, { recursive: true });
     assert.equal(fs.existsSync(namespacedTarget), false);
-    assert.throws(() => fs.mkdirSync(toNamespacedPath(deepHome), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    assert.throws(() => fs.mkdirSync(toNamespacedPath(deepHome), { recursive: true }), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
     assert.equal(fs.existsSync(toNamespacedPath(deepHome)), false);
-    assert.throws(() => fs.mkdirSync(toNamespacedPath(join(allowed, 'escape', ...deepTail, 'new')), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
-    for (const target of [join(outside, '.bellox', 'new'), allowed + '-sibling', join(allowed, 'escape', 'new')]) {
-      assert.throws(() => fs.mkdirSync(toNamespacedPath(target), { recursive: true }), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+    assert.throws(() => fs.mkdirSync(toNamespacedPath(join(allowed, 'escape', ...deepTail, 'new')), { recursive: true }), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
+    for (const target of [join(outside, '.oxbell', 'new'), allowed + '-sibling', join(allowed, 'escape', 'new')]) {
+      assert.throws(() => fs.mkdirSync(toNamespacedPath(target), { recursive: true }), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
     }
   `);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(existsSync(join(outside, '.bellox')), false);
+  assert.equal(existsSync(join(outside, '.oxbell')), false);
   assert.equal(existsSync(join(outside, 'new')), false);
   assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 5);
 });

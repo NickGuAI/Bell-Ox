@@ -8,9 +8,9 @@ const os = require('node:os');
 const childProcess = require('node:child_process');
 const { join, isAbsolute } = require('node:path');
 const { syncBuiltinESMExports } = require('node:module');
-const root = process.env.BELLOX_E2E_SCHEDULER;
+const root = process.env.OXBELL_E2E_SCHEDULER;
 assert.ok(root && isAbsolute(root));
-assert.equal(process.env.BELLOX_E2E_NATIVE, '1');
+assert.equal(process.env.OXBELL_E2E_NATIVE, '1');
 const table = join(root, 'crontab');
 if (process.argv[1] === __filename) {
   const args = process.argv.slice(2);

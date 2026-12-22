@@ -12,7 +12,7 @@ Publish job → signing + transparency log → npm registry acceptance
 ## Does npm provenance support this repository?
 
 **The provenance representation supports SHA-256 Git IDs, and the inspected npm
-client preserves them. Keep `--provenance`. Successful publication from Bell-Ox
+client preserves them. Keep `--provenance`. Successful publication from OxBell
 is not yet verified.** The sources below identify no commit-length blocker;
 they do not provide an end-to-end guarantee of npm registry acceptance.
 Research checked on 2026-12-20.
@@ -41,11 +41,11 @@ shows the same hosted-runner, `id-token: write` and `--provenance` setup.
 
 [release.yml](../.github/workflows/release.yml) already uses hosted Ubuntu,
 Node 24, job-scoped `id-token: write` and `--access public --provenance`.
-The `bellox` package metadata names this repository. Its canonical URL must
+The `oxbell` package metadata names this repository. Its canonical URL must
 remain:
 
 ```text
-git+https://github.com/NickGuAI/Bell-Ox.git
+git+https://github.com/NickGuAI/OxBell.git
 ```
 
 Release preparation now checks the package's canonical Git URL against
@@ -65,7 +65,7 @@ the publication checks and provenance.
 
 ### Recorded main rehearsal
 
-The [2026-12-20 Release dry run](https://github.com/NickGuAI/Bell-Ox/actions/runs/50584835503)
+The [2026-12-20 Release dry run](https://github.com/NickGuAI/OxBell/actions/runs/50584835503)
 passed through `workflow_dispatch` on `main` with `dry_run=true`, at commit
 `075f77e7b870f3ac3dfb8ccd9eeaa123f9112c5b8e68f8820fb7be6dca8348a6`.
 

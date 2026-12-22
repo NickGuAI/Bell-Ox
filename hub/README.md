@@ -1,14 +1,14 @@
 # Hub template
 
-[Copy the blank Hub from the release notes](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.2) to explore the layout. For regular use, run `bellox setup`. It creates the BellOx folder and Hub in Drive and gives you the link. See [Onboarding](../docs/ONBOARDING.md).
+[Copy the blank Hub from the earlier preview's release notes](https://github.com/NickGuAI/OxBell/releases/tag/v0.0.0-next.2) to explore the layout. For regular use, run `oxbell setup`. It creates the OxBell folder and Hub in Drive and gives you the link. See [Onboarding](../docs/ONBOARDING.md).
 
 The Hub is one Google Doc with tabs: the user gives work by commenting on it, and each Project's PM keeps its own page there. Its layout is the Hub used with OldBlue, with the owner's projects, people, links and private rules taken out. It keeps that Hub's pages, headings, colors, borders, shading and list levels.
 
 ```text
- HUB_LAYOUT ───────► bellox hub ensure ──► "BellOx Hub": a Google Doc in the BellOx Drive folder
+ HUB_LAYOUT ───────► oxbell hub ensure ──► "OxBell Hub": a Google Doc in the OxBell Drive folder
  src/google/         (setup runs it)        README · Post Office · Projects
  hubTemplate.ts                                                      └─ template
-     │                                       │ bellox hub show: its link
+     │                                       │ oxbell hub show: its link
      │                                       ▼
      │               hub/HANDOVER.md ──► OldBlue fills it in ──► the user
      │
@@ -16,7 +16,7 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
  hub/template/pm-doc ──► the PM, at setup ──────────────► one PM Doc per Project
 ```
 
-`HUB_LAYOUT` in [`packages/bellox/src/google/hubTemplate.ts`](../packages/bellox/src/google/hubTemplate.ts) is the only copy of the Hub's text and styles, and the CLI ships with it. Setup writes the Hub from it, and BellOx writes each new Project page from its template page; nothing else holds a second copy.
+`HUB_LAYOUT` in [`packages/oxbell/src/google/hubTemplate.ts`](../packages/oxbell/src/google/hubTemplate.ts) is the only copy of the Hub's text and styles, and the CLI ships with it. Setup writes the Hub from it, and OxBell writes each new Project page from its template page; nothing else holds a second copy.
 
 | Page | What it holds | Who writes it |
 | --- | --- | --- |
@@ -33,17 +33,17 @@ The Hub is one Google Doc with tabs: the user gives work by commenting on it, an
 | Placeholder | Filled with | By |
 | --- | --- | --- |
 | `{{OWNER}}` | The signed-in Google user, as a person mention | Setup |
-| `{{HUB_LINK}}`, `{{FOLDER_LINK}}` | The Hub's link and the BellOx Drive folder's link | OldBlue, in the handover |
+| `{{HUB_LINK}}`, `{{FOLDER_LINK}}` | The Hub's link and the OxBell Drive folder's link | OldBlue, in the handover |
 | `<time>` on the Post Office | When OldBlue last updated the page | OldBlue |
-| `<…>` on the template page | The Project's own values; the first line names the PM | BellOx and the PM, when OldBlue creates the Project from a Projects comment |
+| `<…>` on the template page | The Project's own values; the first line names the PM | OxBell and the PM, when OldBlue creates the Project from a Projects comment |
 | `<…>` in the PM Doc template | The PM's record | The PM, at its setup |
 
 ## What the other parts rely on
 
-These names and forms are read by agents and by BellOx. Change them only together with the code that reads them.
+These names and forms are read by agents and by OxBell. Change them only together with the code that reads them.
 
 - **README access:** one owner-bearing native-chip grant paragraph, using the canonical “Who can trigger my agents?” form or the exact legacy owner-chip line. Other mentions do not authorize work.
-- **First line of a Project page:** `PM: …`, from the template's first line. BellOx fills in the PM and adds the Project's ID line after it; comment delivery sends the comments on that page to that PM.
+- **First line of a Project page:** `PM: …`, from the template's first line. OxBell fills in the PM and adds the Project's ID line after it; comment delivery sends the comments on that page to that PM.
 - **Reply labels:** every agent comment and reply starts with a leading `<role-name>-agent: ` marker. Role labels use dashes between words: `<Project>-PM-agent:` or `OldBlue-agent:`. The marker prevents re-dispatch; it does not authorize an author. Replies are posted with the user's own Google sign-in, so the label is what tells them from the user's comments.
 - **Pages without a first PM line** (README, Post Office, Projects, template, a page whose PM is gone) belong to OldBlue. The template page is never a Project.
 - **Section names on a Project page:** Project Level Rules, Inbox, Message to post, Workstreams; each workstream's four parts (outcome, context, todos, work-items) and four groups (Review, In Flight, Completed, Not started), in that order and with the colors the Global Rules list.
@@ -51,31 +51,31 @@ These names and forms are read by agents and by BellOx. Change them only togethe
 
 ## Making the Hub
 
-`bellox hub ensure` makes the Hub once the BellOx Drive folder is chosen (`bellox drive ensure --account EMAIL`); native `bellox setup` makes the same Hub itself. Until the folder is chosen it makes nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
+`oxbell hub ensure` makes the Hub once the OxBell Drive folder is chosen (`oxbell drive ensure --account EMAIL`); native `oxbell setup` makes the same Hub itself. Until the folder is chosen it makes nothing and says so. It goes through the Google adapter of task point (e), as the checked account ([GOOGLE.md](../docs/GOOGLE.md)).
 
 ```text
 Hub recorded for this account? ──yes──► a Google Doc, not in the trash? ──yes──► keep it as it is
         │ no                                   │ deleted for good      │ in the trash
         ▼                                      ▼                       ▼
-search the BellOx folder: Google Docs named "BellOx Hub"        stop: restore it first
+search the OxBell folder: Google Docs named "OxBell Hub"        stop: restore it first
         ├─ none ──────► make the Hub, record it before writing its pages
         ├─ one ───────► record it, change nothing
         └─ two or more ► stop: list them, change nothing, ask you to keep one
 ```
 
-1. The Hub is one Google Doc named "BellOx Hub" in the BellOx folder, with the tabs README, Post Office and Projects, and template under Projects.
-2. Each page is written from `HUB_LAYOUT` by `hubPageRequests` in `packages/bellox/src/google/hubRender.ts`, into an empty tab.
+1. The Hub is one Google Doc named "OxBell Hub" in the OxBell folder, with the tabs README, Post Office and Projects, and template under Projects.
+2. Each page is written from `HUB_LAYOUT` by `hubPageRequests` in `packages/oxbell/src/google/hubRender.ts`, into an empty tab.
 3. `{{OWNER}}` becomes a mention of the signed-in user.
-4. The Hub's ID is saved in `google/hub.json` in the BellOx home, before its pages are written. Later runs reuse it and change nothing; a run that stopped part-way, for example at a sign-in step, is finished by the next one and never made again. A damaged record stops setup with its path and is left in place.
-5. A Hub made before this layout keeps its tabs, a top-level Global Rules tab and top-level Project pages included. BellOx does not rewrite it.
+4. The Hub's ID is saved in `google/hub.json` in the OxBell home, before its pages are written. Later runs reuse it and change nothing; a run that stopped part-way, for example at a sign-in step, is finished by the next one and never made again. A damaged record stops setup with its path and is left in place.
+5. A Hub made before this layout keeps its tabs, a top-level Global Rules tab and top-level Project pages included. OxBell does not rewrite it.
 
-`bellox hub show` prints the link that OldBlue puts into the handover, from the record and without contacting Google. Until a finished Hub is recorded it exits 2 and says what to run. Other commands read the record through `readHub(home)` in `packages/bellox/src/google/hub.ts`, never the file itself.
+`oxbell hub show` prints the link that OldBlue puts into the handover, from the record and without contacting Google. Until a finished Hub is recorded it exits 2 and says what to run. Other commands read the record through `readHub(home)` in `packages/oxbell/src/google/hub.ts`, never the file itself.
 
 ## State
 
 | Part | State |
 | --- | --- |
 | Layout of the Hub and the Project page | `HUB_LAYOUT`; PM Doc layout and handover text in this folder |
-| Making the Hub, printing the link: `bellox hub ensure` (setup runs it), `bellox hub show` | Built (f) |
-| Delivering comments and posting answers: `bellox hub watch` | Built (f): `--once` runs one pass; `bellox hub watch` ensures its one-minute schedule. The PM returns a correlated answer envelope and the watcher posts it once in the original thread. See the [operating guide](../docs/HUB-WATCH.md) |
+| Making the Hub, printing the link: `oxbell hub ensure` (setup runs it), `oxbell hub show` | Built (f) |
+| Delivering comments and posting answers: `oxbell hub watch` | Built (f): `--once` runs one pass; `oxbell hub watch` ensures its one-minute schedule. The PM returns a correlated answer envelope and the watcher posts it once in the original thread. See the [operating guide](../docs/HUB-WATCH.md) |
 | Checking comment authors | The authenticated owner stays enabled; guest chips require verified Google profile identity. Access sync is read-only and never expands the list. See [author rules](../docs/HUB-WATCH.md#who-triggers-work). |

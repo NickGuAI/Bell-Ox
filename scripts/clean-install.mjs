@@ -23,14 +23,14 @@ const serverDependencies = new Set([
 // development dependency must never satisfy the installed native CLI contract.
 export function assertNativePackage(installed) {
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'));
-  assert.equal(manifest.name, 'bellox');
-  assert.equal(manifest.bin?.bellox, './bin/bellox.mjs');
+  assert.equal(manifest.name, 'oxbell');
+  assert.equal(manifest.bin?.oxbell, './bin/oxbell.mjs');
   for (const dependency of Object.keys({ ...manifest.dependencies, ...manifest.optionalDependencies })) {
     assert.ok(!serverDependencies.has(dependency), `Declared server dependency: ${dependency}`);
   }
   assert.ok(!existsSync(join(installed, 'vendor/server')), 'The default package must not bundle a server');
   assert.ok(!existsSync(join(installed, 'dist/index.mjs')), 'The package must not ship the HappyHerd runtime bundle');
-  for (const file of ['bin/bellox.mjs', ...nativeArtifacts.map(file => `dist/${file}`)]) {
+  for (const file of ['bin/oxbell.mjs', ...nativeArtifacts.map(file => `dist/${file}`)]) {
     assert.ok(existsSync(join(installed, file)), `Missing installed native CLI file: ${file}`);
   }
   function dependencies(directory) {
@@ -61,11 +61,11 @@ async function main() {
   const npmCli = process.env.npm_execpath;
   assert.ok(npmCli, 'Run through npm run test:clean-install');
   const windows = process.platform === 'win32';
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'bellox-clean-install-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'oxbell-clean-install-')));
   const paths = Object.fromEntries(['home', 'prefix', 'cache', 'tmp', 'work', 'artifacts', 'config', 'node-bin', 'checkout']
     .map((name) => [name, join(root, name)]));
   for (const path of Object.values(paths)) mkdirSync(path);
-  const belloxHome = join(paths.home, '.bellox');
+  const oxbellHome = join(paths.home, '.oxbell');
   function homeContents() {
     const entries = [];
     function visit(directory) {
@@ -120,8 +120,8 @@ async function main() {
     npm_config_fund: 'false',
     CHECKPOINT_DISABLE: '1',
     NODE_OPTIONS: `--require ${JSON.stringify(guard)}`,
-    BELLOX_WRITE_ROOTS: JSON.stringify([repository, ...Object.entries(paths).filter(([key]) => key !== 'home').map(([, path]) => path)]),
-    BELLOX_WRITE_LOG: guardLog,
+    OXBELL_WRITE_ROOTS: JSON.stringify([repository, ...Object.entries(paths).filter(([key]) => key !== 'home').map(([, path]) => path)]),
+    OXBELL_WRITE_LOG: guardLog,
   });
 
   function run(label, command, args, options = {}) {
@@ -182,19 +182,19 @@ async function main() {
     // Keep native dist output to exercise installed discovery, but install into new
     // dependency paths so no earlier build can retain a Windows DLL handle there.
     copyBuiltCheckout(repository, paths.checkout);
-    for (const artifact of nativeArtifacts.map(file => `packages/bellox/dist/${file}`)) {
+    for (const artifact of nativeArtifacts.map(file => `packages/oxbell/dist/${file}`)) {
       assert.ok(existsSync(join(paths.checkout, artifact)), `built checkout must retain ${artifact}`);
     }
     assert.ok(!existsSync(join(paths.checkout, 'node_modules')), 'built copy must start without dependencies');
     // Foreground scripts keep any dependency install output visible.
     run('npm ci (built checkout)', process.execPath, [npmCli, 'ci', '--foreground-scripts'], { cwd: paths.checkout });
     untouched('npm ci (built checkout)');
-    const pack = JSON.parse(run('Pack bellox', process.execPath, [npmCli, 'pack', '--workspace', 'bellox',
+    const pack = JSON.parse(run('Pack oxbell', process.execPath, [npmCli, 'pack', '--workspace', 'oxbell',
       '--json', '--foreground-scripts=false', '--pack-destination', paths.artifacts]));
     assert.equal(pack.length, 1);
     const tarball = join(paths.artifacts, pack[0].filename);
     env.XDG_CACHE_HOME = await installWithoutEngines(tarball);
-    const installed = windows ? join(paths.prefix, 'node_modules', 'bellox') : join(paths.prefix, 'lib', 'node_modules', 'bellox');
+    const installed = windows ? join(paths.prefix, 'node_modules', 'oxbell') : join(paths.prefix, 'lib', 'node_modules', 'oxbell');
     assertNativePackage(installed);
     run('Reinstall tarball globally with foreground lifecycle scripts', process.execPath, [npmCli, 'install',
       '--global', '--foreground-scripts', '--prefix', paths.prefix, tarball], { cwd: paths.work });
@@ -217,29 +217,29 @@ async function main() {
     }
     env.PATH = [bin, paths['node-bin'], ...nativePath].join(delimiter);
     for (const entry of env.PATH.split(delimiter)) assert.ok(!within(resolve(entry), repository), 'repository on CLI PATH');
-    const commandEnv = { ...env, BELLOX_WRITE_ROOTS: JSON.stringify([belloxHome]) };
+    const commandEnv = { ...env, OXBELL_WRITE_ROOTS: JSON.stringify([oxbellHome]) };
     const command = (args) => windows
-      ? run(`bellox ${args.join(' ')}`, process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `bellox ${args.join(' ')}`], {
+      ? run(`oxbell ${args.join(' ')}`, process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `oxbell ${args.join(' ')}`], {
         cwd: paths.work, env: commandEnv, windowsVerbatimArguments: true, timeout: 120_000,
       })
-      : run(`bellox ${args.join(' ')}`, 'bellox', args, { cwd: paths.work, env: commandEnv, timeout: 120_000 });
-    const executable = windows ? join(bin, 'bellox.cmd') : join(bin, 'bellox');
-    assert.ok(existsSync(executable), 'global install must create the bellox shim');
-    const { version } = JSON.parse(readFileSync(join(repository, 'packages/bellox/package.json'), 'utf8'));
+      : run(`oxbell ${args.join(' ')}`, 'oxbell', args, { cwd: paths.work, env: commandEnv, timeout: 120_000 });
+    const executable = windows ? join(bin, 'oxbell.cmd') : join(bin, 'oxbell');
+    assert.ok(existsSync(executable), 'global install must create the oxbell shim');
+    const { version } = JSON.parse(readFileSync(join(repository, 'packages/oxbell/package.json'), 'utf8'));
     assert.equal(manifest.version, version, 'installed version must match the packed source');
-    assert.equal(command(['--version']).trim(), `bellox version: ${version}`);
+    assert.equal(command(['--version']).trim(), `oxbell version: ${version}`);
     untouched('--version');
     // Exercise default native routes through the global shim. Help must not
     // authenticate, launch a provider, schedule work, create a Hub or
     // initialize either application's home.
     for (const [args, expected] of [
-      [['setup', '--help'], /No BellOx account, bundled server, daemon or second terminal/],
-      [['setup', '--independent', '--help'], /BellOx native sessions/],
-      [['pm', 'send', '--help'], /bellox pm send/],
-      [['worker', '--help'], /bellox worker/],
-      [['hub', 'watch', '--help'], /bellox hub watch/],
-      [['oldblue', '--help'], /BellOx saved native roles/],
-      [['pm', '--help'], /BellOx saved native roles/],
+      [['setup', '--help'], /No OxBell account, bundled server, daemon or second terminal/],
+      [['setup', '--independent', '--help'], /OxBell native sessions/],
+      [['pm', 'send', '--help'], /oxbell pm send/],
+      [['worker', '--help'], /oxbell worker/],
+      [['hub', 'watch', '--help'], /oxbell hub watch/],
+      [['oldblue', '--help'], /OxBell saved native roles/],
+      [['pm', '--help'], /OxBell saved native roles/],
     ]) {
       assert.match(command(args), expected);
       untouched(args.join(' '));
@@ -252,15 +252,15 @@ async function main() {
     const help = command(['--help']);
     for (const text of ['Default journey:',
       'setup -> Google sign-in -> Drive folder + Hub -> OldBlue -> scheduled Hub checks',
-      'bellox setup', 'bellox oldblue status', 'bellox pm list', 'bellox pm send',
-      'bellox hub watch', 'bellox worker', 'bellox cowork serve', 'bellox memory',
-      'bellox backup', 'bellox credentials', 'bellox artifact', 'bellox archive']) {
+      'oxbell setup', 'oxbell oldblue status', 'oxbell pm list', 'oxbell pm send',
+      'oxbell hub watch', 'oxbell worker', 'oxbell cowork serve', 'oxbell memory',
+      'oxbell backup', 'oxbell credentials', 'oxbell artifact', 'oxbell archive']) {
       assert.ok(help.includes(text), `Default help must describe ${text}`);
     }
-    assert.match(help, /No BellOx\s+account, bundled server, daemon or second terminal is required\./);
+    assert.match(help, /No OxBell\s+account, bundled server, daemon or second terminal is required\./);
     for (const retired of ['Earlier service-backed commands', '--legacy', '--server',
-      '--recovery-file', '--link-account', 'bellox server', 'bellox daemon', '3005',
-      'bellox session', 'bellox auth', 'bellox doctor', 'setup google-workspace',
+      '--recovery-file', '--link-account', 'oxbell server', 'oxbell daemon', '3005',
+      'oxbell session', 'oxbell auth', 'oxbell doctor', 'setup google-workspace',
       'Start the bundled server and create an account', 'Claude Code options (from claude --help)']) {
       assert.ok(!help.includes(retired), `Default help must not advertise ${retired}`);
     }
@@ -268,24 +268,24 @@ async function main() {
     // The HappyHerd runtime commands are gone: each is refused before any
     // diagnostics, sign-in, daemon or provider runs, and nothing is written.
     for (const args of [['doctor'], ['daemon', 'status'], ['auth', 'status'], ['session', 'list']]) {
-      const label = `bellox ${args.join(' ')}`;
+      const label = `oxbell ${args.join(' ')}`;
       const result = windows
         ? spawnSync(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', label], { cwd: paths.work, env: commandEnv, encoding: 'utf8', windowsVerbatimArguments: true, timeout: 120_000 })
-        : spawnSync('bellox', args, { cwd: paths.work, env: commandEnv, encoding: 'utf8', timeout: 120_000 });
+        : spawnSync('oxbell', args, { cwd: paths.work, env: commandEnv, encoding: 'utf8', timeout: 120_000 });
       assert.ifError(result.error);
       assert.equal(result.status, 2, `${label}: exit ${result.status}\n${result.stdout}\n${result.stderr}`);
       assert.match(result.stderr, /Unknown command/);
       assert.equal(readFileSync(guardLog, 'utf8'), '', `${label}: unexpected filesystem writes`);
       untouched(label);
     }
-    assert.ok(!existsSync(belloxHome), 'read-only commands must not create the BellOx home');
+    assert.ok(!existsSync(oxbellHome), 'read-only commands must not create the OxBell home');
     assert.deepEqual(readdirSync(paths.work), [], 'CLI wrote into the working directory');
     // Uninstall removes code, never the user's guides or saved records. Use only
     // fixture data; these paths must survive byte-for-byte, even when unfamiliar.
-    mkdirSync(join(belloxHome, 'native'), { recursive: true });
-    writeFileSync(join(belloxHome, 'native', 'preserved.txt'), 'Keep saved native user data.\n');
+    mkdirSync(join(oxbellHome, 'native'), { recursive: true });
+    writeFileSync(join(oxbellHome, 'native', 'preserved.txt'), 'Keep saved native user data.\n');
     const homeBeforeUninstall = homeContents();
-    run('Uninstall bellox', process.execPath, [npmCli, 'uninstall', '--global', '--prefix', paths.prefix, 'bellox'], { cwd: paths.work });
+    run('Uninstall oxbell', process.execPath, [npmCli, 'uninstall', '--global', '--prefix', paths.prefix, 'oxbell'], { cwd: paths.work });
     assert.ok(!existsSync(executable), 'uninstall must remove the command shim');
     assert.ok(!existsSync(installed), 'uninstall must remove the package');
     assert.deepEqual(homeContents(), homeBeforeUninstall, 'uninstall must preserve user data');

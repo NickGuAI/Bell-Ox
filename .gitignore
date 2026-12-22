@@ -1,9 +1,9 @@
 node_modules/
 dist/
 .env*
-.bellox/
+.oxbell/
 .DS_Store
 *.tgz
 /artifacts/
 __pycache__/
-packages/bellox/vendor/
+packages/oxbell/vendor/

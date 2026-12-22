@@ -13,7 +13,7 @@ const read = file => JSON.parse(readFileSync(file, 'utf8'));
 
 function fixture(t) {
   assert.ok(npmCli, 'Run through npm test');
-  const root = mkdtempSync(join(tmpdir(), 'bellox-pack-check-test-'));
+  const root = mkdtempSync(join(tmpdir(), 'oxbell-pack-check-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const name of ['scripts', 'home', 'tmp', 'config']) mkdirSync(join(root, name));
   for (const name of ['pack-check-all.mjs', 'pack-check.mjs', 'release.mjs']) {
@@ -22,14 +22,14 @@ function fixture(t) {
   writeFileSync(join(root, 'package.json'), JSON.stringify({
     private: true, workspaces: manifest.workspaces, scripts: { 'pack:check': manifest.scripts['pack:check'] },
   }));
-  const source = join(root, 'packages/bellox');
+  const source = join(root, 'packages/oxbell');
   mkdirSync(join(source, 'scripts'), { recursive: true });
   const log = join(root, 'events.jsonl');
   const common = `import { appendFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 const record = value => appendFileSync(process.env.FIXTURE_LOG, JSON.stringify(value) + '\\n');\n`;
   writeFileSync(join(source, 'package.json'), JSON.stringify({
-    name: 'bellox', version: '1.2.3', type: 'module', bin: { bellox: 'cli.js' },
+    name: 'oxbell', version: '1.2.3', type: 'module', bin: { oxbell: 'cli.js' },
     files: ['cli.js', 'build.json', 'installed.mjs'], scripts: {
       prepack: 'node stamp.mjs', postinstall: 'node installed.mjs',
       'pack:check': 'node ../../scripts/pack-check.mjs', 'test:packed': 'node scripts/home-fixture.mjs',
@@ -48,8 +48,8 @@ if (process.env.FIXTURE_FAILURE === 'lifecycle') throw new Error('fixture lifecy
   writeFileSync(join(source, 'cli.js'), '#!/usr/bin/env node\n' + common + `
 const { build } = JSON.parse(readFileSync(new URL('build.json', import.meta.url), 'utf8'));
 record({ event: 'version', file: import.meta.url, home: process.env.HOME, build });
-if (process.env.FIXTURE_PHASE === 'home' && process.env.FIXTURE_FAILURE === 'home') mkdirSync(join(process.env.HOME, '.bellox'));
-console.log(process.env.FIXTURE_FAILURE === 'version' ? 'wrong-version' : 'bellox version: 1.2.3');
+if (process.env.FIXTURE_PHASE === 'home' && process.env.FIXTURE_FAILURE === 'home') mkdirSync(join(process.env.HOME, '.oxbell'));
+console.log(process.env.FIXTURE_FAILURE === 'version' ? 'wrong-version' : 'oxbell version: 1.2.3');
 `);
   // Only the aggregate's second-check boundary is a fixture. Real npm packs,
   // both installs, pre/postinstall, and the installed version commands execute.
@@ -59,8 +59,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-const tarball = process.env.BELLOX_TARBALL;
-assert.equal(process.env.BELLOX_KEEP_TEST_DIR, undefined);
+const tarball = process.env.OXBELL_TARBALL;
+assert.equal(process.env.OXBELL_KEEP_TEST_DIR, undefined);
 assert.ok(tarball && existsSync(tarball));
 record({ event: 'home-check', tarball, sha256: createHash('sha256').update(readFileSync(tarball)).digest('hex') });
 const temp = resolve(mkdtempSync(join(tmpdir(), 'separate-home-')));
@@ -70,12 +70,12 @@ const env = { ...process.env, HOME: home, USERPROFILE: home, FIXTURE_PHASE: 'hom
 try {
   const installed = spawnSync(process.execPath, [process.env.npm_execpath, 'install', '--global', '--prefix', prefix, tarball], { cwd: temp, env, encoding: 'utf8' });
   assert.equal(installed.status, 0, installed.stdout + installed.stderr);
-  assert.ok(!existsSync(join(home, '.bellox')));
-  const cli = join(prefix, process.platform === 'win32' ? 'node_modules' : 'lib/node_modules', 'bellox/cli.js');
+  assert.ok(!existsSync(join(home, '.oxbell')));
+  const cli = join(prefix, process.platform === 'win32' ? 'node_modules' : 'lib/node_modules', 'oxbell/cli.js');
   const version = spawnSync(process.execPath, [cli, '--version'], { env, encoding: 'utf8' });
   assert.equal(version.status, 0, version.stderr);
-  assert.equal(version.stdout.trim(), 'bellox version: 1.2.3');
-  assert.ok(!existsSync(join(home, '.bellox')), 'version created a home');
+  assert.equal(version.stdout.trim(), 'oxbell version: 1.2.3');
+  assert.ok(!existsSync(join(home, '.oxbell')), 'version created a home');
   if (process.env.FIXTURE_FAILURE === 'tamper') writeFileSync(tarball, 'changed after second check');
 } finally { rmSync(temp, { recursive: true, force: true }); }
 `);
@@ -87,9 +87,9 @@ try {
     npm_config_audit: 'false', npm_config_fund: 'false', NO_UPDATE_NOTIFIER: '1',
     NODE_COMPILE_CACHE: join(root, 'compile-cache'),
     npm_config_userconfig: join(root, 'config/npmrc'), npm_config_globalconfig: join(root, 'config/global-npmrc'),
-    FIXTURE_LOG: log, BELLOX_TARBALL: join(root, 'ambient.tgz'), BELLOX_KEEP_TEST_DIR: '1',
+    FIXTURE_LOG: log, OXBELL_TARBALL: join(root, 'ambient.tgz'), OXBELL_KEEP_TEST_DIR: '1',
   });
-  writeFileSync(env.BELLOX_TARBALL, 'ambient archive must never be consumed');
+  writeFileSync(env.OXBELL_TARBALL, 'ambient archive must never be consumed');
   return {
     root, source,
     events: () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [],
@@ -102,7 +102,7 @@ try {
 function clean(f) {
   assert.deepEqual(readdirSync(join(f.root, 'tmp')), [], 'all aggregate, install and home-check temporaries must be removed');
   for (const directory of [f.root, f.source]) {
-    assert.deepEqual(readdirSync(directory).filter(name => /^(?:bellox-pack-|separate-home-)/.test(name)), [],
+    assert.deepEqual(readdirSync(directory).filter(name => /^(?:oxbell-pack-|separate-home-)/.test(name)), [],
       'relative temporary directories must not remain in the root or workspace');
   }
   assert.equal(readFileSync(join(f.root, 'ambient.tgz'), 'utf8'), 'ambient archive must never be consumed');

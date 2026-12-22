@@ -5,51 +5,51 @@
   "mappings": [
     {
       "source": "server/packages/happyherd-cli/.gitattributes",
-      "target": "packages/bellox/.gitattributes"
+      "target": "packages/oxbell/.gitattributes"
     },
     {
       "source": "server/packages/happyherd-cli/.gitignore",
-      "target": "packages/bellox/.gitignore"
+      "target": "packages/oxbell/.gitignore"
     },
     {
       "source": "server/packages/happyherd-cli/.npmignore",
-      "target": "packages/bellox/.npmignore"
+      "target": "packages/oxbell/.npmignore"
     },
     {
       "source": "server/packages/happyherd-cli/bin",
-      "target": "packages/bellox/bin"
+      "target": "packages/oxbell/bin"
     },
     {
       "source": "server/packages/happyherd-cli/native",
-      "target": "packages/bellox/native"
+      "target": "packages/oxbell/native"
     },
     {
       "source": "server/packages/happyherd-cli/package.json",
-      "target": "packages/bellox/package.json"
+      "target": "packages/oxbell/package.json"
     },
     {
       "source": "server/packages/happyherd-cli/scripts",
-      "target": "packages/bellox/scripts"
+      "target": "packages/oxbell/scripts"
     },
     {
       "source": "server/packages/happyherd-cli/skills",
-      "target": "packages/bellox/skills"
+      "target": "packages/oxbell/skills"
     },
     {
       "source": "server/packages/happyherd-cli/src",
-      "target": "packages/bellox/src"
+      "target": "packages/oxbell/src"
     },
     {
       "source": "server/packages/happyherd-cli/tools",
-      "target": "packages/bellox/tools"
+      "target": "packages/oxbell/tools"
     },
     {
       "source": "server/packages/happyherd-cli/tsconfig.json",
-      "target": "packages/bellox/tsconfig.json"
+      "target": "packages/oxbell/tsconfig.json"
     },
     {
       "source": "server/packages/happyherd-cli/vitest.config.ts",
-      "target": "packages/bellox/vitest.config.ts"
+      "target": "packages/oxbell/vitest.config.ts"
     },
     {
       "source": "server/packages/happyherd-control-agent/bin",
@@ -319,7 +319,7 @@
       },
       {
         "path": "scripts/e2e-journey.mjs",
-        "reason": "Runs the packed BellOx install, terminal setup, Drive and Hub setup, README access list, one-shot comment refusals and daemon as real isolated processes."
+        "reason": "Runs the packed OxBell install, terminal setup, Drive and Hub setup, README access list, one-shot comment refusals and daemon as real isolated processes."
       },
       {
         "path": "scripts/e2e-network-guard.cjs",
@@ -331,7 +331,7 @@
       },
       {
         "path": "scripts/pack-check-all.mjs",
-        "reason": "Shares one fresh checked tarball between the independent installed package checks of the one BellOx workspace, preserving standalone commands."
+        "reason": "Shares one fresh checked tarball between the independent installed package checks of the one OxBell workspace, preserving standalone commands."
       },
       {
         "path": "scripts/pack-check-all.test.mjs",
@@ -340,1172 +340,1172 @@
     ]
   },
   "cliImport": {
-    "target": "packages/bellox",
+    "target": "packages/oxbell",
     "changedPaths": [
       {
-        "path": "packages/bellox/LICENSE",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "path": "packages/oxbell/LICENSE",
+        "reason": "OxBell npm package, launcher, build, installation or test integration."
       },
       {
-        "path": "packages/bellox/README.md",
-        "reason": "BellOx npm package README: the native default path, workers, desktop apps; BellOx carries no HappyHerd runtime."
+        "path": "packages/oxbell/README.md",
+        "reason": "OxBell npm package README: the native default path, workers, desktop apps; OxBell carries no HappyHerd runtime."
       },
       {
-        "path": "packages/bellox/bin/bellox.mjs",
-        "reason": "BellOx launcher: runs every command in the native module graph (dist/native/cli.js). Bare bellox runs native setup."
+        "path": "packages/oxbell/bin/oxbell.mjs",
+        "reason": "OxBell launcher: runs every command in the native module graph (dist/native/cli.js). Bare oxbell runs native setup."
       },
       {
-        "path": "packages/bellox/memory/.npmignore",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/.npmignore",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/memory/README.md",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/README.md",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/SKILL.md",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-cleanup/SKILL.md",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/scripts/check_memory.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-cleanup/scripts/check_memory.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_check_memory.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-cleanup/tests/test_check_memory.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-cleanup/tests/test_skill_contract.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-cleanup/tests/test_skill_contract.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-distill/SKILL.md",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-distill/SKILL.md",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-distill/scripts/check_distill.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-distill/scripts/check_distill.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-distill/tests/test_check_distill.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-distill/tests/test_check_distill.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/commander-memory-distill/tests/test_skill_contract.py",
-        "reason": "Portable BellOx seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
+        "path": "packages/oxbell/memory/commander-memory-distill/tests/test_skill_contract.py",
+        "reason": "Portable OxBell seat memory skill and fixture-tested backup/check helper; reflection runs one provider session."
       },
       {
-        "path": "packages/bellox/memory/memory-observer.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/memory-observer.py",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/memory/systemops-preserve-ai-state/scripts/secret_patterns.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/systemops-preserve-ai-state/scripts/secret_patterns.py",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/memory/tests/test_memory_observer.py",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/tests/test_memory_observer.py",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/memory/upstream-import.json",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/memory/upstream-import.json",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/package.json",
-        "reason": "BellOx npm package: name, executable, files, the tsc build of the native modules, and three runtime dependencies; no install script."
+        "path": "packages/oxbell/package.json",
+        "reason": "OxBell npm package: name, executable, files, the tsc build of the native modules, and three runtime dependencies; no install script."
       },
       {
-        "path": "packages/bellox/scripts/packed-native-check.mjs",
+        "path": "packages/oxbell/scripts/packed-native-check.mjs",
         "reason": "Checks the installed package: a clean build, the native modules, version, help and roster, no runtime bundle, tools or runtime dependencies, and no created home."
       },
       {
-        "path": "packages/bellox/scripts/run-module-tests.mjs",
-        "reason": "BellOx npm package, launcher, build, installation or test integration."
+        "path": "packages/oxbell/scripts/run-module-tests.mjs",
+        "reason": "OxBell npm package, launcher, build, installation or test integration."
       },
       {
-        "path": "packages/bellox/skills/memory-archive/SKILL.md",
+        "path": "packages/oxbell/skills/memory-archive/SKILL.md",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/skills/uwa-cleanup/SKILL.md",
+        "path": "packages/oxbell/skills/uwa-cleanup/SKILL.md",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/archive/command.test.mjs",
+        "path": "packages/oxbell/src/archive/command.test.mjs",
         "reason": "Offline UWA command tests over real archive clients and fake GraphQL/Google services, including input, setup, verification and credential separation."
       },
       {
-        "path": "packages/bellox/src/archive/command.ts",
-        "reason": "BellOx UWA command handler: configured repository scope, named Google credentials, separate guarded public reads and safe local setup/usage errors. Routes supported native owner authorization commands before ordinary archive argument parsing."
+        "path": "packages/oxbell/src/archive/command.ts",
+        "reason": "OxBell UWA command handler: configured repository scope, named Google credentials, separate guarded public reads and safe local setup/usage errors. Routes supported native owner authorization commands before ordinary archive argument parsing."
       },
       {
-        "path": "packages/bellox/src/archive/credentials.test.mjs",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+        "path": "packages/oxbell/src/archive/credentials.test.mjs",
+        "reason": "Retains the OxBell private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
-        "path": "packages/bellox/src/archive/documents.ts",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+        "path": "packages/oxbell/src/archive/documents.ts",
+        "reason": "Retains the OxBell private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
-        "path": "packages/bellox/src/archive/fake-github.mjs",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+        "path": "packages/oxbell/src/archive/fake-github.mjs",
+        "reason": "Retains the OxBell private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
-        "path": "packages/bellox/src/archive/fake-public.mjs",
+        "path": "packages/oxbell/src/archive/fake-public.mjs",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
-        "path": "packages/bellox/src/archive/github.test.mjs",
+        "path": "packages/oxbell/src/archive/github.test.mjs",
         "reason": "Offline private repository selection tests using the existing GitHub stand-in."
       },
       {
-        "path": "packages/bellox/src/archive/github.ts",
+        "path": "packages/oxbell/src/archive/github.ts",
         "reason": "Share bounded GitHub transport and private repository validation with backup selection."
       },
       {
-        "path": "packages/bellox/src/archive/index.test.mjs",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build."
+        "path": "packages/oxbell/src/archive/index.test.mjs",
+        "reason": "Retains the OxBell private UWA archive module or its offline tests from main; included in the separate module build."
       },
       {
-        "path": "packages/bellox/src/archive/index.ts",
-        "reason": "Retains the BellOx private UWA archive module or its offline tests from main; included in the separate module build. Native PM verification can pin the exact reviewed evidence before mark-answer. Exposes read-only identity discovery and checks pinned repository/category IDs across native resumes."
+        "path": "packages/oxbell/src/archive/index.ts",
+        "reason": "Retains the OxBell private UWA archive module or its offline tests from main; included in the separate module build. Native PM verification can pin the exact reviewed evidence before mark-answer. Exposes read-only identity discovery and checks pinned repository/category IDs across native resumes."
       },
       {
-        "path": "packages/bellox/src/archive/labels.test.mjs",
+        "path": "packages/oxbell/src/archive/labels.test.mjs",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/archive/public-guard.test.mjs",
+        "path": "packages/oxbell/src/archive/public-guard.test.mjs",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
-        "path": "packages/bellox/src/archive/public-guard.ts",
+        "path": "packages/oxbell/src/archive/public-guard.ts",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
-        "path": "packages/bellox/src/archive/public.test.mjs",
+        "path": "packages/oxbell/src/archive/public.test.mjs",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
-        "path": "packages/bellox/src/archive/public.ts",
+        "path": "packages/oxbell/src/archive/public.ts",
         "reason": "Retains main's guarded public UWA lookup and offline privacy/HTTP tests; compiled with the archive module."
       },
       {
-        "path": "packages/bellox/src/archive/router.test.mjs",
-        "reason": "Built BellOx launcher tests for archive registration, local help/setup/usage/refusal, private argument logging and JSON under debug flags. Verify archive JSON and argument privacy remain intact with explicit remote logging opt-in, including dev mode."
+        "path": "packages/oxbell/src/archive/router.test.mjs",
+        "reason": "Built OxBell launcher tests for archive registration, local help/setup/usage/refusal, private argument logging and JSON under debug flags. Verify archive JSON and argument privacy remain intact with explicit remote logging opt-in, including dev mode."
       },
       {
-        "path": "packages/bellox/src/artifacts/command.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/command.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/command.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/command.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/comments.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. Require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
+        "path": "packages/oxbell/src/artifacts/comments.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main. Require the saved team alongside the explicit project when replying. Assert pre-write inspection ordering, including a closing reply, resolution and option-like thread IDs."
       },
       {
-        "path": "packages/bellox/src/artifacts/comments.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. Isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
+        "path": "packages/oxbell/src/artifacts/comments.ts",
+        "reason": "Existing OxBell module or memory helper retained from main. Isolate comment operations and CLI checks from the caller checkout; bind every request to the saved project and team, fail closed on invalid targets, and clean up on every exit. Inspect the exact thread before each reply/resolve and require the saved project ID; reject missing or mismatched identity before the write."
       },
       {
-        "path": "packages/bellox/src/artifacts/fake-vercel.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. Model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
+        "path": "packages/oxbell/src/artifacts/fake-vercel.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main. Model linked-checkout team selection, explicit scope, API refusals and subprocess context using synthetic local Vercel state. Match Vercel 69.5.1 team-only thread lookup and support unverified inspect responses instead of adding a project authorization check absent upstream."
       },
       {
-        "path": "packages/bellox/src/artifacts/index.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/index.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/publish.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/publish.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/publish.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/publish.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/record.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/record.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/targeting.test.mjs",
-        "reason": "Exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while BellOx sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
+        "path": "packages/oxbell/src/artifacts/targeting.test.mjs",
+        "reason": "Exercise the built launcher from neutral and unrelated linked folders; prove project/team targeting, pagination, inspect, reply, resolve, failures, cleanup and concurrent isolation without live services. Prove the double allows same-team cross-project writes, while OxBell sends zero write commands for foreign projects, mismatched or absent thread identity and inspect errors; reverify before resolution after a closing reply."
       },
       {
-        "path": "packages/bellox/src/artifacts/vercel.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/artifacts/vercel.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/artifacts/vercel.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. Carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
+        "path": "packages/oxbell/src/artifacts/vercel.ts",
+        "reason": "Existing OxBell module or memory helper retained from main. Carry an optional isolated working directory through CLI version/sign-in checks and command execution while preserving explicit per-run cwd overrides."
       },
       {
-        "path": "packages/bellox/src/backup/archive-command.test.mjs",
-        "reason": "BellOx offline command tests added on main for finished-work archive receipts, project folders, deduplication and queued upload retries."
+        "path": "packages/oxbell/src/backup/archive-command.test.mjs",
+        "reason": "OxBell offline command tests added on main for finished-work archive receipts, project folders, deduplication and queued upload retries."
       },
       {
-        "path": "packages/bellox/src/backup/archive.test.mjs",
-        "reason": "BellOx offline tests added on main for named file and folder capture, deterministic bundles and refused unsafe archive inputs."
+        "path": "packages/oxbell/src/backup/archive.test.mjs",
+        "reason": "OxBell offline tests added on main for named file and folder capture, deterministic bundles and refused unsafe archive inputs."
       },
       {
-        "path": "packages/bellox/src/backup/archive.ts",
-        "reason": "BellOx finished-work archive capture added on main: only named paths, bounded reads and deterministic folder bundles without source changes."
+        "path": "packages/oxbell/src/backup/archive.ts",
+        "reason": "OxBell finished-work archive capture added on main: only named paths, bounded reads and deterministic folder bundles without source changes."
       },
       {
-        "path": "packages/bellox/src/backup/command.test.mjs",
-        "reason": "BellOx offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions. Covers draining a full pending queue before the latest snapshot."
+        "path": "packages/oxbell/src/backup/command.test.mjs",
+        "reason": "OxBell offline command-handler tests added on main for backup status, snapshot retention and explicit restore decisions. Covers draining a full pending queue before the latest snapshot."
       },
       {
-        "path": "packages/bellox/src/backup/command.ts",
-        "reason": "BellOx backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices. Backup now drains a full pending queue before capturing the latest snapshot."
+        "path": "packages/oxbell/src/backup/command.ts",
+        "reason": "OxBell backup command handlers added on main, retaining explicit snapshot, retention, restore and overwrite choices. Backup now drains a full pending queue before capturing the latest snapshot."
       },
       {
-        "path": "packages/bellox/src/backup/driveStore.ts",
+        "path": "packages/oxbell/src/backup/driveStore.ts",
         "reason": "Extract existing Drive remote operations behind the shared backup store interface."
       },
       {
-        "path": "packages/bellox/src/backup/githubSelection.ts",
+        "path": "packages/oxbell/src/backup/githubSelection.ts",
         "reason": "Resolve the selected GitHub backup store with read-only named credentials and pinned branch identity."
       },
       {
-        "path": "packages/bellox/src/backup/githubStore.test.mjs",
+        "path": "packages/oxbell/src/backup/githubStore.test.mjs",
         "reason": "Offline GitHub command transfer, queue retry, privacy, repository isolation and retention tests."
       },
       {
-        "path": "packages/bellox/src/backup/githubStore.ts",
+        "path": "packages/oxbell/src/backup/githubStore.ts",
         "reason": "Optional private GitHub Contents store for shared backup queue, checked restore and owned retention."
       },
       {
-        "path": "packages/bellox/src/backup/queue.test.mjs",
-        "reason": "BellOx backup module test retained in the runtime import. Polls backup state to a monotonic 10-second Windows deadline for real file syncs and renames; all queue assertions remain."
+        "path": "packages/oxbell/src/backup/queue.test.mjs",
+        "reason": "OxBell backup module test retained in the runtime import. Polls backup state to a monotonic 10-second Windows deadline for real file syncs and renames; all queue assertions remain."
       },
       {
-        "path": "packages/bellox/src/backup/queue.ts",
-        "reason": "Existing BellOx module or test retained unchanged from main."
+        "path": "packages/oxbell/src/backup/queue.ts",
+        "reason": "Existing OxBell module or test retained unchanged from main."
       },
       {
-        "path": "packages/bellox/src/backup/restore.test.mjs",
-        "reason": "BellOx checked-restore tests added on main; prove validation, overwrite decisions, rollback and native filesystem behavior."
+        "path": "packages/oxbell/src/backup/restore.test.mjs",
+        "reason": "OxBell checked-restore tests added on main; prove validation, overwrite decisions, rollback and native filesystem behavior."
       },
       {
-        "path": "packages/bellox/src/backup/restore.ts",
-        "reason": "BellOx checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
+        "path": "packages/oxbell/src/backup/restore.ts",
+        "reason": "OxBell checked-restore module added on main; validates snapshots and keeps overwrite and rollback policy explicit."
       },
       {
-        "path": "packages/bellox/src/backup/selection.test.mjs",
+        "path": "packages/oxbell/src/backup/selection.test.mjs",
         "reason": "Offline backup destination selection, refusal and Drive resume tests."
       },
       {
-        "path": "packages/bellox/src/backup/selection.ts",
+        "path": "packages/oxbell/src/backup/selection.ts",
         "reason": "Persist optional backup destination selection while retaining Drive defaults."
       },
       {
-        "path": "packages/bellox/src/backup/snapshot.test.mjs",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "path": "packages/oxbell/src/backup/snapshot.test.mjs",
+        "reason": "Existing OxBell module, helper or package test retained unchanged from main."
       },
       {
-        "path": "packages/bellox/src/backup/snapshot.ts",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main. Exports the existing text safety guard for native role memory."
+        "path": "packages/oxbell/src/backup/snapshot.ts",
+        "reason": "Existing OxBell module, helper or package test retained unchanged from main. Exports the existing text safety guard for native role memory."
       },
       {
-        "path": "packages/bellox/src/backup/store.test.mjs",
+        "path": "packages/oxbell/src/backup/store.test.mjs",
         "reason": "Offline non-Drive store contract tests for restore, retries, retention and destination isolation."
       },
       {
-        "path": "packages/bellox/src/backup/store.ts",
+        "path": "packages/oxbell/src/backup/store.ts",
         "reason": "Define backend operations and shared bounded input reads for the backup queue and checked restore."
       },
       {
-        "path": "packages/bellox/src/backup/testing/fake-drive.mjs",
-        "reason": "BellOx fake Drive helper added on main for offline backup queue and checked-restore tests."
+        "path": "packages/oxbell/src/backup/testing/fake-drive.mjs",
+        "reason": "OxBell fake Drive helper added on main for offline backup queue and checked-restore tests."
       },
       {
-        "path": "packages/bellox/src/backup/worker.test.mjs",
-        "reason": "BellOx offline tests for the backup worker added on main: no work without a saved account, uploads on its timer, nothing after stop."
+        "path": "packages/oxbell/src/backup/worker.test.mjs",
+        "reason": "OxBell offline tests for the backup worker added on main: no work without a saved account, uploads on its timer, nothing after stop."
       },
       {
-        "path": "packages/bellox/src/backup/worker.ts",
-        "reason": "BellOx backup worker added on main: the daemon's upload pass each minute as the Google account that setup saved."
+        "path": "packages/oxbell/src/backup/worker.ts",
+        "reason": "OxBell backup worker added on main: the daemon's upload pass each minute as the Google account that setup saved."
       },
       {
-        "path": "packages/bellox/src/commands/access.test.ts",
-        "reason": "Runs bellox access list, sync and bind-owner through the launcher with a fake gwscli on PATH and a temporary BellOx home; sync runs once and keeps no schedule."
+        "path": "packages/oxbell/src/commands/access.test.ts",
+        "reason": "Runs oxbell access list, sync and bind-owner through the launcher with a fake gwscli on PATH and a temporary OxBell home; sync runs once and keeps no schedule."
       },
       {
-        "path": "packages/bellox/src/commands/access.ts",
-        "reason": "bellox access list, sync and bind-owner: show who may trigger agents from the Hub README and add people mentioned with @ on that README tab to it, once; each Hub check pass runs the same sync."
+        "path": "packages/oxbell/src/commands/access.ts",
+        "reason": "oxbell access list, sync and bind-owner: show who may trigger agents from the Hub README and add people mentioned with @ on that README tab to it, once; each Hub check pass runs the same sync."
       },
       {
-        "path": "packages/bellox/src/commands/drive.test.ts",
-        "reason": "Tests bellox drive against a fake gwscli placed on PATH as npm installs it on each system (on Windows, gwscli.cmd and the launcher run with Node), in an isolated BellOx home, with no Google call. Allows the real built-help subprocess 15 seconds on Windows without changing other test deadlines or help assertions."
+        "path": "packages/oxbell/src/commands/drive.test.ts",
+        "reason": "Tests oxbell drive against a fake gwscli placed on PATH as npm installs it on each system (on Windows, gwscli.cmd and the launcher run with Node), in an isolated OxBell home, with no Google call. Allows the real built-help subprocess 15 seconds on Windows without changing other test deadlines or help assertions."
       },
       {
-        "path": "packages/bellox/src/commands/drive.ts",
-        "reason": "bellox drive, renamed from context-folder: shows or ensures the managed BellOx folder in Google Drive through the Google adapter over gwscli."
+        "path": "packages/oxbell/src/commands/drive.ts",
+        "reason": "oxbell drive, renamed from context-folder: shows or ensures the managed OxBell folder in Google Drive through the Google adapter over gwscli."
       },
       {
-        "path": "packages/bellox/src/commands/hub.test.ts",
-        "reason": "Runs bellox hub ensure and show through the built CLI's router with a fake gwscli on PATH and a temporary BellOx home, with no Google call: one copy, its link, an unfinished copy and a damaged record."
+        "path": "packages/oxbell/src/commands/hub.test.ts",
+        "reason": "Runs oxbell hub ensure and show through the built CLI's router with a fake gwscli on PATH and a temporary OxBell home, with no Google call: one copy, its link, an unfinished copy and a damaged record."
       },
       {
-        "path": "packages/bellox/src/commands/hub.ts",
-        "reason": "bellox hub ensure and show: provision the shared native Hub layout in the BellOx Drive folder and print the recorded Hub's link; bellox setup runs the same ensure, preserving existing Hubs."
+        "path": "packages/oxbell/src/commands/hub.ts",
+        "reason": "oxbell hub ensure and show: provision the shared native Hub layout in the OxBell Drive folder and print the recorded Hub's link; oxbell setup runs the same ensure, preserving existing Hubs."
       },
       {
-        "path": "packages/bellox/src/commands/memory.test.ts",
+        "path": "packages/oxbell/src/commands/memory.test.ts",
         "reason": "Tests memory commands with synthetic seats, fake observer and provider processes, and real skill checkers."
       },
       {
-        "path": "packages/bellox/src/commands/memory.ts",
-        "reason": "New BellOx command: `bellox memory list|show|observe|reflect` (task point h, docs/MEMORY.md)."
+        "path": "packages/oxbell/src/commands/memory.ts",
+        "reason": "New OxBell command: `oxbell memory list|show|observe|reflect` (task point h, docs/MEMORY.md)."
       },
       {
-        "path": "packages/bellox/src/credentials/command.test.mjs",
-        "reason": "BellOx Sheet credentials tests, including all four operations without Google selection making no Google call or value-input read."
+        "path": "packages/oxbell/src/credentials/command.test.mjs",
+        "reason": "OxBell Sheet credentials tests, including all four operations without Google selection making no Google call or value-input read."
       },
       {
-        "path": "packages/bellox/src/credentials/command.ts",
-        "reason": "BellOx Sheet credentials handler; reads the shared Google selection and reports missing or damaged records before Google calls or value input."
+        "path": "packages/oxbell/src/credentials/command.ts",
+        "reason": "OxBell Sheet credentials handler; reads the shared Google selection and reports missing or damaged records before Google calls or value input."
       },
       {
-        "path": "packages/bellox/src/credentials/fake.mjs",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "path": "packages/oxbell/src/credentials/fake.mjs",
+        "reason": "Existing OxBell module, helper or package test retained unchanged from main."
       },
       {
-        "path": "packages/bellox/src/credentials/input.test.mjs",
-        "reason": "Existing BellOx module or test retained unchanged from main."
+        "path": "packages/oxbell/src/credentials/input.test.mjs",
+        "reason": "Existing OxBell module or test retained unchanged from main."
       },
       {
-        "path": "packages/bellox/src/credentials/router.test.mjs",
+        "path": "packages/oxbell/src/credentials/router.test.mjs",
         "reason": "Tests the encrypted Sheet credentials route, safe JSON errors and help, setup requirements and exclusion from CLI argument logs."
       },
       {
-        "path": "packages/bellox/src/credentials/selection.test.mjs",
+        "path": "packages/oxbell/src/credentials/selection.test.mjs",
         "reason": "Offline shared-selection tests prove all credential operations reuse the selected account and folder, stop for missing or damaged records, and never replace an unavailable folder."
       },
       {
-        "path": "packages/bellox/src/credentials/store.test.mjs",
-        "reason": "Existing BellOx module, helper or package test retained unchanged from main."
+        "path": "packages/oxbell/src/credentials/store.test.mjs",
+        "reason": "Existing OxBell module, helper or package test retained unchanged from main."
       },
       {
-        "path": "packages/bellox/src/credentials/store.ts",
-        "reason": "BellOx encrypted credential store; a supplied shared selection is checked by folder ID without discovery or replacement. Adds an opt-in read-only credential mode that forbids discovery, provisioning and mutation; existing command behavior is unchanged."
+        "path": "packages/oxbell/src/credentials/store.ts",
+        "reason": "OxBell encrypted credential store; a supplied shared selection is checked by folder ID without discovery or replacement. Adds an opt-in read-only credential mode that forbids discovery, provisioning and mutation; existing command behavior is unchanged."
       },
       {
-        "path": "packages/bellox/src/google/access.test.mjs",
-        "reason": "Checks the allowed-authors rules case for case against the comment watcher's Python allowed_authors, and access sync against a fake gwscli in a temporary BellOx home."
+        "path": "packages/oxbell/src/google/access.test.mjs",
+        "reason": "Checks the allowed-authors rules case for case against the comment watcher's Python allowed_authors, and access sync against a fake gwscli in a temporary OxBell home."
       },
       {
-        "path": "packages/bellox/src/google/access.ts",
+        "path": "packages/oxbell/src/google/access.ts",
         "reason": "Who may trigger agents: reads the Hub README list by the comment watcher's rules, and adds people mentioned with @ on the README tab to it once, through the Google adapter."
       },
       {
-        "path": "packages/bellox/src/google/gwscli.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/gwscli.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/gwscli.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. Project-manager commands, shared watcher records and offline lifecycle coverage."
+        "path": "packages/oxbell/src/google/gwscli.ts",
+        "reason": "Existing OxBell module or memory helper retained from main. Project-manager commands, shared watcher records and offline lifecycle coverage."
       },
       {
-        "path": "packages/bellox/src/google/hub.test.mjs",
+        "path": "packages/oxbell/src/google/hub.test.mjs",
         "reason": "Offline Hub fixtures cover native hierarchy, shared layout styles and UTF-16 spans, nested bullets, authenticated owner chips, reuse, ambiguous discovery, damaged records, trash and interrupted provisioning."
       },
       {
-        "path": "packages/bellox/src/google/hub.ts",
+        "path": "packages/oxbell/src/google/hub.ts",
         "reason": "Provisions an empty native Doc from the shared Hub layout through the checked Google account, with real child tabs, revision-guarded recovery and owner-email binding; recorded and complete legacy Hubs are reused."
       },
       {
-        "path": "packages/bellox/src/google/hubRender.ts",
+        "path": "packages/oxbell/src/google/hubRender.ts",
         "reason": "Pure native Docs renderer for shared Hub lines in empty tabs, preserving paragraph and text styles, links and UTF-16 spans after nested bullet tabs are consumed; owner binding stays with provisioning."
       },
       {
-        "path": "packages/bellox/src/google/hubTemplate.ts",
+        "path": "packages/oxbell/src/google/hubTemplate.ts",
         "reason": "Shared sanitized native Hub layout shipped in the CLI: README, Post Office and Projects at the top level, Global Rules within Projects, and template as a child of Projects, with an unbound owner placeholder."
       },
       {
-        "path": "packages/bellox/src/google/managedFolder.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/managedFolder.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/managedFolder.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/managedFolder.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/ownerIdentity.test.mjs",
+        "path": "packages/oxbell/src/google/ownerIdentity.test.mjs",
         "reason": "Offline tests of authenticated owner binding, private receipts, account and Hub checks, and uncertain writes without replay."
       },
       {
-        "path": "packages/bellox/src/google/ownerIdentity.ts",
+        "path": "packages/oxbell/src/google/ownerIdentity.ts",
         "reason": "Binds the Hub owner to Google's stable user identity from an authenticated setup comment response, with private receipts and explicit retrofit."
       },
       {
-        "path": "packages/bellox/src/google/testing/fake-gwscli.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/testing/fake-gwscli.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/testing/fake.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/testing/fake.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/testing/ownerIdentity.mjs",
+        "path": "packages/oxbell/src/google/testing/ownerIdentity.mjs",
         "reason": "Synthetic Google owner identity and direct setup comment response fixtures for offline binding tests."
       },
       {
-        "path": "packages/bellox/src/google/workspace.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/workspace.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/google/workspace.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/google/workspace.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/memory/archiveTopics.test.mjs",
+        "path": "packages/oxbell/src/memory/archiveTopics.test.mjs",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/memory/archiveTopics.ts",
+        "path": "packages/oxbell/src/memory/archiveTopics.ts",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/memory/cleanupTopics.test.mjs",
+        "path": "packages/oxbell/src/memory/cleanupTopics.test.mjs",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/memory/cleanupTopics.ts",
+        "path": "packages/oxbell/src/memory/cleanupTopics.ts",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/memory/command.test.mjs",
+        "path": "packages/oxbell/src/memory/command.test.mjs",
         "reason": "Exercise memory archiving through the public router and configured archive over offline transports."
       },
       {
-        "path": "packages/bellox/src/memory/evidence.ts",
+        "path": "packages/oxbell/src/memory/evidence.ts",
         "reason": "Retain minimal local page ownership and selected source proof after full journal pruning."
       },
       {
-        "path": "packages/bellox/src/memory/index.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/memory/index.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/memory/jobs.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/memory/jobs.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/memory/jobs.ts",
+        "path": "packages/oxbell/src/memory/jobs.ts",
         "reason": "Runs the scoped observer or one skill-driven reflection agent, followed by mechanical checker reruns."
       },
       {
-        "path": "packages/bellox/src/memory/observeScope.ts",
+        "path": "packages/oxbell/src/memory/observeScope.ts",
         "reason": "Role-scoped observation: each saved role session's transcripts, found by name, in a private copy; checked L1 appends."
       },
       {
-        "path": "packages/bellox/src/memory/roles.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/memory/roles.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/memory/roles.ts",
-        "reason": "Existing BellOx module or memory helper retained from main."
+        "path": "packages/oxbell/src/memory/roles.ts",
+        "reason": "Existing OxBell module or memory helper retained from main."
       },
       {
-        "path": "packages/bellox/src/memory/roster.test.mjs",
-        "reason": "Checks the role roster through the real bellox commander list --json command."
+        "path": "packages/oxbell/src/memory/roster.test.mjs",
+        "reason": "Checks the role roster through the real oxbell commander list --json command."
       },
       {
-        "path": "packages/bellox/src/memory/roster.ts",
-        "reason": "Local seat roster exposed through bellox commander list --json, read from the role folders."
+        "path": "packages/oxbell/src/memory/roster.ts",
+        "reason": "Local seat roster exposed through oxbell commander list --json, read from the role folders."
       },
       {
-        "path": "packages/bellox/src/memory/runs.ts",
+        "path": "packages/oxbell/src/memory/runs.ts",
         "reason": "Bound maintenance journals and provide explicit safe held-run inspection and recovery."
       },
       {
-        "path": "packages/bellox/src/memory/topicCache.test.mjs",
+        "path": "packages/oxbell/src/memory/topicCache.test.mjs",
         "reason": "Verify native seats can read scoped local topic copies under existing tool limits."
       },
       {
-        "path": "packages/bellox/src/memory/topicCache.ts",
+        "path": "packages/oxbell/src/memory/topicCache.ts",
         "reason": "Maintain scoped read-only topic copies and refresh indexed pages before native turns."
       },
       {
-        "path": "packages/bellox/src/memory/topics.ts",
+        "path": "packages/oxbell/src/memory/topics.ts",
         "reason": "Private archive memory topic pages, label operations and offline verification."
       },
       {
-        "path": "packages/bellox/src/memory/transactions.ts",
+        "path": "packages/oxbell/src/memory/transactions.ts",
         "reason": "Replace paired memory layers under native session locks with rollback on failure."
       },
       {
-        "path": "packages/bellox/src/native/archiveApproval.ts",
+        "path": "packages/oxbell/src/native/archiveApproval.ts",
         "reason": "Trusted local per-project UWA approval schema and private-file validation, plus durable source-bound archive receipts. Command-managed approval pins credential folder, repository/category identities and exact route/source author/anchor."
       },
       {
-        "path": "packages/bellox/src/native/archiveAuthorization.ts",
+        "path": "packages/oxbell/src/native/archiveAuthorization.ts",
         "reason": "Supported owner requests/authorize/revoke commands resolve exact Workspace source and native PM bindings without receipt edits or guessed IDs; pin private repository, Q&A and credential selection identities."
       },
       {
-        "path": "packages/bellox/src/native/archiveConnection.ts",
+        "path": "packages/oxbell/src/native/archiveConnection.ts",
         "reason": "Native UWA uses the shared Google selection and selected credential folder in strictly read-only mode, rejecting account or folder drift without provisioning."
       },
       {
-        "path": "packages/bellox/src/native/archiveDelivery.test.ts",
+        "path": "packages/oxbell/src/native/archiveDelivery.test.ts",
         "reason": "Focused offline native watcher, original PM and real Worker lifecycle regression using fake Google, provider processes and two-repository GraphQL. Exercises supported owner authorization, actual selected-folder credential integration, identity drift, explicit customer sharing and notification refusal with offline fixtures."
       },
       {
-        "path": "packages/bellox/src/native/archiveDelivery.ts",
+        "path": "packages/oxbell/src/native/archiveDelivery.ts",
         "reason": "Opt-in native Docs to original PM and Worker archive lifecycle with scoped credentials, verified reuse and fail-closed write receipts. Rechecks identity on resume, sends only approved fields to the Worker and rejects mention/notification output."
       },
       {
-        "path": "packages/bellox/src/native/archiveProjection.ts",
+        "path": "packages/oxbell/src/native/archiveProjection.ts",
         "reason": "Refuses private material, mentions and notification references in native archive projections and evidence."
       },
       {
-        "path": "packages/bellox/src/native/authGoogle.test.ts",
+        "path": "packages/oxbell/src/native/authGoogle.test.ts",
         "reason": "Offline tests of native Google Workspace CLI installation and sign-in with fake commands."
       },
       {
-        "path": "packages/bellox/src/native/authGoogle.ts",
+        "path": "packages/oxbell/src/native/authGoogle.ts",
         "reason": "Native default path: installs Google's Workspace CLI if missing and runs its own sign-in, reusing an existing sign-in and refusing an account change."
       },
       {
-        "path": "packages/bellox/src/native/claude.test.ts",
+        "path": "packages/oxbell/src/native/claude.test.ts",
         "reason": "Offline tests of the Claude Code turn and worker runners with fake processes. Tests archive fields-only tool disabling alongside ordinary Claude transport."
       },
       {
-        "path": "packages/bellox/src/native/claude.ts",
+        "path": "packages/oxbell/src/native/claude.ts",
         "reason": "Native default path: runs read-only Claude Code turns from stdin, resuming only the exact saved session, and fresh one-shot workers. Archive fields-only Workers disable tools with invocation-local options; ordinary transport remains unchanged."
       },
       {
-        "path": "packages/bellox/src/native/claudeProvider.test.ts",
+        "path": "packages/oxbell/src/native/claudeProvider.test.ts",
         "reason": "Offline tests of native provider selection and routing."
       },
       {
-        "path": "packages/bellox/src/native/claudeProvider.ts",
+        "path": "packages/oxbell/src/native/claudeProvider.ts",
         "reason": "Native default path: validates and selects the saved provider, Codex or Claude Code, without fallback."
       },
       {
-        "path": "packages/bellox/src/native/claudeWorker.test.ts",
+        "path": "packages/oxbell/src/native/claudeWorker.test.ts",
         "reason": "Offline tests of the direct read-only Claude Code worker route with fake processes."
       },
       {
-        "path": "packages/bellox/src/native/cli.test.ts",
+        "path": "packages/oxbell/src/native/cli.test.ts",
         "reason": "Runs every kept command group, the removed ones and the retired forms through the built launcher."
       },
       {
-        "path": "packages/bellox/src/native/cli.ts",
-        "reason": "The one bellox entry: root help, version, and routing of every command in the native module graph."
+        "path": "packages/oxbell/src/native/cli.ts",
+        "reason": "The one oxbell entry: root help, version, and routing of every command in the native module graph."
       },
       {
-        "path": "packages/bellox/src/native/codex.test.ts",
+        "path": "packages/oxbell/src/native/codex.test.ts",
         "reason": "Offline tests of the native Codex turn runner with fake processes."
       },
       {
-        "path": "packages/bellox/src/native/codex.ts",
+        "path": "packages/oxbell/src/native/codex.ts",
         "reason": "Native default path: runs one read-only Codex turn from stdin and resumes only the saved thread, without the daemon or server. Archive fields-only Workers refuse any tool-bearing result before PM delivery; ordinary transport remains unchanged."
       },
       {
-        "path": "packages/bellox/src/native/codexWorker.test.ts",
+        "path": "packages/oxbell/src/native/codexWorker.test.ts",
         "reason": "Offline tests of the direct read-only Codex worker route with fake processes. Covers archive review channel pinning and unchanged Docs result/accept behavior."
       },
       {
-        "path": "packages/bellox/src/native/command.test.ts",
+        "path": "packages/oxbell/src/native/command.test.ts",
         "reason": "Offline tests of the native setup and project-manager send handlers."
       },
       {
-        "path": "packages/bellox/src/native/command.ts",
+        "path": "packages/oxbell/src/native/command.ts",
         "reason": "Native default path: setup, independent setup and project-manager send handlers. Refuses the retired service setup options."
       },
       {
-        "path": "packages/bellox/src/native/cowork.ts",
+        "path": "packages/oxbell/src/native/cowork.ts",
         "reason": "Native default path: the Claude Cowork desktop capability record that setup reports instead of substituting another surface."
       },
       {
-        "path": "packages/bellox/src/native/coworkPlugin.test.ts",
+        "path": "packages/oxbell/src/native/coworkPlugin.test.ts",
         "reason": "Offline tests of the Cowork plugin file and its local connector."
       },
       {
-        "path": "packages/bellox/src/native/coworkPlugin.ts",
+        "path": "packages/oxbell/src/native/coworkPlugin.ts",
         "reason": "Native default path: writes the Claude Cowork plugin file for the user to add and approve, and starts its local connector."
       },
       {
-        "path": "packages/bellox/src/native/coworkPluginServer.ts",
+        "path": "packages/oxbell/src/native/coworkPluginServer.ts",
         "reason": "Native default path: the local connector that lists project managers and sends explicitly confirmed messages to saved sessions."
       },
       {
-        "path": "packages/bellox/src/native/coworkPluginTransport.ts",
+        "path": "packages/oxbell/src/native/coworkPluginTransport.ts",
         "reason": "Native default path: bounded stdio transport for the local Cowork connector."
       },
       {
-        "path": "packages/bellox/src/native/delivery.test.ts",
+        "path": "packages/oxbell/src/native/delivery.test.ts",
         "reason": "Offline tests of native Hub comment delivery against fake Google and provider boundaries."
       },
       {
-        "path": "packages/bellox/src/native/delivery.ts",
+        "path": "packages/oxbell/src/native/delivery.ts",
         "reason": "Native default path: delivers allowed Hub comments to OldBlue and project managers and posts each accepted answer once, with durable receipts. Connects only explicitly approved per-project UWA requests to the archive controller; normal delivery remains the default."
       },
       {
-        "path": "packages/bellox/src/native/deliveryGoogle.test.ts",
+        "path": "packages/oxbell/src/native/deliveryGoogle.test.ts",
         "reason": "Offline tests of native Hub comment author, agent-post and public-text rules."
       },
       {
-        "path": "packages/bellox/src/native/deliveryGoogle.ts",
+        "path": "packages/oxbell/src/native/deliveryGoogle.ts",
         "reason": "Native default path: reads Hub comment authors, posts and anchors from Google responses and checks replies for private text."
       },
       {
-        "path": "packages/bellox/src/native/deliveryPage.test.ts",
+        "path": "packages/oxbell/src/native/deliveryPage.test.ts",
         "reason": "Offline tests of the Projects overview link and the Project page presentation."
       },
       {
-        "path": "packages/bellox/src/native/deliveryPage.testSupport.ts",
+        "path": "packages/oxbell/src/native/deliveryPage.testSupport.ts",
         "reason": "Docs fixture helpers for the Project page presentation tests; no I/O."
       },
       {
-        "path": "packages/bellox/src/native/deliveryPage.ts",
+        "path": "packages/oxbell/src/native/deliveryPage.ts",
         "reason": "Native default path: links each new Project tab from the Hub's Projects overview and gives older pages a static pointer, never replacing a user's row."
       },
       {
-        "path": "packages/bellox/src/native/deliveryStore.ts",
+        "path": "packages/oxbell/src/native/deliveryStore.ts",
         "reason": "Native default path: private, locked state for Hub comment routes and requests. Persists scoped archive approval and effect receipts alongside original Workspace delivery."
       },
       {
-        "path": "packages/bellox/src/native/deliveryTemplate.ts",
+        "path": "packages/oxbell/src/native/deliveryTemplate.ts",
         "reason": "Native default path: the Project page written into a new Hub tab, following the Hub template."
       },
       {
-        "path": "packages/bellox/src/native/desktop.test.ts",
+        "path": "packages/oxbell/src/native/desktop.test.ts",
         "reason": "Offline tests of Codex desktop naming with a fake app server."
       },
       {
-        "path": "packages/bellox/src/native/desktop.ts",
+        "path": "packages/oxbell/src/native/desktop.ts",
         "reason": "Native default path: names native Codex threads through the Codex app server and reports history listing without claiming desktop visibility."
       },
       {
-        "path": "packages/bellox/src/native/happyherdWorker.test.ts",
+        "path": "packages/oxbell/src/native/happyherdWorker.test.ts",
         "reason": "Offline tests of the native worker lifecycle with fake processes."
       },
       {
-        "path": "packages/bellox/src/native/happyherdWorker.ts",
+        "path": "packages/oxbell/src/native/happyherdWorker.ts",
         "reason": "Native default path: worker lifecycle for the direct Codex and installed-HappyHerd routes: reservation, saved result, delivery to the same project manager and explicit acceptance. Pins the archive review channel and delivers exact Worker evidence to the original PM with a controller source guard. Archive Workers run in an empty private task directory with only approved input fields; ordinary review channels remain compatible."
       },
       {
-        "path": "packages/bellox/src/native/help.test.ts",
+        "path": "packages/oxbell/src/native/help.test.ts",
         "reason": "Offline tests of the native commands' help text."
       },
       {
-        "path": "packages/bellox/src/native/hubRecovery.test.ts",
+        "path": "packages/oxbell/src/native/hubRecovery.test.ts",
         "reason": "Offline tests of Hub route recovery: only the original Hub context with a matching local PM restores a tab, and earlier answered posts are recognized without replay."
       },
       {
-        "path": "packages/bellox/src/native/hubRecovery.ts",
+        "path": "packages/oxbell/src/native/hubRecovery.ts",
         "reason": "Native default path: on a fresh home, restores Hub project routes only from a matching local receipt and saved PM, treats earlier marked replies as no-replay receipts, and reports a missing route instead of creating a duplicate."
       },
       {
-        "path": "packages/bellox/src/native/hubRecoveryIntake.test.ts",
+        "path": "packages/oxbell/src/native/hubRecoveryIntake.test.ts",
         "reason": "Offline tests of reused-Hub intake: a fresh Hub still answers its first comment, old replies are recorded without a provider turn, and lost or unbound routes are held without a duplicate PM."
       },
       {
-        "path": "packages/bellox/src/native/launcher.test.ts",
+        "path": "packages/oxbell/src/native/launcher.test.ts",
         "reason": "Offline tests that the public launcher reaches the native commands without loading the legacy entry."
       },
       {
-        "path": "packages/bellox/src/native/lock.test.ts",
+        "path": "packages/oxbell/src/native/lock.test.ts",
         "reason": "Offline tests of native lock exclusivity, owner identity and interrupted owners."
       },
       {
-        "path": "packages/bellox/src/native/lock.ts",
+        "path": "packages/oxbell/src/native/lock.ts",
         "reason": "Native default path: exclusive locks for native sessions, setup, the watch pass and workers, with verifiable owner identity and guarded release."
       },
       {
-        "path": "packages/bellox/src/native/lockProcess.test.ts",
+        "path": "packages/oxbell/src/native/lockProcess.test.ts",
         "reason": "Offline tests that exactly one concurrent reclaimer replaces a dead native lock owner and leaves the new lock intact."
       },
       {
-        "path": "packages/bellox/src/native/memoryBackup.test.ts",
+        "path": "packages/oxbell/src/native/memoryBackup.test.ts",
         "reason": "Offline tests of queued native role-memory backups."
       },
       {
-        "path": "packages/bellox/src/native/memoryBackup.ts",
+        "path": "packages/oxbell/src/native/memoryBackup.ts",
         "reason": "Native default path: queues OldBlue's and each project manager's role memory for the existing Drive backup without uploading."
       },
       {
-        "path": "packages/bellox/src/native/memorySchedule.test.ts",
+        "path": "packages/oxbell/src/native/memorySchedule.test.ts",
         "reason": "Offline tests of the memory jobs' crontab block: install, read back, refresh in place, refusals and the generated job lines."
       },
       {
-        "path": "packages/bellox/src/native/memorySchedule.ts",
+        "path": "packages/oxbell/src/native/memorySchedule.ts",
         "reason": "Native default path: setup's crontab block for the daily memory observe and weekly reflect jobs, under the Hub check's rules."
       },
       {
-        "path": "packages/bellox/src/native/nativeMemoryFiles.ts",
+        "path": "packages/oxbell/src/native/nativeMemoryFiles.ts",
         "reason": "Native default path: bounded, link-refusing reads and writes for native role memory and records."
       },
       {
-        "path": "packages/bellox/src/native/nativeMemoryFlush.test.ts",
+        "path": "packages/oxbell/src/native/nativeMemoryFlush.test.ts",
         "reason": "Offline tests of the scheduled native role-memory backup flush."
       },
       {
-        "path": "packages/bellox/src/native/nativeMemoryOutcome.test.ts",
+        "path": "packages/oxbell/src/native/nativeMemoryOutcome.test.ts",
         "reason": "Offline checks that delivery receipts stay outside curated Markdown, protect user notes and finish a retry without duplicating delivery."
       },
       {
-        "path": "packages/bellox/src/native/nativeMemoryRetirement.test.ts",
+        "path": "packages/oxbell/src/native/nativeMemoryRetirement.test.ts",
         "reason": "Offline regression cases for lossless retirement of legacy activity, file ownership and recovery."
       },
       {
-        "path": "packages/bellox/src/native/nativeMemoryStore.test.ts",
+        "path": "packages/oxbell/src/native/nativeMemoryStore.test.ts",
         "reason": "Offline tests of native session record compatibility, validation and private permissions."
       },
       {
-        "path": "packages/bellox/src/native/onboarding.test.ts",
+        "path": "packages/oxbell/src/native/onboarding.test.ts",
         "reason": "Offline tests of the native OldBlue handover instructions."
       },
       {
-        "path": "packages/bellox/src/native/onboarding.ts",
+        "path": "packages/oxbell/src/native/onboarding.ts",
         "reason": "Native default path: shared OldBlue handover instructions for native setup and Projects comments."
       },
       {
-        "path": "packages/bellox/src/native/pmBacklog.test.ts",
+        "path": "packages/oxbell/src/native/pmBacklog.test.ts",
         "reason": "Tests for ordered handoff, reservations and identity boundaries in busy PM conversations."
       },
       {
-        "path": "packages/bellox/src/native/pmBacklog.ts",
+        "path": "packages/oxbell/src/native/pmBacklog.ts",
         "reason": "Prepare queued project comments in a separate native conversation for the original PM."
       },
       {
-        "path": "packages/bellox/src/native/projectAgreements.ts",
+        "path": "packages/oxbell/src/native/projectAgreements.ts",
         "reason": "Native project delivery: records bounded owner preferences for the bound project manager."
       },
       {
-        "path": "packages/bellox/src/native/projectContext.ts",
+        "path": "packages/oxbell/src/native/projectContext.ts",
         "reason": "Supply the selected source text, authorized thread and bound project context for project decisions."
       },
       {
-        "path": "packages/bellox/src/native/projectRecords.test.ts",
+        "path": "packages/oxbell/src/native/projectRecords.test.ts",
         "reason": "Exercise quiet PM action notices, duplicate prevention, protected document edits and project progress."
       },
       {
-        "path": "packages/bellox/src/native/projectRecords.ts",
+        "path": "packages/oxbell/src/native/projectRecords.ts",
         "reason": "Bind the private PM document and persist project progress and concise action notices by source."
       },
       {
-        "path": "packages/bellox/src/native/projectWorkflow.ts",
+        "path": "packages/oxbell/src/native/projectWorkflow.ts",
         "reason": "Schedule independent tasks, reuse native sessions for corrections and return accepted results to the project PM."
       },
       {
-        "path": "packages/bellox/src/native/provider.test.ts",
+        "path": "packages/oxbell/src/native/provider.test.ts",
         "reason": "Offline tests of native provider runners for OldBlue and project managers."
       },
       {
-        "path": "packages/bellox/src/native/provider.ts",
+        "path": "packages/oxbell/src/native/provider.ts",
         "reason": "Native default path: maps each saved provider to its native turn runner."
       },
       {
-        "path": "packages/bellox/src/native/providerCodex.test.ts",
+        "path": "packages/oxbell/src/native/providerCodex.test.ts",
         "reason": "Offline tests of persistent Codex turns through the app server with a fake process."
       },
       {
-        "path": "packages/bellox/src/native/providerCodex.ts",
+        "path": "packages/oxbell/src/native/providerCodex.ts",
         "reason": "Native default path: runs persistent read-only Codex turns for OldBlue and project managers through the Codex app server."
       },
       {
-        "path": "packages/bellox/src/native/remoteAgent.test.ts",
+        "path": "packages/oxbell/src/native/remoteAgent.test.ts",
         "reason": "Offline tests of the opted-in remote worker agent."
       },
       {
-        "path": "packages/bellox/src/native/remoteAgent.ts",
+        "path": "packages/oxbell/src/native/remoteAgent.ts",
         "reason": "Native default path: runs one opted-in remote worker request on the destination machine and returns a bounded receipt."
       },
       {
-        "path": "packages/bellox/src/native/remoteConfig.ts",
+        "path": "packages/oxbell/src/native/remoteConfig.ts",
         "reason": "Native default path: reads the private operator-owned remote worker configuration."
       },
       {
-        "path": "packages/bellox/src/native/remoteTransport.test.ts",
+        "path": "packages/oxbell/src/native/remoteTransport.test.ts",
         "reason": "Offline tests of the SSH remote worker transport with fake processes."
       },
       {
-        "path": "packages/bellox/src/native/remoteTransport.ts",
+        "path": "packages/oxbell/src/native/remoteTransport.ts",
         "reason": "Native default path: runs the fixed remote worker command over existing OpenSSH trust, without forwarding or credential export."
       },
       {
-        "path": "packages/bellox/src/native/remoteWorker.test.ts",
+        "path": "packages/oxbell/src/native/remoteWorker.test.ts",
         "reason": "Offline tests of the SSH worker route through start, result and accept."
       },
       {
-        "path": "packages/bellox/src/native/resource.test.ts",
+        "path": "packages/oxbell/src/native/resource.test.ts",
         "reason": "Offline tests of native CPU and memory admission."
       },
       {
-        "path": "packages/bellox/src/native/resource.ts",
+        "path": "packages/oxbell/src/native/resource.ts",
         "reason": "Native default path: applies the existing CPU and memory admission policy before native launches, without a daemon."
       },
       {
-        "path": "packages/bellox/src/native/resourceSampler.ts",
+        "path": "packages/oxbell/src/native/resourceSampler.ts",
         "reason": "Native default path: samples host CPU and memory for native admission."
       },
       {
-        "path": "packages/bellox/src/native/roleCommands.test.ts",
+        "path": "packages/oxbell/src/native/roleCommands.test.ts",
         "reason": "Offline tests of the native role commands on saved records."
       },
       {
-        "path": "packages/bellox/src/native/roleCommands.ts",
+        "path": "packages/oxbell/src/native/roleCommands.ts",
         "reason": "Native default path: oldblue status and show, and pm list and show, read saved native records without starting a provider or daemon."
       },
       {
-        "path": "packages/bellox/src/native/roleCommandsRouter.ts",
+        "path": "packages/oxbell/src/native/roleCommandsRouter.ts",
         "reason": "Native default path: routes the saved-role, worker, Hub check, Cowork and data commands."
       },
       {
-        "path": "packages/bellox/src/native/roleMemory.test.ts",
+        "path": "packages/oxbell/src/native/roleMemory.test.ts",
         "reason": "Offline tests of native role memory separation, bounds and recovery."
       },
       {
-        "path": "packages/bellox/src/native/roleMemory.ts",
+        "path": "packages/oxbell/src/native/roleMemory.ts",
         "reason": "Native default path: creates and loads each native role's own bounded Markdown memory. Clarifies that archive advice and global settings do not authorize native watched-comment publication."
       },
       {
-        "path": "packages/bellox/src/native/sessions.test.ts",
+        "path": "packages/oxbell/src/native/sessions.test.ts",
         "reason": "Offline tests of native OldBlue and project-manager session setup and desktop naming."
       },
       {
-        "path": "packages/bellox/src/native/sessions.ts",
+        "path": "packages/oxbell/src/native/sessions.ts",
         "reason": "Native default path: creates, resumes and serializes OldBlue and project-manager sessions by their saved native thread."
       },
       {
-        "path": "packages/bellox/src/native/setup.test.ts",
+        "path": "packages/oxbell/src/native/setup.test.ts",
         "reason": "Offline tests of native setup against a fake gwscli and provider."
       },
       {
-        "path": "packages/bellox/src/native/setup.ts",
-        "reason": "Native default path: plain setup through Google's Workspace CLI: the BellOx Drive folder, the filled Hub and OldBlue, with recoverable pending creates."
+        "path": "packages/oxbell/src/native/setup.ts",
+        "reason": "Native default path: plain setup through Google's Workspace CLI: the OxBell Drive folder, the filled Hub and OldBlue, with recoverable pending creates."
       },
       {
-        "path": "packages/bellox/src/native/store.ts",
-        "reason": "Native default path: private session records, locks and deduplication receipts under the BellOx home."
+        "path": "packages/oxbell/src/native/store.ts",
+        "reason": "Native default path: private session records, locks and deduplication receipts under the OxBell home."
       },
       {
-        "path": "packages/bellox/src/native/watch.test.ts",
+        "path": "packages/oxbell/src/native/watch.test.ts",
         "reason": "Offline tests of the native hub watch command and its crontab installation."
       },
       {
-        "path": "packages/bellox/src/native/watch.ts",
+        "path": "packages/oxbell/src/native/watch.ts",
         "reason": "Native default path: the hub watch command, as one pass or a system cron schedule, without a server or daemon."
       },
       {
-        "path": "packages/bellox/src/native/watchSchedule.test.ts",
+        "path": "packages/oxbell/src/native/watchSchedule.test.ts",
         "reason": "Offline tests of the native crontab block installation."
       },
       {
-        "path": "packages/bellox/src/native/watchSchedule.ts",
-        "reason": "Native default path: installs one private crontab entry per BellOx home while keeping other entries."
+        "path": "packages/oxbell/src/native/watchSchedule.ts",
+        "reason": "Native default path: installs one private crontab entry per OxBell home while keeping other entries."
       },
       {
-        "path": "packages/bellox/src/native/watchSetup.test.ts",
+        "path": "packages/oxbell/src/native/watchSetup.test.ts",
         "reason": "Offline tests that setup installs the native Hub schedule without running a pass."
       },
       {
-        "path": "packages/bellox/src/native/workerBinding.test.ts",
+        "path": "packages/oxbell/src/native/workerBinding.test.ts",
         "reason": "Offline tests that every worker result returns to the saved PM in its saved engine, treating older records as Codex and refusing a changed PM engine."
       },
       {
-        "path": "packages/bellox/src/native/workerCommand.test.ts",
+        "path": "packages/oxbell/src/native/workerCommand.test.ts",
         "reason": "Offline tests of the native worker command parser and routes."
       },
       {
-        "path": "packages/bellox/src/native/workerCommand.ts",
+        "path": "packages/oxbell/src/native/workerCommand.ts",
         "reason": "Native default path: the worker start, result and accept commands, routed before the legacy entry loads."
       },
       {
-        "path": "packages/bellox/src/native/workerWriteHelper.ts",
+        "path": "packages/oxbell/src/native/workerWriteHelper.ts",
         "reason": "Apply selected file changes with descriptor-relative system operations and checked file preconditions."
       },
       {
-        "path": "packages/bellox/src/native/workerWrites.test.ts",
+        "path": "packages/oxbell/src/native/workerWrites.test.ts",
         "reason": "Exercise native file grants, path boundaries, revocation and safe retries."
       },
       {
-        "path": "packages/bellox/src/native/workerWrites.ts",
+        "path": "packages/oxbell/src/native/workerWrites.ts",
         "reason": "Bind the project write grant to owner identity and enforce named file scope for native worker proposals."
       },
       {
-        "path": "packages/bellox/src/resourceGuard/index.test.mjs",
-        "reason": "Existing BellOx module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
+        "path": "packages/oxbell/src/resourceGuard/index.test.mjs",
+        "reason": "Existing OxBell module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
       {
-        "path": "packages/bellox/src/resourceGuard/index.ts",
-        "reason": "Existing BellOx module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
+        "path": "packages/oxbell/src/resourceGuard/index.ts",
+        "reason": "Existing OxBell module or memory helper retained from main. Enforce memory on macOS after correcting its sampler; retain pure policy boundary, default, failure, and override tests."
       },
       {
-        "path": "packages/bellox/src/test-setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "path": "packages/oxbell/src/test-setup.ts",
+        "reason": "OxBell executable, home isolation, process identity or user-facing command guidance."
       },
       {
-        "path": "packages/bellox/src/testing/unit.setup.ts",
-        "reason": "BellOx executable, home isolation, process identity or user-facing command guidance."
+        "path": "packages/oxbell/src/testing/unit.setup.ts",
+        "reason": "OxBell executable, home isolation, process identity or user-facing command guidance."
       },
       {
-        "path": "packages/bellox/test/memory-package.test.mjs",
-        "reason": "Checks BellOx identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
+        "path": "packages/oxbell/test/memory-package.test.mjs",
+        "reason": "Checks OxBell identity, home, npm packaging or synthetic fixtures; platform limitations are listed in docs/CI.md."
       },
       {
-        "path": "packages/bellox/test/runtime-package.test.mjs",
+        "path": "packages/oxbell/test/runtime-package.test.mjs",
         "reason": "Checks that the package carries no HappyHerd runtime: three runtime dependencies, no install script or library entry, and only native modules, the launcher and the memory jobs packed."
       },
       {
-        "path": "packages/bellox/tsconfig.modules.json",
-        "reason": "Builds every shipped BellOx module, including the drive, hub, access and memory commands, as plain Node modules."
+        "path": "packages/oxbell/tsconfig.modules.json",
+        "reason": "Builds every shipped OxBell module, including the drive, hub, access and memory commands, as plain Node modules."
       },
       {
-        "path": "packages/bellox/vitest.config.ts",
+        "path": "packages/oxbell/vitest.config.ts",
         "reason": "Unit tests only: the integration projects of the removed runtime are gone."
       },
       {
-        "path": "packages/bellox/vitest.native-archive.config.ts",
+        "path": "packages/oxbell/vitest.native-archive.config.ts",
         "reason": "Focused offline native UWA regression configuration without the global build or service checks."
       }
     ],
     "omittedPaths": [
       {
-        "path": "packages/bellox/bin/happyherd.mjs",
-        "reason": "Renamed to BellOx."
+        "path": "packages/oxbell/bin/happyherd.mjs",
+        "reason": "Renamed to OxBell."
       },
       {
-        "path": "packages/bellox/scripts/bundle-webapp.cjs",
+        "path": "packages/oxbell/scripts/bundle-webapp.cjs",
         "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
       },
       {
-        "path": "packages/bellox/skills/happyherd-github/SKILL.md",
-        "reason": "Renamed to BellOx."
+        "path": "packages/oxbell/skills/happyherd-github/SKILL.md",
+        "reason": "Renamed to OxBell."
       },
       {
-        "path": "packages/bellox/skills/happyherd-google-workspace/SKILL.md",
-        "reason": "Renamed to BellOx."
+        "path": "packages/oxbell/skills/happyherd-google-workspace/SKILL.md",
+        "reason": "Renamed to OxBell."
       },
       {
-        "path": "packages/bellox/skills/happyherd-ticktick/SKILL.md",
-        "reason": "Renamed to BellOx."
+        "path": "packages/oxbell/skills/happyherd-ticktick/SKILL.md",
+        "reason": "Renamed to OxBell."
       },
       {
-        "path": "packages/bellox/src/claude/utils/__fixtures__/duplicate-assistant-response-2.jsonl",
+        "path": "packages/oxbell/src/claude/utils/__fixtures__/duplicate-assistant-response-2.jsonl",
         "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
       },
       {
-        "path": "packages/bellox/src/commands/contextFolder.test.ts",
-        "reason": "Renamed to drive.test.ts with the bellox drive command."
+        "path": "packages/oxbell/src/commands/contextFolder.test.ts",
+        "reason": "Renamed to drive.test.ts with the oxbell drive command."
       },
       {
-        "path": "packages/bellox/src/commands/contextFolder.ts",
-        "reason": "Renamed to drive.ts: BellOx names the command bellox drive."
+        "path": "packages/oxbell/src/commands/contextFolder.ts",
+        "reason": "Renamed to drive.ts: OxBell names the command oxbell drive."
       },
       {
-        "path": "packages/bellox/src/daemon/CLAUDE.md",
+        "path": "packages/oxbell/src/daemon/CLAUDE.md",
         "reason": "Web app bundler, unused diagnostic recording or contributor guide is outside the runtime import."
       }
     ]
   },
   "removedPaths": [
     {
-      "path": "packages/bellox/bin",
-      "reason": "The imported launcher and the MCP bridges of the removed agent runners. BellOx's own bin/bellox.mjs remains, listed as changed."
+      "path": "packages/oxbell/bin",
+      "reason": "The imported launcher and the MCP bridges of the removed agent runners. OxBell's own bin/oxbell.mjs remains, listed as changed."
     },
     {
-      "path": "packages/bellox/native",
+      "path": "packages/oxbell/native",
       "reason": "Source of the macOS capability helper used only by the removed agent runners."
     },
     {
-      "path": "packages/bellox/scripts",
-      "reason": "The imported runtime build, launcher, tool and install scripts. BellOx's own module-test runner and packed check remain, listed as changed."
+      "path": "packages/oxbell/scripts",
+      "reason": "The imported runtime build, launcher, tool and install scripts. OxBell's own module-test runner and packed check remain, listed as changed."
     },
     {
-      "path": "packages/bellox/skills",
+      "path": "packages/oxbell/skills",
       "reason": "Usage skills that the removed integration setups copied and the removed runners loaded."
     },
     {
-      "path": "packages/bellox/src/agent",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/agent",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/agentContext",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/agentContext",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/agy",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/agy",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/api",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/api",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/automations",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/automations",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/capabilities",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/capabilities",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/claude",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/claude",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/codex",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/codex",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/commands",
-      "reason": "Every imported HappyHerd command module. BellOx's own drive, hub, access and memory commands remain, listed as changed."
+      "path": "packages/oxbell/src/commands",
+      "reason": "Every imported HappyHerd command module. OxBell's own drive, hub, access and memory commands remain, listed as changed."
     },
     {
-      "path": "packages/bellox/src/configuration.test.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/configuration.test.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/configuration.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/configuration.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/contextWindow",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/contextWindow",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/credentialPool",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/credentialPool",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/daemon",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/daemon",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/gemini",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/gemini",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/index.sharedGuideHelp.test.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/index.sharedGuideHelp.test.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/index.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/index.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/index.version.test.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/index.version.test.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/legacyCompatibility.test.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/legacyCompatibility.test.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/legacyCompatibility.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/legacyCompatibility.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/lib.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/lib.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/modules",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/modules",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/parsers",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/parsers",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/persistence.test.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/persistence.test.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/persistence.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/persistence.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/projectPath.ts",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/projectPath.ts",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/resume",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/resume",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/sandbox",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/sandbox",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/sessionProtocol",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/sessionProtocol",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/testing/currentIntegrationEnv.ts",
+      "path": "packages/oxbell/src/testing/currentIntegrationEnv.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/installIntegrationEnvironment.ts",
+      "path": "packages/oxbell/src/testing/installIntegrationEnvironment.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/integration.setup.authenticated.ts",
+      "path": "packages/oxbell/src/testing/integration.setup.authenticated.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/integration.setup.empty.ts",
+      "path": "packages/oxbell/src/testing/integration.setup.empty.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/integrationEnvironment.ts",
+      "path": "packages/oxbell/src/testing/integrationEnvironment.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/planModeTestFixture.ts",
+      "path": "packages/oxbell/src/testing/planModeTestFixture.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/testing/unitEnvironment.test.ts",
+      "path": "packages/oxbell/src/testing/unitEnvironment.test.ts",
       "reason": "Integration-test environments of the removed runtime."
     },
     {
-      "path": "packages/bellox/src/ui",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/ui",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/usage",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/usage",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/userSafeguard",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/userSafeguard",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/utils",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/utils",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/src/voice",
-      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. BellOx commands run in its native module graph."
+      "path": "packages/oxbell/src/voice",
+      "reason": "HappyHerd runtime, removed: the daemon, agent runners, sessions, sign-in and their commands. OxBell commands run in its native module graph."
     },
     {
-      "path": "packages/bellox/tools",
+      "path": "packages/oxbell/tools",
       "reason": "ripgrep, difftastic and capability-helper archives that only the removed agent runners unpacked."
     },
     {
       "path": "packages/happyherd-control-agent",
-      "reason": "A bundled HappyHerd service workspace, removed: BellOx runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
     },
     {
       "path": "packages/happyherd-server",
-      "reason": "A bundled HappyHerd service workspace, removed: BellOx runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
     },
     {
       "path": "packages/happyherd-server-self-host",
-      "reason": "A bundled HappyHerd service workspace, removed: BellOx runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
     },
     {
       "path": "packages/happyherd-wire",
-      "reason": "A bundled HappyHerd service workspace, removed: BellOx runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
+      "reason": "A bundled HappyHerd service workspace, removed: OxBell runs without HappyHerd's sync server, its database, Redis, voice, push and account control."
     },
     {
       "path": "patches",

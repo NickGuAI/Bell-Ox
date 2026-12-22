@@ -29,9 +29,9 @@ export function releaseArtifacts(pack, version, directory) {
     throw new Error('Expected exactly one packed release package.');
   }
   const item = pack[0];
-  const expected = `bellox-${version}.tgz`;
-  if (item.name !== 'bellox' || item.version !== version || item.filename !== expected || basename(item.filename) !== item.filename) {
-    throw new Error('Packed package name, version, or filename does not match bellox.');
+  const expected = `oxbell-${version}.tgz`;
+  if (item.name !== 'oxbell' || item.version !== version || item.filename !== expected || basename(item.filename) !== item.filename) {
+    throw new Error('Packed package name, version, or filename does not match oxbell.');
   }
   const tarballs = readdirSync(directory).filter((file) => file.endsWith('.tgz'));
   if (tarballs.length !== 1 || tarballs[0] !== expected) {
@@ -48,7 +48,7 @@ export function releaseArtifacts(pack, version, directory) {
 
 function main(command) {
   const root = new URL('../', import.meta.url);
-  const { version, repository } = JSON.parse(readFileSync(new URL('packages/bellox/package.json', root), 'utf8'));
+  const { version, repository } = JSON.parse(readFileSync(new URL('packages/oxbell/package.json', root), 'utf8'));
   let output;
   if (command === 'metadata') {
     if (!['true', 'false'].includes(process.env.RELEASE_DRY_RUN)) {

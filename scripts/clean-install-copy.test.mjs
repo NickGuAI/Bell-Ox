@@ -6,7 +6,7 @@ import test from 'node:test';
 import { copyBuiltCheckout } from './clean-install-copy.mjs';
 
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'bellox-built-copy-'));
+  const root = mkdtempSync(join(tmpdir(), 'oxbell-built-copy-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, 'source'), destination = join(root, 'copy');
   mkdirSync(source);
@@ -19,25 +19,25 @@ function fixture(t) {
 
 test('built-checkout copy retains source and build outputs without sharing dependency files', t => {
   const { root, source, destination, write } = fixture(t);
-  const retained = ['package.json', 'package-lock.json', 'packages/bellox/src/native/cli.ts',
-    'packages/bellox/dist/native/command.js', 'packages/bellox/dist/native/workerCommand.js',
-    'packages/bellox/dist/native/roleCommandsRouter.js', 'packages/bellox/dist/native/watch.js',
-    'packages/bellox/dist/native/cli.js', 'packages/demo/dist/generated/schema.txt'];
+  const retained = ['package.json', 'package-lock.json', 'packages/oxbell/src/native/cli.ts',
+    'packages/oxbell/dist/native/command.js', 'packages/oxbell/dist/native/workerCommand.js',
+    'packages/oxbell/dist/native/roleCommandsRouter.js', 'packages/oxbell/dist/native/watch.js',
+    'packages/oxbell/dist/native/cli.js', 'packages/demo/dist/generated/schema.txt'];
   for (const path of retained) write(path, `fixture ${path}`);
   write('.git/config', 'source git metadata');
   write('node_modules/native-addon/addon-windows.dll.node', 'original dependency');
-  write('packages/bellox/node_modules/local-dependency/index.js', 'nested dependency');
+  write('packages/oxbell/node_modules/local-dependency/index.js', 'nested dependency');
   // Workspace node_modules links must be skipped before links are considered.
-  symlinkSync(join(source, 'packages/bellox'), join(source, 'node_modules/bellox'), process.platform === 'win32' ? 'junction' : 'dir');
+  symlinkSync(join(source, 'packages/oxbell'), join(source, 'node_modules/oxbell'), process.platform === 'win32' ? 'junction' : 'dir');
   mkdirSync(join(root, 'shared-dependencies'));
   symlinkSync(join(root, 'shared-dependencies'), join(source, 'packages/demo/node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   copyBuiltCheckout(source, destination);
   for (const path of retained) assert.equal(readFileSync(join(destination, path), 'utf8'), `fixture ${path}`);
-  for (const path of ['.git', 'node_modules', 'packages/bellox/node_modules', 'packages/demo/node_modules']) {
+  for (const path of ['.git', 'node_modules', 'packages/oxbell/node_modules', 'packages/demo/node_modules']) {
     assert.equal(existsSync(join(destination, path)), false, path);
   }
-  writeFileSync(join(destination, 'packages/bellox/dist/native/cli.js'), 'copy changed');
-  assert.equal(readFileSync(join(source, 'packages/bellox/dist/native/cli.js'), 'utf8'), 'fixture packages/bellox/dist/native/cli.js');
+  writeFileSync(join(destination, 'packages/oxbell/dist/native/cli.js'), 'copy changed');
+  assert.equal(readFileSync(join(source, 'packages/oxbell/dist/native/cli.js'), 'utf8'), 'fixture packages/oxbell/dist/native/cli.js');
   assert.equal(readFileSync(join(source, 'node_modules/native-addon/addon-windows.dll.node'), 'utf8'), 'original dependency');
 });
 

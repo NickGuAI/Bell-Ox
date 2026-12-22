@@ -16,10 +16,10 @@ const packCheck = fileURLToPath(new URL('pack-check.mjs', import.meta.url));
 function writeFixture(directory, version) {
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'package.json'), JSON.stringify({
-    name: 'bellox',
+    name: 'oxbell',
     version,
     type: 'module',
-    bin: { bellox: 'cli.js' },
+    bin: { oxbell: 'cli.js' },
     files: ['cli.js', 'build.json'],
     scripts: { prepack: 'node stamp.mjs' },
   }));
@@ -40,7 +40,7 @@ function writeFixture(directory, version) {
 
 test('the release keeps the one tarball it installed, and a second pack cannot replace it', (t) => {
   assert.ok(npmCli, 'Run these tests through npm test');
-  const root = mkdtempSync(join(tmpdir(), 'bellox-release-'));
+  const root = mkdtempSync(join(tmpdir(), 'oxbell-release-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const env = {
     ...process.env,
@@ -50,7 +50,7 @@ test('the release keeps the one tarball it installed, and a second pack cannot r
   };
   const source = join(root, 'package');
   const artifacts = join(root, 'artifacts');
-  const tarball = join(artifacts, 'bellox-1.2.3.tgz');
+  const tarball = join(artifacts, 'oxbell-1.2.3.tgz');
   const builds = () => JSON.parse(readFileSync(join(source, 'build.json'), 'utf8')).build;
   const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
   const check = (...args) => spawnSync(process.execPath, [packCheck, ...args], { cwd: source, env, encoding: 'utf8' });
@@ -59,11 +59,11 @@ test('the release keeps the one tarball it installed, and a second pack cannot r
   const kept = check('--keep', artifacts);
   assert.equal(kept.status, 0, kept.stderr);
   assert.equal(builds(), 1, 'the release must pack exactly once');
-  assert.deepEqual(readdirSync(artifacts).sort(), ['SHA256SUMS', 'bellox-1.2.3.tgz', 'pack.json']);
+  assert.deepEqual(readdirSync(artifacts).sort(), ['SHA256SUMS', 'oxbell-1.2.3.tgz', 'pack.json']);
   const tested = sha256(tarball);
-  assert.match(kept.stdout, new RegExp(`Installed bellox@1\\.2\\.3 from bellox-1\\.2\\.3\\.tgz \\(SHA-256 ${tested}\\)`));
+  assert.match(kept.stdout, new RegExp(`Installed oxbell@1\\.2\\.3 from oxbell-1\\.2\\.3\\.tgz \\(SHA-256 ${tested}\\)`));
   const pack = JSON.parse(readFileSync(join(artifacts, 'pack.json'), 'utf8'));
-  assert.deepEqual(releaseArtifacts(pack, '1.2.3', artifacts), { tarball: 'bellox-1.2.3.tgz' });
+  assert.deepEqual(releaseArtifacts(pack, '1.2.3', artifacts), { tarball: 'oxbell-1.2.3.tgz' });
 
   const again = check('--keep', artifacts);
   assert.notEqual(again.status, 0);

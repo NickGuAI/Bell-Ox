@@ -1,6 +1,6 @@
 # Resource guard
 
-BellOx checks CPU and memory immediately before it starts any native agent
+OxBell checks CPU and memory immediately before it starts any native agent
 process, and refuses when either is above its limit. Nothing that is already
 running is killed or paused.
 
@@ -12,7 +12,7 @@ before each launch ──► read settings.json ──► fresh sample ──►
 
 | Guarded launch | Where |
 | --- | --- |
-| A new OldBlue or PM session, and each resumed turn: Hub comments, `bellox pm send`, a worker's result delivered to its PM | `src/native/sessions.ts` |
+| A new OldBlue or PM session, and each resumed turn: Hub comments, `oxbell pm send`, a worker's result delivered to its PM | `src/native/sessions.ts` |
 | Registering a session with Codex's desktop history | `src/native/sessions.ts` |
 | A worker start through every route (`codex`, `claude`, `happyherd`, `ssh`) | `src/native/happyherdWorker.ts` |
 | The remote run on the other machine of an `ssh` worker | `src/native/remoteAgent.ts` |
@@ -29,9 +29,9 @@ limit. Equality is allowed. These defaults leave headroom for the host; they
 are admission thresholds, not a reservation for the next worker's peak usage.
 Decisions compare unrounded values; text displays two decimal places.
 
-Set `resourceGuard` in `$BELLOX_HOME_DIR/settings.json`, or
-`~/.bellox/settings.json` with the default home. Preserve the file's other
-settings. BellOx reads these limits before each launch; omitted keys keep their
+Set `resourceGuard` in `$OXBELL_HOME_DIR/settings.json`, or
+`~/.oxbell/settings.json` with the default home. Preserve the file's other
+settings. OxBell reads these limits before each launch; omitted keys keep their
 defaults. Both must be finite numbers greater than zero and at most 100, and no
 other key may sit under `resourceGuard`. The file must be a regular file owned
 by you, not writable by group or others, and at most 256 KiB. An invalid file or
@@ -48,7 +48,7 @@ There is no override flag. Lower the load, raise the limits in `settings.json`, 
 ## One reading
 
 Each launch takes a fresh reading from `sampleNativeResources()` in
-`packages/bellox/src/native/resourceSampler.ts`; the pure policy in
+`packages/oxbell/src/native/resourceSampler.ts`; the pure policy in
 `src/resourceGuard/` performs no sampling. Native launches run on Linux and
 macOS; elsewhere they stop with `unsupported-platform`. The policy itself also
 knows Windows readings.
@@ -83,7 +83,7 @@ metric **fails open with a warning** so a broken sensor cannot block all work
 indefinitely. Available overloaded metrics still refuse admission. The receipt's
 aggregate status is retained for diagnosis, not used to skip valid values.
 There is no hidden fallback sampler and unavailable values are never treated as
-zero. A launch with an unavailable metric prints the policy's warning. BellOx
+zero. A launch with an unavailable metric prints the policy's warning. OxBell
 takes the fresh reading; the pure policy does not check wall-clock freshness
 itself.
 
@@ -100,7 +100,7 @@ start can be retried with the same IDs.
 ## Limits of protection
 
 There are no reservations for peak CPU or RAM, and an agent may grow after
-launch. This is admission control for BellOx's own launches, not a system-wide
+launch. This is admission control for OxBell's own launches, not a system-wide
 process quota.
 
 ## Verification

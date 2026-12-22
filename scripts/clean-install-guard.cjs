@@ -13,7 +13,7 @@ const windows = process.platform === 'win32';
 // Windows implementation accepts them and still resolves junctions/symlinks.
 const realpath = windows ? fs.realpathSync.native : fs.realpathSync;
 const append = fs.appendFileSync;
-const log = fs.openSync(process.env.BELLOX_WRITE_LOG, 'a');
+const log = fs.openSync(process.env.OXBELL_WRITE_LOG, 'a');
 
 function withoutWindowsNamespace(value) {
   if (!windows) return value;
@@ -49,10 +49,10 @@ function canonical(value) {
   }
 }
 
-const configuredRoots = JSON.parse(process.env.BELLOX_WRITE_ROOTS);
+const configuredRoots = JSON.parse(process.env.OXBELL_WRITE_ROOTS);
 const roots = configuredRoots.map(canonical);
 const lexicalRoots = configuredRoots.map(lexical);
-if (roots.length === 0) throw new Error('BELLOX_WRITE_ROOTS must name allowed directories');
+if (roots.length === 0) throw new Error('OXBELL_WRITE_ROOTS must name allowed directories');
 
 function inside(value, allowed) {
   return allowed.some(root => value === root || value.startsWith(root + path.sep));
@@ -94,7 +94,7 @@ function check(value) {
   if (volume ? allowedDeletedPath(value, volume) : inside(resolved, roots)) return;
   const message = `Filesystem write outside allowed roots: ${value}; resolved=${resolved}; allowed=${roots.join(', ')}`;
   append(log, `${message}\n`);
-  throw Object.assign(new Error(message), { code: 'BELLOX_WRITE_OUTSIDE_HOME' });
+  throw Object.assign(new Error(message), { code: 'OXBELL_WRITE_OUTSIDE_HOME' });
 }
 
 function guarded(original, validate, promise = false) {

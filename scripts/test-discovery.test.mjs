@@ -37,7 +37,7 @@ const discover = (directory) => spawnSync(process.execPath, ['--test', '--test-c
 });
 
 test('a planted test file in scripts/ or anywhere in a package runs, and a planted failure fails', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-discovery-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-discovery-'));
   const write = (path, text) => {
     mkdirSync(join(directory, dirname(path)), { recursive: true });
     writeFileSync(join(directory, path), text);

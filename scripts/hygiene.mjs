@@ -298,7 +298,7 @@ function lsTree(ref, directory) {
 // (a local clone that has the commit), else fetched without file contents.
 export function fetchUpstreamTree(repository, commit) {
   if (process.env.HYGIENE_UPSTREAM_DIR) return lsTree(commit, process.env.HYGIENE_UPSTREAM_DIR);
-  const directory = mkdtempSync(join(tmpdir(), 'bellox-hygiene-upstream-'));
+  const directory = mkdtempSync(join(tmpdir(), 'oxbell-hygiene-upstream-'));
   try {
     git(['init', '--quiet', '--bare', `--object-format=${gitObjectFormat(commit)}`, directory]);
     git(['-C', directory, 'remote', 'add', 'upstream', repository]);

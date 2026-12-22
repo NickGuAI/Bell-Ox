@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "repository": "https://github.com/NickGuAI/HappyHerd.git",
+  "commit": "dc23a567f14af0d3bca765f29104b3738ba6f206",
+  "mappings": [
+    {
+      "source": "server/scripts/memory-observer.py",
+      "target": "packages/oxbell/memory/memory-observer.py"
+    },
+    {
+      "source": "server/scripts/tests/test_memory_observer.py",
+      "target": "packages/oxbell/memory/tests/test_memory_observer.py"
+    }
+  ],
+  "adaptations": [
+    {
+      "target": "packages/oxbell/memory/commander-memory-cleanup/",
+      "reason": "Replaces the former reflector launcher with a portable seat cleanup skill and a backup/check helper."
+    },
+    {
+      "target": "packages/oxbell/memory/commander-memory-distill/",
+      "reason": "Adds candidates-only rule distillation for the owner’s Hub decision, with seat-file protection and candidate backups."
+    }
+  ]
+}

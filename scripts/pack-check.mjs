@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 //                     pack.json and a SHA256SUMS line computed from the checked bytes
 //   --tarball <file>  check an existing tarball without packing
 // The check installs the tarball into a clean global prefix and runs the installed
-// bellox. The install resolves the package's runtime dependencies from the registry.
+// oxbell. The install resolves the package's runtime dependencies from the registry.
 
 // npm supplies its JS entry point to workspace scripts on every supported OS.
 const npmCli = process.env.npm_execpath;
@@ -41,7 +41,7 @@ const { values: options } = parseArgs({
 assert.ok(!(options.keep && options.tarball), 'Use --keep or --tarball, not both.');
 
 const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
-const temp = mkdtempSync(join(tmpdir(), 'bellox-pack-'));
+const temp = mkdtempSync(join(tmpdir(), 'oxbell-pack-'));
 
 try {
   let pack;
@@ -68,8 +68,8 @@ try {
   ], { cwd: temp, timeout: 5 * 60_000 });
 
   const executable = process.platform === 'win32'
-    ? join(prefix, 'bellox.cmd')
-    : join(prefix, 'bin', 'bellox');
+    ? join(prefix, 'oxbell.cmd')
+    : join(prefix, 'bin', 'oxbell');
   const output = process.platform === 'win32'
     ? run('Checking installed version', process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `""${executable}" --version"`], {
       cwd: temp,
@@ -78,15 +78,15 @@ try {
     })
     : run('Checking installed version', executable, ['--version'], { cwd: temp, timeout: 30_000 });
 
-  // The command line tool prints "bellox version: X"; a bare version also passes.
+  // The command line tool prints "oxbell version: X"; a bare version also passes.
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  assert.match(output.trim(), new RegExp(`^(?:bellox version: )?${escaped}$`));
+  assert.match(output.trim(), new RegExp(`^(?:oxbell version: )?${escaped}$`));
   assert.equal(sha256(tarball), checksum, 'The tarball changed while it was being checked.');
   if (options.keep) {
     writeFileSync(join(dirname(tarball), 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);
     writeFileSync(join(dirname(tarball), 'SHA256SUMS'), `${checksum}  ${basename(tarball)}\n`);
   }
-  console.log(`Installed ${name}@${version} from ${basename(tarball)} (SHA-256 ${checksum}) into a clean prefix; bellox --version passed.`);
+  console.log(`Installed ${name}@${version} from ${basename(tarball)} (SHA-256 ${checksum}) into a clean prefix; oxbell --version passed.`);
 } finally {
   rmSync(temp, { recursive: true, force: true });
 }

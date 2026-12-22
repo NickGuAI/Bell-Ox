@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const root = process.env.BELLOX_E2E_PROVIDER;
+const root = process.env.OXBELL_E2E_PROVIDER;
 assert.ok(root);
 const args = process.argv.slice(2);
 const log = event => appendFileSync(join(root, 'calls.jsonl'), JSON.stringify(event) + '\n');
