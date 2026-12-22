@@ -508,7 +508,7 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
         }
         if (request.workerError) return safe(request.workerError, 'The worker could not complete its reserved operation; reconcile the task receipt before continuing.');
         const context = projectContext({ document: liveDocument, thread, request, state, access: liveAccess });
-        const enqueue: WorkflowEnqueue = (action, commit, eligible) => {
+        const enqueue: WorkflowEnqueue = (action, commit, eligible, failed) => {
           const source = { id: request.id, content: request.content, threadId: request.threadId,
             projectId: request.projectId, path: request.path, provider: providerOf(request) };
           jobs.push(async () => {
@@ -537,7 +537,9 @@ async function deliverNativePass(home: string, dependencies: DeliveryDependencie
                   const owner = current.requests.find(r => r.id === source.id);
                   if (owner && eligible && !eligible(owner)) return true;
                   if (owner && !owner.posted && owner.threadId === source.threadId) {
-                    owner.workerError = code; await latest.save(current);
+                    // A confirmed worker failure goes back to the original PM; others fail closed.
+                    if (code === 'worker-failed' && failed && owner.workflow) failed(owner); else owner.workerError = code;
+                    await latest.save(current);
                   }
                   return false;
                 });
