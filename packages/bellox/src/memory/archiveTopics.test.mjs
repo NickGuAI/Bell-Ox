@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGitHub } from '../archive/fake-github.mjs';
@@ -12,7 +12,7 @@ const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A',
   googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
 const plan = { topics: [{ title: 'Retry settings', summary: 'Exact attempts and exceptions', label: 'pm/example', lines: [{ file: 'working', line: 2 }, { file: 'longTerm', line: 1 }] }] };
 async function fixture(t) {
-  const home = await mkdtemp(join(tmpdir(), 'bellox-topic-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-topic-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   await writeFile(join(home, 'archive.json'), JSON.stringify(config));
   const paths = await ensureRoleFolder(home, { id: 'example', name: 'Example', role: 'Project manager', workspace: home });

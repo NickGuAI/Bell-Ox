@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeGitHub } from '../archive/fake-github.mjs';
@@ -10,7 +10,7 @@ import { ensureRoleFolder } from '../../dist/memory/roles.js';
 import { TOPIC_MARKER, indexLine } from '../../dist/memory/topics.js';
 
 async function fixture(t) {
-  const home = await mkdtemp(join(tmpdir(), 'bellox-cleanup-'));
+  const home = await realpath(await mkdtemp(join(tmpdir(), 'bellox-cleanup-')));
   t.after(() => rm(home, { recursive: true, force: true }));
   const config = { owner: 'example-org', repository: 'archive-a', category: 'Q&A', credentialName: 'archive-token',
     googleAccount: 'owner@example.test', memory: { repository: 'example-org/archive-a', labels: ['pm/example', 'global'] } };
