@@ -44,9 +44,9 @@ Provider and consent limits:
   A new OldBlue uses Codex when available on PATH, otherwise Claude Code.
   Choose explicitly with --provider codex or --provider claude.
   Saved sessions keep their engine; new PMs inherit OldBlue's unless selected.
-  Native roles and direct workers are read-only. Hub-started workers inherit
-  their PM's engine (Codex or Claude Code).
-  Only authors allowed in the Hub README trigger work; agent posts are ignored.
+  Native roles and direct workers retain read-only capabilities. PMs choose
+  installed engines for scoped tasks, review and same-worker corrections.
+  The authenticated owner and verified chip-granted guests may trigger work.
   Setup writes cowork/bellox.plugin.zip in the BellOx home for manual import and
   approval in Cowork. Every send needs explicit consent and resumes a saved
   session; the connector never creates sessions. Claude Code is not Cowork.
@@ -56,7 +56,7 @@ Provider and consent limits:
 Data commands (each command has its own setup and access requirements):
   bellox drive            Show or create the BellOx Google Drive folder
   bellox hub              Show or ensure the Hub; use hub watch for native comments
-  bellox access           Show allowed Hub authors; sync adds README mentions now
+  bellox access           Show Hub authors; sync refreshes access without editing it
   bellox access bind-owner Bind Google owner identity for an existing Hub
   bellox artifact         Publish Vercel previews and read their comments
   bellox memory           Read and maintain OldBlue/PM role memory

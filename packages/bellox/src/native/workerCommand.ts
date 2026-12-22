@@ -47,16 +47,18 @@ Keep the same task ID and route for retries and all three actions; tasks cannot
 switch routes. Use a new ID for new work. Start reads up to 64 KiB from stdin.
 --via happyherd requires --provider on start to select its engine. Even with
 --provider codex, this uses HappyHerd; it is not the direct Codex route.
---via codex runs a new one-shot, read-only Codex worker and never takes --provider.
---via claude runs a new one-shot, read-only Claude Code worker and never takes --provider.
+--via codex runs a new scoped, read-only Codex worker and never takes --provider.
+--via claude runs a new scoped, read-only Claude Code worker and never takes --provider.
 The controller saves its final answer after exit (ready), delivers it to the PM
-(delivered), then records explicit acceptance (accepted). No resume or rework.
+(delivered), then records explicit acceptance (accepted). The Hub controller may
+resume the original native worker for concrete corrections before acceptance;
+accepted work and uncertain effects are never replayed.
 The direct route's sessionId is the new native session ID. Retries return current state.
 Result sends the task's private result back to the same independent PM and
 prints the PM's answer. If busy, retry result with the same IDs.
 Accept is explicit approval after delivery; HappyHerd archives only the owned worker.
 Result and accept take neither --provider nor stdin. The PM stays read-only;
-it does not start workers or approve results automatically. No default fallback.
+the controller performs starts and acceptance from explicit decisions. No default fallback.
 Records live under BELLOX_HOME_DIR (default ~/.bellox). Independent setup and
 PM commands remain independent of HappyHerd.`;
 

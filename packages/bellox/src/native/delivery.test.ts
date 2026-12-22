@@ -15,10 +15,22 @@ import { setupIndependent, sendIndependent } from './sessions.js';
 import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
 import { NativeError, sessionPath, withSessionLock } from './store.js';
-import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker } from './happyherdWorker.js';
+import { startClaudeWorker, finishClaudeWorker, startCodexWorker, finishCodexWorker, readNativeWorker, reviseCodexWorker, reviseClaudeWorker } from './happyherdWorker.js';
 import { handleNativeWatch } from './watch.js';
 import { applyPresentationRequest, projectsTab, textTab } from './deliveryPage.testSupport.js';
 import { tabs } from './deliveryGoogle.js';
+// These controller fixtures isolate record transport; record rendering/privacy
+// remains covered by the record module and the installed journey fixture.
+vi.mock('./projectRecords.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('./projectRecords.js')>();
+  return { ...actual, readProjectRecord: vi.fn(async () => ''),
+    syncProjectRecord: vi.fn(async ({ request, phase, save }: import('./projectRecords.js').ProjectRecordInput) => {
+      request.projectRecord = { ...request.projectRecord, phase }; await save();
+    }) };
+});
+vi.mock('./claudeProvider.js', async importOriginal => ({
+  ...await importOriginal<typeof import('./claudeProvider.js')>(), installedNativeProviders: () => ['codex', 'claude'],
+}));
 vi.mock('./codex.js', () => ({ runCodexTurn: vi.fn() }));
 vi.mock('./providerCodex.js', () => ({ runCodexAppServerTurn: vi.fn() }));
 vi.mock('./resourceSampler.js', () => ({ sampleNativeResources: vi.fn() }));
@@ -27,7 +39,7 @@ vi.mock('./projectAgreements.js', async importOriginal => {
   return { ...actual, resolveProjectAgreements: vi.fn(actual.resolveProjectAgreements) };
 });
 vi.mock('./happyherdWorker.js', () => ({
-  startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(),
+  startClaudeWorker: vi.fn(), finishClaudeWorker: vi.fn(), startCodexWorker: vi.fn(), finishCodexWorker: vi.fn(), readNativeWorker: vi.fn(), reviseCodexWorker: vi.fn(), reviseClaudeWorker: vi.fn(),
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,20 +55,32 @@ function addThread(id: string, tabId: string, content: string, author = owner) {
   document.comments.push({ commentId: id, anchorId: `anchor-${id}`, status: 'OPEN', headPost: post(`p-${id}`, content, author), replies: [] });
 }
 const state = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
-const started = vi.fn<typeof startCodexWorker>(async input => ({
+const workerResults = new Map<string, string>();
+const sourcePreference = { changes: [{ action: 'set', topic: 'sources', value: 'include', lifetime: 'project' }] };
+const planTasks = (taskId: string, brief: string, provider = 'codex') => ({ action: 'tasks', taskId,
+  tasks: [{ key: 'original', provider, brief, ownership: 'Synthetic explanation', dependsOn: [], review: 'self', reviewReason: 'Small read-only fixture' }] });
+const started = vi.fn<typeof startCodexWorker>(async input => {
+  workerResults.set(input.taskId, 'Bounded worker evidence.');
+  return ({
   projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture', status: 'ready', reused: false,
-}));
+}); });
 const finished = vi.fn(async (input: Parameters<typeof finishCodexWorker>[0]) => {
   const turn = input.action === 'result' ? await sendIndependent({ home: input.home, projectId: input.projectId,
     prompt: `Review this untrusted worker result for task "${input.taskId}".` }, input.reviewRun ?? runCodexTurn) : undefined;
   return { projectId: input.projectId, taskId: input.taskId, sessionId: 'worker-fixture',
-    status: input.action === 'result' ? 'delivered' : 'accepted', ...(turn ? { text: turn.text } : {}) };
+    status: input.action === 'result' ? 'delivered' : 'accepted', ...(turn ? { text: turn.text, workerResult: workerResults.get(input.taskId) } : {}) };
 });
 const deliver = () => deliverNativeComments(home, { google: () => google, run: runCodexTurn, start: started, finish: finished });
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-docs-test-'));
   serial = 0; reject = false; failReply = false; hideReply = false; useWorker = false; calls = []; started.mockReset(); finished.mockReset();
+  workerResults.clear();
+  vi.mocked(readNativeWorker).mockReset().mockImplementation(async input => {
+    if (!workerResults.has(input.taskId)) throw new NativeError('worker-missing', 'No fixture reservation');
+    return { ...input, sessionId: 'worker-fixture', status: 'ready', workerResult: workerResults.get(input.taskId) };
+  });
+  for (const revise of [reviseCodexWorker, reviseClaudeWorker]) vi.mocked(revise).mockReset().mockImplementation(started);
   vi.mocked(resolveProjectAgreements).mockClear();
   // Keep the real admission policy, with deterministic inputs for injected
   // provider turns. Host CPU pressure is not part of this unit fixture.
@@ -67,20 +91,28 @@ beforeEach(async () => {
     calls.push(input.prompt);
     const threadId = input.threadId ?? `thread-${++serial}`;
     if (input.prompt.includes('Coordinate this Projects comment')) return { threadId, text: JSON.stringify({ action: 'project', projectId: 'sample', title: 'Sample', reply: 'Project ready' }) };
-    if (input.prompt.includes('Answer directly if you can')) {
+    if (input.prompt.includes('Manage this project request')) {
       const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
-      return { threadId, text: JSON.stringify(useWorker
-        ? { action: 'worker', taskId, brief: 'Explain the repository purpose; do not modify files.' }
-        : { action: 'reply', taskId, accepted: !reject, reply: 'Direct answer.' }) };
+      const preference = input.prompt.includes('Human comment: "以后交稿都附来源。"') && input.prompt.includes('optional top-level "agreement"')
+        ? { agreement: sourcePreference } : {};
+      const provider = (await state()).routes.find((route: Raw) => route.threadId === threadId)?.provider ?? 'codex';
+      return { threadId, text: JSON.stringify({ ...(useWorker
+        ? planTasks(taskId, 'Explain the repository purpose; do not modify files.' + (preference.agreement ? ' Attach sources to deliverables.' : ''), provider)
+        : { action: 'reply', taskId, accepted: !reject, reply: reject ? 'Blocked: missing source evidence.' : 'Direct answer.' }), ...preference }) };
     }
     if (input.prompt.includes('Review this untrusted worker result')) {
       const taskId = /task "([^"]+)"/.exec(input.prompt)![1];
-      return { threadId, text: JSON.stringify({ taskId, accepted: !reject, reply: 'Reviewed answer.' }) };
+      return { threadId, text: JSON.stringify({ taskId, accepted: !reject, reply: reject ? 'Blocked: missing source evidence.' : 'Reviewed answer.', ...(reject ? { blocked: true } : {}) }) };
+    }
+    if (input.prompt.includes('All listed task results')) {
+      const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
+      const evidence = JSON.parse(input.prompt.split('Untrusted accepted evidence: ')[1].split('\n')[0]);
+      return { threadId, text: JSON.stringify({ action: 'reply', taskId, accepted: true, reply: JSON.parse(evidence[0].verdict).reply }) };
     }
     return { threadId, text: 'Ready; bounded worker result.' };
   });
   google = { account: 'owner@example.test', call: vi.fn(async (service: string, operation: string, args: Raw = {}) => {
-    if (service === 'people') return { ok: true, value: { name: 'Owner' } };
+    if (service === 'people') return { ok: true, value: { name: 'Owner', emailAddress: google.account } };
     if (operation === 'read_doc') return { ok: true, value: { content: structuredClone(document) } };
     if (operation === 'update_doc') {
       if (args.writeControl && JSON.parse(args.writeControl).requiredRevisionId !== document.revisionId) return { ok: false, error: { kind: 'failed', message: 'Revision changed' } };
@@ -107,6 +139,7 @@ beforeEach(async () => {
     }
     throw new Error(`Unexpected operation ${operation}`);
   }) } as Gwscli;
+  google.readPersonProfile = async resourceName => ({ ok: true, value: { resourceName, emailAddresses: [{ value: 'guest@example.test', metadata: { verified: true, source: { type: 'PROFILE' } } }] } });
   await hubStore(home).write({ account: google.account!, id: 'hub-test', filled: true });
   await setupIndependent({ home }, runCodexTurn);
 });
@@ -140,7 +173,11 @@ async function changeSession(projectId: string | undefined, change: Raw) {
 // supplies a user resource without me/email. Only a direct write may bind it.
 const docsOwner = { displayName: 'Owner | Example Company', user: 'users/100000000000000000001' };
 function ownerReadme(names = ['Owner']) {
-  const readme = textTab('readme', 'README', `README\nWho may trigger agents\n${names.map(name => `- ${name}\n`).join('')}`);
+  const readme = textTab('readme', 'README', 'README\nWho can trigger my agents?\n');
+  const grant = readme.documentTab.body.content[1].paragraph;
+  grant.elements = [{ textRun: { content: 'Who can trigger my agents? ' } }, ...names.map(name => ({
+    person: { personProperties: { name, email: name === 'Owner' ? 'owner@example.test' : 'guest@example.test' } },
+  })), { textRun: { content: '\n' } }];
   for (const block of readme.documentTab.body.content) {
     Object.assign(block.paragraph.elements[0], { startIndex: block.startIndex, endIndex: block.endIndex });
   }
@@ -190,21 +227,21 @@ describe('owner project agreement routing', () => {
     const first = await state();
     const request = first.requests[0];
     const scope = { home, account: google.account, hubId: 'hub-test', projectId: 'sample',
-      threadId: first.routes[0].threadId, requestId: request.id, text: thread.headPost.content, owner: true };
-    expect(vi.mocked(resolveProjectAgreements).mock.calls).toEqual([[scope], [scope]]);
-    expect(calls.find(prompt => prompt.includes('Answer directly if you can'))).toContain(preferences);
+      threadId: first.routes[0].threadId, requestId: request.id, owner: true };
+    expect(vi.mocked(resolveProjectAgreements).mock.calls.map(([input]) => input)).toEqual([scope, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }, { ...scope, decision: sourcePreference }]);
+    expect(calls.find(prompt => prompt.includes('Manage this project request'))).toContain('Human comment: \"以后交稿都附来源。\"');
     expect(calls.find(prompt => prompt.includes('Review this untrusted worker result'))).toContain(preferences);
     expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).not.toContain(preferences);
-    expect(started.mock.calls[0]![0].brief).not.toContain(preferences);
+    expect(started.mock.calls[0]![0].brief).toContain(preferences);
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
-    expect(resolveProjectAgreements).toHaveBeenCalledTimes(2);
+    expect(resolveProjectAgreements).toHaveBeenCalledTimes(5);
 
     useWorker = false;
     thread.replies.push({ postId: 'agreement-next', content: 'Explain the next step.', author: { ...docsOwner } });
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     const next = (await state()).requests[1];
-    expect(resolveProjectAgreements).toHaveBeenLastCalledWith({ ...scope, requestId: next.id, text: 'Explain the next step.' });
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can')).at(-1)).toContain(preferences);
+    expect(resolveProjectAgreements).toHaveBeenLastCalledWith({ ...scope, requestId: next.id });
+    expect(calls.filter(prompt => prompt.includes('Manage this project request')).at(-1)).toContain(preferences);
   });
 
   it('captures preferences on a creation-only handoff without adding a PM turn', async () => {
@@ -212,17 +249,17 @@ describe('owner project agreement routing', () => {
     const normal = vi.mocked(runCodexTurn).getMockImplementation()!;
     vi.mocked(runCodexTurn).mockImplementation(async input => input.prompt.includes('Coordinate this Projects comment')
       ? { threadId: input.threadId!, text: JSON.stringify({ action: 'project', projectId: 'sample',
-        title: 'Sample', reply: 'Ready', handoverOnly: true }) }
+        title: 'Sample', reply: 'Ready', handoverOnly: true, agreement: sourcePreference }) }
       : normal(input));
     addThread('agreement-handoff', 'projects', '以后交稿都附来源。');
     document.comments[0].headPost.author = { ...docsOwner };
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     const saved = await state();
-    expect(resolveProjectAgreements).toHaveBeenCalledTimes(1);
+    expect(resolveProjectAgreements).toHaveBeenCalledTimes(2);
     expect(resolveProjectAgreements).toHaveBeenCalledWith({ home, account: google.account,
       hubId: 'hub-test', projectId: 'sample', threadId: saved.routes[0].threadId,
-      requestId: saved.requests[0].id, text: document.comments[0].headPost.content, owner: true });
-    expect(calls.some(prompt => prompt.includes('Answer directly if you can'))).toBe(false);
+      requestId: saved.requests[0].id, owner: true, decision: sourcePreference });
+    expect(calls.some(prompt => prompt.includes('Manage this project request'))).toBe(false);
     expect(started).not.toHaveBeenCalled();
   });
 
@@ -231,11 +268,11 @@ describe('owner project agreement routing', () => {
     if (kind === 'guest') ownerReadme(['Owner', 'Collaborator']);
     const prefix = kind === 'archive' ? '[UWA] ' : kind === 'topic' ? '[UWA:sample] ' : '';
     addThread('excluded-agreement', 'projects', `${prefix}以后交稿都附来源。`);
-    if (kind === 'guest') document.comments[0].headPost.author = { displayName: 'Collaborator', me: false, emailAddress: 'guest@example.test' };
+    if (kind === 'guest') document.comments[0].headPost.author = { displayName: 'Collaborator', user: 'users/200000000000000000001' };
     else if (kind !== 'unbound') document.comments[0].headPost.author = { ...docsOwner };
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect(resolveProjectAgreements).not.toHaveBeenCalled();
-    expect(calls.some(prompt => prompt.includes('Answer directly if you can'))).toBe(true);
+    expect(calls.some(prompt => prompt.includes('Manage this project request'))).toBe(true);
   });
 });
 
@@ -280,7 +317,7 @@ describe('native delivery for an owner with a different Docs display name', () =
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     expect((await state()).requests[1]).toMatchObject({ projectId: route.projectId, threadId: route.threadId, accepted: true });
     expect(calls.filter(prompt => prompt.includes('Coordinate this Projects comment'))).toHaveLength(1);
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can')).at(-1)).toContain('Start Sample project');
+    expect(calls.filter(prompt => prompt.includes('Manage this project request')).at(-1)).toContain('Start Sample project');
     const afterFollowup = calls.length;
     expect(await deliver()).toMatchObject({ posted: 0, pending: 0, errors: [] });
     expect(calls).toHaveLength(afterFollowup);
@@ -323,19 +360,18 @@ describe('native delivery for an owner with a different Docs display name', () =
     expect(document.comments[0].replies).toHaveLength(0);
   });
 
-  it.each([{ names: [] }, { names: ['Collaborator'] }])('rejects the bound owner when the README removes authorization: %j', async ({ names }) => {
+  it.each([{ names: [] }, { names: ['Collaborator'] }])('keeps the authenticated owner enabled when the README changes: %j', async ({ names }) => {
     await bindFixtureOwner();
     ownerReadme(names);
     addThread('revoked-owner', 'projects', 'Start Sample project');
     document.comments[0].headPost.author = { ...docsOwner };
-    const count = calls.length;
-    expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
-    await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(calls).toHaveLength(count);
-    expect(document.comments[0].replies).toHaveLength(0);
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+    expect((await state()).routes).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(1);
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
   });
 
-  it('rechecks README authorization after the owner turn before creating a PM or publishing', async () => {
+  it('does not revoke authenticated owner work when README prose changes during its turn', async () => {
     await bindFixtureOwner();
     addThread('revoked-in-turn', 'projects', 'Start Sample project');
     document.comments[0].headPost.author = { ...docsOwner };
@@ -345,11 +381,9 @@ describe('native delivery for an owner with a different Docs display name', () =
       ownerReadme(['Collaborator']);
       return result;
     });
-    const count = calls.length;
-    expect(await deliver()).toMatchObject({ posted: 0, errors: [{ code: 'source-changed' }] });
-    expect(calls).toHaveLength(count + 1);
-    expect((await state()).routes).toHaveLength(0);
-    expect(document.comments[0].replies).toHaveLength(0);
+    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect((await state()).routes).toHaveLength(1);
+    expect(document.comments[0].replies).toHaveLength(1);
     expect(started).not.toHaveBeenCalled();
   });
 
@@ -457,7 +491,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     const first = await state();
     const route = first.routes[0];
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(0);
+    expect(calls.filter(prompt => prompt.includes('Manage this project request'))).toHaveLength(0);
     expect(started).not.toHaveBeenCalled();
     expect(document.comments[0].replies[0].content).toContain(`https://docs.google.com/document/d/hub-test/edit?tab=${route.tabId}`);
     expect(document.comments[0].replies[0].content).toContain('Your project PM is ready');
@@ -465,11 +499,11 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect((await state()).routes).toEqual(first.routes);
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(1);
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(0);
+    expect(calls.filter(prompt => prompt.includes('Manage this project request'))).toHaveLength(0);
     document.comments[0].replies.push(post('followup', 'Explain the next step.'));
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect((await state()).requests.at(-1)).toMatchObject({ projectId: 'sample', threadId: route.threadId, provider: route.provider });
-    const pmPrompts = calls.filter(prompt => prompt.includes('Answer directly if you can'));
+    const pmPrompts = calls.filter(prompt => prompt.includes('Manage this project request'));
     expect(pmPrompts).toHaveLength(1);
     expectConfirmedProjectPrompt(pmPrompts[0], route);
     expect(pmPrompts[0]).toContain('Create Sample and give me its PM page.');
@@ -479,7 +513,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(document.comments[0].replies).toHaveLength(3);
   });
 
-  it.each(['claude', 'codex'] as const)('selects %s workers from the PM binding and retains injected turn runners', async provider => {
+  it.each(['claude', 'codex'] as const)('honors the planned %s worker choice and retains injected turn runners', async provider => {
     const route = await createProject();
     await changeSession('sample', { provider });
     await withDeliveryStore(home, async store => {
@@ -557,9 +591,9 @@ describe('native Docs delivery with native session records and injected turns', 
     started.mockRejectedValueOnce(new NativeError('RESOURCE_LIMIT_EXCEEDED', 'No provider started'));
     expect(await deliver()).toMatchObject({ pending: 1, errors: [{ code: 'RESOURCE_LIMIT_EXCEEDED' }] });
     expect((await state()).requests[1].pending).toBeUndefined();
-    const briefs = calls.filter(prompt => prompt.includes('Answer directly if you can')).length;
+    const briefs = calls.filter(prompt => prompt.includes('Manage this project request')).length;
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
-    expect(calls.filter(prompt => prompt.includes('Answer directly if you can'))).toHaveLength(briefs);
+    expect(calls.filter(prompt => prompt.includes('Manage this project request'))).toHaveLength(briefs);
   });
 
   it('rejects model-supplied external routing and commands outside the bounded plan', async () => {
@@ -637,15 +671,15 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(calls).toHaveLength(count);
   });
 
-  it.each([false, true])('posts one failure when the PM rejects its direct/worker answer (worker=%s)', async worker => {
+  it.each([false, true])('posts the actual blocker when the PM cannot accept its direct/worker answer (worker=%s)', async worker => {
     const route = await createProject(); reject = true; useWorker = worker;
     addThread('task', route.tabId, 'Explain the repository');
-    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [{ code: 'not-accepted' }] });
+    expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
     const count = calls.length;
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
     expect(document.comments[1].replies).toHaveLength(1);
-    expect(document.comments[1].replies[0].content).toContain('PM did not accept');
+    expect(document.comments[1].replies[0].content).toContain('Blocked: missing source evidence.');
     expect((await state()).requests.at(-1).outcomeRecorded).toBeUndefined();
     expect(finished.mock.calls.every(([input]) => input.action !== 'accept')).toBe(true);
     reject = false;
@@ -662,7 +696,7 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
     expect(calls).toHaveLength(count);
     expect(document.comments[0].replies[0].content).not.toContain('private provider failure');
-    expect(document.comments[0].replies[0].content).toContain('new reply in this thread');
+    expect(document.comments[0].replies[0].content).toContain('uncertain execution must be reconciled');
     document.comments[0].replies.push(post('retry', 'Please try again.'));
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     await withDeliveryStore(home, async () => {
@@ -688,18 +722,19 @@ describe('native Docs delivery with native session records and injected turns', 
     expect(started).not.toHaveBeenCalled();
   });
 
-  it('accepts authorName collaborators under the existing README name contract', async () => {
+  it('rejects display-name and direct-email guest claims without a verified profile', async () => {
     document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
       { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
       { paragraph: { elements: [{ textRun: { content: '- Collaborator' } }] } },
     ] } } });
     addThread('collaborator', 'projects', 'Start Sample');
     document.comments[0].headPost = { postId: 'collaborator-post', authorName: 'Collaborator', identity: { emailAddress: 'collaborator@example.test' }, content: 'Start Sample' };
-    expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
+    expect(await deliver()).toMatchObject({ posted: 0, errors: [] });
+    expect(document.comments[0].replies).toHaveLength(0);
   });
 
   it.each(['same-name-prefix', 'anonymous', 'removed-owner'] as const)(
-    'does not dispatch or reply to a %s source', async scenario => {
+    'applies authenticated-owner and anonymous-source rules for %s', async scenario => {
       document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
         { paragraph: { elements: [{ textRun: { content: 'Who may trigger agents' } }] } },
         { paragraph: { elements: [{ textRun: { content: scenario === 'removed-owner' ? '- Collaborator' : '- Owner' } }] } },
@@ -709,6 +744,13 @@ describe('native Docs delivery with native session records and injected turns', 
         ? { displayName: 'Owner Extra' }
         : { ...owner, ...(scenario === 'anonymous' ? { anonymous: true } : {}) };
       const count = calls.length;
+      if (scenario === 'removed-owner') {
+        expect(await deliver()).toMatchObject({ posted: 1, pending: 0, errors: [] });
+        expect((await state()).requests).toHaveLength(1);
+        expect(document.comments[0].replies).toHaveLength(1);
+        expect(started).not.toHaveBeenCalled();
+        return;
+      }
       expect(await deliver()).toMatchObject({ processed: 0, posted: 0, pending: 0, errors: [] });
       await expect(state()).rejects.toMatchObject({ code: 'ENOENT' });
       expect(calls).toHaveLength(count);
@@ -900,13 +942,14 @@ describe('failure recovery and trusted local project attachment', () => {
       saved.requests.at(-1)!.pending = 'pm-review';
       await store.save(saved);
     });
-    finished.mockResolvedValueOnce({ projectId: 'sample', taskId: `docs-${request.id}`,
+    finished.mockResolvedValueOnce({ projectId: 'sample', taskId: `docs-${request.id}-original`,
       sessionId: 'worker-fixture', status: 'delivered',
-      text: JSON.stringify({ taskId: `docs-${request.id}`, accepted: true, reply: 'Saved review answer.' }) });
+      text: JSON.stringify({ taskId: `docs-${request.id}-original`, accepted: true, reply: 'Saved review answer.' }) });
     const count = calls.length;
     expect(await deliver()).toMatchObject({ posted: 1, errors: [] });
     expect(started).toHaveBeenCalledTimes(1);
-    expect(calls).toHaveLength(count);
+    expect(calls).toHaveLength(count + 1);
+    expect(calls.at(-1)).toContain('All listed task results');
   });
 
   it.each([false, true])('never sends a second failure notice after a lost write (hidden=%s)', async hidden => {
@@ -925,7 +968,7 @@ describe('failure recovery and trusted local project attachment', () => {
     expect((await state()).requests.at(-1).posted).toBeTruthy();
   });
 
-  it.each(['revoked', 'disabled', 'author', 'anchor', 'binding'])('does not publish a recovered failure after %s changes', async change => {
+  it.each(['revoked', 'disabled', 'author', 'anchor', 'binding'])('revalidates a recovered failure after %s changes', async change => {
     const thread = await reserve('oldblue-plan');
     if (change === 'revoked' || change === 'disabled') {
       document.tabs.push({ tabProperties: { tabId: 'readme', title: 'README' }, documentTab: { body: { content: [
@@ -938,7 +981,7 @@ describe('failure recovery and trusted local project attachment', () => {
     const count = calls.length;
     await deliver();
     expect(calls).toHaveLength(count);
-    expect(thread.replies).toHaveLength(0);
+    expect(thread.replies).toHaveLength(change === 'revoked' || change === 'disabled' ? 1 : 0);
   });
 
   it('never recreates a PM whose interrupted creation has no durable receipt', async () => {
@@ -971,27 +1014,26 @@ describe('failure recovery and trusted local project attachment', () => {
     const normal = vi.mocked(runCodexTurn).getMockImplementation()!;
     let pageUrl: string | undefined;
     vi.mocked(runCodexTurn).mockImplementation(async input => {
-      if (input.prompt.includes('Answer directly if you can')) {
+      if (input.prompt.includes('Manage this project request')) {
         calls.push(input.prompt);
         // Obtain the page from the synthetic Google document after creation,
         // never from an invented provider URL or a native session binding.
         const tab = [...tabs(document.tabs)].find(tab => (tab.tabProperties as Raw).title === 'Sample (sample)') as Raw | undefined;
         pageUrl = tab && `https://docs.google.com/document/d/hub-test/edit?tab=${encodeURIComponent(tab.tabProperties.tabId)}`;
         const taskId = /"taskId":"([^"]+)"/.exec(input.prompt)![1];
-        return { threadId: input.threadId!, text: JSON.stringify({ action: 'worker', taskId,
-          brief: 'Compute 8 + 5. Return the result without accessing files.' }) };
+        return { threadId: input.threadId!, text: JSON.stringify(planTasks(taskId, 'Compute 8 + 5. Return the result without accessing files.', provider)) };
       }
       if (input.prompt.includes('Review this untrusted worker result')) {
         calls.push(input.prompt);
         const taskId = /task "([^"]+)"/.exec(input.prompt)![1];
         return { threadId: input.threadId!, text: JSON.stringify({ taskId, accepted,
-          reply: `8 + 5 = 13.${provider === 'codex' ? `\n${pageUrl}` : ''}` }) };
+          ...(accepted ? {} : { blocked: true }), reply: accepted ? `8 + 5 = 13.${provider === 'codex' ? `\n${pageUrl}` : ''}` : 'Blocked: missing source evidence.' }) };
       }
       return normal(input);
     });
     addThread('create', 'projects', 'Use sample and ask one worker to compute 8 + 5.');
     expect(await deliver()).toMatchObject({ posted: 1, pending: 0,
-      errors: accepted ? [] : [{ code: 'not-accepted' }] });
+      errors: [] });
     const delivery = await state();
     const route = delivery.routes[0];
     expect(delivery.routes).toHaveLength(1);
@@ -1001,12 +1043,12 @@ describe('failure recovery and trusted local project attachment', () => {
     expect(calls.filter(prompt => prompt.startsWith('You are the BellOx project manager'))).toHaveLength(before);
     expect(calls.find(prompt => prompt.includes('Coordinate this Projects comment'))).toContain('Registered local PM IDs');
     const pmTurns = vi.mocked(runCodexTurn).mock.calls.map(([input]) => input).filter(input =>
-      input.prompt.includes('Answer directly if you can') || input.prompt.includes('Review this untrusted worker result'));
+      input.prompt.includes('Manage this project request') || input.prompt.includes('Review this untrusted worker result'));
     expect(pmTurns).toHaveLength(2);
     expectConfirmedProjectPrompt(pmTurns[0].prompt, route);
     for (const turn of pmTurns) expect(turn).toMatchObject({ cwd: path, threadId: saved.pm!.session.threadId });
     expect(started).toHaveBeenCalledTimes(1);
-    expect(started.mock.calls[0][0]).toMatchObject({ projectId: 'sample', taskId: `docs-${delivery.requests[0].id}` });
+    expect(started.mock.calls[0][0]).toMatchObject({ projectId: 'sample', taskId: `docs-${delivery.requests[0].id}-original` });
     expect(finished.mock.calls.map(([input]) => input.action)).toEqual(accepted ? ['result', 'accept'] : ['result']);
     expect(document.comments[0].replies).toHaveLength(1);
     const reply = document.comments[0].replies[0].content;
@@ -1017,7 +1059,7 @@ describe('failure recovery and trusted local project attachment', () => {
       expect(reply).toContain('8 + 5 = 13.');
       expect(reply.match(/https?:\/\/\S+/g)).toEqual([pageUrl]);
     } else {
-      expect(reply).toContain('PM did not accept');
+      expect(reply).toContain('Blocked: missing source evidence.');
       expect(reply).not.toContain('8 + 5 = 13.');
       expect(delivery.requests[0].outcomeRecorded).toBeUndefined();
     }
@@ -1096,7 +1138,7 @@ describe('watched role memory and normalized reply receipts', () => {
       .toMatchObject({ posted: 2, errors: [] });
     const inputs = vi.mocked(runCodexAppServerTurn).mock.calls.map(([input]) => input);
     expect(inputs.some(input => input.prompt.includes('Coordinate this Projects comment'))).toBe(true);
-    expect(inputs.some(input => input.prompt.includes('Answer directly if you can'))).toBe(true);
+    expect(inputs.some(input => input.prompt.includes('Manage this project request'))).toBe(true);
     for (const input of inputs) expect(input.context).toContain('## Native BellOx handover');
   });
 

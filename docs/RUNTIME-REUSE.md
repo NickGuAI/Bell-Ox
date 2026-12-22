@@ -99,7 +99,7 @@ All of it came from HappyHerd at commit [`dc23a56`](https://github.com/NickGuAI/
 | No server, no usage tracking, no upload until a command or the Hub check makes one | (d) |
 | One Google route through gwscli for comments, replies and Drive, and the BellOx folder | (e) |
 | OldBlue and project managers as native sessions, the Hub template, and one reply in the Docs thread | (f) |
-| Who may trigger: the Hub README list, adding a person by @ mention | (g) |
+| Who may trigger: authenticated owner and verified native-chip guests | (g) |
 | Memory for OldBlue and each project manager | (h) |
 | Backup and archive to Drive or a private GitHub repository; restore checked file by file | (i), step 8 |
 | CPU and memory guard before a worker starts | (j) |

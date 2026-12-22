@@ -16,7 +16,8 @@ The project manager's working record. The Project's page links here; the page st
 
 ### Workers and reviewers
 
-- <session ID> · <worker or reviewer> · [brief](<link>) · <state> · directory: <removed, kept or pending, and why>
+- <public task label> · <worker or reviewer> · <state> · <next step or due date> · [receipt](<original thread link>)
+- Keep provider session IDs, host paths, private briefs and raw worker output out of this Doc.
 
 ### Decisions
 
