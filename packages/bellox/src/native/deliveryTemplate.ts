@@ -51,7 +51,7 @@ function lines(projectId: string, title: string, source?: ProjectPageSource): Hu
       ['context', 'Original thread', 'Original thread'],
       ['Review', 'Responses and results: original thread.', 'original thread'],
     ] as const) {
-      const at = rows.findIndex(line => line.text.trim() === field);
+      const at = rows.findIndex(line => line.bulletPreset && line.text.trim() === field);
       const parent = rows[at], child = rows[at + 1];
       if (at < 0 || !parent || !child || child.depth === undefined || child.depth <= (parent.depth ?? -1)) return invalid();
       rows[at + 1] = linked(child, text, label, source.url);

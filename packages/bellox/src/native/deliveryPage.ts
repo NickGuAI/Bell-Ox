@@ -103,7 +103,9 @@ export function projectReviewRequests(tab: Raw, sourceUrl: string): object[] {
   const rows = paragraphs(tab);
   const section = rows.findIndex(row => row.text === 'Workstreams');
   const workstream = section >= 0 ? section : rows.findIndex(row => row.text === 'Workstream-1');
-  const review = rows.findIndex((row, index) => index > workstream && row.text === 'Review');
+  // A workstream heading may itself be named Review; plain legacy labels
+  // remain valid even when their paragraphs have no bullet/style metadata.
+  const review = rows.findIndex((row, index) => index > workstream && row.text === 'Review' && !/^HEADING_/.test(row.style));
   if (workstream < 0 || review < 0) return fail('review-layout-changed', 'The project Review section is missing; existing edits were preserved.');
   const next = rows.findIndex((row, index) => index > review && ['In Flight', 'Completed', 'Not started'].includes(row.text));
   if (next < 0) return fail('review-layout-changed', 'The project Review section boundary is missing.');
