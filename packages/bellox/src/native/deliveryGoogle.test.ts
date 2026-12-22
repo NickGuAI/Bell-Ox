@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { agentPost, allowedPost, author, authorBinding, publicText } from './deliveryGoogle.js';
 
 describe('native Docs author and output boundaries', () => {
-  it('keeps exact-case display-name access for both API author shapes', () => {
-    expect(allowedPost({ postId: 'a', authorName: 'Allowed' }, ['Allowed'])).toBe(true);
-    expect(allowedPost({ postId: 'b', author: { displayName: 'Allowed', me: false } }, ['Allowed'])).toBe(true);
+  it('rejects display-name-only access for both API author shapes', () => {
+    expect(allowedPost({ postId: 'a', authorName: 'Allowed' }, ['Allowed'])).toBe(false);
+    expect(allowedPost({ postId: 'b', author: { displayName: 'Allowed', me: false } }, ['Allowed'])).toBe(false);
     expect(allowedPost({ postId: 'c', author: { displayName: 'Allowed', anonymous: true } }, ['Allowed'])).toBe(false);
     expect(allowedPost({ postId: 'd', authorName: 'Stranger' }, ['Allowed'])).toBe(false);
     expect(allowedPost({ postId: 'e', authorName: 'allowed' }, ['Allowed'])).toBe(false);
@@ -55,8 +55,10 @@ describe('native Docs author and output boundaries', () => {
       expect(allowedPost({ postId: 'owner-post', author: docsAuthor }, names, identity, 'Owner')).toBe(false);
     });
 
-    it('retains the exact-name collaborator contract with an owner binding present', () => {
-      expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(true);
+    it('requires an explicit collaborator identity grant with an owner binding present', () => {
+      expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(false);
+      expect(allowedPost({ postId: 'collaborator-post', author: { displayName: 'Collaborator', emailAddress: 'collaborator@example.test', me: false } },
+        { authors: ['Owner', 'Collaborator'], owner: 'Owner', source: 'readme', ownerIdentity: identity, account: identity.account, grants: [{ email: 'collaborator@example.test' }] })).toBe(true);
       expect(allowedPost({ postId: 'collaborator-post', authorName: 'Collaborator Extra' }, ['Owner', 'Collaborator'], identity, 'Owner')).toBe(false);
     });
   });

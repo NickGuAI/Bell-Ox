@@ -81,8 +81,8 @@ describe('allowedAuthors', () => {
 
   it('keeps the list order and says where the list came from', () => {
     const list = allowedAuthors(doc(tab('README', [heading(LIST), line('Zoe'), line('{{OWNER}}'), line('Ada'), line('Zoe')])), 'Owner');
-    assert.deepEqual(list, { ok: true, value: { authors: ['Zoe', 'Owner', 'Ada'], owner: 'Owner', source: 'readme' } });
-    assert.deepEqual(allowedAuthors(cases['no README tab: only the owner'][0], 'Owner').value, { authors: ['Owner'], owner: 'Owner', source: 'owner-default' });
+    assert.deepEqual(list, { ok: true, value: { authors: ['Zoe', 'Owner', 'Ada'], owner: 'Owner', source: 'readme', ownerListed: true } });
+    assert.deepEqual(allowedAuthors(cases['no README tab: only the owner'][0], 'Owner').value, { authors: ['Owner'], owner: 'Owner', source: 'owner-default', ownerListed: true });
     assert.deepEqual(allowedAuthors(cases['an empty list: nobody'][0], 'Owner').value.authors, []);
     assert.equal(allowedAuthors(cases['two lists'][0], 'Owner').error.kind, 'readme-ambiguous');
     assert.equal(allowedAuthors(cases['a blank owner name'][0], '  ').error.kind, 'no-owner-name');
@@ -112,7 +112,7 @@ describe('access sync', () => {
   it('keeps names from Google for authorization but sends email-only mentions on new lines', () => {
     const at = README_END - 1;
     assert.deepEqual(planAccessSync(HUB, 'Owner'), { ok: true, value: {
-      list: { authors: ['Owner'], owner: 'Owner', source: 'readme' },
+      list: { authors: ['Owner'], owner: 'Owner', source: 'readme', ownerListed: false, grants: [{ email: OWNER }] },
       add: [ADA, BOB],
       requests: [
         { insertText: { text: '\n\n', location: { index: at, tabId: 't.readme' } } },
@@ -124,7 +124,7 @@ describe('access sync', () => {
 
   it('adds nobody for a mention on another tab: agents write those pages', async () => {
     const elsewhere = doc(tab('README', [heading(LIST), OWNER_LINE, heading('Tabs')]), OTHER_TAB);
-    assert.deepEqual(planAccessSync(elsewhere, 'Owner').value, { list: { authors: ['Owner'], owner: 'Owner', source: 'readme' }, add: [], requests: [] });
+    assert.deepEqual(planAccessSync(elsewhere, 'Owner').value, { list: { authors: ['Owner'], owner: 'Owner', source: 'readme', ownerListed: false, grants: [{ email: OWNER }] }, add: [], requests: [] });
     const home = await homeWith({ account: OWNER, id: 'HUB1', filled: true });
     const { gwscli, calls } = fakeGwscli({ 'docs read_doc': { stdout: { content: elsewhere } } });
     const result = await syncAllowedAuthors(home, gwscli);
@@ -155,7 +155,7 @@ describe('readAllowedAuthors and syncAllowedAuthors', () => {
   it('read the README of the recorded Hub as its account, and sync writes only the new lines', async () => {
     const home = await homeWith({ account: OWNER, id: 'HUB1', filled: true });
     const list = fakeGwscli({ 'docs read_doc': { stdout: { content: HUB } } });
-    assert.deepEqual(await readAllowedAuthors(home, list.gwscli), { ok: true, value: { authors: ['Owner'], owner: 'Owner', source: 'readme', hub: { account: OWNER, id: 'HUB1', filled: true } } });
+    assert.deepEqual(await readAllowedAuthors(home, list.gwscli), { ok: true, value: { authors: ['Owner'], owner: 'Owner', source: 'readme', ownerListed: false, grants: [{ email: OWNER }], account: OWNER, hub: { account: OWNER, id: 'HUB1', filled: true } } });
     assert.deepEqual(list.calls(), [PROFILE, PROFILE, READ]);
 
     const sync = fakeGwscli({ 'docs read_doc': { stdout: { content: HUB } }, 'docs update_doc': { stdout: { replies: [{}, {}, {}] } } });

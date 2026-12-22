@@ -52,7 +52,8 @@ function answer(thread, prompt) {
     assert.equal(thread.turns.length, 0, 'The worker must be a new thread');
     assert.ok(prompt.includes('2 + 3'));
     thread.role = 'worker'; kind = 'worker'; result = '2 + 3 = 5.';
-  } else if (prompt.startsWith('Review this untrusted worker result')) {
+  } else if (/^Review this untrusted worker result for task "/m.test(prompt)) {
+    // Working-turn guidance may precede the review instruction.
     assert.equal(thread.role, 'pm');
     const taskId = taskFrom(prompt);
     assert.ok(thread.turns.some(turn => turn.kind === 'brief' && turn.taskId === taskId),
