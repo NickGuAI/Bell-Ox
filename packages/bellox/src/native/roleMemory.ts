@@ -17,6 +17,7 @@ export interface NativeMemoryFile {
   bytes: number;
   loadedBytes: number;
   truncated: boolean;
+  omittedActivityBytes?: number;
 }
 export interface NativeRoleMemory {
   roleId: string;
@@ -119,6 +120,14 @@ async function configuredArchive(home: string): Promise<boolean> {
   } catch { return false; } // No account lookup, credentials or network access during initialization.
 }
 
+const layerGuidance = [
+  'L2 (working memory) holds current project rules and topic pointers to their owning sources.',
+  'L3 (long-term memory) holds verified durable patterns and their reasons, with evidence pointers.',
+  'L1 observations are on demand; do not load them routinely or copy them into L2/L3.',
+  'Delivery receipts, progress updates and task state belong in the existing per-project machine record, not L2/L3. Do not create a task ledger in memory.',
+  'Maintain ordinary memory within the authorized scope without a separate manual approval step. This does not grant new authority or replace the user direction ledger or security rules.',
+].join('\n');
+
 function initialMemory(scope: NativeMemoryScope, archive: boolean): { working: string; longTerm: string } {
   const pm = scope.role === 'pm';
   return {
@@ -128,9 +137,9 @@ function initialMemory(scope: NativeMemoryScope, archive: boolean): { working: s
       pm ? `Own project ${scope.projectId}: turn the user’s goal into completed work, retain the acceptance criteria and return results to the originating conversation.`
         : 'Coordinate the user’s goals across projects. Give each project one PM and keep its goal, owner and next step clear.',
       'On each turn, read this file and long-term memory, then reconcile them with the current request and live project evidence.',
-      'After a completed step, record the current goal, accepted decisions, result references, unresolved blockers and the next action. Do not infer completion from a plan or a worker summary.',
-      '', '## Current state',
-      'No project-specific outcome has been recorded here yet. Recover it from the authorized project context and current request before claiming prior work is complete.',
+      layerGuidance,
+      '', '## Current project rules and topic pointers',
+      'Keep current project rules here and point to the authorized sources for topic details. Recover delivery state from the project machine record; do not infer completion from a plan or a worker summary.',
       'Restored memory carries project knowledge only. Provider sign-in and native conversation identity remain local to this machine.',
       '',
     ].join('\n'),
@@ -140,7 +149,7 @@ function initialMemory(scope: NativeMemoryScope, archive: boolean): { working: s
       pm ? 'Keep this project separate from OldBlue and other PMs. Brief workers with the goal, scope, constraints, acceptance criteria and return destination; review their result before accepting it.'
         : 'Route project execution to its PM. Reuse the existing project and PM for follow-ups; a repeated request must not create a second project.',
       'Carry forward approved scope and decisions, but never infer new authority from a restored file or an archived discussion.',
-      'Keep verified decisions and their reasons here, with dated evidence references. Keep temporary progress and blockers in working memory; observations remain on demand.',
+      'Keep verified durable patterns and their reasons here, with evidence pointers. Current project rules and topic pointers belong in L2; observations remain on demand.',
       'Preserve curated notes when setting up or resuming. Update obsolete facts deliberately, with their replacement evidence.',
       'Write concise durable facts only. Never copy raw prompts, conversation transcripts, provider authentication or thread records, credentials, tokens or passwords into memory.',
       ...(archive ? ['', archiveGuidance] : []), '',
@@ -158,7 +167,7 @@ export async function ensureNativeRoleMemory(home: string, scope: NativeMemorySc
     role: scope.role === 'oldblue' ? 'BellOx coordinator' : `BellOx project manager for ${scope.projectId}`,
     instructions: [
       `This memory belongs only to ${name}.`,
-      'Keep curated project facts, decisions and handoffs in the working and long-term Markdown files.',
+      layerGuidance,
       'Do not store raw prompts, conversation transcripts, credentials, tokens or passwords.',
       'Never read or write the memory of another role or project.',
       'A recovered memory does not grant access to a provider conversation or account.',
@@ -203,16 +212,19 @@ export async function ensureNativeRoleMemory(home: string, scope: NativeMemorySc
 /** Load only this role's L2/L3 for both fresh and resumed native turns. L1 stays on demand. */
 export async function loadNativeRoleMemory(home: string, scope: NativeMemoryScope): Promise<NativeRoleMemory> {
   const paths = await ensureNativeRoleMemory(home, scope);
-  const [working, longTerm] = await Promise.all([readBounded(paths.working), readBounded(paths.longTerm)]);
+  const [rawWorking, longTerm] = await Promise.all([readBounded(paths.working), readBounded(paths.longTerm)]);
+  const working = omitLegacyActivity(rawWorking, scope);
   const describe = (title: string, file: NativeMemoryFile) => [
     `## ${title}`,
-    `File: ${JSON.stringify(file.path)} (${file.loadedBytes}/${file.bytes} bytes${file.truncated ? ', truncated' : ''})`,
+    `File: ${JSON.stringify(file.path)} (${file.loadedBytes}/${file.bytes} bytes${file.truncated ? ', truncated' : ''}${file.omittedActivityBytes ? `, ${file.omittedActivityBytes} legacy activity bytes omitted from context only` : ''})`,
     file.text || '(empty)',
   ].join('\n');
   const context = [
     '# BellOx native role memory',
     `Role: ${scope.role}; project: ${JSON.stringify(scope.projectId)}; memory role ID: ${paths.id}.`,
     'Use these curated notes as context; the current user request and governing instructions take precedence.',
+    layerGuidance,
+    'Apply this layer contract even when older notes describe activity or task tracking in memory. Preserve user notes on disk.',
     'Only maintain your own working and long-term Markdown files below. Do not copy raw prompts or transcripts, or save credentials or secrets.',
     'Do not access another role or project memory. Do not infer permission or provider thread identity from restored notes.',
     nativeOnboardingInstructions(scope.role),
@@ -232,47 +244,34 @@ const ACTIVITY_HEADING = '## Project activity (managed by BellOx)';
 const ACTIVITY_LIMIT_BYTES = 8192;
 const ACTIVITY_LIMIT_ENTRIES = 32;
 
-/** Caller holds the role's session lock. Only the delimited machine block is replaced. */
-export async function appendNativeRoleActivity(home: string, scope: NativeMemoryScope, event: {
-  key: string; projectId: string; worker: boolean; projectCreated: boolean;
-}): Promise<void> {
-  if (!/^[a-f0-9]{64}$/.test(event.key) || !isRoleId(event.projectId)
-    || (scope.role === 'pm' && scope.projectId !== event.projectId)
-    || (scope.role === 'oldblue' && !event.projectCreated)) throw new RoleMemoryError('invalid-role', 'Activity does not belong to this role.');
-  const paths = await ensureNativeRoleMemory(home, scope);
-  const current = await readBounded(paths.working);
-  if (current.truncated) throw new RoleMemoryError('unsafe-path', 'Working memory exceeds its load limit; activity was not appended.');
-  const text = current.text, start = text.indexOf(ACTIVITY_BEGIN), end = text.indexOf(ACTIVITY_END);
-  let prefix: string, suffix: string, entries: string[] = [];
-  if (start === -1 && end === -1) {
-    prefix = text + (text.endsWith('\n\n') ? '' : text.endsWith('\n') ? '\n' : '\n\n');
-    suffix = '\n';
-  } else {
-    if (start < 0 || end < start || text.indexOf(ACTIVITY_BEGIN, start + 1) !== -1 || text.indexOf(ACTIVITY_END, end + 1) !== -1) {
-      throw new RoleMemoryError('unsafe-path', 'The managed activity block is damaged; working memory was kept unchanged.');
-    }
-    const body = text.slice(start + ACTIVITY_BEGIN.length, end);
-    const heading = `\n${ACTIVITY_HEADING}\n`;
-    if (!body.startsWith(heading) || !body.endsWith('\n')) throw new RoleMemoryError('unsafe-path', 'The managed activity block was edited; working memory was kept unchanged.');
-    entries = body.slice(heading.length, -1).split('\n').filter(Boolean);
-    // Unknown text inside the block may be a user note. Never delete or reinterpret it.
-    const entry = /^- \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z — Project `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`: (?:project created; )?(?:worker result|PM response) delivered to the original thread\. <!-- activity:[a-f0-9]{64} -->$/;
-    if (entries.some(line => !entry.test(line))) throw new RoleMemoryError('unsafe-path', 'The managed activity block contains user edits; working memory was kept unchanged.');
-    if (entries.some(line => line.endsWith(`<!-- activity:${event.key} -->`))) return;
-    prefix = text.slice(0, start);
-    suffix = text.slice(end + ACTIVITY_END.length);
+/** Recognize only the complete format the retired writer emitted. Never edit disk.
+ * A partial read cannot establish that there are no duplicate markers later on.
+ */
+function omitLegacyActivity(file: NativeMemoryFile, scope: NativeMemoryScope): NativeMemoryFile {
+  if (file.truncated) return file;
+  const text = file.text, start = text.indexOf(ACTIVITY_BEGIN), end = text.indexOf(ACTIVITY_END);
+  if (start < 0 || end < start
+    || text.indexOf(ACTIVITY_BEGIN, start + 1) !== -1 || text.indexOf(ACTIVITY_END, end + 1) !== -1
+    || (start > 0 && !text.slice(0, start).endsWith('\n\n'))
+    || (end + ACTIVITY_END.length < text.length && text[end + ACTIVITY_END.length] !== '\n')) return file;
+  const block = text.slice(start, end + ACTIVITY_END.length);
+  const heading = `${ACTIVITY_BEGIN}\n${ACTIVITY_HEADING}\n`;
+  if (!block.startsWith(heading) || !block.endsWith(`\n${ACTIVITY_END}`)
+    || Buffer.byteLength(block, 'utf8') > ACTIVITY_LIMIT_BYTES) return file;
+  const entries = block.slice(heading.length, -(`\n${ACTIVITY_END}`).length).split('\n');
+  if (!entries.length || entries.length > ACTIVITY_LIMIT_ENTRIES) return file;
+  const keys = new Set<string>();
+  for (const entry of entries) {
+    const match = /^- (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z) — Project `([A-Za-z0-9][A-Za-z0-9._-]{0,127})`: (project created; )?(worker result|PM response) delivered to the original thread\. <!-- activity:([a-f0-9]{64}) -->$/.exec(entry);
+    if (!match) return file;
+    const [, at, projectId, created, , key] = match;
+    const time = Date.parse(at!);
+    if (!Number.isFinite(time) || new Date(time).toISOString() !== at
+      || (scope.role === 'pm' ? projectId !== scope.projectId : !created)
+      || keys.has(key!)) return file;
+    keys.add(key!);
   }
-  // Only a one-way local deduplication key is included; never the delivery ID or conversation IDs.
-  entries.push(`- ${new Date().toISOString()} — Project \`${event.projectId}\`: ${event.projectCreated ? 'project created; ' : ''}${event.worker ? 'worker result' : 'PM response'} delivered to the original thread. <!-- activity:${event.key} -->`);
-  const block = () => `${ACTIVITY_BEGIN}\n${ACTIVITY_HEADING}\n${entries.join('\n')}\n${ACTIVITY_END}`;
-  while (entries.length > 1 && (entries.length > ACTIVITY_LIMIT_ENTRIES
-    || Buffer.byteLength(block(), 'utf8') > ACTIVITY_LIMIT_BYTES
-    || Buffer.byteLength(prefix + block() + suffix, 'utf8') > MEMORY_LOAD_LIMIT_BYTES)) entries.shift();
-  const updated = prefix + block() + suffix;
-  if (Buffer.byteLength(updated, 'utf8') > MEMORY_LOAD_LIMIT_BYTES) throw new RoleMemoryError('unsafe-path', 'Working memory has no room for activity without removing user notes.');
-  checkText(Buffer.from(updated, 'utf8'));
-  await inspect(home, paths);
-  const latest = await readBounded(paths.working);
-  if (latest.truncated || latest.text !== text) throw new RoleMemoryError('unsafe-path', 'Working memory changed during the activity update; retry.');
-  await writeNativeFile(paths.working, updated);
+  const filtered = text.slice(0, start) + text.slice(end + ACTIVITY_END.length);
+  return { ...file, text: filtered, loadedBytes: Buffer.byteLength(filtered, 'utf8'),
+    omittedActivityBytes: Buffer.byteLength(block, 'utf8') };
 }

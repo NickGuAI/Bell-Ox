@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { appendNativeRoleActivity, ensureNativeRoleMemory } from './roleMemory.js';
+import { ensureNativeRoleMemory } from './roleMemory.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
 import type { NativeProvider } from './claudeProvider.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from './nativeMemoryFiles.js';
@@ -116,7 +116,7 @@ export async function withSessionLock<T>(home: string, projectId: string | undef
 
 
 /** Call after original-thread reply confirmation, outside provider/session locks.
- * A retry repairs memory only: it must never cause a reply or provider turn replay.
+ * A retry completes the local receipt only: never replay a reply or provider turn.
  */
 export async function recordNativeOutcome(input: {
   home: string; projectId: string; eventId: string; worker: boolean; projectCreated: boolean;
@@ -132,35 +132,20 @@ export async function recordNativeOutcome(input: {
   await withSessionLock(input.home, input.projectId, async () => {
     const pm = await readSession(input.home, input.projectId);
     if (!pm) throw new NativeError('setup-required', 'The project PM must exist before recording activity.');
-    const apply = async (oldblue?: NativeSession) => {
-      const folder = join(input.home, 'native', 'outcomes');
-      await nativeDirectory(folder, true, true);
-      const receipt = join(folder, `${key}.json`);
-      const metadata = { version: 1, worker: input.worker, projectCreated: input.projectCreated };
-      const pending = JSON.stringify({ ...metadata, completed: false });
-      const completed = JSON.stringify({ ...metadata, completed: true });
-      try {
-        const previous = (await readNativeFile(receipt, 1024, true)).toString('utf8');
-        if (previous === completed) return; // Deduplication survives eviction of older entries from Markdown.
-        if (previous !== pending) throw new NativeError('invalid-outcome', 'The saved activity receipt conflicts with this outcome.');
-      } catch (error) { if (!missingNativeFile(error)) throw error; }
-      // Pin flags before either role changes, including retries after partial completion.
-      await writeNativeFile(receipt, pending);
-      const event = { key, projectId: input.projectId, worker: input.worker, projectCreated: input.projectCreated };
-      await appendNativeRoleActivity(input.home, pm, event);
-      if (oldblue) await appendNativeRoleActivity(input.home, oldblue, event);
-      // Written only after both tiers succeed. The block key also covers a retry
-      // after a partial update or a crash before this local receipt is committed.
-      await writeNativeFile(receipt, completed);
-    };
-    if (input.projectCreated) {
-      // Match setup's PM -> OldBlue lock order. Keep interrupted turns uncertain.
-      await withSessionLock(input.home, undefined, async () => {
-        const oldblue = await readSession(input.home);
-        if (!oldblue) throw new NativeError('setup-required', 'OldBlue must exist before recording project creation.');
-        await apply(oldblue);
-      });
-    } else await apply();
+    const folder = join(input.home, 'native', 'outcomes');
+    await nativeDirectory(folder, true, true);
+    const receipt = join(folder, `${key}.json`);
+    const metadata = { version: 1, worker: input.worker, projectCreated: input.projectCreated };
+    const pending = JSON.stringify({ ...metadata, completed: false });
+    const completed = JSON.stringify({ ...metadata, completed: true });
+    try {
+      const previous = (await readNativeFile(receipt, 1024, true)).toString('utf8');
+      if (previous === completed) return;
+      if (previous !== pending) throw new NativeError('invalid-outcome', 'The saved activity receipt conflicts with this outcome.');
+    } catch (error) { if (!missingNativeFile(error)) throw error; }
+    // Finish legacy pending receipts too, without replaying their Markdown writes.
+    // One atomic local receipt now owns completion; curated memory is untouched.
+    await writeNativeFile(receipt, completed);
   });
   // Retry capture even for a deduped event: an earlier local queue attempt may have failed.
   await queueNativeMemoryBackup(input.home);

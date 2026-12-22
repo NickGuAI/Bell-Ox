@@ -1,15 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { link, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { link, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MEMORY_LOAD_LIMIT_BYTES } from '../memory/roles.js';
 import { queueNativeMemoryBackup } from './memoryBackup.js';
 import { ensureNativeRoleMemory } from './roleMemory.js';
-import { readSession, recordNativeOutcome, withSessionLock, writeSession, type NativeSession } from './store.js';
+import { readSession, recordNativeOutcome, sessionPath, withSessionLock, writeSession, type NativeSession } from './store.js';
 
 vi.mock('./memoryBackup.js', () => ({ queueNativeMemoryBackup: vi.fn(async () => ({ state: 'skipped', reason: 'setup-required' })) }));
 let home: string, pm: NativeSession, oldblue: NativeSession;
 const outcome = (eventId = 'fixture-event-001') => ({ home, projectId: 'example', eventId, worker: true, projectCreated: false });
+const receiptPath = (input = outcome()) => join(home, 'native', 'outcomes',
+  `${createHash('sha256').update(JSON.stringify(['native-outcome-v1', input.projectId, input.eventId])).digest('hex')}.json`);
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-native-outcome-'));
   const at = '2026-01-01T00:00:00.000Z';
@@ -22,84 +25,100 @@ beforeEach(async () => {
 afterEach(async () => { await rm(home, { recursive: true, force: true }); });
 
 describe('native outcome recording (owner deferred execution)', () => {
-  it('records only safe metadata in the correct PM and preserves all user notes and session identity', async () => {
+  it('records only safe local metadata and preserves all role notes and session identity', async () => {
     const paths = await ensureNativeRoleMemory(home, pm);
     const coordinator = await ensureNativeRoleMemory(home, oldblue);
-    const beforeCoordinator = await readFile(coordinator.working, 'utf8');
     const beforeSession = await readSession(home, 'example');
     await writeFile(paths.working, '# My notes\nKeep this decision exactly.\n');
+    const files = [paths.roleFile, paths.working, paths.longTerm, paths.observations,
+      coordinator.roleFile, coordinator.working, coordinator.longTerm, coordinator.observations];
+    const before = await Promise.all(files.map(path => readFile(path, 'utf8')));
     await recordNativeOutcome(outcome());
-    const once = await readFile(paths.working, 'utf8');
-    expect(once.startsWith('# My notes\nKeep this decision exactly.\n')).toBe(true);
-    expect(once).toContain('Project `example`: worker result delivered to the original thread.');
+    const once = await readFile(receiptPath(), 'utf8');
+    expect(JSON.parse(once)).toEqual({ version: 1, worker: true, projectCreated: false, completed: true });
     expect(once).not.toContain(outcome().eventId);
     expect(once).not.toContain(pm.threadId);
-    expect(await readFile(coordinator.working, 'utf8')).toBe(beforeCoordinator);
     await recordNativeOutcome(outcome());
-    expect(await readFile(paths.working, 'utf8')).toBe(once);
+    expect(await readFile(receiptPath(), 'utf8')).toBe(once);
+    expect(await Promise.all(files.map(path => readFile(path, 'utf8')))).toEqual(before);
     expect(await readSession(home, 'example')).toEqual(beforeSession);
     expect(queueNativeMemoryBackup).toHaveBeenCalledTimes(2);
   });
 
-  it('records project creation in both roles and keeps notes after the managed block', async () => {
+  it('records project creation locally without depending on or changing coordinator memory', async () => {
     const paths = await ensureNativeRoleMemory(home, pm);
     const coordinator = await ensureNativeRoleMemory(home, oldblue);
-    await recordNativeOutcome({ ...outcome(), projectCreated: true, worker: false });
-    for (const path of [paths.working, coordinator.working]) {
-      expect(await readFile(path, 'utf8')).toContain('Project `example`: project created; PM response delivered to the original thread.');
-    }
-    const text = await readFile(paths.working, 'utf8');
-    await writeFile(paths.working, `${text}\n## My later note\nKeep this too.\n`);
+    const before = await readFile(paths.working, 'utf8');
+    const large = 'x'.repeat(MEMORY_LOAD_LIMIT_BYTES + 1);
+    await writeFile(coordinator.working, large);
+    await rm(sessionPath(home));
+    const input = { ...outcome(), projectCreated: true, worker: false };
+    await recordNativeOutcome(input);
+    expect(JSON.parse(await readFile(receiptPath(input), 'utf8')))
+      .toEqual({ version: 1, worker: false, projectCreated: true, completed: true });
+    expect(await readFile(paths.working, 'utf8')).toBe(before);
+    expect(await readFile(coordinator.working, 'utf8')).toBe(large);
+    const later = `${before}\n## My later note\nKeep this too.\n`;
+    await writeFile(paths.working, later);
     await recordNativeOutcome(outcome('fixture-event-002'));
-    expect((await readFile(paths.working, 'utf8')).endsWith('\n## My later note\nKeep this too.\n')).toBe(true);
+    expect(await readFile(paths.working, 'utf8')).toBe(later);
   });
 
-  it('bounds retained activity and still dedupes evicted events through local receipts', async () => {
+  it('dedupes old events locally without growing Markdown across repeated deliveries', async () => {
     const paths = await ensureNativeRoleMemory(home, pm);
-    for (let i = 0; i < 40; i++) await recordNativeOutcome(outcome(`fixture-${i}`));
     const before = await readFile(paths.working, 'utf8');
-    expect((before.match(/<!-- activity:/g) ?? []).length).toBeLessThanOrEqual(32);
-    expect(Buffer.byteLength(before)).toBeLessThanOrEqual(MEMORY_LOAD_LIMIT_BYTES);
+    for (let i = 0; i < 40; i++) await recordNativeOutcome(outcome(`fixture-${i}`));
+    const first = await readFile(receiptPath(outcome('fixture-0')), 'utf8');
     await recordNativeOutcome(outcome('fixture-0'));
+    expect(await readdir(join(home, 'native', 'outcomes'))).toHaveLength(40);
+    expect(await readFile(receiptPath(outcome('fixture-0')), 'utf8')).toBe(first);
     expect(await readFile(paths.working, 'utf8')).toBe(before);
   });
 
-  it('retries a partial project creation without duplicating the PM entry', async () => {
+  it.each([false, true])('finishes legacy pending receipts without touching partial or edited activity (%s)', async projectCreated => {
     const paths = await ensureNativeRoleMemory(home, pm);
-    const coordinator = await ensureNativeRoleMemory(home, oldblue);
-    const prior = await readFile(coordinator.working, 'utf8');
-    const large = 'x'.repeat(MEMORY_LOAD_LIMIT_BYTES + 1);
-    await writeFile(coordinator.working, large);
-    const input = { ...outcome(), projectCreated: true };
-    await expect(recordNativeOutcome(input)).rejects.toMatchObject({ code: 'unsafe-path' });
-    const first = await readFile(paths.working, 'utf8');
-    expect(first).toContain('project created');
-    expect(await readFile(coordinator.working, 'utf8')).toBe(large);
-    await writeFile(coordinator.working, prior);
-    await recordNativeOutcome(input);
-    expect(await readFile(paths.working, 'utf8')).toBe(first);
-    expect(await readFile(coordinator.working, 'utf8')).toContain('project created');
-  });
-
-  it('refuses unsafe files, edited managed blocks, and busy roles without deleting notes', async () => {
-    const paths = await ensureNativeRoleMemory(home, pm);
-    const target = join(home, 'linked-note');
-    await link(paths.working, target);
-    await expect(recordNativeOutcome(outcome())).rejects.toMatchObject({ code: 'unsafe-path' });
-    await rm(target);
-    await withSessionLock(home, 'example', async () => {
-      await expect(recordNativeOutcome(outcome())).rejects.toMatchObject({ code: 'busy' });
-    });
-    await recordNativeOutcome(outcome());
-    const edited = (await readFile(paths.working, 'utf8')).replace('## Project activity (managed by BellOx)', '## My own heading');
+    const edited = '# Notes\n<!-- bellox:project-activity:v1 -->\n## My own heading\nKeep this.\n';
     await writeFile(paths.working, edited);
-    await expect(recordNativeOutcome(outcome('fixture-next'))).rejects.toMatchObject({ code: 'unsafe-path' });
+    const input = { ...outcome(), projectCreated };
+    await mkdir(join(home, 'native', 'outcomes'));
+    await writeFile(receiptPath(input), JSON.stringify({ version: 1, worker: true, projectCreated, completed: false }));
+    await recordNativeOutcome(input);
+    expect(JSON.parse(await readFile(receiptPath(input), 'utf8'))).toEqual({ version: 1, worker: true, projectCreated, completed: true });
     expect(await readFile(paths.working, 'utf8')).toBe(edited);
   });
 
-  it('rejects mismatched retries and missing PMs instead of inventing project ownership', async () => {
+  it('leaves linked memory alone while refusing unsafe receipts and busy PMs', async () => {
+    const paths = await ensureNativeRoleMemory(home, pm);
+    const target = join(home, 'linked-note');
+    const before = await readFile(paths.working, 'utf8');
+    await link(paths.working, target);
+    await recordNativeOutcome(outcome());
+    expect(await readFile(target, 'utf8')).toBe(before);
+    await withSessionLock(home, 'example', async () => {
+      await expect(recordNativeOutcome(outcome())).rejects.toMatchObject({ code: 'busy' });
+    });
+    const receipt = await readFile(receiptPath(), 'utf8');
+    await link(receiptPath(), join(home, 'linked-receipt'));
+    await expect(recordNativeOutcome(outcome())).rejects.toMatchObject({ code: 'unsafe-path' });
+    expect(await readFile(receiptPath(), 'utf8')).toBe(receipt);
+  });
+
+  it('retries backup capture for a completed receipt after an earlier queue failure', async () => {
+    vi.mocked(queueNativeMemoryBackup).mockRejectedValueOnce(new Error('synthetic capture failure'));
+    await expect(recordNativeOutcome(outcome())).rejects.toThrow('synthetic capture failure');
+    const receipt = await readFile(receiptPath(), 'utf8');
+    await recordNativeOutcome(outcome());
+    expect(await readFile(receiptPath(), 'utf8')).toBe(receipt);
+    expect(queueNativeMemoryBackup).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects mismatched retries, malformed receipts and missing PMs without replacing evidence', async () => {
     await recordNativeOutcome(outcome());
     await expect(recordNativeOutcome({ ...outcome(), worker: false })).rejects.toMatchObject({ code: 'invalid-outcome' });
+    await expect(recordNativeOutcome({ ...outcome(), projectCreated: true })).rejects.toMatchObject({ code: 'invalid-outcome' });
     await expect(recordNativeOutcome({ ...outcome(), projectId: 'absent' })).rejects.toMatchObject({ code: 'setup-required' });
+    await writeFile(receiptPath(), '{damaged');
+    await expect(recordNativeOutcome(outcome())).rejects.toMatchObject({ code: 'invalid-outcome' });
+    expect(await readFile(receiptPath(), 'utf8')).toBe('{damaged');
   });
 });

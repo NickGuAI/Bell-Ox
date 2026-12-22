@@ -27,9 +27,28 @@ describe('native role memory (owner deferred execution)', () => {
     await writeFile(paths.working, '  \n');
     await writeFile(paths.longTerm, 'Curated decision with evidence.');
     await ensureNativeRoleMemory(home, scope);
-    expect(await readFile(paths.working, 'utf8')).toContain('Current state');
+    expect(await readFile(paths.working, 'utf8')).toContain('Current project rules and topic pointers');
     expect(await readFile(paths.longTerm, 'utf8')).toBe('Curated decision with evidence.');
     expect(await readFile(paths.roleFile, 'utf8')).toBe(role);
+  });
+
+  it('uses the same layer contract in new role instructions and every turn without rewriting old notes', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    const instructions = await readFile(paths.roleFile, 'utf8');
+    const oldNotes = 'After every step, record task progress here.\nUser direction: keep the agreed scope.\n';
+    await writeFile(paths.working, oldNotes);
+    const loaded = await loadNativeRoleMemory(home, scope);
+    for (const text of [instructions, loaded.context]) {
+      expect(text).toContain('L2 (working memory) holds current project rules and topic pointers');
+      expect(text).toContain('L3 (long-term memory) holds verified durable patterns');
+      expect(text).toContain('L1 observations are on demand');
+      expect(text).toContain('existing per-project machine record, not L2/L3');
+      expect(text).toContain('without a separate manual approval step');
+      expect(text).toContain('user direction ledger or security rules');
+    }
+    expect(loaded.context).toContain('Apply this layer contract even when older notes');
+    expect(loaded.working.text).toBe(oldNotes);
+    expect(await readFile(paths.working, 'utf8')).toBe(oldNotes);
   });
 
   it('gives both native roles read-tool archive guidance without copying settings', async () => {
@@ -173,5 +192,69 @@ describe('native role memory (owner deferred execution)', () => {
     expect(await readFile(recovered.paths.roleFile, 'utf8')).toContain(`workspace: ${recoveredScope.path}`);
     await writeSession(destination, { ...recoveredScope, schemaVersion: 1, threadId: 'new-provider-thread', createdAt: at, updatedAt: at });
     expect((await readSession(destination, 'example'))?.threadId).toBe('new-provider-thread');
+  });
+});
+
+const legacyBegin = '<!-- bellox:project-activity:v1 -->';
+const legacyEnd = '<!-- /bellox:project-activity:v1 -->';
+const legacyEntry = `- 2026-01-01T00:00:00.000Z — Project \`example\`: project created; worker result delivered to the original thread. <!-- activity:${'a'.repeat(64)} -->`;
+const legacyBlock = `${legacyBegin}\n## Project activity (managed by BellOx)\n${legacyEntry}\n${legacyEnd}`;
+
+describe('legacy native activity context projection (owner deferred execution)', () => {
+  it.each(['pm', 'oldblue'] as const)('omits intact legacy activity only from %s L2 and preserves the disk backup source', async role => {
+    const selected = { ...scope, role, projectId: role === 'pm' ? 'example' : null };
+    const paths = await ensureNativeRoleMemory(home, selected);
+    const before = `# User notes\nKeep this.\n\n${legacyBlock}\nLater note.\n`;
+    await writeFile(paths.working, before);
+    // The retired writer never wrote L3; even a copied block there stays visible.
+    await writeFile(paths.longTerm, legacyBlock);
+    const loaded = await loadNativeRoleMemory(home, selected);
+    expect(loaded.working.text).toBe('# User notes\nKeep this.\n\n\nLater note.\n');
+    expect(loaded.working).toMatchObject({ bytes: Buffer.byteLength(before),
+      loadedBytes: Buffer.byteLength(loaded.working.text), truncated: false,
+      omittedActivityBytes: Buffer.byteLength(legacyBlock) });
+    expect(loaded.longTerm.text).toBe(legacyBlock);
+    expect(await readFile(paths.working, 'utf8')).toBe(before);
+    const { archive } = await packSnapshot(home, { machine: 'fixture' });
+    const verified = await verifySnapshot(archive);
+    const saved = verified.files.find(file => file.path.endsWith('1-working-memory.md'));
+    expect(saved?.data.toString('utf8')).toBe(before);
+  });
+
+  it.each([
+    ['heading edit', legacyBlock.replace('Project activity (managed by BellOx)', 'My notes')],
+    ['user annotation', legacyBlock.replace(legacyEnd, `Keep this note.\n${legacyEnd}`)],
+    ['blank line edit', legacyBlock.replace(legacyEntry, `\n${legacyEntry}`)],
+    ['trailing space edit', legacyBlock.replace(legacyEntry, `${legacyEntry} `)],
+    ['missing end', legacyBlock.replace(legacyEnd, '')],
+    ['duplicate block', `${legacyBlock}\n${legacyBlock}`],
+    ['duplicate entry', legacyBlock.replace(legacyEntry, `${legacyEntry}\n${legacyEntry}`)],
+    ['empty block', legacyBlock.replace(legacyEntry, '')],
+    ['foreign project', legacyBlock.replace('`example`', '`other`')],
+    ['invalid date', legacyBlock.replace('2026-01-01', '2026-02-30')],
+    ['inline start', `User note ${legacyBlock}`],
+    ['inline end', `${legacyBlock}User note`],
+    ['carriage returns', legacyBlock.replaceAll('\n', '\r\n')],
+  ])('keeps %s in context and on disk', async (_label, block) => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    const text = `# Notes\n\n${block}\n`;
+    await writeFile(paths.working, text);
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.working.text).toBe(text);
+    expect(loaded.working.omittedActivityBytes).toBeUndefined();
+    expect(await readFile(paths.working, 'utf8')).toBe(text);
+  });
+
+  it('keeps a block on a truncated read and non-creation activity in coordinator memory', async () => {
+    const paths = await ensureNativeRoleMemory(home, scope);
+    await writeFile(paths.working, `${legacyBlock}\n${'x'.repeat(MEMORY_LOAD_LIMIT_BYTES)}`);
+    const loaded = await loadNativeRoleMemory(home, scope);
+    expect(loaded.working.truncated).toBe(true);
+    expect(loaded.working.text).toContain(legacyBlock);
+    const selected = { ...scope, role: 'oldblue' as const, projectId: null };
+    const coordinator = await ensureNativeRoleMemory(home, selected);
+    const edited = legacyBlock.replace('project created; ', '');
+    await writeFile(coordinator.working, edited);
+    expect((await loadNativeRoleMemory(home, selected)).working.text).toBe(edited);
   });
 });
