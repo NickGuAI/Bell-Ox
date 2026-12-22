@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Gwscli, fail } from '../google/gwscli.js';
 import { managedFolderStore } from '../google/managedFolder.js';
 import { hubStore } from '../google/hub.js';
+import { HUB_LAYOUT } from '../google/hubTemplate.js';
 import { setupNative, type NativeSetupDependencies } from './setup.js';
 import { handleNativeSetup } from './command.js';
 import { installedNativeProvider } from './claudeProvider.js';
@@ -22,16 +23,21 @@ const OWNER_USER = 'users/100000000000000000001';
 const REVISION = 'setup-fixture-revision';
 const FOLDER = { id: 'folder-1', title: 'BellOx', mimeType: 'application/vnd.google-apps.folder', trashed: false };
 const HUB = { id: 'hub-1', title: 'BellOx Hub', mimeType: 'application/vnd.google-apps.document', trashed: false };
-const paragraph = (text: string, startIndex = 1) => ({ startIndex, endIndex: startIndex + text.length,
+type Element = { startIndex: number; endIndex: number; textRun?: { content: string }; person?: { personProperties: { email: string; name: string } } };
+type Block = { startIndex: number; endIndex: number; paragraph: { elements: Element[]; paragraphStyle?: Record<string, unknown>; bullet?: object } };
+type FixtureTab = { tabProperties: { tabId: string; title: string }; documentTab: { body: { content: Block[] } }; childTabs: FixtureTab[] };
+const paragraph = (text: string, startIndex = 1): Block => ({ startIndex, endIndex: startIndex + text.length,
   paragraph: { elements: [{ startIndex, endIndex: startIndex + text.length, textRun: { content: text } }] } });
-const tab = (title: string, content = '\n') => {
+const tab = (title: string, content = '\n'): FixtureTab => {
   let index = 1;
   const paragraphs = content.split(/(?<=\n)/).filter(Boolean).map(line => {
     const block = paragraph(line, index); index += line.length; return block;
   });
-  return { tabProperties: { tabId: title, title }, documentTab: { body: { content: paragraphs } } };
+  return { tabProperties: { tabId: title, title }, documentTab: { body: { content: paragraphs } }, childTabs: [] };
 };
+const allTabs = (entries: FixtureTab[]): FixtureTab[] => entries.flatMap(entry => [entry, ...allTabs(entry.childTabs)]);
 
+let revision: number;
 let home: string;
 let folderExists: boolean;
 let hubExists: boolean;
@@ -43,7 +49,7 @@ let dependencies: NativeSetupDependencies;
 let run: ReturnType<typeof vi.fn>;
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'bellox-setup-test-'));
-  folderExists = false; hubExists = false; tabs = []; failUpdate = false; loseCreateResponse = false;
+  revision = 0; folderExists = false; hubExists = false; tabs = []; failUpdate = false; loseCreateResponse = false;
   call = vi.fn<Gwscli['call']>(async (service, tool, flags) => {
     if (service === 'people') return { ok: true, value: { emailAddress: ACCOUNT, name: 'Owner' } };
     if (tool === 'search_files') return { ok: true, value: { files: String(flags?.query).includes("parentId = 'root'") ? (folderExists ? [FOLDER] : []) : (hubExists ? [HUB] : []) } };
@@ -51,27 +57,61 @@ beforeEach(async () => {
       ? { ok: true, value: flags?.fileId === FOLDER.id ? FOLDER : HUB } : fail('not-found', 'missing');
     if (tool === 'create_file') {
       if (flags?.contentMimeType === FOLDER.mimeType) { folderExists = true; return { ok: true, value: FOLDER }; }
-      hubExists = true; tabs = [tab('Tab 1', 'BellOx Hub\nWho may trigger agents\n- {{OWNER}}\n')];
+      hubExists = true; tabs = [tab('Tab 1')];
       if (loseCreateResponse) return fail('failed', 'private diagnostics');
       return { ok: true, value: HUB };
     }
-    if (tool === 'read_doc') return { ok: true, value: { content: { tabs, revisionId: REVISION } } };
+    if (tool === 'read_doc') return { ok: true, value: { content: { tabs, revisionId: `${REVISION}-${revision}` } } };
     if (tool === 'update_doc') {
       if (failUpdate) return fail('no-access', 'private diagnostics');
       for (const raw of flags?.requests as string[]) {
         const request = JSON.parse(raw);
         if (request.insertComment) {
-          expect(JSON.parse(String(flags?.writeControl))).toEqual({ requiredRevisionId: REVISION });
+          expect(JSON.parse(String(flags?.writeControl))).toEqual({ requiredRevisionId: `${REVISION}-${revision}` });
           return { ok: true, value: { replies: [{ errors: [], warnings: [], api_replies: [{ insertComment: {
             commentThread: { commentId: 'onboarding-comment', anchorId: 'onboarding-anchor', status: 'OPEN',
               headPost: { postId: 'onboarding-post', content: request.insertComment.content,
                 author: { user: OWNER_USER, displayName: 'Owner | Example Company' } } },
-          } }] }], writeControl: { requiredRevisionId: REVISION } } };
+          } }] }], writeControl: { requiredRevisionId: `${REVISION}-${revision}` } } };
         }
         if (request.updateDocumentTabProperties) tabs[0].tabProperties.title = request.updateDocumentTabProperties.tabProperties.title;
-        if (request.addDocumentTab) tabs.push(tab(request.addDocumentTab.tabProperties.title));
-        if (request.insertText) tabs.find(t => t.tabProperties.tabId === request.insertText.location.tabId)!.documentTab.body.content.push(paragraph(request.insertText.text));
+        if (request.addDocumentTab) {
+          const properties = request.addDocumentTab.tabProperties;
+          const parent = allTabs(tabs).find(t => t.tabProperties.tabId === properties.parentTabId);
+          (parent ? parent.childTabs : tabs).push(tab(properties.title));
+        }
+        if (request.insertText) {
+          const target = allTabs(tabs).find(t => t.tabProperties.tabId === request.insertText.location.tabId)!;
+          const page = HUB_LAYOUT.find(page => page.title === target.tabProperties.title)!;
+          expect(request.insertText.text).toBe(page.lines.map(line => '\t'.repeat(line.depth ?? 0) + line.text).join('\n'));
+          let at = 1;
+          target.documentTab.body.content = page.lines.map(line => {
+            const block = paragraph(line.text + '\n', at);
+            block.paragraph.paragraphStyle = line.paragraphStyle;
+            if (line.bulletPreset) block.paragraph.bullet = { listId: 'fixture-list', nestingLevel: line.depth ?? 0 };
+            at = block.endIndex;
+            return block;
+          });
+        }
+        if (request.insertPerson) {
+          const { location, personProperties } = request.insertPerson;
+          expect(personProperties).toEqual({ email: ACCOUNT });
+          const target = allTabs(tabs).find(t => t.tabProperties.tabId === location.tabId)!;
+          for (const block of target.documentTab.body.content) {
+            if (block.startIndex === location.index) {
+              block.endIndex = block.startIndex + 2;
+              block.paragraph.elements = [
+                { startIndex: location.index, endIndex: location.index + 1, person: { personProperties: { email: ACCOUNT, name: 'Owner' } } },
+                { startIndex: location.index + 1, endIndex: location.index + 2, textRun: { content: '\n' } },
+              ];
+            } else if (block.startIndex > location.index) {
+              block.startIndex -= 8; block.endIndex -= 8;
+              for (const element of block.paragraph.elements) { element.startIndex -= 8; element.endIndex -= 8; }
+            }
+          }
+        }
       }
+      revision += 1;
       return { ok: true, value: {} };
     }
     throw new Error(`Unexpected fake call: ${service} ${tool}`);
@@ -336,8 +376,9 @@ describe('plain native setup', () => {
     const afterSetup = vi.fn(async () => {});
     const first = await setupNative({ home }, { ...dependencies, afterSetup });
     expect(first).toMatchObject({ account: ACCOUNT, hub: { link: 'https://docs.google.com/document/d/hub-1/edit' }, oldblue: { created: true }, pm: null });
-    expect(tabs.map(t => t.tabProperties.title)).toEqual(['README', 'Projects', 'Global Rules']);
-    expect(tabs.slice(1).every(t => t.documentTab.body.content.some(p => p.paragraph.elements[0].textRun.content.trim()))).toBe(true);
+    expect(tabs.map(t => t.tabProperties.title)).toEqual(['README', 'Post Office', 'Projects']);
+    expect(tabs[2].childTabs.map(t => t.tabProperties.title)).toEqual(['template']);
+    expect(tabs.slice(1).every(t => t.documentTab.body.content.some(p => p.paragraph.elements[0]?.textRun?.content.trim()))).toBe(true);
     expect(onboardingWrites()).toHaveLength(1);
     const requests = onboardingWrites()[0][2]!.requests as string[];
     expect(requests).toHaveLength(1);

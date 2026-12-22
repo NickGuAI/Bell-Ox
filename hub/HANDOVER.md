@@ -13,7 +13,7 @@ It is a Google Doc in the BellOx folder of your Google Drive ({{FOLDER_LINK}}). 
 
 How it works:
 
-1. Each Project gets a page in the Hub, kept by its own project manager (PM).
+1. Each Project gets a page in the Hub, under the Projects tab, kept by its own project manager (PM). The Global Rules every agent follows are at the top of the Projects tab.
 2. To give work, select some text on the Project's page and add a comment that says what you want.
 3. The PM answers in the comment thread. For larger work it briefs one worker, reviews the result and posts the accepted answer in the same thread.
 4. When you are done with a thread, resolve it. Agents never resolve your threads.

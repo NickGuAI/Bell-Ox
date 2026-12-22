@@ -7,6 +7,28 @@ export const string = (value: unknown): string => typeof value === 'string' ? va
 export function* tabs(items: unknown): Generator<Raw> {
   for (const tab of array(items)) { yield tab; yield* tabs(tab.childTabs); }
 }
+const structuralTitles = new Set(['readme', 'post office', 'projects', 'global rules', 'template']);
+export const structuralTab = (tab: Raw): boolean => structuralTitles.has(string(record(tab.tabProperties).title).trim().toLowerCase());
+/** Only the top-level Projects tab is the shared entry point. */
+export const projectsTabs = (document: Raw): Raw[] => array(document.tabs)
+  .filter(tab => string(record(tab.tabProperties).title).trim() === 'Projects');
+
+/** Structural tabs and their contents cannot supply a project destination.
+ * Projects is the sole structural parent whose children may be projects.
+ * Legacy top-level projects remain valid, without moving any existing tab. */
+export function* projectTabs(document: Raw): Generator<Raw> {
+  function* visit(items: unknown, top: boolean): Generator<Raw> {
+    for (const tab of array(items)) {
+      if (structuralTab(tab)) {
+        if (top && string(record(tab.tabProperties).title).trim() === 'Projects') yield* visit(tab.childTabs, false);
+        continue;
+      }
+      yield tab;
+      yield* visit(tab.childTabs, false);
+    }
+  }
+  yield* visit(document.tabs, true);
+}
 export function author(post: Raw) {
   const raw = record(post.author);
   const identity = record(raw.identity ?? post.authorIdentity ?? post.identity);

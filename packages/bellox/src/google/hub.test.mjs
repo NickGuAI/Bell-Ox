@@ -3,8 +3,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ensureHub, hubLink, hubQuery, HubRecordError, hubStore, markdownRequests, parseMarkdown, readHub } from '../../dist/google/hub.js';
-import { HUB_TABS } from '../../dist/google/hubTemplate.js';
+import { ensureHub, hubLink, hubQuery, HubRecordError, hubStore, readHub } from '../../dist/google/hub.js';
+import { HUB_LAYOUT } from '../../dist/google/hubTemplate.js';
+import { hubPageRequests } from '../../dist/google/hubRender.js';
 import { OWNER, PROFILE, cleanup, fakeGwscli, temporaryDirectory } from './testing/fake.mjs';
 
 after(cleanup);
@@ -12,7 +13,7 @@ after(cleanup);
 const DOC = 'application/vnd.google-apps.document';
 const HUB = { id: 'HUB1', title: 'BellOx Hub', mimeType: DOC, parentId: 'FOLDER', trashed: false };
 const SEARCH = ['drive', 'search_files', `--query=${hubQuery('FOLDER')}`, '--excludeContentSnippets'];
-const CREATE = ['drive', 'create_file', '--title=BellOx Hub', '--parentId=FOLDER', `--textContent=${HUB_TABS[0].markdown}`, '--contentMimeType=text/markdown'];
+const CREATE = ['drive', 'create_file', '--title=BellOx Hub', '--parentId=FOLDER', '--contentMimeType=application/vnd.google-apps.document'];
 const METADATA = ['drive', 'get_file_metadata', '--fileId=HUB1', '--excludeContentSnippets'];
 const READ = ['docs', 'read_doc', '--documentId=HUB1'];
 
@@ -24,20 +25,44 @@ const ownerChip = (startIndex) => ({ startIndex, endIndex: startIndex + 2, parag
   { startIndex: startIndex + 1, endIndex: startIndex + 2, textRun: { content: '\n' } },
 ] } });
 const tab = (tabId, title, ...blocks) => ({ tabProperties: { tabId, title }, documentTab: { body: { content: [{ sectionBreak: {} }, ...blocks] } } });
-const doc = (...tabs) => ({ stdout: { content: { documentId: 'HUB1', tabs } } });
-// What Drive's Markdown import makes of the README: one tab, with the placeholder at index 35.
-const IMPORTED = doc(tab('t.0', 'Tab 1', paragraph(1, 'BellOx Hub\n'), paragraph(12, 'Who may trigger agents\n'), paragraph(35, '{{OWNER}}\n')));
-const TABBED = doc(tab('t.0', 'README', paragraph(1, 'BellOx Hub\n'), paragraph(12, 'Who may trigger agents\n'), ownerChip(35)), tab('t.p', 'Projects', paragraph(1, '\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
+let revision = 0;
+const doc = (...tabs) => ({ stdout: { content: { documentId: 'HUB1', revisionId: `fixture-revision-${revision++}`, tabs } } });
+const ids = { README: 't.0', 'Post Office': 't.o', Projects: 't.p', template: 't.t' };
+const filled = page => {
+  let at = 1;
+  const blocks = page.lines.map(line => {
+    const block = line.text === '{{OWNER}}' ? ownerChip(at) : paragraph(at, line.text + '\n');
+    at += line.text === '{{OWNER}}' ? 2 : line.text.length + 1;
+    return block;
+  });
+  return tab(ids[page.title], page.title, ...blocks);
+};
+const rootPages = HUB_LAYOUT.filter(page => !page.parent);
+const empty = page => tab(ids[page.title], page.title, paragraph(1, '\n'));
+const hierarchy = fill => rootPages.map(page => ({ ...fill(page), childTabs: HUB_LAYOUT.filter(child => child.parent === page.title).map(fill) }));
+const IMPORTED = doc(tab('t.0', 'Onglet 1', paragraph(1, '\n')));
+const RENAMED = doc(empty(HUB_LAYOUT[0]));
+const ROOTS = doc(...rootPages.map(empty));
+const TABBED = doc(...hierarchy(empty));
+const COMPLETE = doc(...hierarchy(filled));
+const RENAME = [{ updateDocumentTabProperties: { tabProperties: { tabId: 't.0', title: 'README' }, fields: 'title' } }];
 const TABS_REQUESTS = [
-  { updateDocumentTabProperties: { tabProperties: { tabId: 't.0', title: 'README' }, fields: 'title' } },
-  { addDocumentTab: { tabProperties: { title: 'Projects', index: 1 } } },
-  { addDocumentTab: { tabProperties: { title: 'Global Rules', index: 2 } } },
-  { deleteContentRange: { range: { startIndex: 35, endIndex: 44, tabId: 't.0' } } },
-  { insertPerson: { personProperties: { email: OWNER }, location: { index: 35, tabId: 't.0' } } },
+  { addDocumentTab: { tabProperties: { title: 'Post Office', index: 1 } } },
+  { addDocumentTab: { tabProperties: { title: 'Projects', index: 2 } } },
 ];
-const update = (requests) => ['docs', 'update_doc', '--documentId=HUB1', ...requests.map((request) => `--requests=${JSON.stringify(request)}`)];
-const CONTENT = update([...markdownRequests(HUB_TABS[1].markdown, 't.p'), ...markdownRequests(HUB_TABS[2].markdown, 't.g')]);
-const COPY = { 'drive search_files': { stdout: { files: [] } }, 'drive create_file': { stdout: HUB }, 'docs read_doc': [IMPORTED, TABBED], 'docs update_doc': { stdout: { replies: [] } } };
+const CHILD_REQUESTS = [{ addDocumentTab: { tabProperties: { title: 'template', index: 0, parentTabId: 't.p' } } }];
+const update = (requests, snapshot = TABBED) => ['docs', 'update_doc', '--documentId=HUB1', ...requests.map(request => `--requests=${JSON.stringify(request)}`), `--writeControl=${JSON.stringify({ requiredRevisionId: snapshot.stdout.content.revisionId })}`];
+const ownerAt = 1 + HUB_LAYOUT[0].lines.slice(0, HUB_LAYOUT[0].lines.findIndex(line => line.text === '{{OWNER}}')).reduce((n, line) => n + line.text.length + 1, 0);
+const pageRequests = page => [
+  ...hubPageRequests(page.lines, ids[page.title]),
+  ...(page.title === 'README' ? [
+    { deleteContentRange: { range: { startIndex: ownerAt, endIndex: ownerAt + 9, tabId: 't.0' } } },
+    { insertPerson: { personProperties: { email: OWNER }, location: { index: ownerAt, tabId: 't.0' } } },
+  ] : []),
+];
+const CONTENT = update(HUB_LAYOUT.flatMap(pageRequests));
+const COPY = { 'drive search_files': { stdout: { files: [] } }, 'drive create_file': { stdout: HUB },
+  'docs read_doc': [IMPORTED, RENAMED, ROOTS, TABBED, COMPLETE], 'docs update_doc': { stdout: { replies: [] } } };
 
 function home() {
   const directory = temporaryDirectory();
@@ -47,60 +72,45 @@ const recorded = (path) => JSON.parse(readFileSync(path, 'utf8'));
 const created = (state = 'created', extra = {}) => ({ ok: true, value: { id: 'HUB1', link: hubLink('HUB1'), state, ...extra } });
 
 describe('the Hub template', () => {
-  it('is hub/template, tab for tab, with README named as the comment watcher reads it', () => {
-    for (const { file, markdown } of HUB_TABS) {
-      assert.equal(markdown, readFileSync(new URL(`../../../../hub/template/${file}`, import.meta.url), 'utf8'), `hub/template/${file} and hubTemplate.ts differ`);
-    }
-    assert.deepEqual(HUB_TABS.map(({ title }) => title), ['README', 'Projects', 'Global Rules']);
-    for (const { title, markdown } of HUB_TABS.slice(1)) assert.equal(parseMarkdown(markdown)[0].text, title);
-    assert.ok(HUB_TABS[0].markdown.includes('- {{OWNER}}\n'));
-    assert.ok(HUB_TABS[0].markdown.includes('`<Project>-PM-agent: `'));
-    assert.ok(HUB_TABS[2].markdown.includes('Every agent comment and reply in the Hub starts with'));
+  it('ships the native hierarchy with the exact README parser heading and an unbound owner', () => {
+    assert.deepEqual(HUB_LAYOUT.map(({ title, parent }) => ({ title, parent })), [
+      { title: 'README', parent: undefined }, { title: 'Post Office', parent: undefined },
+      { title: 'Projects', parent: undefined }, { title: 'template', parent: 'Projects' },
+    ]);
+    assert.equal(HUB_LAYOUT[0].lines.filter(line => line.text === '{{OWNER}}').length, 1);
+    assert.ok(HUB_LAYOUT[0].lines.some(line => line.text === 'Who may trigger agents'));
+    assert.ok(HUB_LAYOUT[2].lines.some(line => line.text === 'Global Rules'));
+    assert.ok(HUB_LAYOUT[3].lines.some(line => line.text.includes('PM Doc')));
   });
 
-  it('becomes Docs requests that keep its headings, lists and inline code, as text without Markdown marks', () => {
-    // Each style request's range, read back from the text the tab receives at index 1.
-    const written = (index, tabId) => {
-      const [insert, ...styles] = markdownRequests(HUB_TABS[index].markdown, tabId);
-      const { text, location } = insert.insertText;
-      assert.deepEqual(location, { index: 1, tabId });
-      assert.ok(!/^(#|- |\d+\. )|`/m.test(text), text);
-      const slice = (range) => {
-        assert.equal(range.tabId, tabId);
-        return text.slice(range.startIndex - 1, range.endIndex - 1);
-      };
-      const of = (kind, read) => styles.filter((request) => request[kind]).map((request) => read(request[kind]));
-      return {
-        headings: of('updateParagraphStyle', ({ range, paragraphStyle }) => [slice(range), paragraphStyle.namedStyleType]),
-        code: of('updateTextStyle', ({ range, textStyle }) => [slice(range), textStyle]),
-        lists: of('createParagraphBullets', ({ range, bulletPreset }) => [slice(range).split('\n'), bulletPreset]),
-      };
-    };
-    const mono = { weightedFontFamily: { fontFamily: 'Roboto Mono' } };
-    const projects = written(1, 't.p');
-    assert.deepEqual(projects.headings, [['Projects', 'HEADING_1'], ['Projects', 'HEADING_3'], ['Inbox', 'HEADING_3'], ['Message to post', 'HEADING_3']]);
-    assert.deepEqual(projects.code, []);
-    assert.deepEqual(projects.lists, Array(3).fill([['None.'], 'BULLET_DISC_CIRCLE_SQUARE']));
-
-    const rules = written(2, 't.g');
-    assert.deepEqual(rules.headings, [['Global Rules', 'HEADING_1'], ['Rules', 'HEADING_3'], ['Your rules', 'HEADING_3']]);
-    assert.deepEqual(rules.code, [['bellox credentials run', mono], ['<role-name>-agent: ', mono], ['OldBlue-agent: ', mono]]);
-    const [[numbered, preset], bullets] = rules.lists;
-    assert.equal(preset, 'NUMBERED_DECIMAL_ALPHA_ROMAN');
-    assert.equal(numbered.length, 9);
-    assert.match(numbered[0], /^Nothing leaves without your yes\./);
-    assert.match(numbered[7], /^Plain words and short lines\./);
-    assert.match(numbered[8], /^Every agent comment and reply in the Hub starts with <role-name>-agent: /);
-    assert.deepEqual(bullets, [['None.'], 'BULLET_DISC_CIRCLE_SQUARE']);
+  it('renders the shipped paragraph styles, text styles and spans at their final UTF-16 indices', () => {
+    for (const page of HUB_LAYOUT) {
+      const requests = hubPageRequests(page.lines, 't.page');
+      assert.deepEqual(requests[0].insertText.location, { index: 1, tabId: 't.page' });
+      assert.equal(requests[0].insertText.text, page.lines.map(line => '\t'.repeat(line.depth ?? 0) + line.text).join('\n'));
+      let at = 1;
+      const expected = [];
+      for (const line of page.lines) {
+        const range = { startIndex: at, endIndex: at + line.text.length + 1, tabId: 't.page' };
+        if (line.paragraphStyle && Object.keys(line.paragraphStyle).length) expected.push({ updateParagraphStyle: { range, paragraphStyle: line.paragraphStyle, fields: Object.keys(line.paragraphStyle).join(',') } });
+        if (line.textStyle && Object.keys(line.textStyle).length) expected.push({ updateTextStyle: { range, textStyle: line.textStyle, fields: Object.keys(line.textStyle).join(',') } });
+        for (const span of line.spans ?? []) if (Object.keys(span.textStyle).length) expected.push({ updateTextStyle: { range: { startIndex: at + span.start, endIndex: at + span.end, tabId: 't.page' }, textStyle: span.textStyle, fields: Object.keys(span.textStyle).join(',') } });
+        at += line.text.length + 1;
+      }
+      assert.deepEqual(requests.filter(request => request.updateParagraphStyle || request.updateTextStyle), expected);
+    }
   });
 
-  it('keeps links, and refuses what its requests would get wrong', () => {
-    const [insert, link] = markdownRequests('See [the guide](https://example.com/guide).', 't.1');
-    assert.equal(insert.insertText.text, 'See the guide.');
-    assert.deepEqual(link.updateTextStyle, { range: { startIndex: 5, endIndex: 14, tabId: 't.1' }, textStyle: { link: { url: 'https://example.com/guide' } }, fields: 'link' });
-    for (const markdown of ['| a | b |', '```text', '  - nested', '> quoted', 'Some **bold** text', 'An `open code span']) {
-      assert.throws(() => parseMarkdown(markdown), /The Hub cannot hold this Markdown/, markdown);
-    }
+  it('keeps links and nested bullet ranges and refuses ambiguous paragraph text', () => {
+    const lines = [
+      { text: 'Parent', depth: 0, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' },
+      { text: 'Child 🌱 link', depth: 1, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE', spans: [{ start: 9, end: 13, textStyle: { link: { url: 'https://example.com/guide' } } }] },
+    ];
+    const requests = hubPageRequests(lines, 't.1');
+    assert.equal(requests[0].insertText.text, 'Parent\n\tChild 🌱 link');
+    assert.deepEqual(requests[1], { createParagraphBullets: { range: { startIndex: 1, endIndex: 23, tabId: 't.1' }, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' } });
+    assert.deepEqual(requests[2].updateTextStyle, { range: { startIndex: 17, endIndex: 21, tabId: 't.1' }, textStyle: { link: { url: 'https://example.com/guide' } }, fields: 'link' });
+    for (const text of ['two\nlines', '\timplicit depth']) assert.throws(() => hubPageRequests([{ text, bulletPreset: 'BULLET_DISC_CIRCLE_SQUARE' }], 't.1'));
   });
 });
 
@@ -118,7 +128,7 @@ describe('ensureHub', () => {
     const { store, record } = home();
     const first = fakeGwscli(COPY);
     assert.deepEqual(await ensureHub(first.gwscli, 'FOLDER', store), created());
-    assert.deepEqual(first.calls(), [PROFILE, SEARCH, CREATE, READ, PROFILE, update(TABS_REQUESTS), READ, CONTENT]);
+    assert.deepEqual(first.calls(), [PROFILE, SEARCH, CREATE, PROFILE, READ, update(RENAME, IMPORTED), READ, update(TABS_REQUESTS, RENAMED), READ, update(CHILD_REQUESTS, ROOTS), READ, CONTENT, READ]);
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB1', filled: true });
     if (process.platform !== 'win32') assert.equal(statSync(record).mode & 0o777, 0o600);
 
@@ -140,18 +150,18 @@ describe('ensureHub', () => {
 
     const second = fakeGwscli({ ...COPY, 'drive get_file_metadata': { stdout: HUB } });
     assert.deepEqual(await ensureHub(second.gwscli, 'FOLDER', store), created('completed'));
-    assert.deepEqual(second.calls(), [PROFILE, METADATA, READ, PROFILE, update(TABS_REQUESTS), READ, CONTENT]);
+    assert.deepEqual(second.calls(), [PROFILE, METADATA, PROFILE, READ, update(RENAME, IMPORTED), READ, update(TABS_REQUESTS, RENAMED), READ, update(CHILD_REQUESTS, ROOTS), READ, CONTENT, READ]);
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB1', filled: true });
   });
 
-  it('fills only what an earlier run left empty, and leaves the placeholder when Google gives no name', async () => {
+  it('fills only what an earlier run left empty and binds the verified email without requiring a name', async () => {
     const { store } = home();
     await store.write({ account: OWNER, id: 'HUB1', filled: false });
-    const half = doc(tab('t.0', 'README', paragraph(1, '{{OWNER}}\n')), tab('t.p', 'Projects', paragraph(1, 'Projects\n')), tab('t.g', 'Global Rules', paragraph(1, '\n')));
-    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': half, 'docs update_doc': { stdout: {} },
+    const half = doc(...hierarchy(page => page.title === 'Projects' ? filled(page) : empty(page)));
+    const { gwscli, calls } = fakeGwscli({ 'drive get_file_metadata': { stdout: HUB }, 'docs read_doc': [half, COMPLETE], 'docs update_doc': { stdout: {} },
       'people get_user_profile': { stdout: { emailAddress: OWNER } } });
     assert.deepEqual(await ensureHub(gwscli, 'FOLDER', store), created('completed'));
-    assert.deepEqual(calls(), [PROFILE, METADATA, READ, PROFILE, update(markdownRequests(HUB_TABS[2].markdown, 't.g'))]);
+    assert.deepEqual(calls(), [PROFILE, METADATA, PROFILE, READ, update(HUB_LAYOUT.filter(page => page.title !== 'Projects').flatMap(pageRequests), half), READ]);
   });
 
   it('records a Hub already in the folder and changes nothing in it', async () => {
@@ -198,7 +208,7 @@ describe('ensureHub', () => {
     assert.deepEqual(trashed.calls(), [PROFILE, METADATA]);
 
     const gone = fakeGwscli({ ...COPY, 'drive get_file_metadata': { stderr: 'Error: NOT_FOUND: File not found: HUB1.', code: 1 }, 'drive create_file': { stdout: { ...HUB, id: 'HUB2' } },
-      'docs read_doc': [IMPORTED, TABBED].map(({ stdout }) => ({ stdout: { content: { ...stdout.content, documentId: 'HUB2' } } })) });
+      'docs read_doc': [IMPORTED, RENAMED, ROOTS, TABBED, COMPLETE].map(({ stdout }) => ({ stdout: { content: { ...stdout.content, documentId: 'HUB2' } } })) });
     const replaced = await ensureHub(gone.gwscli, 'FOLDER', store);
     assert.deepEqual(replaced, { ok: true, value: { id: 'HUB2', link: hubLink('HUB2'), state: 'created', replaced: 'HUB1' } });
     assert.deepEqual(recorded(record), { account: OWNER, id: 'HUB2', filled: true });

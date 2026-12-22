@@ -120,7 +120,10 @@ recover it automatically.
 The README's **Who may trigger agents** list stays authoritative. Binding
 requires an explicit, active list containing the signed-in profile's name,
 including when the entry is a person mention; an email alone is not enough.
-The profile must have a display name, and that name must remain listed.
+An exact `{{OWNER}}` entry in a found, copied or legacy Hub is read as the
+selected owner's profile name, under the same identity protections. An
+explicitly empty list grants nobody access. The profile must have a display
+name, and the owner must remain on the active list.
 A comment with the bound user ID can match the listed owner even when its
 display name differs from the profile's
 name; contradictory account metadata is refused. A different Google user ID

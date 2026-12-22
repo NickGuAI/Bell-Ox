@@ -2,7 +2,9 @@
 
 Every command BellOx has, and every command of the HappyHerd command line tool it
 was built from that it no longer has. Each row gives what the command does, its
-usage and its state in BellOx. Back to the [roadmap](../ROADMAP.md).
+usage and its state in source candidate `0.0.0-next.2`. The published
+`0.0.0-next.1` preview predates the replacement Hub template; see
+[installation options](../README.md#install). Back to the [roadmap](../ROADMAP.md).
 
 ## The `bellox` command
 
@@ -115,7 +117,7 @@ and `bellox worker --help`.
 | `bellox pm list` | List the saved native project managers of this BellOx home, without starting a provider or reading conversations. | `bellox pm list [--json]` | New (f), registered: native, implemented, untested. |
 | `bellox pm show` | Show one saved native project manager's record, without starting a provider or reading its conversation. | `bellox pm show PROJECT_ID [--json]` | New (f), registered: native, implemented, untested. |
 | `bellox hub show` | Print the link to your Hub. | `bellox hub show [--json]` | New (f), built: reads the record in the BellOx home without a Google call; exit 2 until a finished Hub is recorded. |
-| `bellox hub ensure` | Copy the Hub template into the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself. |
+| `bellox hub ensure` | Render the bundled [Hub template](../hub/README.md) into a native Doc in the BellOx Drive folder when there is no Hub yet. | `bellox hub ensure [--json]` | New (f), built ([the copy step](../hub/README.md#the-copy-step)): needs the BellOx Drive folder. Native `bellox setup` makes the same Hub itself. Existing finished Hubs retain their layout; no private source Doc is needed. |
 | `bellox hub watch` | With `--once`, run one pass: allowed comments on the Projects tab go to OldBlue, comments on a Project's tab go to its PM, and each accepted answer is posted once in the same thread. Each pass also syncs README mentions and uploads queued backups. Without it, install the one-minute crontab block if it is missing. | `bellox hub watch [--once] [--json]` | New (f, g): native, implemented, untested. Linux and macOS cron; no server or daemon. [Routing, state and recovery](HUB-WATCH.md). |
 | `bellox access list` | Show who may trigger agents, as listed in the Hub README. Only you by default. | `bellox access list [--json]` | New (g), built: reads the README through gwscli by the comment watcher's rules; `bellox hub watch` checks this list. |
 | `bellox access bind-owner` | Bind the saved Hub owner's Google identity through one agent-marked README setup comment. | `bellox access bind-owner [--json]` | New (g): explicit for older Hubs; reuses a saved binding and keeps the active README list authoritative. An uncertain write is retained, never repeated automatically. [Identity and limits](GOOGLE.md#who-wrote-a-comment). |

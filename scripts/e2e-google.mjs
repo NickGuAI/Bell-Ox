@@ -11,34 +11,56 @@ const file = join(root, 'document.json');
 const value = key => flags.find(flag => flag.startsWith(`--${key}=`))?.slice(key.length + 3);
 const clone = value => globalThis.structuredClone(value);
 
-// Text-only presentation tabs use Docs' UTF-16 indices. Keep styles on each
-// code unit while editing, then rebuild indexed paragraphs and styled runs.
-// This mirrors native/deliveryPage.testSupport.ts without importing product code.
+const tabsOf = tabs => (tabs ?? []).flatMap(tab => [tab, ...tabsOf(tab.childTabs)]);
+const textFields = new Set(['backgroundColor', 'baselineOffset', 'bold', 'fontSize', 'foregroundColor',
+  'italic', 'link', 'smallCaps', 'strikethrough', 'underline', 'weightedFontFamily']);
+const paragraphFields = new Set(['alignment', 'avoidWidowAndOrphan', 'borderBetween', 'borderBottom',
+  'borderLeft', 'borderRight', 'borderTop', 'direction', 'indentEnd', 'indentFirstLine',
+  'indentStart', 'keepTogether', 'keepWithNext', 'lineSpacing', 'namedStyleType', 'pageBreakBefore',
+  'shading', 'spaceAbove', 'spaceBelow', 'spacingMode', 'tabStops']);
+const fieldsOf = (fields, allowed) => {
+  assert.equal(typeof fields, 'string');
+  const keys = fields.split(',');
+  assert.ok(keys.length && keys.every(key => allowed.has(key)), 'Unsupported style field');
+  return keys;
+};
+
+// Docs uses UTF-16 indices; a person chip occupies one element. Preserve both
+// through edits, then rebuild indexed paragraphs, nested bullets and styles.
+// The fixture models the API independently of the product renderer.
 function applyPresentation(tab, request) {
   assert.ok(tab, 'The requested Docs tab must exist');
   const blocks = tab.documentTab.body.content;
   assert.ok(blocks.every(block => block.sectionBreak || block.paragraph), 'Only text presentation tabs are supported');
   const chars = blocks.flatMap(block => (block.paragraph?.elements ?? []).flatMap(element => {
-    assert.ok(element.textRun, 'Presentation edits cannot discard non-text elements');
-    return element.textRun.content.split('').map(text => ({ text,
-      style: clone(element.textRun.textStyle ?? {}),
+    assert.ok(element.textRun || element.person, 'Presentation edits cannot discard unknown elements');
+    return (element.textRun?.content ?? '\ufffc').split('').map(text => ({ text,
+      ...(element.person ? { person: clone(element.person) } : {}),
+      style: clone(element.textRun?.textStyle ?? {}),
       paragraph: clone(block.paragraph.paragraphStyle ?? {}),
       bullet: clone(block.paragraph.bullet),
     }));
   }));
   if (!chars.length) chars.push({ text: '\n', style: {}, paragraph: {} });
   assert.equal(chars.at(-1).text, '\n', 'Docs retains its final paragraph newline');
-  const operation = request.insertText ?? request.deleteContentRange ?? request.updateTextStyle
+  const operation = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
     ?? request.updateParagraphStyle ?? request.createParagraphBullets;
   assert.ok(operation, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
   const location = operation.location ?? operation.range;
   assert.equal(location.tabId, tab.tabProperties.tabId);
-  if (request.insertText) {
+  if (request.insertText || request.insertPerson) {
     const { index } = location;
     assert.ok(Number.isInteger(index) && index >= 1 && index <= chars.length, 'Insert index must be inside the tab');
-    assert.equal(typeof operation.text, 'string');
+    let person;
+    if (request.insertPerson) {
+      assert.deepEqual(Object.keys(operation.personProperties), ['email'], 'Person inserts must contain only an email');
+      assert.equal(operation.personProperties.email, 'owner@example.com');
+      // Google resolves the name; the product must never send one.
+      person = { personProperties: { ...operation.personProperties, name: 'Owner' } };
+    } else assert.equal(typeof operation.text, 'string');
     const inherited = chars[index - 1];
-    chars.splice(index - 1, 0, ...operation.text.split('').map(text => ({ text,
+    chars.splice(index - 1, 0, ...(person ? '\ufffc' : operation.text).split('').map(text => ({ text,
+      ...(person ? { person } : {}),
       style: clone(inherited.style), paragraph: clone(inherited.paragraph),
       bullet: clone(inherited.bullet),
     })));
@@ -51,22 +73,24 @@ function applyPresentation(tab, request) {
       chars.splice(startIndex - 1, endIndex - startIndex);
     } else if (request.updateTextStyle) {
       const { textStyle, fields } = operation;
-      assert.ok(['link', 'weightedFontFamily'].includes(fields), 'Unsupported text style field');
+      const keys = fieldsOf(fields, textFields);
       if (textStyle.link) assert.equal(typeof textStyle.link.url, 'string');
       if (textStyle.weightedFontFamily) assert.equal(typeof textStyle.weightedFontFamily.fontFamily, 'string');
       for (const char of chars.slice(startIndex - 1, endIndex - 1)) {
-        if (fields in textStyle) char.style[fields] = clone(textStyle[fields]);
-        else delete char.style[fields];
+        for (const key of keys) {
+          if (key in textStyle) char.style[key] = clone(textStyle[key]);
+          else delete char.style[key];
+        }
       }
     } else {
       if (request.updateParagraphStyle) {
-        assert.ok(['namedStyleType', 'namedStyleType,indentStart,indentEnd,indentFirstLine'].includes(operation.fields));
-        assert.match(operation.paragraphStyle.namedStyleType, /^(NORMAL_TEXT|HEADING_[1-6])$/);
-        for (const key of operation.fields.split(',').filter(key => key !== 'namedStyleType')) {
-          assert.deepEqual(operation.paragraphStyle[key], { magnitude: 0, unit: 'PT' });
+        fieldsOf(operation.fields, paragraphFields);
+        if (operation.paragraphStyle.namedStyleType) {
+          assert.match(operation.paragraphStyle.namedStyleType, /^(NORMAL_TEXT|TITLE|SUBTITLE|HEADING_[1-6])$/);
         }
-      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DECIMAL_NESTED', 'NUMBERED_DECIMAL_ALPHA_ROMAN']
-        .includes(operation.bulletPreset), 'Unsupported bullet preset');
+      } else assert.ok(['BULLET_DISC_CIRCLE_SQUARE', 'NUMBERED_DIGIT_ALPHA_ROMAN',
+        'NUMBERED_DECIMAL_NESTED', 'NUMBERED_DECIMAL_ALPHA_ROMAN'].includes(operation.bulletPreset),
+      'Unsupported bullet preset');
       const starts = [0, ...chars.flatMap((char, index) => char.text === '\n' && index + 1 < chars.length ? [index + 1] : [])];
       // Removing list indentation changes later indices, so visit backwards.
       for (let n = starts.length - 1; n >= 0; n--) {
@@ -74,7 +98,10 @@ function applyPresentation(tab, request) {
         if (end <= startIndex - 1 || start >= endIndex - 1) continue;
         if (request.updateParagraphStyle) {
           for (const char of chars.slice(start, end)) {
-            for (const key of operation.fields.split(',')) char.paragraph[key] = clone(operation.paragraphStyle[key]);
+            for (const key of operation.fields.split(',')) {
+              if (key in operation.paragraphStyle) char.paragraph[key] = clone(operation.paragraphStyle[key]);
+              else delete char.paragraph[key];
+            }
           }
         } else {
           let depth = 0;
@@ -95,7 +122,9 @@ function applyPresentation(tab, request) {
     const elements = [];
     for (let at = start; at < end; at++) {
       const char = chars[at], last = elements.at(-1);
-      if (last && JSON.stringify(last.textRun.textStyle) === JSON.stringify(char.style)) {
+      if (char.person) {
+        elements.push({ startIndex: at + 1, endIndex: at + 2, person: clone(char.person) });
+      } else if (last?.textRun && JSON.stringify(last.textRun.textStyle) === JSON.stringify(char.style)) {
         last.textRun.content += char.text; last.endIndex = at + 2;
       } else elements.push({ startIndex: at + 1, endIndex: at + 2,
         textRun: { content: char.text, textStyle: char.style } });
@@ -109,35 +138,21 @@ function applyPresentation(tab, request) {
   tab.documentTab.body.content = content;
 }
 
-function readDocument() {
-  const document = JSON.parse(readFileSync(file, 'utf8'));
-  if (process.env.BELLOX_E2E_NATIVE === '1' && document.revisionId === '1') {
-    // The journey switches from canned setup responses to a compact document
-    // snapshot. Restore the presentation actually written during setup from
-    // its call receipts; never invent a Projects heading or successful link.
-    const calls = readFileSync(join(root, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse);
-    const requests = calls.filter(call => call[0] === 'docs' && call[1] === 'update_doc'
-      && call.includes(`--documentId=${document.documentId}`))
-      .flatMap(call => call.filter(arg => arg.startsWith('--requests=')).map(arg => JSON.parse(arg.slice(11))));
-    const filled = new Set(requests.filter(request => request.insertText).map(request => request.insertText.location.tabId));
-    let restored = false;
-    for (const tab of document.tabs.filter(tab => filled.has(tab.tabProperties.tabId))) {
-      if (tab.documentTab.body.content.some(block => Number.isInteger(block.endIndex))) continue;
-      tab.documentTab.body.content = [{ paragraph: { elements: [{ textRun: { content: '\n' } }] } }];
-      for (const request of requests) {
-        const edit = request.insertText ?? request.deleteContentRange ?? request.updateTextStyle
-          ?? request.updateParagraphStyle ?? request.createParagraphBullets;
-        if ((edit?.location ?? edit?.range)?.tabId === tab.tabProperties.tabId) applyPresentation(tab, request);
-      }
-      restored = true;
-    }
-    if (restored) writeFileSync(file, JSON.stringify(document));
-  }
-  return document;
-}
+const readDocument = () => JSON.parse(readFileSync(file, 'utf8'));
 
 if (!existsSync(file)) {
   await import('./google/testing/fake-gwscli.mjs');
+  if (process.env.BELLOX_E2E_NATIVE === '1' && command === 'drive create_file'
+    && value('contentMimeType') === 'application/vnd.google-apps.document' && !process.exitCode) {
+    const scenario = JSON.parse(readFileSync(join(root, 'scenario.json'), 'utf8'));
+    const created = [scenario[command]].flat().find(reply => reply.stdout?.mimeType === value('contentMimeType'));
+    assert.ok(created?.stdout?.id, 'Native document creation needs its Drive receipt');
+    writeFileSync(file, JSON.stringify({ documentId: created.stdout.id, revisionId: '1', comments: [], tabs: [{
+      tabProperties: { tabId: 't.0', title: 'Tab 1' },
+      documentTab: { body: { content: [{ startIndex: 1, endIndex: 2,
+        paragraph: { elements: [{ startIndex: 1, endIndex: 2, textRun: { content: '\n' } }] } }] } },
+    }] }));
+  }
 } else if (service === 'docs' && process.env.BELLOX_E2E_NATIVE !== '1') {
   // The runtime PM's Docs fixture left with the HappyHerd runtime.
   throw new Error('The journey runs the native Docs fixture: set BELLOX_E2E_NATIVE=1.');
@@ -158,16 +173,28 @@ if (!existsSync(file)) {
       if (request.addDocumentTab) {
         const properties = request.addDocumentTab.tabProperties;
         assert.equal(properties.tabId, undefined, 'Google assigns the tab ID');
-        const tabId = `t.fixture-${document.tabs.length}`;
-        document.tabs.push({ tabProperties: { ...properties, tabId }, documentTab: { body: { content: [
+        const parent = properties.parentTabId ? tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === properties.parentTabId) : undefined;
+        assert.ok(!properties.parentTabId || parent, 'The parent tab must exist');
+        const siblings = parent ? (parent.childTabs ??= []) : document.tabs;
+        const tabId = `t.fixture-${tabsOf(document.tabs).length}`;
+        const index = properties.index ?? siblings.length;
+        assert.ok(Number.isInteger(index) && index >= 0 && index <= siblings.length);
+        siblings.splice(index, 0, { tabProperties: { ...properties, tabId }, documentTab: { body: { content: [
           { startIndex: 1, endIndex: 2, paragraph: { elements: [{ startIndex: 1, endIndex: 2, textRun: { content: '\n' } }] } },
         ] } } });
         replies.push({ addDocumentTab: { tabProperties: { ...properties, tabId } } });
+      } else if (request.updateDocumentTabProperties) {
+        const { tabProperties, fields } = request.updateDocumentTabProperties;
+        assert.equal(fields, 'title');
+        const tab = tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === tabProperties.tabId);
+        assert.ok(tab, 'The renamed tab must exist');
+        tab.tabProperties.title = tabProperties.title;
+        replies.push({});
       } else if (request.insertComment) {
         const { ownerCommentReceipt } = await import('./google/testing/ownerIdentity.mjs');
         assert.ok(value('writeControl'), 'Owner binding requires the current document revision');
         const { content, range } = request.insertComment;
-        const tab = document.tabs.find(tab => tab.tabProperties.tabId === range.tabId);
+        const tab = tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === range.tabId);
         assert.equal(tab?.tabProperties.title, 'README');
         assert.ok(Number.isSafeInteger(range.startIndex) && range.startIndex >= 1 && range.endIndex > range.startIndex);
         assert.match(content, /^BellOx-agent: /);
@@ -180,11 +207,11 @@ if (!existsSync(file)) {
         tab.documentTab.commentAnchors[thread.anchorId] = { range };
         replies.push(...receipt.replies);
       } else {
-        const edit = request.insertText ?? request.deleteContentRange ?? request.updateTextStyle
+        const edit = request.insertText ?? request.insertPerson ?? request.deleteContentRange ?? request.updateTextStyle
           ?? request.updateParagraphStyle ?? request.createParagraphBullets;
         assert.ok(edit, `Unsupported native Docs mutation: ${Object.keys(request).join(',')}`);
         const tabId = (edit.location ?? edit.range).tabId;
-        applyPresentation(document.tabs.find(tab => tab.tabProperties.tabId === tabId), request);
+        applyPresentation(tabsOf(document.tabs).find(tab => tab.tabProperties.tabId === tabId), request);
       }
     }
     document.revisionId = String(Number(document.revisionId) + 1);

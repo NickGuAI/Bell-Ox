@@ -1,7 +1,7 @@
 import { chmod, lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createGwscli, signedInProfile, type Gwscli, type GoogleResult, type Profile } from '../google/gwscli.js';
-import { ensureHub, hubQuery, hubStore, type EnsuredHub } from '../google/hub.js';
+import { ensureHub, hubIsReady, hubQuery, hubStore, type EnsuredHub } from '../google/hub.js';
 import { ensureManagedFolder, managedFolderStore, type EnsuredFolder } from '../google/managedFolder.js';
 import { createWorkspace, FOLDER_MIME_TYPE } from '../google/workspace.js';
 import { setupIndependent, type TurnRunner } from './sessions.js';
@@ -247,27 +247,8 @@ export async function setupNative(input: { home: string; account?: string; crede
   });
 }
 
-/** Check the three template tabs before calling setup complete; never fill an unknown user's Doc. */
+/** Accept the native shared layout or a complete legacy Hub without rewriting it. */
 async function requireFilledHub(google: Gwscli, id: string): Promise<void> {
   const document = unwrap(await createWorkspace(google).docs.read(id));
-  const tabs = document.tabs;
-  const hasText = (value: unknown): boolean => {
-    if (!value || typeof value !== 'object') return false;
-    if (Array.isArray(value)) return value.some(hasText);
-    const object = value as Record<string, unknown>;
-    if (object.textRun && typeof object.textRun === 'object') {
-      const content = (object.textRun as Record<string, unknown>).content;
-      if (typeof content === 'string' && content.trim()) return true;
-    }
-    return Object.values(object).some(hasText);
-  };
-  const ready = ['README', 'Projects', 'Global Rules'].every(title => {
-    const matches = Array.isArray(tabs) ? tabs.filter(tab => {
-      if (!tab || typeof tab !== 'object') return false;
-      const entry = tab as { tabProperties?: { title?: string }; documentTab?: unknown };
-      return entry.tabProperties?.title?.trim() === title;
-    }) : [];
-    return matches.length === 1 && hasText((matches[0] as { documentTab?: unknown }).documentTab);
-  });
-  if (!ready) throw new NativeError('unfinished-hub', 'The existing Hub needs exactly one filled README, Projects and Global Rules tab. It was kept unchanged; finish or recover it before retrying setup.');
+  if (!hubIsReady(document)) throw new NativeError('unfinished-hub', 'The existing Hub needs the filled shared Hub layout or its complete legacy layout. It was kept unchanged; finish or recover it before retrying setup.');
 }

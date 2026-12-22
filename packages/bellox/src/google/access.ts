@@ -1,6 +1,6 @@
 /**
  * Who may trigger agents: the list under "Who may trigger agents" in the
- * README tab of the BellOx Hub (hub/template/1-readme.md), only the owner by
+ * README tab of the BellOx Hub, only the owner by
  * default. allowedAuthors reads it with the rules ported from allowed_authors
  * in the former Python comment watcher (its answers are kept as test cases),
  * and `bellox hub watch` checks the same list that `bellox access list` shows. syncAllowedAuthors adds the people mentioned with
@@ -140,7 +140,7 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
  * returns it, and the owner's display name: the rules of the former Python
  * watcher's allowed_authors. The list under the README's "Who may trigger agents":
  * the names on its bulleted lines and the people mentioned on its lines, with
- * {{OWNER}} read as the owner. No README tab or no list: only the owner. An
+ * {{OWNER}} read as the authenticated profile's name. No README tab or no list: only the owner. An
  * empty list: nobody.
  */
 export function allowedAuthors(document: unknown, owner: unknown): AccessResult<AllowedAuthors> {

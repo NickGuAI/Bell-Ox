@@ -7,7 +7,7 @@
                                                       replies once in your comment thread
 ```
 
-`bellox setup` creates OldBlue as a native Codex or Claude Code session. A comment on the Hub's Projects tab reaches OldBlue, which answers or creates a Project with its PM and tab. A comment on a Project's tab reaches its PM, which answers or runs one read-only worker, accepts the result and replies once in the same thread.
+`bellox setup` creates OldBlue as a native Codex or Claude Code session. A comment on the Hub's Projects tab reaches OldBlue, which answers or creates a Project with its PM and a page from the [Hub template](../hub/README.md). A comment on a Project's tab reaches its PM, which answers or runs one read-only worker, accepts the result and replies once in the same thread.
 
 | Role | Lives | Memory | Started by | How it works |
 | --- | --- | --- | --- | --- |
@@ -17,6 +17,6 @@
 
 - Native turns use the instructions in [`packages/bellox/src/native/onboarding.ts`](../packages/bellox/src/native/onboarding.ts); [Hub comment replies](../docs/HUB-WATCH.md) covers routing, the reply in the thread and recovery.
 - Each role keeps its own memory in local Markdown files: see [Memory](../docs/MEMORY.md).
-- A role adds no permission. Every role follows the Hub's Global Rules, and only authors on the README's **Who may trigger agents** list give work.
+- A role adds no permission. Every role follows Global Rules within the Hub's Projects tab, and only authors on the README's **Who may trigger agents** list give work.
 
 The role guides of the HappyHerd runtime (`oldblue.md`, `project-manager.md`) and the skills they used were removed with that runtime: BellOx no longer has its tracked sessions, side chats or daemon schedules.

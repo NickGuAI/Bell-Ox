@@ -1,4 +1,4 @@
-import { array, publicText, record, string, tabs, type Raw } from './deliveryGoogle.js';
+import { array, projectsTabs, publicText, record, string, type Raw } from './deliveryGoogle.js';
 import { NativeError } from './store.js';
 
 const fail = (code: string, message: string): never => { throw new NativeError(code, message); };
@@ -50,15 +50,19 @@ function sameTabLink(url: string, hubId: string, tabId: string): boolean {
 /** Append one linked row within the template's Projects section. Never replace
  * a user's row; the actual assigned tab link is the durable retry receipt. */
 export function projectsOverviewRequests(doc: Raw, hubId: string, project: { tabId: string; title: string }): object[] {
-  const shared = [...tabs(doc.tabs)].filter(tab => record(tab.tabProperties).title === 'Projects');
+  const shared = projectsTabs(doc);
   if (shared.length !== 1) return fail('projects-conflict', 'The Hub must have one Projects tab.');
   const tab = shared[0]!;
   const tabId = string(record(tab.tabProperties).tabId);
   const rows = paragraphs(tab);
-  const headings = rows.filter(row => row.text === 'Projects' && row.style === 'HEADING_3');
+  const headings = rows.filter(row => row.text === 'Projects' && /^HEADING_[1-6]$/.test(row.style));
+  // Legacy hubs have a page title and a separate list heading. New hubs use
+  // the source layout's single Projects heading, at its original level.
+  if (headings.length === 2 && headings[0]!.style === 'HEADING_1' && headings[1]!.style === 'HEADING_3') headings.shift();
   if (!tabId || headings.length !== 1) return fail('projects-layout-changed', 'The Projects list heading is missing or ambiguous.');
   const heading = headings[0]!;
-  const next = rows.find(row => row.start > heading.start && /^HEADING_[1-3]$/.test(row.style));
+  const next = rows.find(row => row.start > heading.start && /^HEADING_[1-6]$/.test(row.style)
+    && Number(row.style.slice(-1)) <= Number(heading.style.slice(-1)));
   const members = rows.filter(row => row.start >= heading.end && (!next || row.start < next.start));
   if (members.some(row => links(row.paragraph).some(url => sameTabLink(url, hubId, project.tabId)))) return [];
   if (members.some(row => row.text === project.title || row.text.startsWith(`${project.title} —`))) {
@@ -97,8 +101,11 @@ export function projectsOverviewRequests(doc: Raw, hubId: string, project: { tab
  * comment reply, or replacement of an existing Review entry is generated. */
 export function projectReviewRequests(tab: Raw, sourceUrl: string): object[] {
   const rows = paragraphs(tab);
-  const workstream = rows.findIndex(row => row.text === 'Workstream-1');
-  const review = rows.findIndex((row, index) => index > workstream && row.text === 'Review');
+  const section = rows.findIndex(row => row.text === 'Workstreams');
+  const workstream = section >= 0 ? section : rows.findIndex(row => row.text === 'Workstream-1');
+  // A workstream heading may itself be named Review; plain legacy labels
+  // remain valid even when their paragraphs have no bullet/style metadata.
+  const review = rows.findIndex((row, index) => index > workstream && row.text === 'Review' && !/^HEADING_/.test(row.style));
   if (workstream < 0 || review < 0) return fail('review-layout-changed', 'The project Review section is missing; existing edits were preserved.');
   const next = rows.findIndex((row, index) => index > review && ['In Flight', 'Completed', 'Not started'].includes(row.text));
   if (next < 0) return fail('review-layout-changed', 'The project Review section boundary is missing.');

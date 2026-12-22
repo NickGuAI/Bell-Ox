@@ -1,5 +1,5 @@
 import type { OwnerIdentity } from '../google/ownerIdentity.js';
-import { array, accountAuthor, postId, record, string, tabs, type Raw } from './deliveryGoogle.js';
+import { array, accountAuthor, postId, projectTabs, projectsTabs, record, string, tabs, type Raw } from './deliveryGoogle.js';
 import { pageText, projectThreadLink } from './deliveryPage.js';
 import type { DeliveryRoute, DeliveryState } from './deliveryStore.js';
 import { NativeError, readSession } from './store.js';
@@ -29,22 +29,28 @@ export interface HubRouteHold {
 export async function recoverHubRoutes(home: string, state: DeliveryState, document: Raw, projectsId: string): Promise<{ routes: DeliveryRoute[]; holds: HubRouteHold[] }> {
   const additions: DeliveryRoute[] = [];
   const holds: HubRouteHold[] = [];
+  const eligible = new Set(projectTabs(document));
+  const shared = projectsTabs(document);
   const pages = [...tabs(document.tabs)].map(tab => {
     const props = record(tab.tabProperties);
     const tabId = string(props.tabId);
     const known = state.routes.find(route => route.tabId === tabId);
-    const title = /^(.*) \(([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\)$/.exec(string(props.title));
+    const title = eligible.has(tab) ? /^(.*) \(([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\)$/.exec(string(props.title)) : null;
     const text = pageText(tab);
-    const header = /^(?:PM: [^\n]+ PM\.\n)?Project: ([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})\n/.exec(text);
+    const header = eligible.has(tab) ? /^(?:PM: [^\n]+\n)?Project: ([a-zA-Z0-9][a-zA-Z0-9._-]{0,127})(?:\n|$)/.exec(text) : null;
     const priorProjects = state.requests.filter(request => request.tabId === tabId
       && tabId !== projectsId && !request.projectsSource).map(request => request.projectId);
     const projectIds = [...new Set([known?.projectId, title?.[2], header?.[1], ...priorProjects].filter((id): id is string => !!id))];
     return { tab, props, tabId, known, title, header, projectIds };
   });
   for (const page of pages) {
-    const { tab, props, tabId, known, title, header, projectIds } = page;
+    const { tab, tabId, known, title, header, projectIds } = page;
     try {
-      if (props.title === 'Projects' && pages.filter(other => other.props.title === 'Projects').length > 1) fail('The shared Projects tab is ambiguous. Keep one Projects tab before submitting work there.');
+      if (shared.includes(tab) && shared.length > 1) fail('The shared Projects tab is ambiguous. Keep one Projects tab before submitting work there.');
+      if (!eligible.has(tab)) {
+        if (projectIds.length) fail('A structural Hub page conflicts with a local project receipt.');
+        continue;
+      }
       // Include bound pages in ambiguity detection, and decide all holds before
       // returning any recovered route. Array order cannot pick a duplicate winner.
       if (projectIds.some(id => pages.filter(other => other.projectIds.includes(id)).length > 1)
@@ -57,6 +63,7 @@ export async function recoverHubRoutes(home: string, state: DeliveryState, docum
         continue;
       }
       const existing = title && state.routes.find(route => route.projectId === title[2]);
+      if (existing?.tabCreatingParentId && !array(shared.find(parent => record(parent.tabProperties).tabId === existing.tabCreatingParentId)?.childTabs).includes(tab)) fail('A pending project page has a different parent than its creation receipt.');
       // A durable in-flight tab creation belongs to ensureTab below intake.
       if (existing?.tabCreating && !existing.tabId && !header) continue;
       if (!title || !header || header[1] !== title[2] || !tabId || tabId === projectsId) fail('An unbound project page has conflicting identity labels.');

@@ -8,6 +8,7 @@ import { deliverNativeComments } from './delivery.js';
 import { withDeliveryStore } from './deliveryStore.js';
 import { projectsTab, textTab } from './deliveryPage.testSupport.js';
 import { projectPage } from './deliveryTemplate.js';
+import { tabs } from './deliveryGoogle.js';
 import { projectThreadLink } from './deliveryPage.js';
 import type { NativeSession } from './store.js';
 
@@ -29,7 +30,7 @@ const start = vi.fn(), finish = vi.fn();
 const deliver = () => deliverNativeComments(home, { google: () => google, run, start, finish });
 const saved = async () => JSON.parse(await readFile(join(home, 'native', 'docs-watch.json'), 'utf8'));
 function addThread(id: string, tabId = 'projects') {
-  doc.tabs.find((tab: Raw) => tab.tabProperties.tabId === tabId).documentTab.commentAnchors[id] = {};
+  ([...tabs(doc.tabs)].find(tab => (tab.tabProperties as Raw).tabId === tabId) as Raw).documentTab.commentAnchors[id] = {};
   const thread = { commentId: id, anchorId: id, status: 'OPEN', headPost: post(`head-${id}`, 'Please help.'), replies: [] as Raw[] };
   doc.comments.push(thread);
   return thread;

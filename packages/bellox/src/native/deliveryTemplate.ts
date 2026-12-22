@@ -1,62 +1,69 @@
-/** Native project pages follow hub/template/4-project-page.md.
- * Only presentation labels and Google links belong here, never native bindings. */
-export interface ProjectPageSource { url: string }
-interface Line { text: string; heading?: string; depth?: number; link?: string; label?: string }
+import { HUB_LAYOUT, type HubLine } from '../google/hubTemplate.js';
+import { hubPageRequests } from '../google/hubRender.js';
+import { NativeError } from './store.js';
 
-function lines(projectId: string, title: string, source?: ProjectPageSource): Line[] {
-  return [
-    { text: `PM: ${title} PM.` }, { text: `Project: ${projectId}` }, { text: '' },
-    { text: 'Project Level Rules', heading: 'HEADING_3' },
-    { text: "Follow the Hub's Global Rules.", depth: 0 }, { text: '' },
-    { text: 'Inbox', heading: 'HEADING_3' }, { text: 'None.', depth: 0 }, { text: '' },
-    { text: 'Message to post', heading: 'HEADING_3' }, { text: 'None.', depth: 0 }, { text: '' },
-    { text: 'Workstreams', heading: 'HEADING_3' }, { text: '' },
-    { text: 'Workstream-1', heading: 'HEADING_4' },
-    { text: 'outcome', depth: 0 }, { text: "Define the project's outcome with the PM.", depth: 1 },
-    { text: 'context', depth: 0 },
-    { text: source ? 'Original thread' : 'The originating Projects comment.', depth: 1, link: source?.url, label: 'Original thread' },
-    { text: 'todos', depth: 0 }, { text: 'None.', depth: 1 },
-    { text: 'work-items', depth: 0 },
-    { text: 'Review', depth: 1 },
-    { text: source ? 'Responses and results: original thread.' : 'None.', depth: 2, link: source?.url, label: 'original thread' },
-    { text: 'In Flight', depth: 1 }, { text: 'None.', depth: 2 },
-    { text: 'Completed', depth: 1 }, { text: 'None.', depth: 2 },
-    { text: 'Not started', depth: 1 }, { text: "Add a comment here to give this project's PM a task.", depth: 2 },
-  ];
+/** Runtime values only; the shipped template owns all layout and styling. */
+export interface ProjectPageSource { url: string }
+const invalid = (): never => { throw new NativeError('template-missing', 'The shipped project template is missing its runtime fields.'); };
+
+/** Keep source formatting across a runtime text substitution, in UTF-16 units. */
+function replace(line: HubLine, start: number, end: number, text: string): HubLine {
+  const delta = text.length - (end - start);
+  const spans = line.spans?.map(span => ({ ...span,
+    start: span.start <= start ? span.start : span.start >= end ? span.start + delta : start,
+    end: span.end <= start ? span.end : span.end >= end ? span.end + delta : start + text.length,
+  })).filter(span => span.end > span.start);
+  return { ...line, text: line.text.slice(0, start) + text + line.text.slice(end), ...(spans ? { spans } : {}) };
+}
+function linked(line: HubLine, text: string, label: string, url: string): HubLine {
+  const changed = replace(line, 0, line.text.length, text);
+  return { ...changed, spans: [...(changed.spans ?? []), {
+    start: text.indexOf(label), end: text.indexOf(label) + label.length, textStyle: { link: { url } },
+  }] };
+}
+
+function lines(projectId: string, title: string, source?: ProjectPageSource): HubLine[] {
+  const template = HUB_LAYOUT.find(page => page.title === 'template');
+  if (!template) return invalid();
+  // Authoring directions belong to the reusable template, never to a real
+  // project's empty fields. Substitute whole paragraphs to keep their styles
+  // and list depths while avoiding fragments of the template's instructions.
+  const rows = template.lines.map(line => {
+    if (line.text === '<Workstream name>') return replace(line, 0, line.text.length, title);
+    if (/^<.*>$/.test(line.text)) return replace(line, 0, line.text.length, 'None.');
+    return { ...line };
+  });
+  const pm = rows.findIndex(line => line.text.startsWith('PM:'));
+  if (pm < 0) return invalid();
+  const pmLine = rows[pm]!;
+  // Native records do not create or bind a PM Doc. Keep the field honest;
+  // existing pages and their real PM Doc links are preserved by ensureTab.
+  rows[pm] = replace(pmLine, 0, pmLine.text.length, `PM: ${title} PM. PM Doc: None.`);
+  // Public project ID is the existing recovery label, never a native thread ID.
+  // Keep it beside the source's PM field, without another page definition.
+  if (rows[pm + 1]?.text.startsWith('Project:')) {
+    const receipt = rows[pm + 1]!;
+    rows[pm + 1] = replace(receipt, 0, receipt.text.length, `Project: ${projectId}`);
+  } else rows.splice(pm + 1, 0, { text: `Project: ${projectId}`,
+    paragraphStyle: pmLine.paragraphStyle, textStyle: pmLine.textStyle });
+  if (source) {
+    for (const [field, text, label] of [
+      ['context', 'Original thread', 'Original thread'],
+      ['Review', 'Responses and results: original thread.', 'original thread'],
+    ] as const) {
+      const at = rows.findIndex(line => line.bulletPreset && line.text.trim() === field);
+      const parent = rows[at], child = rows[at + 1];
+      if (at < 0 || !parent || !child || child.depth === undefined || child.depth <= (parent.depth ?? -1)) return invalid();
+      rows[at + 1] = linked(child, text, label, source.url);
+    }
+  }
+  return rows;
 }
 
 /** Text after Docs has consumed the list indentation tabs. */
 export function projectPage(projectId: string, title: string, source?: ProjectPageSource): string {
-  return lines(projectId, title, source).map(line => line.text).join('\n');
+  return lines(projectId, title, source).map(line => line.text).join('\n').trimEnd();
 }
 export function projectPageRequests(projectId: string, title: string, tabId: string, source?: ProjectPageSource): object[] {
-  const rows = lines(projectId, title, source);
-  const text = rows.map(line => '\t'.repeat(line.depth ?? 0) + line.text).join('\n');
-  const range = (startIndex: number, endIndex: number) => ({ tabId, startIndex, endIndex });
-  const requests: object[] = [{ insertText: { location: { tabId, index: 1 }, text } }];
-  const lists: { start: number; end: number; numbered: boolean }[] = [];
-  let index = 1;
-  let numbered = false;
-  for (const line of rows) {
-    if (line.text === 'Workstream-1') numbered = true;
-    const start = index + (line.depth ?? 0);
-    const end = start + line.text.length;
-    if (line.heading) requests.push({ updateParagraphStyle: { range: range(start, end), paragraphStyle: { namedStyleType: line.heading }, fields: 'namedStyleType' } });
-    if (line.link && line.label) {
-      const at = start + line.text.indexOf(line.label);
-      requests.push({ updateTextStyle: { range: range(at, at + line.label.length), textStyle: { link: { url: line.link } }, fields: 'link' } });
-    }
-    if (line.depth !== undefined) {
-      const last = lists[lists.length - 1];
-      if (last && last.end + 1 === index && last.numbered === numbered) last.end = end;
-      else lists.push({ start: index, end, numbered });
-    }
-    index = end + 1;
-  }
-  // Lists remove leading tabs. Work backwards after all styles/links so their
-  // original UTF-16 ranges remain valid, including non-ASCII project names.
-  for (const list of lists.reverse()) requests.push({ createParagraphBullets: {
-    range: range(list.start, list.end), bulletPreset: list.numbered ? 'NUMBERED_DECIMAL_NESTED' : 'BULLET_DISC_CIRCLE_SQUARE',
-  } });
-  return requests;
+  return hubPageRequests(lines(projectId, title, source), tabId);
 }

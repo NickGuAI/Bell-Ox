@@ -10,12 +10,12 @@ bellox cowork serve  → the local connector that Claude Cowork starts once you 
 bellox --help        → every command
 ```
 
-BellOx runs OldBlue, one project manager (PM) per Project and short-lived
-workers as sessions of the Codex or Claude Code command line tool on your
-machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
-no BellOx account, server or daemon.
+BellOx is the open-source edition of OldBlue and HH Hub. It runs OldBlue, one
+project manager (PM) per Project and short-lived workers as sessions of the
+Codex or Claude Code command line tool on your machine. You give them work in comments on a Google Doc, your Hub. BellOx needs
+no BellOx account, server, daemon, private source Doc or HappyHerd runtime.
 
-[Developer preview v0.0.0-next.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) is available on GitHub. This guide describes the source revision packaged here. Changes made after the preview are available from a [source build](https://github.com/NickGuAI/Bell-Ox#install).
+[Developer preview v0.0.0-next.1](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-next.1) is available on GitHub. This guide describes source candidate `0.0.0-next.2`, which is not yet published. Changes made after the preview are available from a [source build](https://github.com/NickGuAI/Bell-Ox#install).
 
 Use Node.js 24 (recommended). Linux requires Node.js 20.8 or later; macOS
 supports Node.js 20 or later. You need cron for the Hub check, and Codex or
@@ -36,7 +36,7 @@ bellox setup
 ```text
 bellox setup
  ├─ Google's Workspace CLI   installed if missing; its browser sign-in runs here, or yours is reused
- ├─ Google Drive             the BellOx folder, and your Hub in it: README, Projects, Global Rules
+ ├─ Google Drive             the BellOx folder and your Hub, using the bundled template
  ├─ OldBlue                  one persistent session: Codex; Claude Code if Codex is missing or with --provider claude
  ├─ Cowork                   a plugin file, cowork/bellox.plugin.zip, for you to add and approve
  └─ crontab                  one block that runs bellox hub watch --once every minute,
@@ -44,6 +44,9 @@ bellox setup
 ```
 
 Setup prints your Hub's link. Comment on its Projects tab to give OldBlue work.
+The [Hub template](../../hub/README.md) owns the page layout. New Project pages
+are children of Projects; existing Hubs keep their layout. The PM Doc field
+is retained in the page template; setup does not create a separate PM Doc.
 
 For a new Hub, setup posts one `BellOx-agent:` comment on README and binds your
 Google user ID from the signed-in write response in a private receipt. For an

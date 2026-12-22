@@ -10,9 +10,9 @@ cron, every minute → bellox hub watch --once → read the Hub and its comments
 `bellox hub watch` sends Hub comments to OldBlue and the project managers (PMs)
 and posts their accepted answers. It runs the sessions directly in Codex or
 Claude Code; no BellOx server, daemon or long-running process is involved.
-The candidate has been built, unit-tested and packed; target acceptance is in
-progress. The complete real-user journey and desktop integration are not yet
-proved. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later,
+Earlier native builds have targeted results; acceptance of source candidate
+`0.0.0-next.2` remains pending. The complete real-user journey and desktop
+integration are not yet proved. Use Node.js 24 (recommended); Linux requires Node.js 20.8 or later,
 and macOS is supported with Node.js 20 or later.
 
 ## Schedule
@@ -46,7 +46,7 @@ README; this version has no supported recovery for a pending binding.
 
 ## Routing
 
-- **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. If the Project ID names a PM registered on this machine with `bellox setup --independent --project ID --path ABSOLUTE_PATH`, BellOx attaches that PM, with its engine, conversation and folder. Otherwise it creates the PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a Hub tab with the Project page and replies with that tab's link. A comment cannot choose or replace a folder, and a Project with a route reuses its PM. A name that matches more than one saved Project gets a reply asking for the exact ID. Later posts in the same Projects thread go to that PM.
+- **Projects tab → OldBlue.** OldBlue returns an answer, or a Project: an ID and a title. If the Project ID names a PM registered on this machine with `bellox setup --independent --project ID --path ABSOLUTE_PATH`, BellOx attaches that PM, with its engine, conversation and folder. Otherwise it creates the PM in a new private folder, `native/projects/<project-id>` in the BellOx home. It then adds a page from the [shared Hub template](../hub/README.md) and replies with its tab link. On new Hubs the page is a child of Projects; legacy Hubs keep their existing placement. A comment cannot choose or replace a folder, and a Project with a route reuses its PM. A name that matches more than one saved Project gets a reply asking for the exact ID. Later posts in the same Projects thread go to that PM.
 - **A Project's tab → its PM.** The PM answers directly, or writes a brief for one read-only worker in the PM's engine. The worker runs once in the PM's folder. The PM reviews the result against the comment and accepts or refuses it explicitly. Only an accepted answer is posted. A refused result gets no completion answer and no automatic rework; BellOx posts a failure notice when it can safely do so.
 - A new PM uses OldBlue's engine, Codex or Claude Code. Workers started from comments use their PM's engine.
 - A worker's result goes back to the PM that briefed it, in that PM's saved engine; a PM whose saved engine changed is refused. A worker start is refused while CPU or memory is above the limits in the BellOx home's `settings.json`; the next pass tries again.
