@@ -52,7 +52,8 @@ uses one agent session to group exact procedures, settings, numbers and edge
 cases into topic pages. Important information and repeated rules, patterns and
 principles stay local. Each removed line must have a verified page readback and
 a mapping entry; uncertain writes keep the source text. Labels are `pm/<project>`
-and `global`. See [configuration, safety gates and reading pages](UWA.md#memory-topic-pages-and-labels).
+and `global`. Old activity blocks, including damaged or edited blocks, stay local
+and are excluded from archive and cleanup agent input. See [configuration, safety gates and reading pages](UWA.md#memory-topic-pages-and-labels).
 
 Open an index's page with `bellox archive show <page-number>`. Search within a
 Project with `bellox archive search --label pm/<project> "terms"`, or use

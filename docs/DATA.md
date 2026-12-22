@@ -25,6 +25,8 @@ the tools below, each with its own sign-in.
 | Another machine over OpenSSH | One worker brief and its result | `bellox worker --via ssh`, with both machines named in `native/remote.json` | Remove the entry |
 | An installed HappyHerd | One worker brief | `bellox worker --via happyherd` | Use another route |
 
+Archive and cleanup keep old activity-block text local, including damaged or
+hand-edited blocks; those lines are never offered to their agents or copied to pages.
 Memory opt-in names one repository and its allowed labels. Removing it stops new
 archive, cleanup and cache-refresh access; existing remote pages, local page copies
 and private maintenance journals remain. Journals include copies of seat memory;

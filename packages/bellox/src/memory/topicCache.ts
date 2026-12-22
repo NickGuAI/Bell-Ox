@@ -9,6 +9,7 @@ import { checkText } from '../backup/snapshot.js';
 import { missingNativeFile, nativeDirectory, nativeRegular, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
 import { NativeError } from '../native/store.js';
 import { rolePaths } from './roles.js';
+import { managedMemoryLines, sourceLines } from './topics.js';
 
 export const TOPIC_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const CACHE_LIMIT = 1024 * 1024;
@@ -25,10 +26,14 @@ export function topicCachePath(home: string, roleId: string, number: number): st
 /** Index titles and summaries remain local. Only the numeric reference is used remotely. */
 export function indexedTopicNumbers(memory: { working: string; longTerm: string }): number[] {
   const numbers = new Set<number>();
-  for (const text of [memory.working, memory.longTerm]) for (const match of text.matchAll(INDEX)) {
-    const number = Number(match[1]);
-    if (!Number.isSafeInteger(number)) throw fail();
-    numbers.add(number);
+  for (const text of [memory.working, memory.longTerm]) {
+    const protectedLines = managedMemoryLines(text);
+    const eligible = sourceLines(text).filter((_, i) => !protectedLines.has(i + 1)).join('');
+    for (const match of eligible.matchAll(INDEX)) {
+      const number = Number(match[1]);
+      if (!Number.isSafeInteger(number)) throw fail();
+      numbers.add(number);
+    }
   }
   return [...numbers].sort((a, b) => a - b);
 }

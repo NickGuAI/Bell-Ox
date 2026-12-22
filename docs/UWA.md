@@ -112,7 +112,15 @@ precede the provider. Each source line arrives as `{n,text,prefix}`; the program
 precomputes up to 40 Unicode code points for `prefix` without splitting surrogate
 pairs. The agent copies `n` and `prefix` exactly, never counting or computing them.
 The selected file and layer must match, and both echoed fields are checked strictly.
-The managed activity block is never selectable. Each topic body is at most 16,000 characters; all planned
+Archive and cleanup exclude the old activity block from agent input and page
+content, and leave its local bytes untouched. Damaged blocks (orphan or repeated
+markers, or edited entries) are protected user text; they are skipped without
+failing or holding a run. An orphan opening marker protects through the end of
+the file; an orphan closing marker protects from the start through that marker.
+Safe text outside those ranges is still eligible. Index-looking lines within
+them are protected text, not page references. If a protected prefix leaves too
+little room for a loaded index, its details stay local while other eligible work
+continues. Each topic body is at most 16,000 characters; all planned
 bodies and replacements are validated before a journal or remote mutation. A private mapping records every removed line
 and its destination before local replacement. An unclear write, incomplete
 readback, secret finding or changed source leaves the local text intact.
@@ -120,7 +128,7 @@ Before publication, titles are trimmed and title/body line endings become LF;
 trailing whitespace at the end of a body is removed. Readback must equal that
 canonical outgoing text exactly. The journal and mapping retain the original
 local lines unchanged.
-Indexes are placed at the top of every affected layer, within its first 64 KiB.
+New and moved indexes stay within the first 64 KiB, after any protected prefix.
 Each layer's detail removal and index insertion are one write. Both layers are
 compared and replaced under the same session lock used by Hub activity; a failed
 second write restores the first. A rollback failure is held for inspection.

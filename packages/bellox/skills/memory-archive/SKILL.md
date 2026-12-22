@@ -18,8 +18,11 @@ For each chosen line, copy its supplied `n` and `prefix` exactly from the select
 file. Never count array positions, calculate a prefix, truncate text or substitute
 fields from another line or file. The command precomputes Unicode-safe prefixes
 and verifies both copied fields against that file's source line.
-Never select any line inside the managed project-activity marker block, its
-markers or its heading; these lines belong to the activity controller. Group one coherent subject per topic.
+Managed project-activity lines, markers and headings are excluded from your
+input. Line numbers can therefore have gaps; never fill them or select an absent
+line. Damaged or repeated markers are protected conservatively, without editing
+the block. A layer with no safe loaded-window index location is also withheld.
+Group one coherent subject per topic.
 Select detailed procedures, tool quirks, settings, numbers and edge cases. Keep
 important context, repeated rules, patterns and principles locally; do not select
 those lines. Do not select page index lines. Include the surrounding source lines
