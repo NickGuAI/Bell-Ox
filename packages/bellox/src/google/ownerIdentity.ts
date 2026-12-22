@@ -5,7 +5,7 @@ import { readHub, type SavedHub } from './hub.js';
 import { withNativeLock } from '../native/lock.js';
 import { missingNativeFile, nativeDirectory, readNativeFile, writeNativeFile } from '../native/nativeMemoryFiles.js';
 import { NativeError } from '../native/store.js';
-import { array, record, string, tabs } from '../native/deliveryGoogle.js';
+import { accountAuthor, array, author, record, string, tabs } from '../native/deliveryGoogle.js';
 
 /** Proven only by the direct response to our authenticated Google write. */
 export interface OwnerIdentity { account: string; user: string }
@@ -45,7 +45,7 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
     if (!hub?.filled) throw new NativeError('setup-required', 'Complete Google Hub setup before binding its owner.');
     const google = injected ?? createGwscli({ account: hub.account });
     if (!google.account || !same(google.account, hub.account)) throw new NativeError('owner-mismatch', 'The selected Google account differs from the Hub account.');
-    const { allowedAuthors } = await import('./access.js');
+    const { allowedAuthors, ownerAllowed } = await import('./access.js');
     const check = async () => {
       const currentHub = await readHub(home);
       if (!currentHub?.filled || currentHub.id !== hub.id || !same(currentHub.account, hub.account)) throw new NativeError('owner-mismatch', 'The Hub changed while binding its owner.');
@@ -55,7 +55,7 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
       if (!result.ok) throw new NativeError('owner-identity-unavailable', 'Could not read the Hub before binding its owner.');
       const doc = record(record(result.value).content);
       const access = allowedAuthors(doc, record(profile.value).name);
-      if (!access.ok || access.value.source !== 'readme' || !access.value.authors.includes(access.value.owner)) throw new NativeError('owner-removed', 'The owner must still be listed under Who may trigger agents on the README. No identity binding can restore removed access.');
+      if (!access.ok || access.value.source !== 'readme' || !ownerAllowed({ ...access.value, account: hub.account })) throw new NativeError('owner-removed', 'The owner must still be listed under Who may trigger agents on the README. No identity binding can restore removed access.');
       return doc;
     };
     const saved = await readBinding(home, hub);
@@ -87,10 +87,9 @@ export async function bindOwnerIdentity(home: string, injected?: Gwscli): Promis
     if (replies.length !== 1 || (replies[0]?.errors !== undefined
       && (!Array.isArray(replies[0].errors) || replies[0].errors.length !== 0)) || apiReplies.length !== 1) throw uncertain();
     const thread = record(record(apiReplies[0]?.insertComment).commentThread);
-    const post = record(thread.headPost), who = record(post.author);
-    const user = string(who.user);
-    if (!/^users\/[0-9]+$/.test(user) || who.anonymous === true || who.me === false
-      || (who.emailAddress !== undefined && !same(string(who.emailAddress), hub.account))
+    const post = record(thread.headPost);
+    const user = string(author(post).user);
+    if (!/^users\/[0-9]+$/.test(user) || !accountAuthor(post, hub.account, { account: hub.account, user })
       || !string(thread.commentId)) throw uncertain();
     // Recheck the account and active README membership after the write too.
     // Only this direct response supplies user; check() never reads comments.

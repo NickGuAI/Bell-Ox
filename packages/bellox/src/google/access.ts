@@ -7,7 +7,7 @@
  * @ elsewhere on the README tab to that list, each once: it remembers whom it
  * has seen in google/access-sync.json, so a person the owner removes stays
  * removed. Mentions on other tabs never count: agents write those pages.
- * Names are display names, not identities.
+ * Names are display labels only; dispatch requires a listed Google identity.
  */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -22,6 +22,9 @@ const OWNER = '{{OWNER}}';
 
 export interface Person { name: string; email: string }
 
+/** Identities explicitly listed on README; never inferred from a display name. */
+export interface AuthorGrant { email?: string; user?: string }
+
 export interface AllowedAuthors {
   /** Display names, trimmed, exact case, in list order. Empty for an empty list: nobody may trigger. */
   authors: string[];
@@ -29,8 +32,22 @@ export interface AllowedAuthors {
   owner: string;
   /** readme: the README list. owner-default: no README tab or no list, so only the owner. */
   source: 'readme' | 'owner-default';
+  /** Account confirmed by the authenticated profile and the saved Hub. */
+  account?: string;
+  /** Person-chip emails or explicit email/users/<digits> list entries. */
+  grants?: AuthorGrant[];
+  /** A plain owner label/default; person chips are checked by email instead. */
+  ownerListed?: boolean;
   /** Direct Google write proof, checked against the current signed-in account. */
   ownerIdentity?: OwnerIdentity;
+}
+
+/** A same-name collaborator chip cannot keep a removed owner's grant alive. */
+export function ownerAllowed(access: AllowedAuthors): boolean {
+  const account = access.account ?? access.ownerIdentity?.account;
+  return (access.ownerListed ?? access.authors.includes(access.owner))
+    || !!account && !!access.grants?.some(grant => grant.email === account.toLowerCase()
+      || !!grant.user && grant.user === access.ownerIdentity?.user);
 }
 
 export type AccessErrorKind = GoogleErrorKind | 'no-hub' | 'damaged-record' | 'readme-ambiguous' | 'no-owner-name' | 'no-list';
@@ -89,13 +106,15 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
   const name = owner.trim();
   const readmes = readmeTabs(document);
   if (readmes.length > 1) return failure('readme-ambiguous', 'The Hub has more than one README tab.', 'Rename or delete all but one, then try again.');
-  const onlyOwner: ReadmeList = { authors: [name], owner: name, source: 'owner-default', emails: [] };
+  const onlyOwner: ReadmeList = { authors: [name], owner: name, source: 'owner-default', emails: [], ownerListed: true };
   const [readme] = readmes;
   if (!readme) return { ok: true, value: onlyOwner };
   const tabId = record(readme.tabProperties).tabId;
   const names = new Set<string>();
   const emails: string[] = [];
+  const grants: AuthorGrant[] = [];
   let found = false;
+  let ownerListed = false;
   let lastLineEnd: number | undefined;
   for (const block of bodyOf(readme)) {
     const paragraph = record(record(block).paragraph);
@@ -117,11 +136,21 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
     if (people.length > 0 && (bullet || !strip(text, '-*,; \t\n'))) {
       for (const person of people) {
         if (typeof person.name === 'string' && person.name.trim()) names.add(person.name.trim());
-        if (typeof person.email === 'string' && person.email) emails.push(person.email.toLowerCase());
+        if (typeof person.email === 'string' && /^[^\s<>@]+@[^\s<>@]+$/.test(person.email.trim())) {
+          const email = person.email.trim().toLowerCase();
+          emails.push(email);
+          grants.push({ email });
+        }
       }
     } else if (bullet) {
       const value = text.replace(/^[-*]\s+/, '').trim();
       if (value) names.add(value === OWNER ? name : value);
+      if (value === OWNER || value === name) ownerListed = true;
+      if (/^[^\s<>@]+@[^\s<>@]+$/.test(value)) {
+        const email = value.toLowerCase();
+        emails.push(email);
+        grants.push({ email });
+      } else if (/^users\/[0-9]+$/.test(value)) grants.push({ user: value });
     } else {
       continue;
     }
@@ -131,7 +160,7 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
   if (!found) return { ok: true, value: onlyOwner };
   return {
     ok: true,
-    value: { authors: [...names], owner: name, source: 'readme', emails, ...(typeof tabId === 'string' ? { tabId } : {}), ...(lastLineEnd ? { lastLineEnd } : {}) },
+    value: { authors: [...names], owner: name, source: 'readme', emails, ownerListed, ...(grants.length ? { grants } : {}), ...(typeof tabId === 'string' ? { tabId } : {}), ...(lastLineEnd ? { lastLineEnd } : {}) },
   };
 }
 
@@ -145,7 +174,7 @@ function readList(document: unknown, owner: unknown): AccessResult<ReadmeList> {
  */
 export function allowedAuthors(document: unknown, owner: unknown): AccessResult<AllowedAuthors> {
   const list = readList(document, owner);
-  return list.ok ? { ok: true, value: { authors: list.value.authors, owner: list.value.owner, source: list.value.source } } : list;
+  return list.ok ? { ok: true, value: { authors: list.value.authors, owner: list.value.owner, source: list.value.source, ownerListed: list.value.ownerListed, ...(list.value.grants ? { grants: list.value.grants } : {}) } } : list;
 }
 
 /**
@@ -198,7 +227,7 @@ export function planAccessSync(document: unknown, owner: unknown, seen: readonly
     return failure('no-list', `The README of your ${HUB_TITLE} has no "${AUTHORS_HEADING}" list, so sync has nowhere to add people.`,
       `Put the "${AUTHORS_HEADING}" section back on the README tab, as the Hub template has it, then try again.`);
   }
-  const list: AllowedAuthors = { authors, owner: read.value.owner, source };
+  const list: AllowedAuthors = { authors, owner: read.value.owner, source, ownerListed: read.value.ownerListed, ...(read.value.grants ? { grants: read.value.grants } : {}) };
   const known = new Set([...emails, ...seen.map((email) => email.toLowerCase())]);
   const add = readmeMentions(document).filter((person) => !known.has(person.email.toLowerCase()) && !authors.includes(person.name));
   if (add.length === 0) return { ok: true, value: { list, add, requests: [] } };
@@ -234,9 +263,14 @@ async function finishedHub(home: string): Promise<AccessResult<SavedHub>> {
 }
 
 /** The Hub document and the owner's display name, through the adapter as the Hub's account. */
-async function readHubDocument(gwscli: Gwscli, documentId: string): Promise<AccessResult<{ document: Raw; owner: unknown; email: unknown }>> {
+async function readHubDocument(gwscli: Gwscli, documentId: string, account: string): Promise<AccessResult<{ document: Raw; owner: unknown; email: unknown }>> {
   const profile = await gwscli.call('people', 'get_user_profile');
   if (!profile.ok) return profile;
+  const email = record(profile.value).emailAddress;
+  if (gwscli.account?.toLowerCase() !== account.toLowerCase()
+    || typeof email !== 'string' || email.toLowerCase() !== account.toLowerCase()) {
+    return failure('wrong-account', 'Google did not confirm the account bound to this Hub.', 'Use the Google account saved for this Hub.');
+  }
   const document = await createWorkspace(gwscli).docs.read(documentId);
   if (!document.ok) return document;
   return { ok: true, value: { document: document.value, owner: record(profile.value).name, email: record(profile.value).emailAddress } };
@@ -246,21 +280,17 @@ async function readHubDocument(gwscli: Gwscli, documentId: string): Promise<Acce
 export async function readAllowedAuthors(home: string, gwscli?: Gwscli): Promise<AccessResult<AllowedAuthors & { hub: SavedHub }>> {
   const hub = await finishedHub(home);
   if (!hub.ok) return hub;
-  const read = await readHubDocument(gwscli ?? createGwscli({ account: hub.value.account }), hub.value.id);
+  const read = await readHubDocument(gwscli ?? createGwscli({ account: hub.value.account }), hub.value.id, hub.value.account);
   if (!read.ok) return read;
   const list = allowedAuthors(read.value.document, read.value.owner);
   if (!list.ok) return list;
   let ownerIdentity: OwnerIdentity | undefined;
   try { ownerIdentity = await readOwnerIdentity(home, hub.value); }
   catch { return failure('damaged-record', 'The private owner identity receipt is invalid or unconfirmed.', 'Keep the receipt and inspect the README setup comment before recovery; do not infer identity from comments.'); }
-  if (ownerIdentity && (typeof read.value.email !== 'string' || read.value.email.toLowerCase() !== hub.value.account.toLowerCase()
-    || (gwscli && gwscli.account?.toLowerCase() !== hub.value.account.toLowerCase()))) {
-    return failure('wrong-account', 'Google did not confirm the account bound to the Hub owner.', 'Use the Google account saved for this Hub.');
-  }
   if (ownerIdentity && list.value.source !== 'readme') {
     return failure('no-list', 'The bound Hub owner needs the current README access list.', 'Restore the README access list before giving agents work.');
   }
-  return { ok: true, value: { ...list.value, hub: hub.value, ...(ownerIdentity ? { ownerIdentity } : {}) } };
+  return { ok: true, value: { ...list.value, hub: hub.value, account: hub.value.account, ...(ownerIdentity ? { ownerIdentity } : {}) } };
 }
 
 /** Whom sync has seen mentioned in a Hub, in google/access-sync.json, readable only by its owner. */
@@ -307,7 +337,7 @@ export async function syncAllowedAuthors(home: string, gwscli?: Gwscli): Promise
   const seen = await readSeen(home, hub.value.id);
   if (!seen.ok) return seen;
   const google = gwscli ?? createGwscli({ account: hub.value.account });
-  const read = await readHubDocument(google, hub.value.id);
+  const read = await readHubDocument(google, hub.value.id, hub.value.account);
   if (!read.ok) return read;
   const plan = planAccessSync(read.value.document, read.value.owner, seen.value);
   if (!plan.ok) return plan;
