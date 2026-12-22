@@ -1,10 +1,14 @@
 # Memory
 
-OldBlue and the managers of the default path keep their own role memory. It is loaded into each of their turns, `bellox setup` schedules the two memory jobs that build it, and the Hub check backs it up: see [Onboarding](ONBOARDING.md), steps 8 and 14.
+OldBlue and each project manager have separate working and long-term
+memory. BellOx loads the manager's own notes at the start of each turn.
+The daily observer collects evidence. The weekly reflection job runs one
+agent on OldBlue's configured engine (Codex or Claude Code) to clean up
+each manager's notes and identify repeated rules.
 
-OldBlue and each Project's project manager keep a memory between sessions. The files and observer follow HappyHerd's layout. A seat is OldBlue or the manager of one Project. Reflection starts one agent on OldBlue's engine, Codex or Claude Code, to follow the cleanup and distillation skills for every seat. Back to the [roadmap](../ROADMAP.md) (task point h).
-
-**Status:** built and tested offline. The two jobs, the role folders, the `bellox memory` commands, the role scope at session start and the [schedule](#the-schedule) that `bellox setup` installs are in the package. The scheduled jobs have not yet run on a real machine, with either engine (task point f).
+`bellox setup` installs the [schedule](#the-schedule). The Hub check backs
+up the approved files. See [Onboarding](ONBOARDING.md) and the
+[roadmap](../ROADMAP.md).
 
 ## What loads on each turn
 
@@ -28,6 +32,10 @@ under `native/retired-activity/<roleId>.md`. It moves the block out of L2 only
 when the preserved bytes match. A damaged block, an ambiguous entry or a
 conflicting destination stays in place. The record remains local and outside
 the topic archive. Other user notes stay intact.
+
+## Memory evaluation
+
+[BEAM-128K pilot](BEAM.md) · 17/40 full-credit answers, 66.6% mean across ten abilities. The run used two isolated managers and a private archive. It measured the context size before and after archiving and the cost of reading topic pages. It did not test system scheduling.
 
 ## Project preferences
 

@@ -71,6 +71,8 @@ The [developer preview](https://github.com/NickGuAI/Bell-Ox/releases/tag/v0.0.0-
 
 The template was rendered in Google Docs. The [packaged journey](https://github.com/NickGuAI/Bell-Ox/actions/runs/50937821076/job/157246083303) used simulated services. The [roadmap](ROADMAP.md#current-delivery) distinguishes that evidence from the earlier Mac trials and lists the remaining live work.
 
+[BEAM-128K memory pilot](docs/BEAM.md) · The installed source build scored 66.6% across ten abilities, with 17 of 40 answers earning full credit. The pilot used two synthetic histories and one private archive with separate project labels.
+
 ## Documents
 
 | Document | What it covers |
