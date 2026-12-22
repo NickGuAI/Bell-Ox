@@ -22,7 +22,8 @@ the Hub; this pass considers rules only.
 The only writable file is
 `commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under OldBlue's
 seat folder. Preserve its existing candidates, including their wording,
-conditions, sources and approval state. Never delete pending or processed
+conditions, sources and exact tick state. Never tick or untick an existing
+candidate. Never delete pending or processed
 entries to make room.
 
 Before every pass run the [checker](scripts/check_distill.py), Python 3.9+:

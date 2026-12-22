@@ -12,15 +12,15 @@ Rules stay → task flow leaves → valuable details await archive.
 - **Rules:** standing preferences, constraints, boundaries, methods and lessons.
   Preserve their conditions, limits and reasons. Promote sound L1 lessons.
 - **Task flow (items):** task status, assignments, pending decisions, handoffs,
-  done work and dated events that only record what happened. Remove from L2/L3;
-  look up the Project's task records and the Hub. Report ownerless items.
+  done work and events recording only what happened. Remove from L2/L3;
+  use the Project's task records and the Hub. Report ownerless items.
 - **Details that still have value:** tool behaviour, exact steps, boundary
   conditions, specific numbers and limits, and sources. Keep word for word.
-  Never replace them with a general statement. A candidates list or report
-  does not preserve them. Moving details is the archive step's job; when
+  Never generalize away information. Candidates and reports do not preserve
+  them. Only archive moves details; when
   archive is unauthorized or a UWA write is unclear, retain the original text.
 
-Numbers, IDs and dates inside kept details belong to those details; only bare
+Numbers, IDs and dates inside kept details stay; only bare
 status counts and task IDs are items. Keep every UWA index line byte for byte:
 `- UWA #<number> | <title> | covers: <summary>`; never remove, merge or reword it.
 
@@ -31,20 +31,23 @@ A rule leaves only when **a:** no longer true/applicable, with evidence;
 guide, keeping a one-line pointer; or **c:** another rule absorbs it with the
 same condition and limit. Keep doubtful rules.
 
-L2 (`1-working-memory.md`) holds current Project rules; L3
-(`2-long-term-memory.md`) holds general rules. The 65,536-byte limit is a
-ceiling, not a target. Previously empty files may stay empty.
+L2 (`1-working-memory.md`): current Project rules; L3
+(`2-long-term-memory.md`): general rules. The 65,536-byte ceiling is not a
+target. Previously empty files may stay empty; oversized files may stay but
+never grow. Never force shrinkage that loses information.
 
-Never edit anything between `<!-- bellox:project-activity:v1 -->` and
-`<!-- /bellox:project-activity:v1 -->`, including the markers.
+Retired activity block: `<!-- bellox:project-activity:v1 -->` through
+`<!-- /bellox:project-activity:v1 -->` may stay unchanged or be removed whole,
+contents and markers together. Only native entries appended at the end may
+extend it. Damaged, unmatched or repeated markers are ordinary text.
 
 ## Pass and gate
 
-One session handles each seat (OldBlue or a Project's manager), using the
-supplied roster or `bellox commander list --json`.
+Use the supplied roster or `bellox commander list --json`: OldBlue and
+Project managers.
 Seat: `$BELLOX_HOME_DIR/commanders/<id>/`; home defaults to `~/.bellox`.
-Memory and `RULE_CANDIDATES.md` belong in its `agentcontext/memory/` folder.
-Keep existing candidates pending or processed. Only Hub Global Rules candidates
+Memory and `RULE_CANDIDATES.md` belong in `agentcontext/memory/`.
+Keep existing candidates pending or processed, with every tick unchanged. Only Hub Global Rules candidates
 need the owner's approval on the Hub; candidate listing alone never permits
 removing a rule. Apply rule b after the Hub states it.
 

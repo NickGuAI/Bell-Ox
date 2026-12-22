@@ -92,7 +92,8 @@ process.stdin.on('end', () => {
   fs.appendFileSync(${JSON.stringify(record)}, JSON.stringify({ args: process.argv.slice(2), prompt, paths, home: process.env.BELLOX_HOME_DIR, cwd: process.cwd() }) + '\\n');
   const outcome = ${JSON.stringify(outcome)};
   if (outcome === 'agent-failure') process.exit(7);
-  if (outcome === 'hang') {
+  if (outcome === 'hang' || outcome === 'hang-damaged') {
+    if (outcome === 'hang-damaged') fs.writeFileSync(path.join(paths.seats[0].directory, 'agentcontext/memory/1-working-memory.md'), '');
     const childCode = "const fs = require('node:fs'); process.on('SIGTERM', () => {}); fs.writeFileSync(process.argv[1], String(process.pid)); setInterval(() => {}, 100);";
     spawn(process.execPath, ['-e', childCode, path.join(paths.run, 'child-ready')], { stdio: 'inherit' });
     setInterval(() => {}, 100);
@@ -121,7 +122,35 @@ process.stdin.on('end', () => {
   const distill = [paths.distillCheck, paths.home, paths.distillBefore];
   check([...distill, '--before']);
   check(distill);
-  if (outcome === 'bad-memory') fs.writeFileSync(path.join(paths.seats[0].directory, 'agentcontext/memory/1-working-memory.md'), 'x'.repeat(65537));
+  const memory = path.join(paths.seats[0].directory, 'agentcontext/memory');
+  if (outcome === 'bad-memory') {
+    fs.writeFileSync(path.join(memory, '1-working-memory.md'), 'x'.repeat(65537));
+    fs.writeFileSync(path.join(memory, 'RULE_CANDIDATES.md'), '- New candidate\\n');
+  }
+  if (outcome === 'corrupt-all') {
+    for (const name of ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md']) fs.writeFileSync(path.join(memory, name), '');
+  }
+  if (outcome === 'distill-failure') {
+    fs.appendFileSync(path.join(memory, '1-working-memory.md'), '- Keep this valid cleanup.\\n');
+    fs.writeFileSync(path.join(memory, 'RULE_CANDIDATES.md'), '- New candidate\\n');
+    fs.writeFileSync(path.join(paths.home, 'commanders', 'unexpected.md'), 'Unexpected protected file\\n');
+  }
+  if (outcome === 'tamper-backup') {
+    fs.writeFileSync(path.join(path.dirname(paths.run), 'private/cleanup/oldblue-backup/1-working-memory.md'), 'Invalid backup\\n');
+    fs.writeFileSync(path.join(memory, '1-working-memory.md'), 'Current text must remain\\n');
+  }
+  if (outcome === 'unsafe-parent') {
+    fs.renameSync(memory, memory + '-previous');
+    fs.mkdirSync(memory);
+    for (const name of fs.readdirSync(memory + '-previous')) fs.copyFileSync(path.join(memory + '-previous', name), path.join(memory, name));
+    fs.writeFileSync(path.join(memory, '1-working-memory.md'), 'Current text must remain\\n');
+  }
+  if (outcome === 'linked-target') {
+    const outside = path.join(paths.run, 'outside.md');
+    fs.writeFileSync(outside, 'x'.repeat(65537));
+    fs.unlinkSync(path.join(memory, '1-working-memory.md'));
+    fs.symlinkSync(outside, path.join(memory, '1-working-memory.md'));
+  }
 });
 `);
   chmodSync(path.join(bin, provider), 0o755);
@@ -138,6 +167,19 @@ process.stdin.on('end', () => {
 
 function validPid(pid: number): boolean {
   return Number.isSafeInteger(pid) && pid > 1;
+}
+
+function priorProviderRecord(state: 'starting' | 'running', pid?: number): string {
+  const storage = `${home}.memory-reflect`;
+  const run = path.join(storage, 'run-20260101T000000000Z-prior');
+  mkdirSync(path.join(run, 'private'), { recursive: true, mode: 0o700 });
+  const deadOwner = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });
+  expect(deadOwner.status).toBe(0);
+  expect(validPid(deadOwner.pid)).toBe(true);
+  writeFileSync(path.join(storage, 'lock'), JSON.stringify({ pid: deadOwner.pid, startedAt: '2026-01-01T00:00:00.000Z' }), { mode: 0o600 });
+  writeFileSync(path.join(run, 'private/provider.json'), JSON.stringify({ version: 1, state, startedAt: '2026-01-01T00:00:00.000Z', ...(pid === undefined ? {} : { pid }) }), { mode: 0o600 });
+  writeFileSync(path.join(run, 'outcome.json'), JSON.stringify({ providerStarted: true, checksPassed: true }), { mode: 0o600 });
+  return run;
 }
 
 /** A zombie has exited but may await reaping by the container's init process. */
@@ -334,8 +376,13 @@ describe('bellox memory', () => {
       expect(run!.args).not.toContain('--dangerously-skip-permissions');
       expect(run!.prompt).toContain('commander-memory-cleanup');
       expect(run!.prompt).toContain('commander-memory-distill');
+      expect(run!.prompt).toContain('retired activity block');
+      expect(run!.prompt).toContain('damaged or unmatched markers are ordinary text');
       expect(run!.prompt).toContain('candidates for owner review only');
       const durable = path.dirname(run!.paths.run);
+      const providerRecord = JSON.parse(readFileSync(path.join(durable, 'private/provider.json'), 'utf8'));
+      expect(providerRecord.state).toBe('finished');
+      expect(validPid(providerRecord.pid)).toBe(true);
       expect(run!.prompt).not.toContain(path.join(durable, 'private'));
       expect(run!.paths.seats.map(seat => seat.id)).toEqual(['oldblue', 'project-a']);
       expect(run!.home).toBe(home);
@@ -385,6 +432,24 @@ describe('bellox memory', () => {
       expect(errors.mock.calls.flat().join(' ')).toContain('Memory agent failed: exit 7');
     });
 
+    it.each(['throw', 'missing'] as const)('does not count a failed provider launch toward pruning: %s', async failure => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', {}, { belloxHome: home });
+      if (failure === 'missing') plan.reflection!.command = path.join(home, 'missing-provider');
+      await expect(runMemoryJob(plan, (command, args, options) => {
+        if (command === plan.reflection!.command && failure === 'throw') throw new Error('Fixture spawn failure.');
+        return spawn(command, args, options);
+      })).resolves.toBe(1);
+      expect(runs()).toHaveLength(0);
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory agent failed');
+      const storage = `${home}.memory-reflect`;
+      const durable = path.join(storage, readdirSync(storage)[0]!);
+      expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ providerStarted: false, checksPassed: true, exitCode: 1 });
+      expect(JSON.parse(readFileSync(path.join(durable, 'private/provider.json'), 'utf8')).state).toBe('finished');
+    });
+
     it.each(['bad-memory', 'late-baseline', 'rebase-l1'])('command baselines catch %s despite successful agent checks', async outcome => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', outcome);
@@ -392,6 +457,64 @@ describe('bellox memory', () => {
       await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
       expect(runs()).toHaveLength(1);
       expect(errors.mock.calls.flat().join(' ')).toContain('Memory check failed');
+    });
+
+    it('restores all four files of a failed seat and keeps the failed state', async () => {
+      await seedReflectionSeats();
+      const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
+      const names = ['0-observations.jsonl', '1-working-memory.md', '2-long-term-memory.md', 'RULE_CANDIDATES.md'];
+      writeFileSync(path.join(memory, names[0]!), '{"text":"original"}\n');
+      writeFileSync(path.join(memory, names[3]!), '- [x] Retained candidate\n');
+      const originals = names.map(name => readFileSync(path.join(memory, name)));
+      const runs = await fakeReflectProvider('codex', 'corrupt-all');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
+      const durable = path.dirname(runs()[0]!.paths.run);
+      for (const [index, name] of names.entries()) {
+        expect(readFileSync(path.join(memory, name))).toEqual(originals[index]);
+        expect(readFileSync(path.join(durable, 'private/failed/oldblue', name), 'utf8')).toBe('');
+      }
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue)');
+      expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ checksPassed: false, checkFailures: ['oldblue'] });
+    });
+
+    it('removes a candidate created during failed cleanup and never prunes the failed run', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'bad-memory');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
+      const durable = path.dirname(runs()[0]!.paths.run);
+      const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
+      expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
+      expect(existsSync(path.join(memory, 'RULE_CANDIDATES.md'))).toBe(false);
+      expect(readFileSync(path.join(durable, 'private/failed/oldblue/RULE_CANDIDATES.md'), 'utf8')).toBe('- New candidate\n');
+      await fakeReflectProvider('codex', 'agent-failure');
+      for (let index = 0; index < 6; index++) await expect(handleMemoryCommand(['reflect'])).resolves.toBe(7);
+      expect(existsSync(durable)).toBe(true);
+      expect(readdirSync(`${home}.memory-reflect`)).toHaveLength(6);
+    });
+
+    it('restores only OldBlue candidates on distill failure and keeps valid cleanup', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'distill-failure');
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
+      const memory = path.join(home, 'commanders/oldblue/agentcontext/memory');
+      expect(readFileSync(path.join(memory, '1-working-memory.md'), 'utf8')).toContain('- Keep this valid cleanup.');
+      expect(existsSync(path.join(memory, 'RULE_CANDIDATES.md'))).toBe(false);
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue candidates)');
+      expect(JSON.parse(readFileSync(path.join(path.dirname(runs()[0]!.paths.run), 'outcome.json'), 'utf8')).checkFailures).toEqual(['distill']);
+    });
+
+    it.each(['tamper-backup', 'unsafe-parent', 'linked-target'])('refuses unsafe restoration for %s and retains the run', async outcome => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', outcome);
+      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(1);
+      const text = readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8');
+      expect(text).toBe(outcome === 'linked-target' ? 'x'.repeat(65537) : 'Current text must remain\n');
+      expect(errors.mock.calls.flat().join(' ')).toContain('Memory restoration failed (oldblue)');
+      expect(existsSync(path.join(path.dirname(runs()[0]!.paths.run), 'outcome.json'))).toBe(true);
     });
 
     it('keeps only the newest five durable runs and releases the lock', async () => {
@@ -408,7 +531,7 @@ describe('bellox memory', () => {
 
     it('times out a stalled process group and refuses overlapping reflection', async () => {
       await seedReflectionSeats();
-      const runs = await fakeReflectProvider('codex', 'hang');
+      const runs = await fakeReflectProvider('codex', 'hang-damaged');
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
       const plan = planMemoryJob('reflect', {}, { belloxHome: home });
       expect(plan.reflection!.timeoutMs).toBe(REFLECT_TIMEOUT_MS);
@@ -417,15 +540,19 @@ describe('bellox memory', () => {
       try {
         await vi.waitFor(() => expect(runs()).toHaveLength(1));
         const pid = await descendantPid(runs()[0]!);
+        const owner = JSON.parse(readFileSync(path.join(`${home}.memory-reflect`, 'lock'), 'utf8'));
+        expect(owner).toMatchObject({ pid: process.pid, startedAt: expect.any(String) });
         await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
         await expect(execution.pending).resolves.toBe(124);
         await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
         expect(errors.mock.calls.flat().join(' ')).toContain('time limit reached');
+        expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
+        expect(errors.mock.calls.flat().join(' ')).toContain('Memory restored (oldblue)');
         expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
       } finally { await execution.cleanup(); }
     });
 
-    it.each(['SIGINT', 'SIGTERM'] as const)('stops the process group on %s with --no-timeout', async signal => {
+    it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('stops the process group on %s with --no-timeout', async signal => {
       await seedReflectionSeats();
       const runs = await fakeReflectProvider('codex', 'hang');
       const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -436,10 +563,125 @@ describe('bellox memory', () => {
         await vi.waitFor(() => expect(runs()).toHaveLength(1));
         const pid = await descendantPid(runs()[0]!);
         process.emit(signal);
-        await expect(execution.pending).resolves.toBe(signal === 'SIGINT' ? 130 : 143);
+        await expect(execution.pending).resolves.toBe({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
         await vi.waitFor(() => expect(descendantStopped(pid)).toBe(true));
         expect(errors.mock.calls.flat().join(' ')).toContain(`interrupted by ${signal}`);
       } finally { await execution.cleanup(); }
+    });
+
+    it('atomically reclaims a dead owner lock with only one concurrent winner', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const dead = spawnSync(process.execPath, ['-e', ''], { encoding: 'utf8' });
+      expect(dead.status).toBe(0);
+      expect(validPid(dead.pid)).toBe(true);
+      const storage = `${home}.memory-reflect`;
+      mkdirSync(storage, { mode: 0o700 });
+      writeFileSync(path.join(storage, 'lock'), JSON.stringify({ pid: dead.pid, startedAt: '2026-01-01T00:00:00.000Z' }), { mode: 0o600 });
+      const results = await Promise.allSettled([handleMemoryCommand(['reflect']), handleMemoryCommand(['reflect'])]);
+      expect(results.filter(result => result.status === 'fulfilled')).toEqual([{ status: 'fulfilled', value: 0 }]);
+      expect(results.find(result => result.status === 'rejected')).toMatchObject({ reason: { code: 'reflect-busy' } });
+      expect(runs()).toHaveLength(1);
+      expect(existsSync(path.join(storage, 'lock'))).toBe(false);
+    });
+
+    it('refuses a dead owner takeover while its known provider group is still alive', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const provider = spawn(process.execPath, ['-e', 'setInterval(() => {}, 100)'], { detached: true, stdio: 'ignore' });
+      await new Promise<void>((resolve, reject) => { provider.once('spawn', resolve); provider.once('error', reject); });
+      try {
+        expect(validPid(provider.pid!)).toBe(true);
+        const prior = priorProviderRecord('running', provider.pid!);
+        await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy', message: expect.stringContaining(`process group ${provider.pid}`) });
+        expect(runs()).toHaveLength(0);
+        expect(() => process.kill(provider.pid!, 0)).not.toThrow();
+        expect(JSON.parse(readFileSync(path.join(prior, 'private/provider.json'), 'utf8')).state).toBe('running');
+        expect(existsSync(prior)).toBe(true);
+      } finally {
+        if (!validPid(provider.pid!)) throw new Error('The fixture provider has an invalid PID.');
+        const closed = new Promise<void>(resolve => provider.once('close', () => resolve()));
+        process.kill(-provider.pid!, 'SIGKILL');
+        await closed;
+      }
+    });
+
+    it('recovers a dead owner only after its provider group is confirmed gone', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const provider = spawn(process.execPath, ['-e', ''], { detached: true, stdio: 'ignore' });
+      await new Promise<void>((resolve, reject) => { provider.once('close', () => resolve()); provider.once('error', reject); });
+      expect(validPid(provider.pid!)).toBe(true);
+      const prior = priorProviderRecord('running', provider.pid!);
+      await expect(handleMemoryCommand(['reflect'])).resolves.toBe(0);
+      expect(runs()).toHaveLength(1);
+      expect(JSON.parse(readFileSync(path.join(prior, 'private/provider.json'), 'utf8')).state).toBe('finished');
+    });
+
+    it('refuses an uncertain provider start after reclaiming a dead owner lock', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const prior = priorProviderRecord('starting');
+      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy', message: expect.stringContaining('uncertain provider start') });
+      expect(runs()).toHaveLength(0);
+      expect(JSON.parse(readFileSync(path.join(prior, 'private/provider.json'), 'utf8')).state).toBe('starting');
+      expect(existsSync(prior)).toBe(true);
+    });
+
+    it('keeps malformed lock records and refuses before the provider starts', async () => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      const storage = `${home}.memory-reflect`;
+      mkdirSync(storage, { mode: 0o700 });
+      writeFileSync(path.join(storage, 'lock'), 'invalid lock', { mode: 0o600 });
+      await expect(handleMemoryCommand(['reflect'])).rejects.toMatchObject({ code: 'reflect-busy' });
+      expect(readFileSync(path.join(storage, 'lock'), 'utf8')).toBe('invalid lock');
+      expect(runs()).toHaveLength(0);
+    });
+
+    it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('finishes an active baseline on %s without starting a provider', async signal => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', {}, { belloxHome: home });
+      let checker: ChildProcess | undefined;
+      const code = await runMemoryJob(plan, (command, args, options) => {
+        const child = spawn(command, args, options);
+        if (!checker && command === plan.python && args.includes('--before')) {
+          checker = child;
+          expect(options.detached).toBe(true);
+          queueMicrotask(() => process.emit(signal));
+        }
+        return child;
+      });
+      expect(code).toBe({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
+      expect(descendantStopped(checker!.pid!)).toBe(true);
+      expect(runs()).toHaveLength(0);
+      expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
+      const durable = path.join(`${home}.memory-reflect`, readdirSync(`${home}.memory-reflect`)[0]!);
+      expect(JSON.parse(readFileSync(path.join(durable, 'outcome.json'), 'utf8'))).toMatchObject({ providerStarted: false, checksPassed: false });
+    });
+
+    it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('finishes postchecks and restoration on %s', async signal => {
+      await seedReflectionSeats();
+      const runs = await fakeReflectProvider('codex', 'bad-memory');
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const plan = planMemoryJob('reflect', {}, { belloxHome: home });
+      let checker: ChildProcess | undefined;
+      const code = await runMemoryJob(plan, (command, args, options) => {
+        const child = spawn(command, args, options);
+        if (!checker && command === plan.python && !args.includes('--before')) {
+          checker = child;
+          expect(options.detached).toBe(true);
+          queueMicrotask(() => process.emit(signal));
+        }
+        return child;
+      });
+      expect(code).toBe({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
+      expect(descendantStopped(checker!.pid!)).toBe(true);
+      expect(runs()).toHaveLength(1);
+      expect(readFileSync(path.join(home, 'commanders/oldblue/agentcontext/memory/1-working-memory.md'), 'utf8')).toBe('# Project rules\n');
+      expect(existsSync(path.join(`${home}.memory-reflect`, 'lock'))).toBe(false);
     });
 
     it('keeps harness override and --no-timeout, and rejects retired concurrency', async () => {

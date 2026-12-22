@@ -7,7 +7,7 @@
    voice, push, account control
  daemon, agent runners, sessions, ─────► imported, callable with a ─────► removed
    side chats, sign-in, schedules        HappyHerd server you run
- memory observer and reflector   ─────► shipped as Python jobs ─────────► observer + skills
+ memory observation and cleanup  ─────► shipped as Python jobs ─────────► observer + skills
                                                                          one reflection agent
  an installed HappyHerd          ◄───── bellox worker --via happyherd ──  unchanged: used from outside
 ```

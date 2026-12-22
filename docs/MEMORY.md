@@ -160,8 +160,9 @@ strict sandbox and blocks writes outside the home and agent run folder.
 Both engines can read files their account can access; Claude's enforcement
 depends on its installed version. Reflection writes no UWA page or Hub rule.
 Keep its output and retained backups private. The checkers detect mechanical
-violations; they do not establish semantic rule retention or provide automatic
-rollback. Fake-process tests do not prove live model behavior.
+violations; they do not establish semantic rule retention. Failed checks restore
+the affected seat's memory from verified private backups. Fake-process tests do
+not prove live model behavior.
 
 The observer still works on a private copy for each saved session, with its
 existing sandbox and transcript scope described below.
@@ -212,14 +213,20 @@ agent exits → checks against command baselines → unlock → exit status
 - A rule leaves only when it no longer applies, its owner states it (leave a
   pointer), or another rule absorbs it with the same condition and limit.
   Uncertain rules stay. The 64 KiB limit is a ceiling, never a size target.
+  A file already above that ceiling may stay the same size or shrink, but may
+  not grow. Cleanup must not delete text merely to fit the ceiling.
 - Every UWA index line stays byte for byte, without merging or rewording.
-  The managed activity block between BellOx's HTML markers also stays intact.
+  A valid retired activity block between BellOx's HTML markers may stay intact,
+  gain entries appended at its end, or be removed wholly with both markers and
+  all its contents. Partial edits fail. Unmatched or repeated markers are
+  detected before the agent starts and treated as ordinary text.
   Cleanup removes only whole L1 lines: low-tier lines older than 90 days, or
   lines already merged into a rule. It never edits the role file.
 - Distillation finds rules stated by at least two seats with the same condition
   and limit. It writes each repeat once with source seats and exact lines to
   `commanders/oldblue/agentcontext/memory/RULE_CANDIDATES.md`, under `## 待批阅`,
-  and to the run report. It changes no seat memory, shared file or page.
+  and to the run report. It changes no seat memory, shared file or page, and
+  never changes an existing candidate's tick state.
 - Only these Hub **Global Rules** candidates need the owner's approval on the
   Hub. A local checkbox alone cannot approve a Hub rule. After the owner puts
   the same rule on the Hub, a later cleanup may replace seat copies with a
@@ -230,19 +237,30 @@ agent exits → checks against command baselines → unlock → exit status
   folders and absent from its instructions. The agent takes separate backups
   before each cleanup and its strict candidates-only distill check.
 - Post-run cleanup checks use the command's baselines for protected files,
-  ordered L1 removal, size, secrets, UWA indexes, managed blocks and candidates.
+  ordered L1 removal, size, secrets, UWA indexes, retired blocks and candidates.
   Previously empty L2/L3 files may stay empty. The command's distill check
   validates the combined pass: only independently checked cleanup memory
   changes and candidates are allowed under `commanders/**`. The agent's strict
   distill check permits only OldBlue's candidates file. Native state, logs and
   the backup queue are outside that protected tree.
-- A second reflection on the same home refuses while one runs. After 18,000
-  seconds, or when BellOx receives SIGINT or SIGTERM, the provider process group
-  is stopped and the command fails with the reason. `--no-timeout` lifts only
-  the time limit. This lock does not serialize deliveries or other memory jobs.
+- A second reflection on the same home refuses while one runs. The lock records
+  its owner's process ID and start time; the next run can reclaim a dead owner's
+  lock once the prior provider group is gone. A still-running group or an
+  uncertain prior launch stops a new run. Uncertain or malformed owner records
+  are kept and refused.
+  After 18,000 seconds, or on SIGINT, SIGTERM or SIGHUP, the provider process
+  group is stopped and the command fails with the reason. Signal handling also
+  covers baseline creation and final checks. `--no-timeout` lifts only the time
+  limit. This lock does not serialize deliveries or other memory jobs.
 - Backups live beside the resolved home in `<home>.memory-reflect/`; the newest
-  five runs are retained. The path is printed at start and finish. Failures name
-  the seat/check and cause; no automatic repair or rollback is performed.
+  five runs that started an agent and passed their checks are retained, along
+  with every failed-check or incomplete run. The path is printed at start and
+  finish. Failed checks restore that seat's L1, L2, L3 and candidates file from
+  verified private backups and report the restore. A candidates-only distill
+  failure restores OldBlue's candidates without undoing other successful seat
+  cleanup. Readable failed versions remain in the run's `private/failed/` folder.
+  Unsafe or unavailable restore targets are reported; their run stays
+  for recovery. Files outside those four memory files are not restored.
 
 ## Commands
 
