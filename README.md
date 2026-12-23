@@ -8,6 +8,8 @@ OxBell is the open-source edition of OldBlue and HH Hub: a super agent, project 
 - **Project preferences.** Tell the manager “From now on, include sources.” It applies the preference to the current request and future owner requests on that Project. [See how to change it or make a one-time exception.](docs/MEMORY.md#project-preferences)
 - **A memory that carries over.** OldBlue and each manager keep their own memory in local Markdown files. The Hub check backs it up to your Google Drive.
 
+[**BEAM-128K · 80 questions**](docs/BEAM.md) · OxBell passed **54/80** questions at Pass@3, one more than Claude Code with the full history (**53/80**), and used **82.1% fewer tokens per answer**. Both used Claude Opus 5.5.
+
 ## Install
 
 Use Node.js 24 on macOS or Linux. Install [OxBell v0.0.1](https://github.com/NickGuAI/OxBell/releases/tag/v0.0.1) from GitHub Releases.
@@ -78,8 +80,6 @@ OxBell carries no HappyHerd runtime: no sync server, daemon, tracked sessions or
 OxBell [v0.0.1](https://github.com/NickGuAI/OxBell/releases/tag/v0.0.1) uses the same [HH Hub template](hub/README.md) for setup and new project pages. Existing Hubs keep their layout.
 
 The template was rendered in Google Docs. The [packaged journey](https://github.com/NickGuAI/OxBell/actions/runs/50937821076/job/157246083303) used simulated services. The [roadmap](ROADMAP.md#current-delivery) distinguishes that evidence from the earlier Mac trials and lists the remaining live work.
-
-[**BEAM-128K results**](docs/BEAM.md) · OxBell used **83.2% fewer tokens per answer** than the same Claude model reading the full history. With the original rubric, Pass@3 rose from 24 to 25 of 40 questions and the number answered perfectly all three times rose from 20 to 21. The report includes both original and revised scoring.
 
 ## Documents
 

@@ -19,7 +19,7 @@ The table below preserves the original development sequence and historical pull 
 
 ## Project memory and component coverage
 
-[**Consolidated project memory and on-demand retrieval**](docs/BEAM.md) · Tested on BEAM-128K. The manager records decisions and topics, consolidates memory, then retrieves source details as needed. On 40 questions, it used 83.2% fewer answer-time tokens and passed one more question at Pass@3 under both rubrics. The run used isolated storage.
+[**Consolidated project memory and on-demand retrieval**](docs/BEAM.md) · The manager records decisions, consolidates memory and retrieves source details as needed. On 80 BEAM-128K questions, OxBell passed 54 at Pass@3 against 53 for Claude Code with full history, using 82.1% fewer tokens per answer.
 
 The [project preference path](docs/MEMORY.md#project-preferences) adds immediate owner corrections, a one-request exception and automatic reuse by the same manager. This extension is separate from the 21 components below. Real provider delivery of a saved preference remains unverified.
 
