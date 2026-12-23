@@ -35,7 +35,7 @@ the topic archive. Other user notes stay intact.
 
 ## Memory evaluation
 
-[BEAM-128K evaluation](BEAM.md) · After consolidation, the two managers kept 48% fewer tokens in working and long-term memory. They looked up additional evidence for 50 of 120 answers. Answering used 83.2% fewer tokens than reading the full conversation every time.
+[BEAM-128K evaluation](BEAM.md) · After consolidation, the manager answered 136 of 240 attempts from the supplied context. It used one retrieval round for 78 attempts and multiple rounds for 26. OxBell passed 54 of 80 questions at Pass@3 and used 82.1% fewer tokens per answer than Claude Code with full history.
 
 ## Project preferences
 
